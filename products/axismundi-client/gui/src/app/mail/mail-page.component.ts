@@ -867,11 +867,13 @@ export class MailPageComponent {
         untracked(() => this.view.reload());
       }
     });
-    // Mailbox and message ids belong to one Account: switching Accounts clears the selection.
+    // Mailbox and message ids belong to one Account: switching Accounts clears the selection. Losing the
+    // Account (a connection without mail) is not a switch: the shell sends that connection to its own
+    // default screen, and navigating to /mail here would cancel that navigation.
     let previous: string | null | undefined;
     effect(() => {
       const accountId = this.connection.accountId();
-      if (previous !== undefined && previous !== accountId) void this.router.navigate(["/mail"]);
+      if (previous !== undefined && previous !== accountId && accountId !== null) void this.router.navigate(["/mail"]);
       previous = accountId;
     });
   }

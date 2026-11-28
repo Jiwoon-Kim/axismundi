@@ -1,0 +1,146 @@
+# Brief — WordPress REST 첫 슬라이스 (미디어)
+
+> **범위**: 코어(Rust) + Tauri 명령 + GUI. 기준은 WordPress REST API 레퍼런스
+> (https://developer.wordpress.org/rest-api/reference/)와 코어 소스. 코어 동작 확인은 wp-env 의 WordPress 7.1.2
+> 소스(`wp-includes/`, `wp-admin/includes/`)로 했다. 규칙은 [gui/AGENTS.md](../gui/AGENTS.md).
+
+2026-11-29 작성. "소유자 결정"·"있는 것"은 확정, "지시"는 착수 지시다. 측정이 지시와 어긋나면 멈추고 보고한다.
+
+## 소유자 결정
+
+```txt
+순서     ① 미디어(이 문서) → ② Posts·분류(아래 "두 번째 슬라이스") → 그 뒤 types·statuses·settings·search
+         → 편집기를 만들 때 blocks·block-renderer.  pages·comments 는 지금 범위 밖
+첫 범위  기존 연결로 미디어 목록 열기 → 파일 올리기 → 반환된 id 로 상세 다시 읽기.  **합격 기준은 이 흐름뿐**.
+         Posts 의 대표 이미지 연결은 두 번째 슬라이스에서 검증
+경계     WP 미디어(wp/v2/media) · JMAP FileNode · AP uploadMedia(OP/C2S)는 저장 모델을 합치지 않는다
+         (업로드 3영역 분리).  공유하는 건 GUI 부품뿐 — 파일 선택(네이티브 핸들), 업로드 대기열, 실패·결과 불명 표시.
+         통합 업로드 추상화를 만들지 않는다
+Users    전체 사용자 관리 화면은 만들지 않는다.  users/me 만 쓴다(권한 확인, 두 번째 슬라이스의 "내 글" author id)
+목적지   레일의 별도 목적지 "Media"(`/media`).  Files 화면과 섞지 않는다
+```
+
+## 있는 것 (재사용)
+
+```txt
+연결·발견         gui/src-tauri/src/connection.rs — 홈페이지의 rel="https://api.w.org/" 로 REST 인덱스를 찾고,
+                  wp/v2 네임스페이스가 있으면 users/me 로 로그인 확인.  JMAP 과 다른 origin 이면 자격증명을 주지 않고
+                  알림만 낸다.  `?rest_route=` 인덱스는 로그인 미지원(기록된 한계, 이번에도 그대로)
+WP 코어 모듈      core/src/wordpress.rs — users/me 문서 읽기(22줄).  이 모듈을 넓힌다
+HTTP              core/src/http.rs Client — Authorization 은 자기 origin 에만.  지금 `get` 은 (본문, content-type) 만
+                  돌려줘 X-WP-Total 같은 헤더를 못 넘긴다 → 응답 헤더를 함께 돌려주는 경로가 필요(지시 1)
+파일 선택·드롭     gui/src-tauri/src/compose_files.rs 레지스트리(웹뷰엔 핸들만).  Files 업로드가 이미 쓴다
+업로드 대기열      gui/src/app/shell/upload-queue.ts(+ upload-queue.component.ts) — 상태 uploading/done/unconfirmed/
+                  conflict/failed/unknown.  "unknown" = 요청은 나갔고 답이 없음, 다시 보내지 말고 확인
+Files 패턴         목록·상세 시트·선택 모드·그리드·썸네일 대기열(app/files/).  재사용은 컴포넌트 단위로 판단하고,
+                  FileNode 타입을 WP 미디어에 끼워 맞추지 않는다
+```
+
+## 정확히 지킬 네 가지
+
+### 1. 권한 — 모름과 거절을 나눈다
+
+```txt
+조회      GET wp/v2/users/me?context=edit  →  capabilities.upload_files
+판정      true      업로드 켜짐
+          false     명시적 거절 → 업로드 끄고 이유 표시("This account cannot upload media")
+          모름      필드 없음 · 조회 실패(네트워크, 5xx, 이상한 모양) → 업로드를 **끄지 않는다**.  로그인 실패로도,
+                    업로드 불가로도 해석하지 않는다.  최종 판정은 업로드 응답(403 rest_cannot_create 등)에 맡긴다
+```
+
+인증 오류 코드(코어 `wp-includes/user.php`, `class-wp-rest-users-controller.php` 확인)는 그대로 올리고 GUI 가 문장으로
+바꾼다:
+
+```txt
+incorrect_password                         비밀번호가 틀렸거나 폐기됨
+invalid_username / invalid_email           사용자를 찾지 못함(사용자 칸에 이메일도 받는다)
+application_passwords_disabled(_for_user)  사이트/그 사용자에게 앱 비밀번호가 꺼짐
+rest_not_logged_in                         인증이 성립하지 않았다.  **원인 단정 금지** — 헤더가 서버에 닿지 않은
+                                           경우(일부 Apache/CGI 호스트가 Authorization 을 지움)는 "가능한 원인"으로만 안내
+```
+
+### 2. 목록 — 페이지는 공용, 필터는 리소스별
+
+```txt
+공용      page · per_page(코어 최대 100) · 응답 헤더 X-WP-Total · X-WP-TotalPages.
+          GUI 는 MatPaginator: length = X-WP-Total, 마지막 페이지 판단 = X-WP-TotalPages.
+          코어가 per_page 를 낮춘다고 전제하지 않는다(요청값이 그대로 쓰인다는 것만 가정하고, 받은 개수로 끝을 추측하지 않는다).
+          범위 밖 page 는 400 rest_post_invalid_page_number → 첫 페이지로 돌아가 다시 읽는다
+          context(view|edit) · _fields(필요한 필드만) · search · orderby/order 는 공용 인자로 받을 수 있다
+리소스별  media: media_type · mime_type · author · parent
+          (두 번째 슬라이스 posts: status · categories · tags · author)
+          필터를 공용 구조에 넣지 않는다 — 리소스마다 허용 값이 다르다
+모양      Rust Serialize 구조체 {items, total, totalPages, page, perPage}.  item 은 serde_json::Value 로 보존
+          (플러그인이 필드를 더한다).  GUI 타입은 쓰는 필드만, 공용 fixture 로 고정
+```
+
+### 3. 업로드 — 결과 불명은 다시 보내지 않는다
+
+```txt
+요청      POST wp/v2/media, 본문 = 파일 바이트, Content-Type = 파일 MIME,
+          Content-Disposition: attachment; filename="…"(RFC 6266, 비 ASCII 이름은 filename* 로)
+성공      201 + 첨부 JSON → 반환된 id 로 GET wp/v2/media/{id}?context=edit 를 **다시 읽어** 확정(합격 기준)
+실패      4xx/5xx + {code, message, data.status} → failed, 메시지는 code 와 함께 보존
+불명      요청을 보낸 뒤 응답을 못 받음(전송 오류·타임아웃) → 대기열 "unknown".  서버에는 첨부가 이미 생겼을 수 있다.
+          자동 재전송 금지(FileNode 와 같음).  GUI 는 "미디어 목록을 확인하세요"로 안내하고 목록 새로고침을 연다
+재확인 실패 201 은 받았는데 다시 읽기가 실패 → "unconfirmed"(저장됨, 아직 못 읽음)
+```
+
+### 4. Authorize Application — 후속, 이번엔 안 함
+
+연결 개선이라 이 슬라이스와 분리한다. 구현할 때 지킬 것만 적어 둔다.
+
+```txt
+성격      OAuth 가 아니라 Application Password **발급** 흐름.  REST 인덱스의
+          authentication.application-passwords.endpoints.authorization(= wp-admin/authorize-application.php)
+요청      app_name · app_id(UUID 여야 함, wp_is_authorize_application_password_request_valid) · success_url · reject_url
+콜백      success_url 은 루프백 http://127.0.0.1 / [::1] 허용, javascript·data 스킴 거절
+          (wp_is_authorize_application_redirect_url_valid, 6.3.2+).  루프백 수신은 RFC 8252 를 참고만 한다
+비밀      비밀번호가 콜백 URL 쿼리(user_login, password)로 온다 → **그 URL 을 로그·오류 메시지·크래시 보고에 남기지 않는다**.
+          받은 즉시 기존 자격증명 저장 경로로 넘기고 문자열을 버린다
+```
+
+## 지시
+
+0. **코어 `wordpress` 모듈 확장**: 헤더를 돌려주는 GET(지시 1의 페이지 정보), 바이트 POST(업로드), 오류 본문
+   `{code, message, data.status}` 를 잃지 않는 오류 경로.  JMAP 의 `Error::Problem` 에 끼워 넣지 말고 WP 오류를 따로
+   나타낼지 구현자가 판단·보고(둘로 복제 금지).  Authorization 은 지금처럼 자기 origin 에만.
+1. **Tauri 명령**(얇은 래퍼, 반환은 Rust `Serialize` + 공용 fixture `gui/src/app/media/media.fixture.json`):
+   `wp_me`(capabilities 포함, 위 1의 세 판정이 드러나는 모양) · `wp_media_list`(page, perPage, 공용 인자, media 필터) ·
+   `wp_media_get`(id) · `wp_media_upload`(핸들 → POST → 다시 읽기, 결과는 ready/failed/unknown/unconfirmed).
+   연결은 명령마다 connectionId.  업로드 파일 크기 한도는 서버가 알려 주지 않으므로 사전 검사하지 않고 413/서버 오류를 그대로 보인다.
+2. **GUI `/media`**: 연결에 WordPress 가 있을 때만 레일에.  목록(표 + MatPaginator, 그리드는 나중), 업로드 버튼(권한 판정 1),
+   공용 업로드 대기열, 상세 시트(제목 · 파일명 · MIME · 크기 · 업로드 날짜 · 작성자 id · alt_text · 원본 URL ·
+   media_details.sizes 렌디션 목록).  이미지 미리보기는 `source_url`/렌디션 URL 을 바로 쓰지 말 것 — 원격 이미지 정책
+   ("Text before rich content")을 먼저 정한다.  첫 슬라이스는 미리보기 없이 아이콘으로 끝내도 합격이다.
+3. **보고**: 검증한 사이트(버전, 퍼머링크 구조, 사용자 역할)와 응답 실측(헤더 포함)을 `docs/INTEROP-WP-REST.md` 에.
+
+## 하지 않는 것
+
+```txt
+OAuth · Authorize Application(후속) · 전체 Users 관리 · pages · comments · 미디어 편집(제목·alt 수정은 두 번째 이후)
+· 삭제(기본 설정은 MEDIA_TRASH 가 꺼져 있어 media DELETE 가 force=true 없이는 rest_trash_not_supported —
+즉 영구 삭제다.  따로 확인 대화 설계 뒤) · 원격 이미지 미리보기 ·
+`?rest_route=` 사이트 로그인 · 업로드 자동 재전송
+```
+
+## 두 번째 슬라이스 — Posts · 분류 (예고, 지시 아님)
+
+```txt
+범위      Posts 목록·상세·초안 만들기, status · categories · tags 필터, 대표 이미지 선택(featured_media ← 첫 슬라이스의 미디어)
+분류      categories · tags 는 글의 id 배열.  다른 분류는 wp/v2/taxonomies 의 rest_base 로 찾는다(이름을 하드코딩하지 않음)
+내 글     users/me 의 id 를 author 필터로.  사용자 목록 화면은 만들지 않는다
+```
+
+## 검증
+
+```txt
+cargo test --manifest-path gui/src-tauri/Cargo.toml --lib      명령 모양 ↔ fixture
+node --test "gui/src/**/*.spec.ts"                            fixture ↔ GUI 타입·문장
+실창(디버그 포트)  목록 열기 → 업로드 → 반환 id 다시 읽기.  권한 false 계정 · 권한 조회 실패 · 결과 불명(전송 중 끊기)
+                  각 한 번.  테스트로 올린 첨부는 끝나고 지우되, 원래 있던 미디어는 건드리지 않는다
+검증 사이트        staging(HTTPS, WP.com Atomic)에서 바로 검증해도 된다(2026-11-29 소유자).  먼저 공개 인덱스
+                  GET /wp-json/ 에 authentication.application-passwords 가 있는지 본다 — 호스트·보안 플러그인이 꺼 둘 수
+                  있다.  앱 비밀번호는 소유자가 staging 에서 만들어 앱에 직접 넣는다(에이전트는 값을 다루지 않는다).
+                  Atomic 은 업로드에 프록시·크기 제한이 따로 있을 수 있으니 실측한 한도·응답을 INTEROP 문서에 적는다
+```

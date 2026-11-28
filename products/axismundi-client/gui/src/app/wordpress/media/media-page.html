@@ -1,0 +1,166 @@
+<mat-sidenav-container>
+  <!-- M3 side sheet with the selected item's details, as in Files. -->
+  <mat-sidenav id="media-details-sheet" class="details-sheet" position="end" aria-labelledby="media-details-title"
+    [class.modal]="!expanded()" [mode]="expanded() ? 'side' : 'over'" [opened]="detailsOpen()" (openedChange)="detailsOpen.set($event)">
+    <div class="sheet">
+      <header class="sheet-header">
+        <h2 id="media-details-title">Details</h2>
+        <button matIconButton type="button" aria-label="Close details" (click)="detailsOpen.set(false)"><mat-icon>close</mat-icon></button>
+      </header>
+      <div class="sheet-body">
+        @if (selected(); as item) {
+          <figure class="detail-preview">
+            @if (thumb(item, ["medium", "medium_large", "thumbnail"]); as url) {
+              <img [src]="url" [alt]="item.alt_text || ''" (error)="thumbFailed(url)">
+            } @else {
+              <mat-icon aria-hidden="true">{{ kindIcon(item) }}</mat-icon>
+            }
+          </figure>
+          <h3 class="detail-title" [title]="title(item)">{{ title(item) }}</h3>
+          @if (detailError()) { <p class="muted" role="status">Showing the list's copy: {{ detailError() }}</p> }
+          <dl>
+            <dt>File name</dt><dd>{{ fileName(item) || "Not given" }}</dd>
+            <dt>Media type</dt><dd>{{ item.mime_type || "Not given" }}</dd>
+            @let info = item.media_details;
+            @if (info?.filesize !== undefined) { <dt>Size</dt><dd>{{ formatBytes(info?.filesize) }}</dd> }
+            @if (info?.width) { <dt>Dimensions</dt><dd>{{ info?.width }} × {{ info?.height }}</dd> }
+            @if (item.date) { <dt>Uploaded</dt><dd>{{ item.date | date: "medium" }}</dd> }
+            <dt>Alt text</dt><dd>{{ item.alt_text || "None" }}</dd>
+            @if (item.author) { <dt>Author</dt><dd>User #{{ item.author }}</dd> }
+            <dt>ID</dt><dd>{{ item.id }}</dd>
+          </dl>
+          @if (sourceUrl(item); as url) {
+            <section class="detail-section" aria-label="Original file">
+              <h3>Original</h3>
+              <p class="url" [title]="url">{{ url }}</p>
+              <button matButton="tonal" type="button" (click)="copy(url)"><mat-icon>content_copy</mat-icon> Copy link</button>
+            </section>
+          }
+          @if (renditions(item).length) {
+            <section class="detail-section" aria-label="Sizes">
+              <h3>Sizes</h3>
+              <ul class="sizes">
+                @for (size of renditions(item); track size.name) {
+                  <li><span>{{ size.name }}</span><span class="muted">{{ size.width }} × {{ size.height }}</span></li>
+                }
+              </ul>
+            </section>
+          }
+        } @else {
+          <p class="muted">Select an item to see its details.</p>
+        }
+      </div>
+    </div>
+  </mat-sidenav>
+  <mat-sidenav-content>
+    <mat-card appearance="filled" class="pane">
+      <!-- The site, then the section: Media within the WordPress site, as the WordPress apps put it. -->
+      <header class="site">
+        <mat-icon svgIcon="wordpress" aria-hidden="true" />
+        <span class="host" [title]="site()">{{ site() }}</span>
+      </header>
+      <mat-toolbar class="bar">
+        <h1 class="heading">Media</h1>
+        <span class="spacer"></span>
+        <button matButton="filled" type="button" class="upload" [disabled]="!canUpload()" (click)="pick()">
+          <mat-icon>upload</mat-icon> Upload
+        </button>
+        <!-- M3 connected button group, single select (material-theme.scss). -->
+        <mat-button-toggle-group class="view-toggle connected-button-group" aria-label="View" hideSingleSelectionIndicator
+          [value]="view()" (change)="setView($event.value)">
+          <mat-button-toggle value="grid" aria-label="Grid view" matTooltip="Grid view"><mat-icon>grid_view</mat-icon></mat-button-toggle>
+          <mat-button-toggle value="list" aria-label="List view" matTooltip="List view"><mat-icon>view_list</mat-icon></mat-button-toggle>
+        </mat-button-toggle-group>
+        <button matIconButton type="button" aria-label="Refresh" matTooltip="Refresh" (click)="refresh()"><mat-icon>refresh</mat-icon></button>
+        <button matIconButton type="button" aria-label="Details" matTooltip="Details" [class.toggled]="detailsOpen()"
+          [attr.aria-expanded]="detailsOpen()" aria-controls="media-details-sheet" (click)="detailsOpen.set(!detailsOpen())">
+          <mat-icon>info</mat-icon>
+        </button>
+      </mat-toolbar>
+      @if (me()?.uploadFiles === false) {
+        <p class="status note">This account cannot upload media to {{ site() }}.</p>
+      }
+      <!-- The kinds are conditions on the library, not places: filter chips under the header (WordPress has no media folders). -->
+      <div class="filters">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="search">
+          <mat-icon matPrefix aria-hidden="true">search</mat-icon>
+          <input matInput type="search" placeholder="Search media" aria-label="Search media" [value]="searchDraft()"
+            (input)="typeSearch($any($event.target).value)" (keydown.enter)="applySearch()">
+          @if (searchDraft()) {
+            <button matIconButton matSuffix type="button" aria-label="Clear search" (click)="clearSearch()"><mat-icon>close</mat-icon></button>
+          }
+        </mat-form-field>
+        <mat-chip-listbox aria-label="Kind of media" hideSingleSelectionIndicator [value]="mediaType()"
+          (change)="filter($event.value ?? '')">
+          @for (type of types; track type.value) {
+            <!-- The chosen chip cannot be clicked off: one kind (or All) is always chosen. -->
+            <mat-chip-option [value]="type.value" [selected]="type.value === mediaType()" [selectable]="type.value !== mediaType()">{{ type.label }}</mat-chip-option>
+          }
+        </mat-chip-listbox>
+      </div>
+      @if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading media" /> }
+      @if (error()) { <p class="status" role="alert">{{ error() }}</p> }
+      <div class="table-scroll">
+        @if (view() === "grid") {
+          <ul class="grid" aria-label="Media">
+            @for (item of items(); track item.id) {
+              <li class="tile" [class.selected]="item.id === selectedId()">
+                <button type="button" class="tile-main" [attr.aria-label]="title(item) + ', ' + (item.mime_type || 'media')"
+                  (click)="select(item)" (dblclick)="details(item)" (keydown.enter)="$event.preventDefault(); details(item)">
+                  <span class="tile-thumb">
+                    @if (thumb(item); as url) { <img [src]="url" alt="" loading="lazy" (error)="thumbFailed(url)"> }
+                    @else { <mat-icon aria-hidden="true">{{ kindIcon(item) }}</mat-icon> }
+                  </span>
+                  <span class="tile-name" [title]="title(item)">{{ title(item) }}</span>
+                </button>
+              </li>
+            }
+          </ul>
+        } @else {
+        <table mat-table [dataSource]="items()" aria-label="Media">
+          <ng-container matColumnDef="preview">
+            <th mat-header-cell *matHeaderCellDef><span class="visually-hidden">Preview</span></th>
+            <td mat-cell *matCellDef="let item">
+              <span class="thumb">
+                @if (thumb(item); as url) { <img [src]="url" alt="" loading="lazy" (error)="thumbFailed(url)"> }
+                @else { <mat-icon aria-hidden="true">{{ kindIcon(item) }}</mat-icon> }
+              </span>
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="title">
+            <th mat-header-cell *matHeaderCellDef>Title</th>
+            <td mat-cell *matCellDef="let item">
+              <button type="button" class="name-link" (click)="details(item); $event.stopPropagation()">
+                <span class="name" [title]="title(item)">{{ title(item) }}</span>
+                @if (fileName(item) && fileName(item) !== title(item)) { <span class="file" [title]="fileName(item)">{{ fileName(item) }}</span> }
+              </button>
+            </td>
+          </ng-container>
+          <ng-container matColumnDef="type">
+            <th mat-header-cell *matHeaderCellDef>Type</th>
+            <td mat-cell *matCellDef="let item">{{ item.mime_type }}</td>
+          </ng-container>
+          <ng-container matColumnDef="size">
+            <th mat-header-cell *matHeaderCellDef>Size</th>
+            <td mat-cell *matCellDef="let item">{{ formatBytes(item.media_details?.filesize) }}</td>
+          </ng-container>
+          <ng-container matColumnDef="date">
+            <th mat-header-cell *matHeaderCellDef>Uploaded</th>
+            <td mat-cell *matCellDef="let item">{{ item.date ? (item.date | date: "mediumDate") : "" }}</td>
+          </ng-container>
+          <tr mat-header-row *matHeaderRowDef="columns; sticky: true"></tr>
+          <tr mat-row *matRowDef="let item; columns: columns" [class.selected]="item.id === selectedId()" (click)="select(item)"
+            (dblclick)="details(item)"></tr>
+        </table>
+        }
+        @if (!loading() && !error() && listing() && !items().length) {
+          <p class="status" role="status">{{ search() ? "Nothing matches “" + search() + "”." : mediaType() ? "No media of this kind." : "The media library is empty." }}</p>
+        }
+      </div>
+      <!-- Counts are the server's (X-WP-Total, X-WP-TotalPages); a page without them is an error, never "empty". -->
+      <mat-paginator [length]="listing()?.total ?? 0" [pageIndex]="pageIndex()" [pageSize]="pageSize()" [pageSizeOptions]="[25, 50, 100]"
+        [disabled]="loading() || !listing()" aria-label="Media pages" (page)="page($event)" />
+      <app-upload-queue [items]="queue()" (retry)="retry($event)" (remove)="remove($event)" (clear)="clear()" />
+    </mat-card>
+  </mat-sidenav-content>
+</mat-sidenav-container>

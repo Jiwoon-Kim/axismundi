@@ -1,0 +1,86 @@
+:host { display: block; height: 100%; min-height: 0; }
+mat-sidenav-container { height: 100%; background: transparent; }
+mat-sidenav-content { display: flex; }
+/* As in Files: the content takes its new width at once when the sheet opens (NON-STANDARD, see files-page.css). */
+.mat-drawer-transition mat-sidenav-content { transition: none; }
+.pane { flex: 1; min-width: 0; min-height: 0; margin: 12px; display: flex; flex-direction: column; overflow: hidden;
+  border-radius: 12px; background: var(--mat-sys-surface-container-low); --mat-table-background-color: var(--mat-sys-surface-container-low);
+  --mat-paginator-container-background-color: var(--mat-sys-surface-container-low); }
+.pane { container: pane / inline-size; }
+/* The site this is, above its sections (the WordPress apps' site header). */
+.site { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 16px 0; min-width: 0;
+  font: var(--mat-sys-label-large); color: var(--mat-sys-on-surface-variant); }
+.site mat-icon { flex: none; width: 20px; height: 20px; }
+.host { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar { flex: none; gap: 4px; background: inherit; padding-inline: 16px 8px; }
+.heading { margin: 0; font: var(--mat-sys-title-large); }
+.upload { margin-inline-end: 4px; }
+.view-toggle { flex: none; margin-inline: 4px; }
+.filters { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 0 16px 12px; }
+.search { flex: 1 1 220px; max-width: 360px; --mat-form-field-container-height: 40px; --mat-form-field-container-vertical-padding: 8px; }
+.note { font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); padding-block: 0 8px; }
+@container pane (width < 520px) { .view-toggle { display: none; } }
+.spacer { flex: 1; }
+.toggled { background: var(--mat-sys-secondary-container); color: var(--mat-sys-on-secondary-container); }
+.status { margin: 0; padding: 12px 16px; }
+.table-scroll { flex: 1; min-height: 0; overflow: auto; container-type: inline-size; }
+table { width: 100%; }
+mat-paginator { flex: none; border-block-start: 1px solid var(--mat-sys-outline-variant); }
+
+td.mat-column-preview, th.mat-column-preview { width: 56px; padding-inline: 12px 0; }
+.thumb { display: grid; place-items: center; width: 40px; height: 40px; overflow: hidden; border-radius: var(--mat-sys-corner-small);
+  background: var(--mat-sys-surface-container-highest); color: var(--mat-sys-on-surface-variant); }
+.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+td.mat-column-title { max-width: 0; width: 100%; }
+.name-link { display: grid; max-width: 100%; padding: 4px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit;
+  text-align: start; cursor: pointer; }
+.name-link:hover .name { text-decoration: underline; }
+.name-link:focus-visible { outline: 2px solid var(--mat-sys-secondary); }
+.name, .file { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file { font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }
+td.mat-column-type, td.mat-column-size, td.mat-column-date { white-space: nowrap; }
+tr.mat-mdc-row { cursor: default; }
+tr.mat-mdc-row.selected { background: var(--mat-sys-secondary-container); }
+tr.mat-mdc-row.selected td { color: var(--mat-sys-on-secondary-container); }
+@container (width < 600px) { .mat-column-type, .mat-column-date { display: none; } }
+@container (width < 420px) { .mat-column-size { display: none; } }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Details: the Files side sheet's shape (products/styleguide/_data/surface.yml, sheet-side). */
+.details-sheet { width: 256px; padding: 0; background: var(--mat-sys-surface); border-inline-end: 0; border-inline-start: 1px solid var(--mat-sys-outline); }
+.details-sheet.modal { background: var(--mat-sys-surface-container-low); box-shadow: var(--mat-sys-level1); border: 0;
+  border-start-start-radius: 16px; border-end-start-radius: 16px; }
+.sheet { display: flex; flex-direction: column; height: 100%; }
+.sheet-header { flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 24px; }
+.sheet-header h2 { flex: 1; margin: 0; font: var(--mat-sys-title-large); color: var(--mat-sys-on-surface-variant); }
+.sheet-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0 24px 16px; }
+.detail-preview { margin: 0 0 12px; min-height: 120px; display: grid; place-items: center; padding: 8px;
+  border-radius: var(--mat-sys-corner-medium); background: var(--mat-sys-surface-container-high); }
+.detail-preview img { display: block; max-width: 100%; max-height: 240px; object-fit: contain; border-radius: var(--mat-sys-corner-small); }
+.detail-preview mat-icon { width: 48px; height: 48px; font-size: 48px; color: var(--mat-sys-on-surface-variant); }
+.detail-title { margin: 8px 0 12px; font: var(--mat-sys-title-medium); overflow-wrap: anywhere; }
+.sheet-body dl { margin: 0; display: grid; gap: 4px; }
+.sheet-body dt { font: var(--mat-sys-label-medium); color: var(--mat-sys-on-surface-variant); margin-block-start: 8px; }
+.sheet-body dd { margin: 0; font: var(--mat-sys-body-medium); overflow-wrap: anywhere; }
+.detail-section { margin-block-start: 16px; padding-block-start: 8px; border-block-start: 1px solid var(--mat-sys-outline-variant); }
+.detail-section h3 { margin: 8px 0 4px; font: var(--mat-sys-title-small); color: var(--mat-sys-on-surface-variant); }
+.url { margin: 0 0 8px; font: var(--mat-sys-body-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sizes { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font: var(--mat-sys-body-medium); }
+.sizes li { display: flex; justify-content: space-between; gap: 8px; }
+.muted { color: var(--mat-sys-on-surface-variant); }
+
+/* Grid, the default: square crops of the small rendition, the title under each. WordPress's own
+   thumbnail size is a 150px square, so tiles stay near that and fill the row. */
+.grid { list-style: none; margin: 0; padding: 4px 16px 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+.tile { min-width: 0; border-radius: var(--mat-sys-corner-medium); }
+.tile-main { display: grid; gap: 6px; width: 100%; padding: 6px; border: 0; border-radius: inherit; background: none; color: inherit;
+  font: inherit; text-align: start; cursor: default; }
+.tile-main:hover { background: color-mix(in srgb, var(--mat-sys-on-surface) 8%, transparent); }
+.tile-main:focus-visible { outline: 2px solid var(--mat-sys-secondary); outline-offset: -2px; }
+.tile.selected .tile-main { background: var(--mat-sys-secondary-container); color: var(--mat-sys-on-secondary-container); }
+.tile-thumb { display: grid; place-items: center; aspect-ratio: 1; overflow: hidden; border-radius: var(--mat-sys-corner-small);
+  background: var(--mat-sys-surface-container-highest); color: var(--mat-sys-on-surface-variant); }
+.tile-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tile-thumb mat-icon { width: 40px; height: 40px; font-size: 40px; }
+.tile-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--mat-sys-body-small); padding-inline: 2px; }
+@container (width < 420px) { .grid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; padding-inline: 8px; } }

@@ -61,7 +61,7 @@
   @for (destination of destinations(); track destination.path) {
     <a mat-menu-item [routerLink]="destination.path" routerLinkActive="active" #link="routerLinkActive"
        [attr.aria-current]="link.isActive ? 'page' : null">
-      <mat-icon>{{ destination.icon }}</mat-icon><span>{{ destination.label }}</span>
+      @if (destination.svgIcon) { <mat-icon [svgIcon]="destination.svgIcon" /> } @else { <mat-icon>{{ destination.icon }}</mat-icon> }<span>{{ destination.label }}</span>
     </a>
   }
   <a mat-menu-item routerLink="/settings" routerLinkActive="active" #settingsLink="routerLinkActive"
@@ -79,7 +79,7 @@
   <nav class="rail" aria-label="Destinations">
     @for (destination of destinations(); track destination.path) {
       <a class="destination" [routerLink]="destination.path" routerLinkActive="active" ariaCurrentWhenActive="page">
-        <span class="indicator"><mat-icon>{{ destination.icon }}</mat-icon></span>
+        <span class="indicator">@if (destination.svgIcon) { <mat-icon [svgIcon]="destination.svgIcon" /> } @else { <mat-icon>{{ destination.icon }}</mat-icon> }</span>
         <span class="label">{{ destination.label }}</span>
       </a>
     }

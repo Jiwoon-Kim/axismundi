@@ -14,7 +14,8 @@ import { Scaffold } from "./shell/scaffold";
 import { CONTACTS } from "./contacts/contact-model";
 import { FILENODE } from "./files/files-model";
 
-interface Destination {path: string; label: string; icon: string}
+/** `icon` is a Material Symbols name; `svgIcon` a registered SVG (app.config.ts) used instead. */
+interface Destination {path: string; label: string; icon: string; svgIcon?: string}
 
 /**
  * The thin app shell (M3 Scaffold): app bar with the account menu, the destination rail or app
@@ -43,6 +44,8 @@ export class AppComponent {
     ...(this.connection.supports(MAIL) ? [{path: "/mail", label: "Mail", icon: "mail"}] : []),
     ...(this.connection.supports(CONTACTS) ? [{path: "/contacts", label: "Contacts", icon: "contacts"}] : []),
     ...(this.connection.supports(FILENODE) ? [{path: "/files", label: "Files", icon: "folder"}] : []),
+    // One destination for the site; its sections (Media now, Posts later) live inside it.
+    ...(this.connection.connected()?.wordpress ? [{path: "/wordpress", label: "WordPress", icon: "language", svgIcon: "wordpress"}] : []),
   ]);
 
   constructor() {

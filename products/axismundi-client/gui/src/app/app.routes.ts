@@ -17,6 +17,8 @@ export const routes: Routes = [
       if (connection.actors().length) return "activitypub";
       if (connection.supports(MAIL)) return "mail";
       if (connection.supports(CONTACTS)) return "contacts";
+      if (connection.supports(FILENODE)) return "files";
+      if (connection.connected()?.wordpress) return "wordpress/media";
       return "settings";
     },
   },
@@ -39,6 +41,13 @@ export const routes: Routes = [
     path: "files",
     canActivate: [offered(connection => connection.supports(FILENODE))],
     loadComponent: () => import("./files/files-page").then(m => m.FilesPage),
+  },
+  // WordPress REST: the source names the route (/wordpress/…), so its media never mixes with JMAP /files.
+  {path: "wordpress", pathMatch: "full", redirectTo: "wordpress/media"},
+  {
+    path: "wordpress/media",
+    canActivate: [offered(connection => !!connection.connected()?.wordpress)],
+    loadComponent: () => import("./wordpress/media/media-page").then(m => m.WordpressMediaPage),
   },
   {
     path: "settings",

@@ -20,6 +20,17 @@
 .mail-search-fullscreen {
   @include mat.dialog-overrides((container-shape: 0));
 }
+// Files image viewer: the whole window, near-black in either theme (files-page.css says why).
+.files-lightbox {
+  @include mat.dialog-overrides((
+    container-shape: 0,
+    container-color: rgb(0 0 0),
+    container-elevation-shadow: none,
+    container-max-width: 100vw,
+    container-small-max-width: 100vw,
+  ));
+}
+.files-lightbox-backdrop { background: rgb(0 0 0 / 0.6); }
 .search-with-filters {
   @include mat.dialog-overrides((
     container-shape: 8px,

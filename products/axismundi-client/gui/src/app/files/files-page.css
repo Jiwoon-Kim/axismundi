@@ -77,6 +77,8 @@ tr.mat-mdc-row.selected td { color: var(--mat-sys-on-secondary-container); }
 /* Preview: the picture fits the sheet's width and at most 240px of height; without one, the kind icon. */
 .detail-preview { margin: 0 0 12px; min-height: 120px; display: grid; place-items: center; gap: 8px; padding: 8px;
   border-radius: var(--mat-sys-corner-medium); background: var(--mat-sys-surface-container-high); }
+.preview-open { display: block; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: var(--mat-sys-corner-small); }
+.preview-open:focus-visible { outline: 2px solid var(--mat-sys-secondary); outline-offset: 2px; }
 .detail-preview img { display: block; max-width: 100%; max-height: 240px; width: auto; height: auto; object-fit: contain;
   border-radius: var(--mat-sys-corner-small); }
 .detail-preview > mat-icon { width: 48px; height: 48px; font-size: 48px; color: var(--mat-sys-on-surface-variant); }
@@ -116,3 +118,23 @@ td.mat-column-name { max-width: 0; width: 100%; }
 .name-link > mat-icon, .name-cell > mat-icon { flex: none; }
 .name-link > span, .name-cell > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 td.mat-column-size, td.mat-column-kind, td.mat-column-modified { white-space: nowrap; }
+
+/* Image viewer. NON-STANDARD: M3 has no lightbox component. The stage is always dark, in either theme,
+   as photo viewers are, so its text and controls use fixed light colours instead of theme roles. */
+.lightbox { --lightbox-on: #e8e8e8; display: flex; flex-direction: column; height: 100%; color: var(--lightbox-on); outline: none; }
+.lightbox .mat-mdc-icon-button { --mat-icon-button-icon-color: var(--lightbox-on); --mat-icon-button-state-layer-color: var(--lightbox-on); }
+.lightbox-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; min-width: 0; }
+.lightbox-title { flex: 1; min-width: 0; margin: 0; font: var(--mat-sys-title-medium); color: inherit;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lightbox-count { flex: none; font: var(--mat-sys-label-large); opacity: .8; }
+/* One track the size of the stage (not of the image), so max-height: 100% fits a tall image inside it. */
+.lightbox-stage { flex: 1; min-height: 0; position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center; padding: 0 64px 24px; }
+.lightbox-stage img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
+.lightbox-step { position: absolute; top: 50%; translate: 0 -50%; }
+.lightbox-step.prev { inset-inline-start: 8px; }
+.lightbox-step.next { inset-inline-end: 8px; }
+.lightbox-empty { display: grid; place-items: center; gap: 8px; text-align: center; }
+.lightbox-empty mat-icon { width: 64px; height: 64px; font-size: 64px; }
+.lightbox-empty p { margin: 0; font: var(--mat-sys-body-medium); }
+@media (width < 600px) { .lightbox-stage { padding: 0 8px 16px; } .lightbox-step { background: rgb(0 0 0 / .4); } }

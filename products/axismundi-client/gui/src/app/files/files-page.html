@@ -21,6 +21,40 @@
   </mat-dialog-actions>
 </ng-template>
 
+<ng-template #lightbox>
+  <!-- Image viewer: the folder's images one at a time; arrow keys step, Escape closes (MatDialog). -->
+  @let image = lightboxNode();
+  <div class="lightbox" (keydown)="lightboxKey($event)">
+    <header class="lightbox-bar">
+      <button matIconButton type="button" mat-dialog-close aria-label="Close viewer"><mat-icon>close</mat-icon></button>
+      <h2 class="lightbox-title" [title]="image?.name ?? ''">{{ image?.name }}</h2>
+      @if (images().length > 1) { <span class="lightbox-count" aria-live="polite">{{ lightboxIndex() + 1 }} / {{ images().length }}</span> }
+      @if (image) {
+        <button matIconButton type="button" aria-label="Download" matTooltip="Download" (click)="download(image)"><mat-icon>download</mat-icon></button>
+      }
+    </header>
+    <div class="lightbox-stage">
+      @if (images().length > 1) {
+        <button matIconButton type="button" class="lightbox-step prev" aria-label="Previous image" (click)="step(-1)"><mat-icon>chevron_left</mat-icon></button>
+      }
+      @if (image) {
+        @let shown = previewOf(image);
+        @if (shown !== "loading" && shown.kind === "ready") {
+          <img [src]="shown.ref" [attr.width]="shown.width" [attr.height]="shown.height" [alt]="image.name" (error)="previewBroken(image)">
+        } @else {
+          <div class="lightbox-empty" [attr.aria-busy]="shown === 'loading'">
+            <mat-icon aria-hidden="true">{{ fileKind(image).icon }}</mat-icon>
+            <p>{{ shown === "loading" ? "Loading preview…" : previewNote(shown) }}</p>
+          </div>
+        }
+      }
+      @if (images().length > 1) {
+        <button matIconButton type="button" class="lightbox-step next" aria-label="Next image" (click)="step(1)"><mat-icon>chevron_right</mat-icon></button>
+      }
+    </div>
+  </div>
+</ng-template>
+
 <ng-template #moveDialog>
   <h2 mat-dialog-title>Move {{ moving().length === 1 ? "“" + moving()[0].name + "”" : moving().length + " items" }}</h2>
   <mat-dialog-content class="move-content">
@@ -110,8 +144,10 @@
           <!-- The picture, or the kind icon while it loads and whenever there is none (BRIEF-FILES-PREVIEW.md). -->
           <figure class="detail-preview" [attr.aria-busy]="preview === 'loading'">
             @if (preview !== "loading" && preview.kind === "ready") {
-              <img [src]="preview.ref" [attr.width]="preview.width" [attr.height]="preview.height" [alt]="'Preview of ' + node!.name"
-                (error)="previewBroken()">
+              <button type="button" class="preview-open" [attr.aria-label]="'View ' + node!.name + ' larger'" matTooltip="View larger"
+                (click)="openLightbox(node!)">
+                <img [src]="preview.ref" [attr.width]="preview.width" [attr.height]="preview.height" alt="" (error)="previewBroken()">
+              </button>
             } @else {
               <mat-icon aria-hidden="true">{{ fileKind(node!).icon }}</mat-icon>
               @if (preview === "loading") {

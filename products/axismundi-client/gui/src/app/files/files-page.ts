@@ -167,9 +167,56 @@ export class FilesPage {
     return node && mayPreview(node) ? this.previews().get(`${node.id} ${node.blobId}`) ?? "loading" : null;
   });
   protected readonly previewNote = previewNote;
-  protected previewBroken(): void {
-    const node = this.selected();
+  protected previewBroken(node: FileNode | null = this.selected()): void {
     if (node) this.setPreview(`${node.id} ${node.blobId}`, {kind: "failed", error: "The image did not load."});
+  }
+  protected previewOf(node: FileNode): Preview | "loading" {
+    return this.previews().get(`${node.id} ${node.blobId}`) ?? "loading";
+  }
+  /** Asks for a node's 1600px preview once per node and blobId; the sheet and the lightbox share the answer. */
+  private requestPreview(node: FileNode): void {
+    const scope = this.scope(), key = `${node.id} ${node.blobId}`;
+    if (!scope || !mayPreview(node) || this.previews().has(key)) return;
+    this.setPreview(key, "loading");
+    void invoke<Preview>("files_preview", {...scope, nodeId: node.id, variant: "preview"}).then(
+      preview => { if (sameScope(scope, this.scope())) this.setPreview(key, preview); },
+      error => { if (sameScope(scope, this.scope())) this.setPreview(key, {kind: "failed", error: String(error)}); });
+  }
+
+  // --- lightbox -----------------------------------------------------------------------------------
+  /**
+   * A full-window view of the images in the open folder, from the same 1600px previews. Stepping
+   * through it does not change the selection, so closing it returns to the item the user was on.
+   */
+  protected readonly images = computed(() => this.nodes().filter(mayPreview));
+  protected readonly lightboxIndex = signal(0);
+  protected readonly lightboxNode = computed(() => this.images()[this.lightboxIndex()] ?? null);
+  protected readonly lightbox = viewChild.required<TemplateRef<unknown>>("lightbox");
+  private lightboxRef: MatDialogRef<unknown> | null = null;
+  protected openLightbox(node: FileNode): void {
+    const index = this.images().findIndex(image => image.id === node.id);
+    if (index < 0 || this.lightboxRef) return;
+    this.lightboxIndex.set(index);
+    this.requestPreview(node);
+    this.lightboxRef = this.dialog.open(this.lightbox(), {
+      panelClass: "files-lightbox", backdropClass: "files-lightbox-backdrop", ariaLabel: "Image viewer",
+      width: "100vw", height: "100dvh", maxWidth: "100vw", maxHeight: "100dvh", autoFocus: "dialog", restoreFocus: true,
+    });
+    this.lightboxRef.afterClosed().subscribe(() => { this.lightboxRef = null; });
+  }
+  protected step(by: number): void {
+    const count = this.images().length;
+    if (count < 2) return;
+    this.lightboxIndex.set((this.lightboxIndex() + by + count) % count);
+    const node = this.lightboxNode();
+    if (node) this.requestPreview(node);
+    // The neighbour in the direction of travel, so the next step is usually ready.
+    const next = this.images()[(this.lightboxIndex() + by + count) % count];
+    if (next) this.requestPreview(next);
+  }
+  protected lightboxKey(event: KeyboardEvent): void {
+    if (event.key === "ArrowRight") { event.preventDefault(); this.step(1); }
+    else if (event.key === "ArrowLeft") { event.preventDefault(); this.step(-1); }
   }
   private setPreview(key: string, value: Preview | "loading"): void {
     this.previews.set(new Map(this.previews()).set(key, value));
@@ -196,7 +243,7 @@ export class FilesPage {
   constructor() {
     effect(() => {
       const scope = this.scope(), folder = this.folderId();
-      untracked(() => { this.selectedId.set(null); this.checked.set(new Set()); void this.load(scope, folder); });
+      untracked(() => { this.lightboxRef?.close(); this.selectedId.set(null); this.checked.set(new Set()); void this.load(scope, folder); });
     });
     effect(() => {
       const scope = this.scope();
@@ -215,16 +262,9 @@ export class FilesPage {
       });
     });
     effect(() => {
-      const node = this.selected(), open = this.detailsOpen(), scope = this.scope();
-      if (!open || !scope || !node || !mayPreview(node)) return;
-      const key = `${node.id} ${node.blobId}`;
-      untracked(() => {
-        if (this.previews().has(key)) return;
-        this.setPreview(key, "loading");
-        void invoke<Preview>("files_preview", {...scope, nodeId: node.id, variant: "preview"}).then(
-          preview => { if (sameScope(scope, this.scope())) this.setPreview(key, preview); },
-          error => { if (sameScope(scope, this.scope())) this.setPreview(key, {kind: "failed", error: String(error)}); });
-      });
+      const node = this.selected(), open = this.detailsOpen();
+      this.scope();
+      if (open && node) untracked(() => this.requestPreview(node));
     });
     // A new connection or Account starts a new tree.
     effect(() => {
@@ -339,6 +379,7 @@ export class FilesPage {
   protected refresh(): void { this.previews.set(new Map()); this.usages.set(new Map()); void this.load(this.scope(), this.folderId()); }
   protected loadMore(): void { void this.load(this.scope(), this.folderId(), true); }
   protected open(node: FileNode): void {
+    if (mayPreview(node)) return this.openLightbox(node);
     if (isFolder(node)) void this.router.navigate([], {relativeTo: this.route, queryParams: {folder: node.id}});
   }
   protected select(node: FileNode): void { this.selectedId.set(node.id); }

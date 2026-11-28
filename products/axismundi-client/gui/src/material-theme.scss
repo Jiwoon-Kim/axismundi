@@ -138,3 +138,31 @@ body {
   margin: 0;
   height: 100%;
 }
+
+// M3 connected button group (m3.material.io/components/button-groups): buttons 2px apart, inner corners
+// small, outer ones round, the selected one fully round. NON-STANDARD: Angular Material has only the
+// button toggle (the older segmented button), so this class removes its group border and dividers and
+// shapes each toggle. Use on a mat-button-toggle-group with hideSingleSelectionIndicator.
+.mat-button-toggle-group.connected-button-group {
+  gap: 2px;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+  @include mat.button-toggle-overrides((
+    height: 40px,
+    divider-color: transparent,
+    background-color: var(--mat-sys-surface-container-highest),
+    selected-state-background-color: var(--mat-sys-secondary-container),
+  ));
+  .mat-button-toggle {
+    border-radius: var(--mat-sys-corner-small);
+    overflow: hidden;
+    transition: border-radius 150ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .mat-button-toggle:first-child { border-start-start-radius: 20px; border-end-start-radius: 20px; }
+  .mat-button-toggle:last-child { border-start-end-radius: 20px; border-end-end-radius: 20px; }
+  .mat-button-toggle.mat-button-toggle-checked { border-radius: 20px; }
+  // The label is one 40px line box; "middle" sits on the font's x-height and lands the icon 1px low,
+  // so the icon is placed from the top instead: (40 - 20) / 2.
+  .mat-button-toggle .mat-icon { width: 20px; height: 20px; font-size: 20px; vertical-align: top; margin-block-start: 10px; }
+}

@@ -1,0 +1,52 @@
+<!-- Folders first as one-line tiles, then files as cards (header, thumbnail, size and date), as file
+     managers lay out a grid. Image cards ask for a thumbnail only while in view (ThumbnailQueue). -->
+<ng-template #tileHead let-node>
+  <div class="tile-head">
+    <!-- The kind icon gives way to the checkbox on hover, on focus, when checked, and in selection mode. -->
+    <span class="tile-lead">
+      <mat-icon class="tile-kind" aria-hidden="true">{{ isFolder(node) ? "folder" : fileKind(node).icon }}</mat-icon>
+      <mat-checkbox class="tile-check" [checked]="checked().has(node.id)" [aria-label]="'Select ' + node.name"
+        (change)="toggle.emit(node)" />
+    </span>
+    <span class="tile-name" [title]="node.name">{{ node.name }}</span>
+    <button matIconButton type="button" class="tile-menu" [matMenuTriggerFor]="menu()" [matMenuTriggerData]="{node}"
+      [attr.aria-label]="'Actions for ' + node.name"><mat-icon>more_vert</mat-icon></button>
+  </div>
+</ng-template>
+
+<div class="grid-wrap" [class.selecting]="!!checked().size">
+  @if (folders().length) {
+    <h3 class="grid-heading" id="files-grid-folders">Folders</h3>
+    <ul class="grid folders" aria-labelledby="files-grid-folders">
+      @for (node of folders(); track tileKey(node)) {
+        <li class="tile folder" [class.selected]="node.id === selectedId()" [class.checked]="checked().has(node.id)">
+          <button type="button" class="tile-main" [attr.aria-label]="node.name + ', folder'"
+            (click)="select.emit(node)" (dblclick)="open.emit(node)" (keydown.enter)="$event.preventDefault(); open.emit(node)"></button>
+          <ng-container *ngTemplateOutlet="tileHead; context: {$implicit: node}" />
+        </li>
+      }
+    </ul>
+  }
+  @if (files().length) {
+    <h3 class="grid-heading" id="files-grid-files">Files</h3>
+    <ul class="grid files" aria-labelledby="files-grid-files">
+      @for (node of files(); track tileKey(node)) {
+        @let thumb = thumbOf(node);
+        <li class="tile file" [class.selected]="node.id === selectedId()" [class.checked]="checked().has(node.id)"
+          [appInView]="watch()(node)" [appInViewRoot]="root()">
+          <button type="button" class="tile-main" [attr.aria-label]="node.name + ', ' + kindLabel(node)"
+            (click)="select.emit(node)" (dblclick)="open.emit(node)" (keydown.enter)="$event.preventDefault(); open.emit(node)"></button>
+          <ng-container *ngTemplateOutlet="tileHead; context: {$implicit: node}" />
+          <div class="tile-thumb" aria-hidden="true">
+            @if (thumb) {
+              <img [src]="thumb.ref" [attr.width]="thumb.width" [attr.height]="thumb.height" alt="" (error)="broken.emit(node)">
+            } @else {
+              <mat-icon>{{ fileKind(node).icon }}</mat-icon>
+            }
+          </div>
+          <p class="tile-meta">{{ meta(node) }}</p>
+        </li>
+      }
+    </ul>
+  }
+</div>

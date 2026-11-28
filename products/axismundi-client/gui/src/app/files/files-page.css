@@ -2,6 +2,10 @@
 mat-sidenav-container { height: 100%; background: transparent; }
 mat-sidenav { width: 240px; padding: 12px; border-inline-end: 1px solid var(--mat-sys-outline-variant); }
 mat-sidenav-content { display: flex; }
+/* NON-STANDARD: Material animates the content's margin with the side sheet for 400ms, so the grid
+   re-flowed every frame and changed its column count halfway. The content takes its new width at once
+   and only the sheet slides; the grid re-flows once. */
+.mat-drawer-transition mat-sidenav-content { transition: none; }
 .upload { margin-block-end: 12px; }
 .storage { margin-block-start: 24px; padding-inline: 8px; display: grid; gap: 6px; }
 .storage h2 { margin: 0; font: var(--mat-sys-title-small); color: var(--mat-sys-on-surface-variant); }
@@ -138,3 +142,7 @@ td.mat-column-size, td.mat-column-kind, td.mat-column-modified { white-space: no
 .lightbox-empty mat-icon { width: 64px; height: 64px; font-size: 64px; }
 .lightbox-empty p { margin: 0; font: var(--mat-sys-body-medium); }
 @media (width < 600px) { .lightbox-stage { padding: 0 8px 16px; } .lightbox-step { background: rgb(0 0 0 / .4); } }
+.view-toggle { flex: none; margin-inline: 4px; }
+.view-switch { display: none; }
+.narrow-action { display: none; }
+@container pane (width < 480px) { .view-toggle, .wide-action { display: none; } .view-switch, .narrow-action { display: inline-flex; } }

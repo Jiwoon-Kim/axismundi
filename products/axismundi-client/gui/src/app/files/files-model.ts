@@ -92,6 +92,21 @@ export function formatBytes(n: number | undefined): string {
   return `${unit === 0 || value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
 }
 
+/**
+ * A grid card's short "when": the time for today, month and day within this year, else the full date.
+ * Formatted for the viewer's locale; `now` and `locale` are parameters so the spec can pin them.
+ */
+export function shortWhen(iso: string | undefined, now = new Date(), locale?: string): string {
+  if (!iso) return "";
+  const when = new Date(iso);
+  if (Number.isNaN(when.getTime())) return "";
+  const sameYear = when.getFullYear() === now.getFullYear();
+  const sameDay = sameYear && when.getMonth() === now.getMonth() && when.getDate() === now.getDate();
+  const options: Intl.DateTimeFormatOptions = sameDay ? {hour: "numeric", minute: "2-digit"}
+    : sameYear ? {month: "short", day: "numeric"} : {year: "numeric", month: "short", day: "numeric"};
+  return new Intl.DateTimeFormat(locale, options).format(when);
+}
+
 export function kindLabel(node: FileNode): string {
   return fileKind(node).label;
 }

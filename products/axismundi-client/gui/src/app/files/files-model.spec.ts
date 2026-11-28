@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { ROOT, accessLabel, batchReport, mayPreview, previewNote, type Preview, fileKind, folderTrail, moveBlocked, usageError, usageSummary, type Usage, endsFolder, folderSort, folderTree, holdsAllFolders, formatBytes, quotaLines, setFailure, uploadError, uploadOutcome, type Listing, type Quotas, type UploadResult } from "./files-model.ts";
+import { ROOT, shortWhen, accessLabel, batchReport, mayPreview, previewNote, type Preview, fileKind, folderTrail, moveBlocked, usageError, usageSummary, type Usage, endsFolder, folderSort, folderTree, holdsAllFolders, formatBytes, quotaLines, setFailure, uploadError, uploadOutcome, type Listing, type Quotas, type UploadResult } from "./files-model.ts";
 import { clearFinished, enqueue, settle, summary } from "../shell/upload-queue.ts";
 
 const fixture: {listing: Listing; upload: Record<string, UploadResult>; quota: Record<string, Quotas>; usage: Usage; preview: Record<string, Preview>} =
@@ -149,4 +149,13 @@ test("previews are asked for images only, and every other answer reads as a sent
     memory: "No preview: the image is too large to open.",
     failed: "The preview could not be loaded.",
   });
+});
+
+test("a card says when in as few words as the date allows", () => {
+  const now = new Date(2026, 10, 28, 15, 0);
+  assert.equal(shortWhen(new Date(2026, 10, 28, 9, 5).toISOString(), now, "en-GB"), "9:05");
+  assert.equal(shortWhen(new Date(2026, 6, 26, 9, 5).toISOString(), now, "en-GB"), "26 Jul");
+  assert.equal(shortWhen(new Date(2024, 0, 4).toISOString(), now, "en-GB"), "4 Jan 2024");
+  assert.equal(shortWhen(undefined, now), "");
+  assert.equal(shortWhen("not a date", now), "");
 });

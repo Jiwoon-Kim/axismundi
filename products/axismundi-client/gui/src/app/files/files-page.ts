@@ -7,6 +7,7 @@ import { map } from "rxjs";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { MatButton, MatFabButton, MatIconButton } from "@angular/material/button";
+import { MatButtonToggle, MatButtonToggleGroup } from "@angular/material/button-toggle";
 import { MatCard } from "@angular/material/card";
 import { MatCheckbox } from "@angular/material/checkbox";
 import { MatChip } from "@angular/material/chips";
@@ -23,6 +24,8 @@ import { MatTree, MatTreeNode, MatTreeNodeDef, MatTreeNodeToggle } from "@angula
 import { MatToolbar } from "@angular/material/toolbar";
 import { MatTooltip } from "@angular/material/tooltip";
 import { ConnectionService } from "../connection.service";
+import { FilesGridComponent } from "./files-grid";
+import { ThumbnailQueue } from "./thumbnail-queue";
 import { EXPANDED } from "../shell/scaffold";
 import { UploadQueueComponent } from "../shell/upload-queue.component";
 import { type QueueFile, type QueueItem, clearFinished, enqueue, settle } from "../shell/upload-queue";
@@ -30,6 +33,13 @@ import { FILENODE, FILENODE_REVISION, type FileNode, type FolderNode, type Listi
   isFolder, kindLabel, quotaLines, setFailure, uploadError, uploadOutcome } from "./files-model";
 
 const PAGE = 200;
+/** Thumbnail requests in flight at once; the rest wait, and leave the queue when their tile leaves the view. */
+const THUMBNAILS_IN_FLIGHT = 4;
+const VIEW_KEY = "axismundi.files.view";
+type View = "list" | "grid";
+function readView(): View {
+  try { return localStorage.getItem(VIEW_KEY) === "grid" ? "grid" : "list"; } catch { return "list"; }
+}
 /** The most pages the tree reads from one folder before it stops and says so. */
 const PAGES = 20;
 
@@ -43,7 +53,7 @@ const sameScope = (a: Scope | null, b: Scope | null) => a?.connectionId === b?.c
  * The open folder lives in the URL (`?folder=`); uploads go through the shared upload queue.
  */
 @Component({
-  imports: [DatePipe, DecimalPipe, RouterLink, MatCheckbox, MatMenuContent, MatButton, MatFabButton, MatIconButton, MatCard, MatChip, MatDialogActions, MatDialogClose, MatDialogContent,
+  imports: [DatePipe, DecimalPipe, RouterLink, FilesGridComponent, MatButtonToggle, MatButtonToggleGroup, MatCheckbox, MatMenuContent, MatButton, MatFabButton, MatIconButton, MatCard, MatChip, MatDialogActions, MatDialogClose, MatDialogContent,
     MatDialogTitle, MatFormField, MatLabel, MatIcon, MatInput, MatMenu, MatMenuItem, MatMenuTrigger, MatProgressBar, MatSidenav,
     MatSidenavContainer, MatSidenavContent, MatTableModule, MatToolbar, MatTooltip, MatTree, MatTreeNode, MatTreeNodeDef, MatTreeNodeToggle, UploadQueueComponent],
   templateUrl: "./files-page.html",
@@ -88,6 +98,44 @@ export class FilesPage {
   protected readonly storage = computed(() => quotaLines(this.quotas()));
   protected readonly queue = signal<QueueItem[]>([]);
   protected readonly columns = ["select", "name", "size", "kind", "modified", "actions"];
+
+  // --- grid view ----------------------------------------------------------------------------------
+  /** List or grid, remembered on this device only (a convenience, so storage may fail). */
+  protected readonly view = signal<View>(readView());
+  protected setView(view: View): void {
+    this.view.set(view);
+    try { localStorage.setItem(VIEW_KEY, view); } catch { /* the choice lasts for this window */ }
+  }
+  /**
+   * 256px thumbnails (files_preview, variant "thumbnail"), kept by node and blobId: a late answer can
+   * only land on the tile of the file it was asked for. Tiles ask only while they are in view (see
+   * ThumbnailQueue); until an answer is ready, and whenever it is not, a tile shows its kind icon.
+   */
+  protected readonly thumbs = signal<ReadonlyMap<string, Preview>>(new Map());
+  /** The image tiles in view now, so a refresh can ask again for exactly these. */
+  private readonly inView = new Map<string, FileNode>();
+  private readonly thumbQueue = new ThumbnailQueue<{node: FileNode; scope: Scope}>(THUMBNAILS_IN_FLIGHT, async (key, {node, scope}) => {
+    if (!sameScope(scope, this.scope())) return;
+    let answer: Preview;
+    try { answer = await invoke<Preview>("files_preview", {...scope, nodeId: node.id, variant: "thumbnail"}); }
+    catch (error) { answer = {kind: "failed", error: String(error)}; }
+    if (sameScope(scope, this.scope())) this.thumbs.set(new Map(this.thumbs()).set(key, answer));
+  });
+  protected thumbBroken(node: FileNode): void {
+    this.thumbs.set(new Map(this.thumbs()).set(`${node.id} ${node.blobId}`, {kind: "failed", error: "The image did not load."}));
+  }
+  /** The tile's visibility callback (InViewDirective); folders and non-images never ask. */
+  protected readonly watchTile = (node: FileNode) => (visible: boolean) => {
+    if (!mayPreview(node)) return;
+    const key = `${node.id} ${node.blobId}`;
+    if (!visible) { this.inView.delete(key); this.thumbQueue.drop(key); return; }
+    this.inView.set(key, node);
+    this.wantThumb(key, node);
+  };
+  private wantThumb(key: string, node: FileNode): void {
+    const scope = this.scope();
+    if (scope && !this.thumbs().has(key)) this.thumbQueue.want(key, {node, scope});
+  }
 
   // --- selection mode -----------------------------------------------------------------------------
   /**
@@ -243,7 +291,7 @@ export class FilesPage {
   constructor() {
     effect(() => {
       const scope = this.scope(), folder = this.folderId();
-      untracked(() => { this.lightboxRef?.close(); this.selectedId.set(null); this.checked.set(new Set()); void this.load(scope, folder); });
+      untracked(() => { this.lightboxRef?.close(); this.thumbQueue.clear(); this.selectedId.set(null); this.checked.set(new Set()); void this.load(scope, folder); });
     });
     effect(() => {
       const scope = this.scope();
@@ -269,7 +317,7 @@ export class FilesPage {
     // A new connection or Account starts a new tree.
     effect(() => {
       const scope = this.scope();
-      untracked(() => { this.previews.set(new Map()); this.usages.set(new Map()); this.listed.set(new Map()); this.partial.set(new Set()); this.listing.clear(); if (scope) void this.listFolders(ROOT, scope); });
+      untracked(() => { this.thumbQueue.clear(); this.thumbs.set(new Map()); this.previews.set(new Map()); this.usages.set(new Map()); this.listed.set(new Map()); this.partial.set(new Set()); this.listing.clear(); if (scope) void this.listFolders(ROOT, scope); });
     });
     // The open folder is never hidden inside a collapsed one: list and expand each folder above it.
     effect(() => {
@@ -376,7 +424,12 @@ export class FilesPage {
     return trail;
   }
 
-  protected refresh(): void { this.previews.set(new Map()); this.usages.set(new Map()); void this.load(this.scope(), this.folderId()); }
+  protected refresh(): void {
+    this.previews.set(new Map()); this.usages.set(new Map()); this.thumbs.set(new Map());
+    // Tiles already in view see no new intersection, so ask again for them here.
+    for (const [key, node] of this.inView) this.wantThumb(key, node);
+    void this.load(this.scope(), this.folderId());
+  }
   protected loadMore(): void { void this.load(this.scope(), this.folderId(), true); }
   protected open(node: FileNode): void {
     if (mayPreview(node)) return this.openLightbox(node);

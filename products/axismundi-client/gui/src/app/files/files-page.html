@@ -27,7 +27,7 @@
   <div class="lightbox" (keydown)="lightboxKey($event)">
     <header class="lightbox-bar">
       <button matIconButton type="button" mat-dialog-close aria-label="Close viewer"><mat-icon>close</mat-icon></button>
-      <h2 class="lightbox-title" [title]="image?.name ?? ''">{{ image?.name }}</h2>
+      <h2 class="lightbox-title" [title]="image?.name">{{ image?.name }}</h2>
       @if (images().length > 1) { <span class="lightbox-count" aria-live="polite">{{ lightboxIndex() + 1 }} / {{ images().length }}</span> }
       @if (image) {
         <button matIconButton type="button" aria-label="Download" matTooltip="Download" (click)="download(image)"><mat-icon>download</mat-icon></button>
@@ -212,6 +212,8 @@
         <button matIconButton type="button" aria-label="Clear selection" matTooltip="Clear selection" (click)="clearChecked()"><mat-icon>close</mat-icon></button>
         <span class="selection-count" aria-live="polite">{{ checked().size }} selected</span>
         <span class="spacer"></span>
+        <button matIconButton type="button" [attr.aria-label]="allChecked() ? 'Deselect all' : 'Select all'" [matTooltip]="allChecked() ? 'Deselect all' : 'Select all'"
+          [disabled]="busy()" (click)="toggleAll()"><mat-icon>{{ allChecked() ? "deselect" : "select_all" }}</mat-icon></button>
         <button matIconButton type="button" aria-label="Move" matTooltip="Move" [disabled]="busy() || !folderAllowsUpload()"
           (click)="move(checkedNodes())"><mat-icon>drive_file_move</mat-icon></button>
         <button matIconButton type="button" aria-label="Delete" matTooltip="Delete" [disabled]="busy() || !folderAllowsUpload()"
@@ -234,9 +236,23 @@
         <mat-icon class="experimental-mark" role="img" aria-label="Experimental"
           [matTooltip]="'Experimental: follows ' + revision + ', an Internet-Draft'">science</mat-icon>
         <span class="spacer"></span>
-        <button matIconButton type="button" aria-label="New folder" matTooltip="New folder" [disabled]="!folderAllowsUpload()"
+        <button matIconButton type="button" class="wide-action" aria-label="New folder" matTooltip="New folder" [disabled]="!folderAllowsUpload()"
           (click)="newFolder()"><mat-icon>create_new_folder</mat-icon></button>
-        <button matIconButton type="button" aria-label="Refresh" matTooltip="Refresh" (click)="refresh()"><mat-icon>refresh</mat-icon></button>
+        <button matIconButton type="button" class="wide-action" aria-label="Refresh" matTooltip="Refresh" (click)="refresh()"><mat-icon>refresh</mat-icon></button>
+        <!-- A narrow pane folds those two into an overflow menu (M3 top app bar), so the path keeps its room. -->
+        <button matIconButton type="button" class="narrow-action" aria-label="More actions" matTooltip="More actions"
+          [matMenuTriggerFor]="barMenu"><mat-icon>more_vert</mat-icon></button>
+        <!-- M3 connected button group, single select (material-theme.scss). -->
+        <mat-button-toggle-group class="view-toggle connected-button-group" aria-label="View" hideSingleSelectionIndicator
+          [value]="view()" (change)="setView($event.value)">
+          <mat-button-toggle value="list" aria-label="List view" matTooltip="List view"><mat-icon>view_list</mat-icon></mat-button-toggle>
+          <mat-button-toggle value="grid" aria-label="Grid view" matTooltip="Grid view"><mat-icon>grid_view</mat-icon></mat-button-toggle>
+        </mat-button-toggle-group>
+        <!-- A narrow pane has no room for the group: one button switches to the other view. -->
+        <button matIconButton type="button" class="view-switch" [attr.aria-label]="view() === 'grid' ? 'List view' : 'Grid view'"
+          [matTooltip]="view() === 'grid' ? 'List view' : 'Grid view'" (click)="setView(view() === 'grid' ? 'list' : 'grid')">
+          <mat-icon>{{ view() === "grid" ? "view_list" : "grid_view" }}</mat-icon>
+        </button>
         <button matIconButton type="button" aria-label="Details" matTooltip="Details" [class.toggled]="detailsOpen()"
           [attr.aria-expanded]="detailsOpen()" aria-controls="file-details-sheet" (click)="detailsOpen.set(!detailsOpen())">
           <mat-icon>info</mat-icon>
@@ -247,7 +263,12 @@
       @if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading folder" /> }
       @if (error()) { <p class="status" role="alert">{{ error() }}</p> }
       @if (!sort().length) { <p class="status note">This server offers no name sort; items are in the server's order.</p> }
-      <div class="table-scroll">
+      <div class="table-scroll" #scroller>
+        @if (view() === "grid") {
+        <app-files-grid [nodes]="nodes()" [checked]="checked()" [selectedId]="selectedId()" [thumbs]="thumbs()" [menu]="rowMenu"
+          [root]="scroller" [watch]="watchTile" (select)="select($event)" (open)="open($event)" (toggle)="toggleChecked($event)"
+          (broken)="thumbBroken($event)" />
+        } @else {
         <table mat-table [dataSource]="nodes()" aria-label="Folder contents">
           <ng-container matColumnDef="select">
             <th mat-header-cell *matHeaderCellDef>
@@ -292,6 +313,7 @@
           <tr mat-row *matRowDef="let node; columns: columns" [class.selected]="node.id === selectedId()" [class.checked]="checked().has(node.id)"
             (click)="select(node)" (dblclick)="open(node)"></tr>
         </table>
+        }
         @if (!loading() && !error() && !nodes().length) { <p class="status" role="status">This folder is empty.</p> }
         @if (more()) {
           <button matButton type="button" class="more" (click)="loadMore()">Load more</button>
@@ -302,6 +324,10 @@
   </mat-sidenav-content>
 </mat-sidenav-container>
 
+<mat-menu #barMenu="matMenu">
+  <button mat-menu-item type="button" [disabled]="!folderAllowsUpload()" (click)="newFolder()"><mat-icon>create_new_folder</mat-icon><span>New folder</span></button>
+  <button mat-menu-item type="button" (click)="refresh()"><mat-icon>refresh</mat-icon><span>Refresh</span></button>
+</mat-menu>
 <mat-menu #rowMenu="matMenu">
   <ng-template matMenuContent let-node="node">
     @if (isFolder(node)) {

@@ -66,6 +66,7 @@ rest_not_logged_in                         인증이 성립하지 않았다.  **
           GUI 는 MatPaginator: length = X-WP-Total, 마지막 페이지 판단 = X-WP-TotalPages.
           코어가 per_page 를 낮춘다고 전제하지 않는다(요청값이 그대로 쓰인다는 것만 가정하고, 받은 개수로 끝을 추측하지 않는다).
           범위 밖 page 는 400 rest_post_invalid_page_number → 첫 페이지로 돌아가 다시 읽는다
+          두 헤더가 없거나 숫자가 아니면 **오류로 보인다** — 0건이나 마지막 페이지로 조용히 처리하지 않는다
           context(view|edit) · _fields(필요한 필드만) · search · orderby/order 는 공용 인자로 받을 수 있다
 리소스별  media: media_type · mime_type · author · parent
           (두 번째 슬라이스 posts: status · categories · tags · author)
@@ -77,13 +78,22 @@ rest_not_logged_in                         인증이 성립하지 않았다.  **
 ### 3. 업로드 — 결과 불명은 다시 보내지 않는다
 
 ```txt
-요청      POST wp/v2/media, 본문 = 파일 바이트, Content-Type = 파일 MIME,
-          Content-Disposition: attachment; filename="…"(RFC 6266, 비 ASCII 이름은 filename* 로)
+요청      **multipart/form-data 를 먼저 검토**(필드 이름 file — 블록 편집기가 쓰는 경로, 파일명은 파트의 filename).
+          raw POST(본문 = 바이트)를 쓴다면 Content-Disposition 의 **filename** 을 보낸다: 코어
+          get_filename_from_disposition 은 filename 만 읽고 filename* 는 모른다(7.1.2 소스 확인).  어느 쪽이든
+          **한글 파일명으로 올리고 다시 읽은 응답의 저장 이름(source_url·media_details.file)까지 확인**해 INTEROP 에 적는다.
+          첫 슬라이스는 title·alt_text·meta·featured_media 같은 부가 필드를 보내지 않는다 — create_item 은 첨부를 만든 뒤
+          그 필드들을 처리하다 4xx 를 돌려줄 수 있어, 보내면 "4xx = 저장 안 됨"이 깨진다
 성공      201 + 첨부 JSON → 반환된 id 로 GET wp/v2/media/{id}?context=edit 를 **다시 읽어** 확정(합격 기준)
-실패      4xx/5xx + {code, message, data.status} → failed, 메시지는 code 와 함께 보존
-불명      요청을 보낸 뒤 응답을 못 받음(전송 오류·타임아웃) → 대기열 "unknown".  서버에는 첨부가 이미 생겼을 수 있다.
-          자동 재전송 금지(FileNode 와 같음).  GUI 는 "미디어 목록을 확인하세요"로 안내하고 목록 새로고침을 연다
-재확인 실패 201 은 받았는데 다시 읽기가 실패 → "unconfirmed"(저장됨, 아직 못 읽음)
+거절      4xx + {code, message, data.status}(rest_cannot_create · rest_upload_* · 413 등) → "failed", code 와 함께 보존
+불명      5xx(프록시 502·504 포함) · 응답 유실(전송 오류·타임아웃) → "unknown".  create_item 은 첨부를 만든 **뒤에**
+          이미지 후처리(wp_generate_attachment_metadata)를 돌려 거기서 자원이 모자라 죽을 수 있다(코어 주석).
+          서버에 첨부가 이미 있을 수 있으니 **자동 재전송 금지**(FileNode 와 같음).  GUI 는 "미디어 목록을 확인하세요"로
+          안내하고 목록 새로고침을 연다
+id 확보   코어는 첨부를 만든 직후(후처리 전) X-WP-Upload-Attachment-ID 헤더를 보낸다.  5xx 여도 이 헤더가 있으면
+          id 로 다시 읽기를 시도하고, 읽히면 저장된 것("unconfirmed" → 다시 읽기 결과), 못 읽으면 "unconfirmed" 유지.
+          렌디션을 다시 만드는 POST wp/v2/media/{id}/post-process(action=create-image-subsizes)는 후속
+재확인 실패 201(또는 위 헤더)로 id 는 있는데 다시 읽기가 실패 → "unconfirmed"(저장됨, 아직 못 읽음)
 ```
 
 ### 4. Authorize Application — 후속, 이번엔 안 함
@@ -108,20 +118,23 @@ rest_not_logged_in                         인증이 성립하지 않았다.  **
 1. **Tauri 명령**(얇은 래퍼, 반환은 Rust `Serialize` + 공용 fixture `gui/src/app/media/media.fixture.json`):
    `wp_me`(capabilities 포함, 위 1의 세 판정이 드러나는 모양) · `wp_media_list`(page, perPage, 공용 인자, media 필터) ·
    `wp_media_get`(id) · `wp_media_upload`(핸들 → POST → 다시 읽기, 결과는 ready/failed/unknown/unconfirmed).
-   연결은 명령마다 connectionId.  업로드 파일 크기 한도는 서버가 알려 주지 않으므로 사전 검사하지 않고 413/서버 오류를 그대로 보인다.
+   연결은 명령마다 connectionId.  업로드 파일 크기 한도는 서버가 알려 주지 않으므로 사전 검사하지 않는다(413 은 거절,
+   5xx 는 불명 — 위 3).  결과 모양: ready{item} · failed{code, message, status} · unknown{status?, attachmentId?} ·
+   unconfirmed{attachmentId, error}.
 2. **GUI `/media`**: 연결에 WordPress 가 있을 때만 레일에.  목록(표 + MatPaginator, 그리드는 나중), 업로드 버튼(권한 판정 1),
    공용 업로드 대기열, 상세 시트(제목 · 파일명 · MIME · 크기 · 업로드 날짜 · 작성자 id · alt_text · 원본 URL ·
-   media_details.sizes 렌디션 목록).  이미지 미리보기는 `source_url`/렌디션 URL 을 바로 쓰지 말 것 — 원격 이미지 정책
-   ("Text before rich content")을 먼저 정한다.  첫 슬라이스는 미리보기 없이 아이콘으로 끝내도 합격이다.
+   media_details.sizes 렌디션 목록).  **미리보기는 WP 렌디션 URL 을 그대로 쓴다**(2026-11-29 소유자 결정 — Files 처럼
+   Rust 에서 재인코딩하지 않는다).  API 응답이 준 URL 만 쓰고 직접 조립하지 않으며, 썸네일은 sizes 의 작은 렌디션
+   (thumbnail/medium)을, 없으면 아이콘.  <img> 는 인증 헤더 없이 가므로 비공개 미디어는 안 보일 수 있다 — 그때도 아이콘.
+   미리보기는 합격 기준이 아니다: 안 보여도 목록·업로드·다시 읽기가 되면 합격.
 3. **보고**: 검증한 사이트(버전, 퍼머링크 구조, 사용자 역할)와 응답 실측(헤더 포함)을 `docs/INTEROP-WP-REST.md` 에.
 
 ## 하지 않는 것
 
 ```txt
 OAuth · Authorize Application(후속) · 전체 Users 관리 · pages · comments · 미디어 편집(제목·alt 수정은 두 번째 이후)
-· 삭제(기본 설정은 MEDIA_TRASH 가 꺼져 있어 media DELETE 가 force=true 없이는 rest_trash_not_supported —
-즉 영구 삭제다.  따로 확인 대화 설계 뒤) · 원격 이미지 미리보기 ·
-`?rest_route=` 사이트 로그인 · 업로드 자동 재전송
+· 렌디션 재생성(post-process) · 삭제(기본 설정은 MEDIA_TRASH 가 꺼져 있어 media DELETE 가 force=true 없이는 rest_trash_not_supported —
+즉 영구 삭제다.  따로 확인 대화 설계 뒤) · `?rest_route=` 사이트 로그인 · 업로드 자동 재전송
 ```
 
 ## 두 번째 슬라이스 — Posts · 분류 (예고, 지시 아님)

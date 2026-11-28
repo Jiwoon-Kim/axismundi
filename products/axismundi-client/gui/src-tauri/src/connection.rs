@@ -604,6 +604,8 @@ fn validated_outbox(actors_url: &Url, address: &str) -> Option<Url> {
 fn login_plan(discovery: &Discovery) -> (LoginPlan, Vec<String>) {
     let mut plan = LoginPlan::default();
     let mut notices = Vec::new();
+    let activitypub_requested = !matches!(discovery.activitypub, Probe::Skipped)
+        || !matches!(discovery.activitypub_session, Probe::Skipped);
     if let Probe::Found(info) | Probe::LoginRequired(info) = &discovery.jmap {
         plan.jmap = credential_url(&info.session_url).map(|url| url.to_string());
         if plan.jmap.is_none() {
@@ -622,7 +624,7 @@ fn login_plan(discovery: &Discovery) -> (LoginPlan, Vec<String>) {
                 if info.namespaces.iter().any(|name| name == "wp/v2") {
                     plan.wordpress = index.join("wp/v2/users/me").ok().map(|url| url.to_string());
                 }
-                if info.ap_session_advertised {
+                if activitypub_requested && info.ap_session_advertised {
                     plan.activitypub = index
                         .join(AP_SESSION_ROUTE.trim_start_matches('/'))
                         .ok()
@@ -1154,6 +1156,27 @@ mod tests {
         };
         let (plan, _) = login_plan(&discovery);
         assert_eq!(plan.activitypub.as_deref(), Some("https://blog.test/wp-json/axismundi/activitypub/session"));
+    }
+
+    #[test]
+    fn wordpress_only_does_not_sign_in_to_advertised_activitypub() {
+        let discovery = Discovery {
+            input: "blog.test".into(),
+            base: "https://blog.test".into(),
+            wordpress: Probe::Found(WordPress {
+                index_url: "https://blog.test/wp-json/".into(),
+                found_by: "link_header",
+                name: "Blog".into(),
+                namespaces: vec!["wp/v2".into()],
+                ap_session_advertised: true,
+            }),
+            jmap: Probe::Skipped,
+            activitypub: Probe::Skipped,
+            activitypub_session: Probe::Skipped,
+        };
+        let (plan, _) = login_plan(&discovery);
+        assert!(plan.activitypub.is_none());
+        assert_eq!(plan.addresses(), ["https://blog.test/wp-json/wp/v2/users/me"]);
     }
 
     #[test]

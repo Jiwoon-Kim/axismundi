@@ -69,6 +69,12 @@ export class ConnectionPageComponent {
     if (wellKnown.status === "found") return `Advertised at /.well-known/activitypub · ${wellKnown.detail.session_url}`;
     const probe = discovery.wordpress;
     if (probe.status === "skipped") return "Not requested";
+    // Signing in to an advertised Session needs ActivityPub chosen (the login plan in connection.rs).
+    const requested = discovery.activitypub.status !== "skipped" || wellKnown.status !== "skipped";
+    if (!requested) {
+      return typeof probe.detail !== "string" && probe.detail.ap_session_advertised
+        ? "Not requested · the WordPress REST index advertises one" : "Not requested";
+    }
     if (probe.status === "unconfirmed") return `Could not confirm · ${probe.detail}`;
     return typeof probe.detail !== "string" && probe.detail.ap_session_advertised
       ? "Advertised by the WordPress REST index · sign-in required"

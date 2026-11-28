@@ -1,6 +1,7 @@
 import { Service, computed, linkedSignal, signal } from "@angular/core";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { defaultAccount } from "./default-account";
+import type { WordPressFound } from "./settings/wordpress-discovery";
 
 export type Probe<T> = {status: "found" | "login_required"; detail: T}
   | {status: "not_found" | "unconfirmed"; detail: string} | {status: "skipped"};
@@ -8,7 +9,7 @@ export type Probe<T> = {status: "found" | "login_required"; detail: T}
 export interface Discovery {
   discovery: {
     base: string;
-    wordpress: Probe<{name: string; ap_session_advertised: boolean}>;
+    wordpress: Probe<WordPressFound>;
     jmap: Probe<{session_url: string; origin_changed: boolean; srv: string | null}>;
     activitypub: Probe<{software: string | null}>;
     /** Pre-FEP `/.well-known/activitypub`: the Session URL, same origin as the document. */

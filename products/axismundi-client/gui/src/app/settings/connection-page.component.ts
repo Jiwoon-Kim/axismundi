@@ -9,6 +9,7 @@ import { MatList, MatListItem } from "@angular/material/list";
 import { MatAccordion, MatExpansionPanel, MatExpansionPanelHeader, MatExpansionPanelTitle } from "@angular/material/expansion";
 import { RouterLink } from "@angular/router";
 import { ConnectionService, Discovery, Probe } from "../connection.service";
+import { wordpressRows } from "./wordpress-discovery";
 
 /** Server discovery, sign-in and the raw Session documents. Usable with no connection. */
 @Component({
@@ -57,6 +58,7 @@ export class ConnectionPageComponent {
   }
 
   protected readonly wordpressLabel = (info: {name: string}) => info.name || "Detected";
+  protected readonly wordpressRows = wordpressRows;
   protected readonly jmapLabel = (info: {session_url: string; origin_changed: boolean; srv: string | null}) =>
     info.session_url + (info.srv ? ` · found by DNS SRV ${info.srv}` : "") + (info.origin_changed ? " · different host" : "");
   protected readonly apLabel = (info: {software: string | null}) => info.software || "Advertised";

@@ -69,7 +69,11 @@
   <section aria-labelledby="services">
     <h2 id="services">Discovered services</h2>
     <dl class="services">
-      <dt>WordPress</dt><dd>{{ describe(result.discovery.wordpress, wordpressLabel) }}</dd>
+      @if (result.discovery.wordpress.status === "found" || result.discovery.wordpress.status === "login_required") {
+        @for (row of wordpressRows(result.discovery.wordpress.detail); track row.label) { <dt>{{ row.label }}</dt><dd>{{ row.value }}</dd> }
+      } @else {
+        <dt>WordPress</dt><dd>{{ describe(result.discovery.wordpress, wordpressLabel) }}</dd>
+      }
       <dt>JMAP</dt><dd>{{ describe(result.discovery.jmap, jmapLabel) }}</dd>
       <dt>ActivityPub via NodeInfo</dt><dd>{{ describe(result.discovery.activitypub, apLabel) }}</dd>
       <dt>ActivityPub Session</dt><dd>{{ apSessionStatus(result.discovery) }}</dd>

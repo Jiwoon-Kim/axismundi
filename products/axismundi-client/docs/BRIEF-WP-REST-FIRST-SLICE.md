@@ -17,7 +17,16 @@
          (업로드 3영역 분리).  공유하는 건 GUI 부품뿐 — 파일 선택(네이티브 핸들), 업로드 대기열, 실패·결과 불명 표시.
          통합 업로드 추상화를 만들지 않는다
 Users    전체 사용자 관리 화면은 만들지 않는다.  users/me 만 쓴다(권한 확인, 두 번째 슬라이스의 "내 글" author id)
-목적지   레일의 별도 목적지 "Media"(`/media`).  Files 화면과 섞지 않는다
+라우트   출처를 경로에 넣는다(2026-11-29 소유자 결정):
+           /files               JMAP FileNode(그대로)
+           /wordpress/media     WP 미디어(이 슬라이스)
+           /wordpress/posts     WP 글(두 번째 슬라이스)
+         GUI 코드·fixture 는 gui/src/app/wordpress/media/.  레일엔 "WordPress" 목적지 하나 — 연결에 WordPress 가
+         있을 때만 보이고, 지금은 바로 /wordpress/media 를 연다.  내부 내비게이션은 Posts 가 생길 때 더한다
+         (빈 Posts 화면·WordPress 개요 화면을 미리 만들지 않는다).  JMAP 쪽을 /jmap/files 등으로 옮기는 일은
+         나중에 할 수 있지만 이번 범위가 아니다
+도메인   공유하는 건 파일 선택(네이티브 핸들)과 업로드 대기열뿐.  권한 판정 · 업로드 결과 해석 · 미리보기 정책은
+         각 도메인에 둔다 — WP 는 서버가 준 렌디션 URL, JMAP Files 는 기존 Rust 미리보기(files_preview) 그대로
 ```
 
 ## 있는 것 (재사용)
@@ -115,13 +124,13 @@ id 확보   코어는 첨부를 만든 직후(후처리 전) X-WP-Upload-Attachm
 0. **코어 `wordpress` 모듈 확장**: 헤더를 돌려주는 GET(지시 1의 페이지 정보), 바이트 POST(업로드), 오류 본문
    `{code, message, data.status}` 를 잃지 않는 오류 경로.  JMAP 의 `Error::Problem` 에 끼워 넣지 말고 WP 오류를 따로
    나타낼지 구현자가 판단·보고(둘로 복제 금지).  Authorization 은 지금처럼 자기 origin 에만.
-1. **Tauri 명령**(얇은 래퍼, 반환은 Rust `Serialize` + 공용 fixture `gui/src/app/media/media.fixture.json`):
+1. **Tauri 명령**(얇은 래퍼, 반환은 Rust `Serialize` + 공용 fixture `gui/src/app/wordpress/media/media.fixture.json`):
    `wp_me`(capabilities 포함, 위 1의 세 판정이 드러나는 모양) · `wp_media_list`(page, perPage, 공용 인자, media 필터) ·
    `wp_media_get`(id) · `wp_media_upload`(핸들 → POST → 다시 읽기, 결과는 ready/failed/unknown/unconfirmed).
    연결은 명령마다 connectionId.  업로드 파일 크기 한도는 서버가 알려 주지 않으므로 사전 검사하지 않는다(413 은 거절,
    5xx 는 불명 — 위 3).  결과 모양: ready{item} · failed{code, message, status} · unknown{status?, attachmentId?} ·
    unconfirmed{attachmentId, error}.
-2. **GUI `/media`**: 연결에 WordPress 가 있을 때만 레일에.  목록(표 + MatPaginator, 그리드는 나중), 업로드 버튼(권한 판정 1),
+2. **GUI `/wordpress/media`**(코드는 `gui/src/app/wordpress/media/`): 레일의 "WordPress" 목적지가 연다.  목록(표 + MatPaginator, 그리드는 나중), 업로드 버튼(권한 판정 1),
    공용 업로드 대기열, 상세 시트(제목 · 파일명 · MIME · 크기 · 업로드 날짜 · 작성자 id · alt_text · 원본 URL ·
    media_details.sizes 렌디션 목록).  **미리보기는 WP 렌디션 URL 을 그대로 쓴다**(2026-11-29 소유자 결정 — Files 처럼
    Rust 에서 재인코딩하지 않는다).  API 응답이 준 URL 만 쓰고 직접 조립하지 않으며, 썸네일은 sizes 의 작은 렌디션

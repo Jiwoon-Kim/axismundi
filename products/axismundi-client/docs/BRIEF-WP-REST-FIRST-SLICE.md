@@ -146,6 +146,15 @@ OAuth · Authorize Application(후속) · 전체 Users 관리 · pages · commen
 즉 영구 삭제다.  따로 확인 대화 설계 뒤) · `?rest_route=` 사이트 로그인 · 업로드 자동 재전송
 ```
 
+## 후속 — Settings 의 WordPress 상세 (Posts 착수 때 판단)
+
+이번엔 기존 연결 개요의 WordPress 카드만 유지한다. `wp_me` 는 미디어 업로드 권한 확인에만 쓰고 설정 라우트·권한 관리 UI 로
+넓히지 않는다.
+
+후속: `Settings › Connections › 연결 › WordPress`(`/settings/connections/:id/wordpress` — settings-crumbs 는 이미 이 경로의
+라벨을 안다)에 현재 사용자·역할·주요 권한과 REST 인덱스가 광고한 네임스페이스를 읽기 전용으로 표시한다. 권한 조회
+실패는 "확인 못 함"으로 표시하며, 활성 연결을 바꾸지 않는다.
+
 ## 두 번째 슬라이스 — Posts · 분류 (예고, 지시 아님)
 
 ```txt

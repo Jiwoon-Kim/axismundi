@@ -6,6 +6,7 @@ mod files_preview;
 mod mail;
 mod mail_push;
 mod saved;
+mod wordpress;
 use tauri::Manager;
 
 /// The application's wiring, kept apart from `run` so a test can build the same
@@ -40,6 +41,10 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             files::files_quotas,
             files::files_usage,
             files_preview::files_preview,
+            wordpress::wp_me,
+            wordpress::wp_media_list,
+            wordpress::wp_media_get,
+            wordpress::wp_media_upload,
             contacts::contacts_books,
             contacts::contacts_card,
             contacts::contacts_sync,

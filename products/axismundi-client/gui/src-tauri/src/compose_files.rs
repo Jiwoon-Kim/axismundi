@@ -110,7 +110,7 @@ impl ComposeFiles {
         views
     }
 
-    fn get(&self, handle: &str) -> Result<(PathBuf, String, u64, String), String> {
+    pub(crate) fn get(&self, handle: &str) -> Result<(PathBuf, String, u64, String), String> {
         lookup(&self.files, handle)
     }
 }

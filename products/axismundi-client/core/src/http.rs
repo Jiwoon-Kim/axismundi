@@ -71,6 +71,11 @@ impl Client {
     }
 
     pub(crate) fn get_with_accept(&self, url: &str, accept: &str) -> Result<(String, String), Error> {
+        let (response, address) = self.get_response(url, accept)?;
+        Ok((Self::read(response)?, address))
+    }
+
+    pub(crate) fn get_response(&self, url: &str, accept: &str) -> Result<(ureq::http::Response<ureq::Body>, String), Error> {
         let mut current = checked_http_url(url)?;
         for hop in 0..=self.redirect_limit {
             let response = self.agent.get(current.as_str())
@@ -82,7 +87,7 @@ impl Client {
                     .ok_or_else(||Error::Shape("redirect has no valid Location".into()))?;
                 current = authenticated_redirect(&current, location)?;
             } else {
-                return Ok((Self::read(response)?, current.into()));
+                return Ok((response, current.into()));
             }
         }
         unreachable!()

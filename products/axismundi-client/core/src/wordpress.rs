@@ -1,22 +1,528 @@
 //! WordPress REST: the signed-in user (`users/me`) that a WordPress connection is checked against.
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::io::Read;
+use ureq::{Body, http::Response};
+use url::Url;
 
-use crate::{Error, http::Client};
+use crate::http::{Client, checked_http_url};
 
 impl Client {
     /// Read and validate the discovered WordPress users/me response.
-    pub fn wordpress_user_document(&self, user_url: &str) -> Result<Value, Error> {
-        let (body, _) = self.get(user_url)?;
-        let value: Value = serde_json::from_str(&body)
-            .map_err(|error| Error::Shape(format!("WordPress user: {error}")))?;
+    pub fn wordpress_user_document(&self, user_url: &str) -> Result<Value, WpError> {
+        let address = checked_http_url(user_url)
+            .map_err(|_| WpError::new("invalid_url", "Invalid WordPress URL.", None))?;
+        let value = read_document(self.wp_get(&address)?)?;
         if value.get("name").and_then(Value::as_str).is_none() {
-            return Err(Error::Shape("WordPress user has no name".into()));
+            return Err(WpError::new(
+                "invalid_response",
+                "WordPress user has no name.",
+                None,
+            ));
         }
         Ok(value)
     }
 
-    pub fn wordpress_user(&self, user_url: &str) -> Result<String, Error> {
+    pub fn wordpress_user(&self, user_url: &str) -> Result<String, WpError> {
         self.wordpress_user_document(user_url)
             .map(|value| value["name"].as_str().unwrap_or_default().to_owned())
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WpError {
+    pub code: String,
+    pub message: String,
+    pub status: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wp_status: Option<u16>,
+}
+
+impl WpError {
+    fn new(code: &str, message: &str, status: Option<u16>) -> Self {
+        Self {
+            code: code.into(),
+            message: message.into(),
+            status,
+            wp_status: None,
+        }
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MediaQuery {
+    pub context: Option<String>,
+    pub fields: Option<String>,
+    pub search: Option<String>,
+    pub orderby: Option<String>,
+    pub order: Option<String>,
+    pub media_type: Option<String>,
+    pub mime_type: Option<String>,
+    pub author: Option<u64>,
+    pub parent: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaPage {
+    pub items: Vec<Value>,
+    pub total: u64,
+    pub total_pages: u64,
+    pub page: u32,
+    pub per_page: u32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Upload {
+    Ready {
+        item: Value,
+    },
+    Failed {
+        #[serde(flatten)]
+        error: WpError,
+    },
+    Unknown {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        status: Option<u16>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        attachment_id: Option<u64>,
+    },
+    Unconfirmed {
+        attachment_id: u64,
+        error: WpError,
+    },
+}
+
+fn endpoint(me: &Url, route: &str) -> Url {
+    me.join(&format!("../{route}"))
+        .expect("relative WordPress route")
+}
+
+fn response_error(status: u16, document: Option<&Value>) -> WpError {
+    let field = |key| {
+        document
+            .and_then(|value| value.get(key))
+            .and_then(Value::as_str)
+    };
+    let mut error = WpError::new(
+        field("code").unwrap_or("http_error"),
+        field("message").unwrap_or("WordPress returned an HTTP error."),
+        Some(status),
+    );
+    error.wp_status = document
+        .and_then(|value| value["data"]["status"].as_u64())
+        .and_then(|value| u16::try_from(value).ok());
+    error
+}
+
+fn json_body(response: &mut Response<Body>) -> Option<Value> {
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(8 * 1024 * 1024)
+        .read_to_vec()
+        .ok()?;
+    serde_json::from_slice(&body).ok()
+}
+
+fn read_document(mut response: Response<Body>) -> Result<Value, WpError> {
+    let status = response.status();
+    let document = json_body(&mut response);
+    if !status.is_success() {
+        return Err(response_error(status.as_u16(), document.as_ref()));
+    }
+    document.ok_or_else(|| {
+        WpError::new(
+            "invalid_response",
+            "WordPress did not return valid JSON.",
+            Some(status.as_u16()),
+        )
+    })
+}
+
+fn header_number(response: &Response<Body>, name: &str) -> Option<u64> {
+    let value = response.headers().get(name)?.to_str().ok()?.trim();
+    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    value.parse().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http::Credentials;
+    use std::{
+        io::{BufRead, BufReader, Write},
+        net::TcpListener,
+        thread,
+        time::Duration,
+    };
+
+    fn exchange(
+        responses: &[&'static str],
+        request: impl FnOnce(&Client, &Url),
+    ) -> Vec<(String, Vec<u8>)> {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let me = Url::parse(&format!(
+            "http://{}/site/wp-json/wp/v2/users/me",
+            listener.local_addr().unwrap()
+        ))
+        .unwrap();
+        let responses = responses.to_vec();
+        let worker = thread::spawn(move || {
+            let mut requests = Vec::new();
+            for response in responses {
+                let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                let mut stream = loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(error)
+                            if error.kind() == std::io::ErrorKind::WouldBlock
+                                && std::time::Instant::now() < deadline =>
+                        {
+                            thread::sleep(Duration::from_millis(5))
+                        }
+                        Err(error) => panic!("Mock WordPress did not get a request: {error}"),
+                    }
+                };
+                stream.set_nonblocking(false).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut reader = BufReader::new(&mut stream);
+                let mut headers = String::new();
+                loop {
+                    let mut line = String::new();
+                    assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                    headers.push_str(&line);
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                let len = headers
+                    .lines()
+                    .find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse::<usize>().unwrap())
+                    })
+                    .unwrap_or(0);
+                let mut body = vec![0; len];
+                reader.read_exact(&mut body).unwrap();
+                requests.push((headers, body));
+                if let Some((head, body)) = response.split_once("\n\n") {
+                    write!(
+                        stream,
+                        "{}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
+                        head.replace('\n', "\r\n"),
+                        body.len(),
+                        body
+                    )
+                    .unwrap();
+                }
+            }
+            requests
+        });
+        request(
+            &Client::without_redirects(Credentials {
+                user: "editor".into(),
+                secret: "test".into(),
+            }),
+            &me,
+        );
+        worker.join().unwrap()
+    }
+
+    #[test]
+    fn list_uses_server_paging_and_structured_errors() {
+        let requests = exchange(
+            &[
+                "HTTP/1.1 200 OK\nX-WP-Total: 53\nX-WP-TotalPages: 3\n\n[{\"id\":42,\"custom\":true}]",
+                "HTTP/1.1 200 OK\nX-WP-Total: 0\nX-WP-TotalPages: invalid\n\n[]",
+                "HTTP/1.1 400 Bad Request\n\n{\"code\":\"rest_post_invalid_page_number\",\"message\":\"Out of range\",\"data\":{\"status\":400}}",
+            ],
+            |client, me| {
+                let page = client
+                    .wp_media_list(
+                        me,
+                        2,
+                        25,
+                        MediaQuery {
+                            search: Some("a & b".into()),
+                            ..Default::default()
+                        },
+                    )
+                    .unwrap();
+                assert_eq!(
+                    (page.total, page.total_pages, page.page, page.per_page),
+                    (53, 3, 2, 25)
+                );
+                assert_eq!(page.items[0]["custom"], true);
+                assert_eq!(
+                    client
+                        .wp_media_list(me, 1, 25, MediaQuery::default())
+                        .unwrap_err()
+                        .code,
+                    "invalid_pagination"
+                );
+                let error = client
+                    .wp_media_list(me, 5, 25, MediaQuery::default())
+                    .unwrap_err();
+                assert_eq!(error.code, "rest_post_invalid_page_number");
+                assert_eq!((error.status, error.wp_status), (Some(400), Some(400)));
+            },
+        );
+        assert!(
+            requests[0]
+                .0
+                .starts_with("GET /site/wp-json/wp/v2/media?page=2&per_page=25&search=a+%26+b ")
+        );
+    }
+
+    #[test]
+    fn upload_sends_multipart_and_recovers_known_ids_without_resending() {
+        let name = "\u{d55c}\u{ae00}.png";
+        let requests = exchange(
+            &[
+                "HTTP/1.1 201 Created\n\n{\"id\":42}",
+                "HTTP/1.1 200 OK\n\n{\"id\":42,\"mime_type\":\"image/png\"}",
+                "HTTP/1.1 504 Gateway Timeout\nX-WP-Upload-Attachment-ID: 43\n\n",
+                "HTTP/1.1 503 Service Unavailable\n\n",
+                "HTTP/1.1 502 Bad Gateway\n\n",
+                "HTTP/1.1 403 Forbidden\n\n{\"code\":\"rest_cannot_create\",\"message\":\"Denied\",\"data\":{\"status\":403}}",
+                "",
+            ],
+            |client, me| {
+                let upload = || client.wp_media_upload(me, name, "image/png", 3, &b"png"[..]);
+                assert!(matches!(upload(), Upload::Ready { item } if item["id"] == 42));
+                assert!(matches!(
+                    upload(),
+                    Upload::Unconfirmed {
+                        attachment_id: 43,
+                        ..
+                    }
+                ));
+                assert!(matches!(
+                    upload(),
+                    Upload::Unknown {
+                        status: Some(502),
+                        attachment_id: None
+                    }
+                ));
+                assert!(
+                    matches!(upload(), Upload::Failed { error } if error.code == "rest_cannot_create")
+                );
+                assert!(matches!(
+                    upload(),
+                    Upload::Unknown {
+                        status: None,
+                        attachment_id: None
+                    }
+                ));
+            },
+        );
+        assert!(requests[0].0.starts_with("POST /site/wp-json/wp/v2/media "));
+        let body = String::from_utf8_lossy(&requests[0].1);
+        assert!(body.contains(&format!("name=\"file\"; filename=\"{name}\"")));
+        assert!(body.contains("\r\n\r\npng\r\n"));
+        assert_eq!(body.matches("Content-Disposition:").count(), 1);
+        for (index, id) in [(1, 42), (3, 43)] {
+            assert!(
+                requests[index]
+                    .0
+                    .starts_with(&format!("GET /site/wp-json/wp/v2/media/{id}?context=edit "))
+            );
+        }
+    }
+}
+
+fn positive_id(value: &Value) -> Option<u64> {
+    value.get("id")?.as_u64().filter(|id| *id > 0)
+}
+
+impl Client {
+    fn wp_get(&self, address: &Url) -> Result<Response<Body>, WpError> {
+        self.get_response(address.as_str(), "application/json")
+            .map(|(response, _)| response)
+            .map_err(|_| WpError::new("transport", "Could not reach WordPress.", None))
+    }
+
+    pub fn wp_me(&self, me: &Url) -> Result<Value, WpError> {
+        let mut address = me.clone();
+        address
+            .query_pairs_mut()
+            .append_pair("context", "edit")
+            .append_pair("_fields", "id,name,capabilities");
+        read_document(self.wp_get(&address)?)
+    }
+
+    pub fn wp_media_list(
+        &self,
+        me: &Url,
+        page: u32,
+        per_page: u32,
+        query: MediaQuery,
+    ) -> Result<MediaPage, WpError> {
+        if page == 0 || !(1..=100).contains(&per_page) {
+            return Err(WpError::new(
+                "invalid_page",
+                "Invalid WordPress page or page size.",
+                None,
+            ));
+        }
+        let mut address = endpoint(me, "media");
+        {
+            let mut pairs = address.query_pairs_mut();
+            pairs
+                .append_pair("page", &page.to_string())
+                .append_pair("per_page", &per_page.to_string());
+            for (key, value) in [
+                ("context", query.context),
+                ("_fields", query.fields),
+                ("search", query.search),
+                ("orderby", query.orderby),
+                ("order", query.order),
+                ("media_type", query.media_type),
+                ("mime_type", query.mime_type),
+                ("author", query.author.map(|v| v.to_string())),
+                ("parent", query.parent.map(|v| v.to_string())),
+            ] {
+                if let Some(value) = value {
+                    pairs.append_pair(key, &value);
+                }
+            }
+        }
+        let response = self.wp_get(&address)?;
+        let total = header_number(&response, "x-wp-total");
+        let total_pages = header_number(&response, "x-wp-totalpages");
+        let mut document = read_document(response)?;
+        let (Some(total), Some(total_pages)) = (total, total_pages) else {
+            return Err(WpError::new(
+                "invalid_pagination",
+                "WordPress did not return valid pagination headers.",
+                None,
+            ));
+        };
+        let items = document.as_array_mut().map(std::mem::take).ok_or_else(|| {
+            WpError::new(
+                "invalid_response",
+                "WordPress did not return a media list.",
+                None,
+            )
+        })?;
+        Ok(MediaPage {
+            items,
+            total,
+            total_pages,
+            page,
+            per_page,
+        })
+    }
+
+    pub fn wp_media_get(&self, me: &Url, id: u64, edit: bool) -> Result<Value, WpError> {
+        let mut address = endpoint(me, &format!("media/{id}"));
+        if edit {
+            address.query_pairs_mut().append_pair("context", "edit");
+        }
+        let item = read_document(self.wp_get(&address)?)?;
+        if id == 0 || positive_id(&item) != Some(id) {
+            return Err(WpError::new(
+                "invalid_response",
+                "WordPress did not return the requested attachment.",
+                None,
+            ));
+        }
+        Ok(item)
+    }
+
+    pub fn wp_media_upload(
+        &self,
+        me: &Url,
+        name: &str,
+        mime: &str,
+        size: u64,
+        file: impl Read,
+    ) -> Upload {
+        use ring::rand::{SecureRandom, SystemRandom};
+        let mut nonce = [0; 16];
+        if SystemRandom::new().fill(&mut nonce).is_err() {
+            return Upload::Failed {
+                error: WpError::new("local_upload", "Could not prepare the upload.", None),
+            };
+        }
+        let boundary = format!("axismundi-{}", u128::from_be_bytes(nonce));
+        // Multipart headers must not be folded or extended by a picked file name.
+        let name = name.replace(|ch: char| ch.is_control() || matches!(ch, '\\' | '"'), "_");
+        let mime = if mime.bytes().any(|byte| byte.is_ascii_control()) {
+            "application/octet-stream"
+        } else {
+            mime
+        };
+        let prefix = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: {mime}\r\n\r\n"
+        );
+        let suffix = format!("\r\n--{boundary}--\r\n");
+        let Some(length) = size.checked_add((prefix.len() + suffix.len()) as u64) else {
+            return Upload::Failed {
+                error: WpError::new("local_upload", "Could not prepare the upload.", None),
+            };
+        };
+        let mut body = prefix
+            .as_bytes()
+            .chain(file.take(size))
+            .chain(suffix.as_bytes());
+        let address = endpoint(me, "media");
+        let Ok(mut response) = self
+            .agent
+            .post(address.as_str())
+            .header("Authorization", self.authorization())
+            .header("Accept", "application/json")
+            .header(
+                "Content-Type",
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .header("Content-Length", length.to_string())
+            .send(ureq::SendBody::from_reader(&mut body))
+        else {
+            return Upload::Unknown {
+                status: None,
+                attachment_id: None,
+            };
+        };
+        let status = response.status();
+        let hint = header_number(&response, "x-wp-upload-attachment-id").filter(|id| *id > 0);
+        let document = json_body(&mut response);
+        let id = if status.is_success() {
+            document.as_ref().and_then(positive_id).or(hint)
+        } else {
+            hint
+        };
+        if let Some(attachment_id) = id {
+            return match self.wp_media_get(me, attachment_id, true) {
+                Ok(item) => Upload::Ready { item },
+                Err(error) => Upload::Unconfirmed {
+                    attachment_id,
+                    error,
+                },
+            };
+        }
+        if status.is_client_error() {
+            return Upload::Failed {
+                error: response_error(status.as_u16(), document.as_ref()),
+            };
+        }
+        Upload::Unknown {
+            status: Some(status.as_u16()),
+            attachment_id: None,
+        }
     }
 }

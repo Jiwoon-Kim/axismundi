@@ -72,6 +72,7 @@ pub(crate) struct Active {
     pub(crate) mail: Option<crate::mail::Mail>,
     pub(crate) contacts: Option<crate::contacts::Contacts>,
     pub(crate) files_session: Option<axismundi_client_core::jmap::Session>,
+    pub(crate) wordpress_me: Option<Url>,
     actors_url: Option<Url>,
     actor_ids: Vec<String>,
     outboxes: Mutex<std::collections::BTreeMap<String, String>>,
@@ -695,7 +696,18 @@ fn connect(
                 connected.wordpress = document["name"].as_str().map(str::to_owned);
                 connected.wordpress_document = Some(document);
             }
-            Err(error) => connected.errors.push(failure("WordPress", &error)),
+            Err(error) => {
+                let message = match error.code.as_str() {
+                    "incorrect_password" => "The application password is incorrect or was revoked.",
+                    "invalid_username" | "invalid_email" => "WordPress could not find that user.",
+                    "application_passwords_disabled" => "This site has disabled application passwords.",
+                    "application_passwords_disabled_for_user" => "Application passwords are disabled for this user.",
+                    "rest_not_logged_in" => "Authentication failed. Check the credentials and whether the server receives the Authorization header.",
+                    _ => "Could not sign in.",
+                };
+                let status = error.status.map(|status| format!(" (HTTP {status})")).unwrap_or_default();
+                connected.errors.push(format!("WordPress: {message}{status}"));
+            }
         }
     }
     if let Some(address) = &plan.jmap {
@@ -784,6 +796,9 @@ fn connect(
         .flatten()
         .map(|actor| actor.id.clone())
         .collect();
+    let wordpress_me = connected.wordpress.as_ref()
+        .and_then(|_| plan.wordpress.as_deref())
+        .and_then(credential_url);
     Ok((
         connected,
         Active {
@@ -794,6 +809,7 @@ fn connect(
             mail,
             contacts,
             files_session,
+            wordpress_me,
             actors_url,
             actor_ids,
             outboxes: Mutex::new(Default::default()),
@@ -913,6 +929,7 @@ mod tests {
             mail: None,
             contacts: None,
             files_session: None,
+            wordpress_me: None,
             actors_url: None,
             actor_ids: vec![],
             outboxes: Mutex::new(Default::default()),
@@ -1076,6 +1093,7 @@ mod tests {
             mail: None,
             contacts: None,
             files_session: None,
+            wordpress_me: None,
             actors_url: Some(root),
             actor_ids: vec![id.into()],
             outboxes: Mutex::new(Default::default()),

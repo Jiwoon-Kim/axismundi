@@ -1,0 +1,186 @@
+use axismundi_client_core::wordpress::{MediaPage, MediaQuery, Upload, WpError};
+use serde::Serialize;
+use serde_json::Value;
+use tauri::State;
+
+use crate::{compose_files::ComposeFiles, connection::Connection};
+
+static UPLOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Me {
+    user: Option<Value>,
+    upload_files: Option<bool>,
+    error: Option<WpError>,
+}
+
+impl Me {
+    fn from_result(result: Result<Value, WpError>) -> Self {
+        match result {
+            Ok(user) => Self {
+                upload_files: user["capabilities"]["upload_files"].as_bool(),
+                user: Some(user),
+                error: None,
+            },
+            Err(error) => Self {
+                user: None,
+                upload_files: None,
+                error: Some(error),
+            },
+        }
+    }
+}
+
+fn local_error(message: impl Into<String>) -> WpError {
+    WpError {
+        code: "local_request".into(),
+        message: message.into(),
+        status: None,
+        wp_status: None,
+    }
+}
+
+async fn run<T: Send + 'static>(
+    state: &Connection,
+    connection_id: u32,
+    request: impl FnOnce(&crate::connection::Active, &url::Url) -> Result<T, WpError> + Send + 'static,
+) -> Result<T, WpError> {
+    let active = state.current(connection_id).map_err(local_error)?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let me = active
+            .wordpress_me
+            .as_ref()
+            .ok_or_else(|| local_error("WordPress is not available on this connection."))?;
+        request(&active, me)
+    })
+    .await
+    .map_err(|_| local_error("The WordPress request did not complete."))?;
+    state.current(connection_id).map_err(local_error)?;
+    result
+}
+
+#[tauri::command]
+pub(crate) async fn wp_me(state: State<'_, Connection>, connection_id: u32) -> Result<Me, WpError> {
+    run(&state, connection_id, |active, me| {
+        Ok(Me::from_result(active.client.wp_me(me)))
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn wp_media_list(
+    state: State<'_, Connection>,
+    connection_id: u32,
+    page: u32,
+    per_page: u32,
+    query: Option<MediaQuery>,
+) -> Result<MediaPage, WpError> {
+    run(&state, connection_id, move |active, me| {
+        active
+            .client
+            .wp_media_list(me, page, per_page, query.unwrap_or_default())
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn wp_media_get(
+    state: State<'_, Connection>,
+    connection_id: u32,
+    id: u64,
+) -> Result<Value, WpError> {
+    run(&state, connection_id, move |active, me| {
+        active.client.wp_media_get(me, id, false)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn wp_media_upload(
+    state: State<'_, Connection>,
+    files: State<'_, ComposeFiles>,
+    connection_id: u32,
+    handle: String,
+) -> Result<Upload, WpError> {
+    let _permit = UPLOADS
+        .acquire()
+        .await
+        .map_err(|_| local_error("Uploads are unavailable."))?;
+    let (path, name, size, mime) = files.get(&handle).map_err(local_error)?;
+    run(&state, connection_id, move |active, me| {
+        let result = (|| {
+            let file =
+                std::fs::File::open(path).map_err(|_| local_error("Could not read the file."))?;
+            if file
+                .metadata()
+                .map_err(|_| local_error("Could not read file information."))?
+                .len()
+                != size
+            {
+                return Err(local_error(
+                    "The file changed after it was picked. Pick it again.",
+                ));
+            }
+            Ok(active.client.wp_media_upload(me, &name, &mime, size, file))
+        })();
+        Ok(result.unwrap_or_else(|error| Upload::Failed { error }))
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn media_fixture_matches_ipc() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../src/app/wordpress/media/media.fixture.json"
+        ))
+        .unwrap();
+        let unavailable = WpError {
+            code: "transport".into(),
+            message: "Could not reach WordPress.".into(),
+            status: None,
+            wp_status: None,
+        };
+        for (key, permission) in [("allowed", true), ("denied", false)] {
+            let user = json!({"id":7,"name":"Editor","capabilities":{"upload_files":permission}});
+            assert_eq!(fixture["me"][key], json!(Me::from_result(Ok(user))));
+        }
+        assert_eq!(
+            fixture["me"]["unknown"],
+            json!(Me::from_result(Err(WpError {
+                code: unavailable.code.clone(),
+                message: unavailable.message.clone(),
+                status: None,
+                wp_status: None,
+            })))
+        );
+        assert!(Me::from_result(Ok(json!({"id":7}))).upload_files.is_none());
+        assert_eq!(
+            fixture["list"],
+            json!(MediaPage {
+                items: vec![json!({"id":42})],
+                total: 1,
+                total_pages: 1,
+                page: 1,
+                per_page: 25
+            })
+        );
+        assert_eq!(
+            fixture["upload"],
+            json!({
+                "ready": Upload::Ready { item: json!({"id":42}) },
+                "failed": Upload::Failed { error: WpError {
+                    code: "rest_cannot_create".into(), message: "Upload denied.".into(),
+                    status: Some(403), wp_status: Some(403),
+                }},
+                "unknown": Upload::Unknown { status: Some(504), attachment_id: None },
+                "unconfirmed": Upload::Unconfirmed { attachment_id: 42, error: unavailable },
+            })
+        );
+    }
+}

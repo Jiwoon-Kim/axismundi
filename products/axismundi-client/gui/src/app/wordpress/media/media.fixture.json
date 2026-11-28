@@ -1,0 +1,15 @@
+{
+  "me": {
+    "allowed": {"user":{"id":7,"name":"Editor","capabilities":{"upload_files":true}},"uploadFiles":true,"error":null},
+    "denied": {"user":{"id":7,"name":"Editor","capabilities":{"upload_files":false}},"uploadFiles":false,"error":null},
+    "unknown": {"user":null,"uploadFiles":null,"error":{"code":"transport","message":"Could not reach WordPress.","status":null}}
+  },
+  "list": {"items":[{"id":42}],"total":1,"totalPages":1,"page":1,"perPage":25},
+  "get": {"id":42,"mime_type":"image/png","title":{"rendered":"Sample"},"media_details":{"sizes":{}}},
+  "upload": {
+    "ready":{"kind":"ready","item":{"id":42}},
+    "failed":{"kind":"failed","code":"rest_cannot_create","message":"Upload denied.","status":403,"wpStatus":403},
+    "unknown":{"kind":"unknown","status":504},
+    "unconfirmed":{"kind":"unconfirmed","attachmentId":42,"error":{"code":"transport","message":"Could not reach WordPress.","status":null}}
+  }
+}

@@ -118,6 +118,16 @@ safe-html-frame 의 원격 이미지 허용은 지금 켜기/끄기 하나라, U
 pages · comments · Users 관리 · 사이트 이름(settings) — 헤더는 여전히 호스트만 · ActivityPub
 ```
 
+후속 후보(이번 범위 아님, 2026-11-29):
+
+- **YouTube 앱 안 재생** — 이번엔 원본 링크만. 붙일 때는 사용자가 눌렀을 때만 본문 프레임 밖의 별도 플레이어에
+  youtube-nocookie iframe 을 연다(`@angular/youtube-player` 는 iframe_api 스크립트를 메인 문서에서 돌려 쓰지 않는다).
+  원격 프레임이 Tauri IPC 에 닿지 못하는지 먼저 검증한다.
+- **블록 편집기** — Rust 가 블록 파싱·직렬화, Angular/CDK·Material 이 편집 UI. 처음엔 문단·제목만 직접 편집하고, 편집하지
+  않는 블록은 원문을 바이트 그대로 보존한다(편집한 블록은 Gutenberg 블록 검증을 통과하면 됨 — 전체 HTML 바이트 일치가 기준이
+  아니다). 합격: 앱에서 한 블록만 고쳐 저장 → Gutenberg 에서 열어 고친 블록은 정상, 나머지는 그대로. 읽기는 계속
+  content.rendered, content.raw 왕복은 편집기 착수 때.
+
 ## 검증
 
 ```txt

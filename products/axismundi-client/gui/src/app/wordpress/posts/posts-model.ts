@@ -19,13 +19,13 @@ export interface WpType {
  * The post types this app has a reading screen for, in navigation order, with the app's own label. Not a
  * judgement of which types are core: it is what this app can show (attachment is the Media screen).
  */
-export const READABLE_TYPES: readonly {slug: string; label: string}[] = [
-  {slug: "post", label: "Posts"},
-  {slug: "jetpack-portfolio", label: "Portfolio"},
+export const READABLE_TYPES: readonly {slug: string; label: string; icon: string}[] = [
+  {slug: "post", label: "Posts", icon: "article"},
+  {slug: "jetpack-portfolio", label: "Portfolio", icon: "photo_library"},
 ];
 
 /** Navigation = advertised by the site ∧ readable here. Capabilities never hide an entry. */
-export function readableTypes(advertised: readonly WpType[]): {slug: string; label: string}[] {
+export function readableTypes(advertised: readonly WpType[]): {slug: string; label: string; icon: string}[] {
   const slugs = new Set(advertised.map(type => type.slug));
   return READABLE_TYPES.filter(type => slugs.has(type.slug));
 }

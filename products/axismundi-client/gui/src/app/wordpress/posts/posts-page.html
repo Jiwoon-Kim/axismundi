@@ -1,6 +1,10 @@
-<div class="panes" [class.single]="!sidePane()">
+<div #panes class="panes" [class.single]="!sidePane()" [style.--list-width.px]="sidePane() ? shownListWidth() : null">
   <section class="list" [hidden]="!sidePane() && openId() !== null" [attr.aria-label]="label()">
     <div class="list-head">
+      @if (!site.large()) {
+        <button matIconButton type="button" aria-label="WordPress sections" [attr.aria-expanded]="site.navOpen()"
+          (click)="site.navOpen.set(true)"><mat-icon>menu</mat-icon></button>
+      }
       <h1>{{ label() }}</h1>
       @if (listing(); as shown) { <span class="count">{{ shown.total }}</span> }
       <span class="spacer"></span>
@@ -61,6 +65,12 @@
       }
     }
   </section>
+  @if (sidePane()) {
+    <!-- M3 pane expansion: drag (or arrow keys) to give the reader more room; double-click restores. -->
+    <div class="handle" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize list and reader"
+      [attr.aria-valuenow]="shownListWidth()" aria-valuemin="280" [attr.aria-valuemax]="maxListWidth()"
+      (pointerdown)="dragStart($event)" (keydown)="dragKey($event)" (dblclick)="resetWidth()"><span></span></div>
+  }
   @if (sidePane() || openId() !== null) {
     <section class="reader">
       @if (openId() !== null) {

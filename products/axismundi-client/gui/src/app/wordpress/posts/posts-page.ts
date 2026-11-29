@@ -12,7 +12,6 @@ import { MatInput } from "@angular/material/input";
 import { MatPaginator, type PageEvent } from "@angular/material/paginator";
 import { MatProgressBar } from "@angular/material/progress-bar";
 import { MatTooltip } from "@angular/material/tooltip";
-import { Scaffold } from "../../shell/scaffold";
 import { errorText } from "../media/media-model";
 import { WordPressSite } from "../wordpress-site";
 import { type FeaturedMedia, LIST_FIELDS, type PostItem, type PostPage, READABLE_TYPES, featuredIds, statusChoices, statusLabel }
@@ -22,8 +21,20 @@ import { excerptText, featuredThumb, postTitle } from "./posts-row";
 /**
  * Posts and Portfolio (docs/BRIEF-WP-REST-POSTS.md "화면"): one list–detail screen for every readable post type.
  * The list keeps its page, filters and scroll while a post is open; filters live in the URL so going back restores
- * them. Beside the list in an expanded window with the rail, in place of it otherwise (as Mail).
+ * them. From the expanded size class the post reads beside the list, with a drag handle between them (M3 pane
+ * expansion) to widen the reader; below that, in place of the list.
  */
+const WIDTH_KEY = "axismundi.wordpress.posts.listWidth";
+// M3 list-detail: the list is a fixed pane of 360dp by default, the reader the flexible pane; the handle trades width
+// between them. The reader keeps room for the post's narrowest line length plus its padding.
+const DEFAULT_WIDTH = 360;
+const MIN_LIST = 280;
+const MIN_READER = 400;
+function readListWidth(): number {
+  try { const value = Number(localStorage.getItem(WIDTH_KEY)); return value >= MIN_LIST ? value : DEFAULT_WIDTH; }
+  catch { return DEFAULT_WIDTH; }
+}
+
 @Component({
   imports: [DatePipe, RouterLink, RouterOutlet, MatIconButton, MatChipListbox, MatChipOption, MatFormField, MatPrefix, MatSuffix,
     MatIcon, MatInput, MatPaginator, MatProgressBar, MatTooltip],
@@ -45,8 +56,10 @@ export class PostsPage {
     return Number.isInteger(id) && id > 0 ? id : null;
   });
   private readonly injector = inject(Injector);
-  private readonly scaffold = inject(Scaffold);
-  protected readonly sidePane = computed(() => this.scaffold.layout().reading === "side");
+  protected readonly sidePane = this.site.twoPanes;
+  /** The list pane's width; the reader takes the rest. Dragged or keyed on the handle, kept on this device. */
+  protected readonly listWidth = signal(readListWidth());
+  private readonly panes = viewChild<ElementRef<HTMLElement>>("panes");
 
   protected readonly type = computed(() => this.params().get("type") ?? "post");
   protected readonly label = computed(() => READABLE_TYPES.find(type => type.slug === this.type())?.label ?? this.type());
@@ -81,6 +94,13 @@ export class PostsPage {
   protected readonly statusLabel = statusLabel;
 
   constructor() {
+    effect(onCleanup => {
+      const panes = this.panes()?.nativeElement;
+      if (!panes) return;
+      const observer = new ResizeObserver(([entry]) => this.panesWidth.set(entry.contentRect.width));
+      observer.observe(panes);
+      onCleanup(() => observer.disconnect());
+    });
     effect(() => this.searchDraft.set(this.search()));
     effect(() => {
       const id = this.site.connectionId(), type = this.type(), available = this.available(), status = this.status(),
@@ -161,6 +181,46 @@ export class PostsPage {
     this.scroller()?.nativeElement.scrollTo({top: 0});
     this.setQuery({page: event.pageIndex ? event.pageIndex + 1 : null});
   }
+  // --- pane handle ------------------------------------------------------------------------------
+  /** The panes' measured width (ResizeObserver): a narrower window within the same size class clamps the list again. */
+  private readonly panesWidth = signal(0);
+  /** The widest the list may be: the reader keeps MIN_READER beside the 24px handle. */
+  protected readonly maxListWidth = computed(() => Math.max(MIN_LIST, this.panesWidth() - MIN_READER - 24));
+  protected readonly shownListWidth = computed(() => Math.min(Math.max(this.listWidth(), MIN_LIST), this.maxListWidth()));
+  private setListWidth(width: number, save: boolean): void {
+    this.listWidth.set(Math.round(Math.min(Math.max(width, MIN_LIST), this.maxListWidth())));
+    if (save) try { localStorage.setItem(WIDTH_KEY, String(this.listWidth())); } catch { /* this window only */ }
+  }
+  protected dragStart(event: PointerEvent): void {
+    if (event.button !== 0) return;
+    const handle = event.currentTarget as HTMLElement;
+    const startX = event.clientX, start = this.shownListWidth();
+    const rtl = getComputedStyle(handle).direction === "rtl";
+    handle.setPointerCapture(event.pointerId);
+    const move = (e: PointerEvent) => this.setListWidth(start + (rtl ? startX - e.clientX : e.clientX - startX), false);
+    const end = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", end);
+      handle.removeEventListener("pointercancel", end);
+      this.setListWidth(this.listWidth(), true);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+    event.preventDefault();
+  }
+  /** Arrow keys move the handle by 24px (Shift: 96px); Home and End go to the narrowest and widest list. */
+  protected dragKey(event: KeyboardEvent): void {
+    const step = event.shiftKey ? 96 : 24;
+    const delta = {ArrowLeft: -step, ArrowRight: step}[event.key];
+    if (delta !== undefined) this.setListWidth(this.shownListWidth() + delta, true);
+    else if (event.key === "Home") this.setListWidth(MIN_LIST, true);
+    else if (event.key === "End") this.setListWidth(this.maxListWidth(), true);
+    else return;
+    event.preventDefault();
+  }
+  protected resetWidth(): void { this.setListWidth(DEFAULT_WIDTH, true); }
+
   protected refresh(): void {
     void this.load(this.available() ? this.site.connectionId() : null, this.type(), this.status(), this.search(), this.pageIndex() + 1);
   }

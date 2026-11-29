@@ -56,6 +56,10 @@
     <mat-card appearance="filled" class="pane">
       <!-- The site's header and the section tabs are the WordPress shell's (wordpress-shell.ts). -->
       <mat-toolbar class="bar">
+        @if (!wpSite.large()) {
+          <button matIconButton type="button" aria-label="WordPress sections" [attr.aria-expanded]="wpSite.navOpen()"
+            (click)="wpSite.navOpen.set(true)"><mat-icon>menu</mat-icon></button>
+        }
         <h1 class="heading">Media</h1>
         <span class="spacer"></span>
         <button matButton="filled" type="button" class="upload" [disabled]="!canUpload()" (click)="pick()">

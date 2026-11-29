@@ -9,7 +9,6 @@ import { MatIcon } from "@angular/material/icon";
 import { MatProgressBar } from "@angular/material/progress-bar";
 import { MatTooltip } from "@angular/material/tooltip";
 import { SafeHtmlFrameComponent } from "../../safe-html-frame.component";
-import { Scaffold } from "../../shell/scaffold";
 import { MailBodyTheme } from "../../settings/mail-body-theme";
 import { PrivacySettings } from "../../settings/privacy-settings";
 import { errorText } from "../media/media-model";
@@ -35,11 +34,10 @@ export class PostReader {
   private readonly params = toSignal(this.route.paramMap, {requireSync: true});
   private readonly parent = toSignal(this.route.parent!.paramMap, {requireSync: true});
   protected readonly listQuery = toSignal(this.route.queryParams, {requireSync: true});
-  private readonly scaffold = inject(Scaffold);
   /** The body's light or dark follows the reading setting Mail uses (Appearance › message body). */
   protected readonly scheme = inject(MailBodyTheme).scheme;
   protected readonly privacy = inject(PrivacySettings);
-  protected readonly single = computed(() => this.scaffold.layout().reading !== "side");
+  protected readonly single = computed(() => !this.site.twoPanes());
   protected readonly type = computed(() => this.parent().get("type") ?? "post");
   protected readonly id = computed(() => Number(this.params().get("id")));
 

@@ -21,6 +21,7 @@ import { MatTableModule } from "@angular/material/table";
 import { MatToolbar } from "@angular/material/toolbar";
 import { MatTooltip } from "@angular/material/tooltip";
 import { ConnectionService } from "../../connection.service";
+import { WordPressSite } from "../wordpress-site";
 import { EXPANDED } from "../../shell/scaffold";
 import { UploadQueueComponent } from "../../shell/upload-queue.component";
 import { type QueueFile, type QueueItem, clearFinished, enqueue, settle } from "../../shell/upload-queue";
@@ -50,6 +51,8 @@ function readView(): View {
 })
 export class WordpressMediaPage {
   private readonly connection = inject(ConnectionService);
+  /** The WordPress shell's section drawer, opened from this header below the large size class. */
+  protected readonly wpSite = inject(WordPressSite);
   private readonly snackBar = inject(MatSnackBar);
   private readonly clipboard = inject(Clipboard);
   protected readonly expanded = toSignal(inject(BreakpointObserver).observe(EXPANDED).pipe(map(state => state.matches)), {requireSync: true});

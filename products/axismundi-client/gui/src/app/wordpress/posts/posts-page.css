@@ -1,14 +1,20 @@
 :host { display: block; height: 100%; min-height: 0; }
 /* List beside reader, or one of them; the count follows the scaffold (as Mail). The reader is wider than
    Mail's because a post is longer: the list keeps 320–420px and the post takes the rest. */
-.panes { display: grid; block-size: 100%; grid-template-columns: minmax(320px, 420px) minmax(0, 1fr); }
+.panes { display: grid; block-size: 100%; grid-template-columns: var(--list-width, 380px) 24px minmax(0, 1fr); }
 .panes.single { grid-template-columns: minmax(0, 1fr); }
 .panes > * { min-block-size: 0; min-inline-size: 0; }
 [hidden] { display: none !important; }
 
-.list { container: list / inline-size; display: flex; flex-direction: column; border-inline-end: 1px solid var(--mat-sys-outline-variant); }
-.panes.single .list { border-inline-end: 0; }
+.list { container: list / inline-size; display: flex; flex-direction: column; }
+/* M3 drag handle: a 4x48 pill in a 24px column, outline colour, on-surface while dragged or focused. */
+.handle { display: grid; place-items: center; cursor: col-resize; touch-action: none; }
+.handle span { inline-size: 4px; block-size: 48px; border-radius: var(--mat-sys-corner-full); background: var(--mat-sys-outline); }
+.handle:hover span, .handle:active span { background: var(--mat-sys-on-surface); }
+.handle:focus-visible { outline: none; }
+.handle:focus-visible span { background: var(--mat-sys-on-surface); outline: 2px solid var(--mat-sys-secondary); outline-offset: 2px; }
 .list-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 8px 4px 16px; }
+.list-head button:first-child { margin-inline-start: -8px; }
 .list-head h1 { margin: 0; font: var(--mat-sys-title-large); }
 .count { font: var(--mat-sys-label-large); color: var(--mat-sys-on-surface-variant); }
 .spacer { flex: 1; }

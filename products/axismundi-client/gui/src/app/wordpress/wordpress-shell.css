@@ -1,8 +1,16 @@
-:host { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.site { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 24px 0; min-width: 0;
-  font: var(--mat-sys-label-large); color: var(--mat-sys-on-surface-variant); }
-.site mat-icon { flex: none; width: 20px; height: 20px; }
-.host { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-nav { flex: none; padding-inline: 12px; }
-.note { margin: 0; padding: 8px 24px; font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }
-.panel { display: block; flex: 1; min-height: 0; }
+:host { display: block; height: 100%; min-height: 0; }
+mat-sidenav-container { height: 100%; background: transparent; }
+mat-sidenav-content { display: flex; flex-direction: column; }
+mat-sidenav-content > :not(router-outlet) { flex: 1; min-height: 0; }
+/* Mail's mailbox panel width; items are the Settings navigation's (full-pill, secondary container when current). */
+.sections { width: 240px; padding: 12px; border-inline-end: 1px solid var(--mat-sys-outline-variant); }
+.site { display: flex; align-items: center; gap: 12px; padding: 12px 16px; margin-block-end: 8px; min-width: 0;
+  border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--mat-sys-corner-large); }
+.site mat-icon { flex: none; width: 24px; height: 24px; }
+.site-text { display: grid; min-width: 0; }
+.host { font: var(--mat-sys-title-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kind { font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }
+.sections a[mat-list-item] { border-radius: var(--mat-sys-corner-full); margin-block: 2px; }
+.sections .active { background: var(--mat-sys-secondary-container); --mat-list-list-item-label-text-color: var(--mat-sys-on-secondary-container);
+  --mat-list-list-item-leading-icon-color: var(--mat-sys-on-secondary-container); }
+.note { margin: 8px 16px; font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }

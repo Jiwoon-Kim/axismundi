@@ -50,6 +50,7 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             wordpress::wp_post_get,
             wordpress::wp_taxonomies,
             wordpress::wp_terms_list,
+            wordpress::wp_terms_lookup,
             wordpress::wp_statuses,
             wordpress::wp_media_list,
             wordpress::wp_media_get,

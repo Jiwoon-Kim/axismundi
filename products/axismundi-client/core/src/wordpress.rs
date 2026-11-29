@@ -77,6 +77,27 @@ pub struct MediaPage {
 
 pub type WpPage = MediaPage;
 
+pub struct TermLookupIds(Vec<u64>);
+
+impl TermLookupIds {
+    pub fn new(mut ids: Vec<u64>) -> Result<Self, WpError> {
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.len() > 100 || ids.contains(&0) {
+            return Err(WpError::new(
+                "invalid_term_ids",
+                "Expected at most 100 positive term IDs.",
+                None,
+            ));
+        }
+        Ok(Self(ids))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct WpType {
     pub slug: String,
@@ -478,6 +499,72 @@ mod tests {
             "GET /site/wp-json/wp/v2/jetpack-portfolio/6618?_embed=author%2Cwp%3Aterm "
         ));
         assert!(requests[3].0.starts_with("GET /site/wp-json/wp/v2/media?page=1&per_page=1&include=8&_fields=id%2Csource_url%2Cmedia_details "));
+    }
+
+    #[test]
+    fn term_lookup_uses_discovered_route_and_projects_requested_ids() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../gui/src/app/wordpress/posts/posts.fixture.json"
+        ))
+        .unwrap();
+        assert!(
+            matches!(TermLookupIds::new(vec![0]), Err(error) if error.code == "invalid_term_ids")
+        );
+        assert!(
+            matches!(TermLookupIds::new((1..=101).collect()), Err(error) if error.code == "invalid_term_ids")
+        );
+        let requests = exchange(
+            &[
+                "HTTP/1.1 200 OK\n\n[{\"id\":3,\"name\":\"Bing\",\"slug\":\"bing\"},{\"id\":8,\"name\":\"Other\"}]",
+            ],
+            |client, me| {
+                let index = me.join("../../../").unwrap();
+                let mut taxonomy =
+                    serde_json::json!({"rest_namespace":"wp/v2","rest_base":"../users"});
+                assert_eq!(
+                    client
+                        .wp_terms_lookup(
+                            me,
+                            &index,
+                            &taxonomy,
+                            TermLookupIds::new(vec![3]).unwrap()
+                        )
+                        .unwrap_err()
+                        .code,
+                    "local_request"
+                );
+                taxonomy["rest_base"] = "jetpack-portfolio-type".into();
+                let foreign = Url::parse("https://elsewhere.example/wp-json/").unwrap();
+                assert_eq!(
+                    client
+                        .wp_terms_lookup(
+                            me,
+                            &foreign,
+                            &taxonomy,
+                            TermLookupIds::new(vec![3]).unwrap()
+                        )
+                        .unwrap_err()
+                        .code,
+                    "local_request"
+                );
+                assert_eq!(
+                    serde_json::json!(
+                        client
+                            .wp_terms_lookup(
+                                me,
+                                &index,
+                                &taxonomy,
+                                TermLookupIds::new(vec![3, 3]).unwrap()
+                            )
+                            .unwrap()
+                    ),
+                    fixture["termLookup"]
+                );
+            },
+        );
+        assert!(requests[0].0.starts_with(
+            "GET /site/wp-json/wp/v2/jetpack-portfolio-type?include=3&per_page=1&_fields=id%2Cname "
+        ));
     }
 
     #[test]
@@ -1111,6 +1198,46 @@ impl Client {
         let mut address = endpoint(me, "taxonomies");
         address.query_pairs_mut().append_pair("type", post_type);
         read_document(self.wp_get(&address)?)
+    }
+
+    pub fn wp_terms_lookup(
+        &self,
+        me: &Url,
+        index: &Url,
+        taxonomy: &Value,
+        ids: TermLookupIds,
+    ) -> Result<Vec<Value>, WpError> {
+        let invalid = || WpError::new("local_request", "Invalid WordPress taxonomy route.", None);
+        let namespace = taxonomy["rest_namespace"].as_str().ok_or_else(invalid)?;
+        let base = taxonomy["rest_base"]
+            .as_str()
+            .filter(|base| !base.contains('/'))
+            .ok_or_else(invalid)?;
+        let mut url = namespace_url(me, index.as_str(), &format!("{namespace}/{base}"))?;
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids = ids.0;
+        url.query_pairs_mut()
+            .append_pair("include", &csv(ids.clone()).expect("nonempty term IDs"))
+            .append_pair("per_page", &ids.len().to_string())
+            .append_pair("_fields", "id,name");
+        let document = read_document(self.wp_get(&url)?)?;
+        let items = document.as_array().ok_or_else(|| {
+            WpError::new(
+                "invalid_response",
+                "WordPress did not return a term list.",
+                None,
+            )
+        })?;
+        Ok(items
+            .iter()
+            .filter_map(|item| {
+                let id = positive_id(item)?;
+                ids.binary_search(&id).ok()?;
+                Some(serde_json::json!({ "id": id, "name": item["name"].as_str()? }))
+            })
+            .collect())
     }
 
     pub fn wp_statuses(&self, me: &Url) -> Result<Value, WpError> {

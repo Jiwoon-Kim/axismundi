@@ -1,6 +1,6 @@
 use axismundi_client_core::wordpress::{
-    MediaPage, MediaQuery, NamespaceIndex, PostQuery, TermQuery, Upload, WpError, WpPage, WpType,
-    check_post_type,
+    MediaPage, MediaQuery, NamespaceIndex, PostQuery, TermLookupIds, TermQuery, Upload, WpError,
+    WpPage, WpType, check_post_type,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -219,6 +219,28 @@ pub(crate) async fn wp_post_get(
     .await
 }
 
+fn taxonomies(
+    active: &crate::connection::Active,
+    me: &url::Url,
+    slug: &str,
+) -> Result<Arc<Value>, WpError> {
+    if check_post_type(slug).is_err() {
+        return active.client.wp_taxonomies(me, slug).map(Arc::new);
+    }
+    let mut cache = active
+        .wordpress_taxonomies
+        .lock()
+        .map_err(|_| local_error("WordPress taxonomies are unavailable."))?;
+    if let Some(cached) = cache.get(slug) {
+        return Ok(Arc::clone(cached));
+    }
+    let data = Arc::new(active.client.wp_taxonomies(me, slug)?);
+    if data.is_object() || data.as_array().is_some_and(Vec::is_empty) {
+        cache.insert(slug.into(), Arc::clone(&data));
+    }
+    Ok(data)
+}
+
 #[tauri::command]
 pub(crate) async fn wp_taxonomies(
     state: State<'_, Connection>,
@@ -226,9 +248,43 @@ pub(crate) async fn wp_taxonomies(
     r#type: Option<String>,
 ) -> Result<Value, WpError> {
     run(&state, connection_id, move |active, me| {
-        active
-            .client
-            .wp_taxonomies(me, r#type.as_deref().unwrap_or("post"))
+        Ok(taxonomies(active, me, r#type.as_deref().unwrap_or("post"))?
+            .as_ref()
+            .clone())
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn wp_terms_lookup(
+    state: State<'_, Connection>,
+    connection_id: u32,
+    r#type: String,
+    taxonomy: String,
+    ids: Vec<u64>,
+) -> Result<Vec<Value>, WpError> {
+    check_post_type(&r#type)?;
+    let ids = TermLookupIds::new(ids)?;
+    run(&state, connection_id, move |active, me| {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let discovered = taxonomies(active, me, &r#type)?;
+        let entry = discovered
+            .as_object()
+            .and_then(|entries| entries.get(&taxonomy))
+            .filter(|entry| entry["slug"].as_str() == Some(taxonomy.as_str()))
+            .ok_or_else(|| WpError {
+                code: "unknown_taxonomy".into(),
+                ..local_error("WordPress did not advertise this taxonomy for the post type.")
+            })?;
+        let namespace = entry["rest_namespace"].as_str().ok_or_else(|| {
+            local_error("WordPress did not advertise a namespace for this taxonomy.")
+        })?;
+        let index = active
+            .wordpress_type_index(me, namespace)
+            .map_err(local_error)?;
+        active.client.wp_terms_lookup(me, &index, entry, ids)
     })
     .await
 }

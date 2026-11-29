@@ -174,6 +174,25 @@ export function assembleRows(items: readonly PostItem[], taxonomies: Taxonomies 
   }));
 }
 
+/** wp_posts_embeds: per post, what WordPress embedded (author, terms, featured image), already trimmed by Rust. */
+export interface PostEmbeds {
+  id: number;
+  author: {id: number; name: string} | null;
+  terms: {id: number; name: string; taxonomy: string}[];
+  featuredMedia: FeaturedMedia | null;
+}
+
+/** RowExtras from one wp_posts_embeds answer; names are HTML-escaped as WordPress sends them, `text` unescapes. */
+export function extrasFromEmbeds(embeds: readonly PostEmbeds[], text: (html: string) => string): RowExtras {
+  const media = new Map<number, FeaturedMedia>(), authors = new Map<number, string>(), terms = new Map<string, string>();
+  for (const post of embeds) {
+    if (post.featuredMedia) media.set(post.featuredMedia.id, post.featuredMedia);
+    if (post.author) authors.set(post.author.id, text(post.author.name));
+    for (const term of post.terms) terms.set(`${term.taxonomy} ${term.id}`, text(term.name));
+  }
+  return {media, authors, terms};
+}
+
 /** One line of chips: up to `limit` named terms in the taxonomies' order; `more` counts the rest, unnamed included. */
 export function rowChips(row: PostRow, limit = 3): {shown: RowTerm[]; more: number} {
   const shown = row.terms.flatMap(term => term.name ? [{taxonomy: term.taxonomy, id: term.id, name: term.name}] : []).slice(0, limit);

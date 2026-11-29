@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { type FeaturedMedia, type PostItem, type PostPage, type WpType, LIST_FIELDS, authorIds, featuredIds, postAuthor,
-  NO_EXTRAS, assembleRows, pageTermIds, readPostsView, readableTypes, rowChips, statusChoices, statusLabel, termFields, termGroups,
+  NO_EXTRAS, type PostEmbeds, assembleRows, extrasFromEmbeds, pageTermIds, readPostsView, readableTypes, rowChips, statusChoices, statusLabel, termFields, termGroups,
   viewParams, viewRequest, webLink } from "./posts-model.ts";
 
 const fixture: {types: WpType[]; list: PostPage; portfolioList: PostPage; portfolioGet: PostItem; featuredMedia: FeaturedMedia[];
@@ -122,4 +122,16 @@ test("the view lives in the URL: defaults stay out, unknown values fall back", (
   assert.deepEqual(request, {page: 2, perPage: 25, query: {fields: "id,type,title,excerpt,featured_media,status,date,link,author,categories",
     status: ["draft"], search: "wp"}});
   assert.equal("search" in viewRequest({status: "publish", search: "", page: 1, perPage: 25}, null).query, false);
+});
+
+test("one wp_posts_embeds answer becomes the rows' extras: pictures by id, names unescaped, empty posts add nothing", () => {
+  const embeds = (fixture as unknown as {postEmbeds: PostEmbeds[]}).postEmbeds;
+  const text = (html: string) => html.replace(/&amp;/g, "&");
+  const extras = extrasFromEmbeds(embeds, text);
+  assert.deepEqual([...extras.authors], [[7, "Editor"]]);
+  assert.deepEqual([...extras.terms], [["category 3", "Design & Art"]]);
+  assert.deepEqual([...extras.media.keys()], [8]);
+  const [row] = assembleRows([{id: 42, author: 7, featured_media: 8, categories: [3]} as PostItem],
+    {category: {rest_base: "categories"}}, extras, text);
+  assert.deepEqual([row.author?.name, row.terms[0].name, row.featured?.media?.id], ["Editor", "Design & Art", 8]);
 });

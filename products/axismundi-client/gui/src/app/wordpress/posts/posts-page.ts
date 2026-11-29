@@ -14,9 +14,8 @@ import { MatProgressBar } from "@angular/material/progress-bar";
 import { MatTooltip } from "@angular/material/tooltip";
 import { errorText, plainText } from "../media/media-model";
 import { WordPressSite } from "../wordpress-site";
-import { type FeaturedMedia, NO_EXTRAS, type PostPage, type PostRow, type PostsView, READABLE_TYPES, type RowExtras,
-  type Taxonomies, assembleRows, authorIds, featuredIds, pageTermIds, readPostsView, rowChips, statusChoices, statusLabel,
-  viewParams, viewRequest } from "./posts-model";
+import { NO_EXTRAS, type PostEmbeds, type PostPage, type PostRow, type PostsView, READABLE_TYPES, type RowExtras, type Taxonomies,
+  assembleRows, extrasFromEmbeds, readPostsView, rowChips, statusChoices, statusLabel, viewParams, viewRequest } from "./posts-model";
 import { featuredThumb } from "./posts-row";
 
 /**
@@ -150,33 +149,13 @@ export class PostsPage {
       if (generation !== this.generation) return;
       this.listing.set(listing);
       this.loading.set(false);
-      // What the rows add once they show, one request at a time: WordPress.com answered 429 to a burst of
-      // parallel lookups and a taxonomy's names went missing (2026-11-30). Pictures first, then names.
-      const current = () => generation === this.generation;
-      const media = featuredIds(listing.items);
-      if (media.length) {
-        const found = await politely(() => invoke<FeaturedMedia[]>("wp_featured_media", {connectionId: id, ids: media})).catch(() => []);
-        if (!current()) return;
-        this.extras.update(extras => ({...extras, media: new Map(found.map(item => [item.id, item]))}));
-      }
-      const people = authorIds(listing.items);
-      if (people.length) {
-        const found = await politely(() => invoke<{id: number; name: string}[]>("wp_post_authors", {connectionId: id, ids: people}))
-          .catch(() => []);
-        if (!current()) return;
-        this.extras.update(extras => ({...extras, authors: new Map(found.map(author => [author.id, author.name]))}));
-      }
-      for (const [taxonomy, ids] of pageTermIds(listing.items, taxonomies)) {
-        const found = await politely(() => invoke<{id: number; name: string}[]>("wp_terms_lookup",
-          {connectionId: id, type, taxonomy, ids: ids.slice(0, 100)})).catch(() => []);
-        if (!current()) return;
-        this.extras.update(extras => {
-          const terms = new Map(extras.terms);
-          // Term names come HTML-escaped ("Software &amp; Tools"), as titles do.
-          for (const term of found) terms.set(`${taxonomy} ${term.id}`, plainText(term.name));
-          return {...extras, terms};
-        });
-      }
+      // What the rows add once they show — pictures, author and term names — in one wp_posts_embeds request for the
+      // page (7 requests became 2, filled 4s sooner on designbusan, 2026-11-30). A failure leaves the rows as they are.
+      const ids = listing.items.map(item => item.id);
+      if (!ids.length) return;
+      const embeds = await politely(() => invoke<PostEmbeds[]>("wp_posts_embeds",
+        {connectionId: id, type, ids, status: [view.status]})).catch(() => null);
+      if (generation === this.generation && embeds) this.extras.set(extrasFromEmbeds(embeds, plainText));
     } catch (error) {
       if (generation !== this.generation) return;
       if ((error as {code?: string})?.code === "rest_post_invalid_page_number" && view.page > 1) { this.setQuery(viewParams({page: 1})); return; }

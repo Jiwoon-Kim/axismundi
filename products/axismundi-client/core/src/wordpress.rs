@@ -77,6 +77,23 @@ pub struct MediaPage {
 
 pub type WpPage = MediaPage;
 
+pub struct PostEmbedIds(Vec<u64>);
+
+impl PostEmbedIds {
+    pub fn new(mut ids: Vec<u64>) -> Result<Self, WpError> {
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.is_empty() || ids.len() > 100 || ids.contains(&0) {
+            return Err(WpError::new(
+                "invalid_post_ids",
+                "Expected between 1 and 100 positive post IDs.",
+                None,
+            ));
+        }
+        Ok(Self(ids))
+    }
+}
+
 pub struct TermLookupIds(Vec<u64>);
 
 impl TermLookupIds {
@@ -233,6 +250,27 @@ fn retain_post_embeds(item: &mut Value) {
         })
         .collect();
     item["_embedded"] = serde_json::json!({ "author": [author], "wp:term": terms });
+}
+
+fn featured_reference(item: &Value) -> Option<Value> {
+    let id = positive_id(item)?;
+    let mut featured = serde_json::json!({ "id": id });
+    if let Some(source_url) = item["source_url"].as_str() {
+        featured["source_url"] = source_url.into();
+    }
+    if let Some(sizes) = item["media_details"].get("sizes") {
+        featured["media_details"] = serde_json::json!({ "sizes": sizes });
+    }
+    Some(featured)
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PostEmbeds {
+    id: u64,
+    author: Option<Value>,
+    terms: Vec<Value>,
+    featured_media: Option<Value>,
 }
 
 fn response_error(status: u16, document: Option<&Value>) -> WpError {
@@ -565,6 +603,64 @@ mod tests {
         assert!(requests[0].0.starts_with(
             "GET /site/wp-json/wp/v2/jetpack-portfolio-type?include=3&per_page=1&_fields=id%2Cname "
         ));
+    }
+
+    #[test]
+    fn posts_embeds_projects_related_data_and_preserves_http_errors() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../gui/src/app/wordpress/posts/posts.fixture.json"
+        ))
+        .unwrap();
+        let body = serde_json::json!([
+            {"id":42,"_embedded":{
+                "author":[{"id":7,"name":"Editor","link":"https://blog.example/","avatar_urls":{}}],
+                "wp:term":[[{"id":3,"name":"Design &amp; Art","taxonomy":"category","description":"unused"}],[{"code":"rest_forbidden"}]],
+                "wp:featuredmedia":[{"id":8,"source_url":"https://blog.example/example.jpg","media_details":{"sizes":{},"width":900}}]
+            }},
+            {"id":43,"_embedded":{"author":[{"code":"rest_forbidden"}],"wp:term":[[{"code":"rest_forbidden"}]],"wp:featuredmedia":[{"code":"rest_forbidden"}]}},
+            {"id":44}
+        ]);
+        for invalid in [vec![], vec![0], (1..=101).collect()] {
+            assert!(
+                matches!(PostEmbedIds::new(invalid), Err(error) if error.code == "invalid_post_ids")
+            );
+        }
+        let response = format!("HTTP/1.1 200 OK\n\n{body}");
+        let requests = exchange(
+            &[
+                &response,
+                "HTTP/1.1 429 Too Many Requests\n\n{\"code\":\"rate_limit\",\"message\":\"Slow down\"}",
+            ],
+            |client, me| {
+                let index = me.join("../../../").unwrap();
+                let post: WpType = serde_json::from_value(fixture["types"][1].clone()).unwrap();
+                let rows = client
+                    .wp_posts_embeds(
+                        me,
+                        &index,
+                        &post,
+                        PostEmbedIds::new(vec![43, 42, 42]).unwrap(),
+                        vec!["draft".into(), "pending".into()],
+                    )
+                    .unwrap();
+                assert_eq!(serde_json::to_value(rows).unwrap(), fixture["postEmbeds"]);
+                let error = client
+                    .wp_posts_embeds(
+                        me,
+                        &index,
+                        &post,
+                        PostEmbedIds::new(vec![42]).unwrap(),
+                        vec![],
+                    )
+                    .unwrap_err();
+                assert_eq!(
+                    (error.status, error.code.as_str()),
+                    (Some(429), "rate_limit")
+                );
+            },
+        );
+        assert!(requests[0].0.starts_with("GET /site/wp-json/wp/v2/posts?include=42%2C43&per_page=2&_embed=author%2Cwp%3Aterm%2Cwp%3Afeaturedmedia&_fields=id%2C_links%2C_embedded&status=draft%2Cpending "));
+        assert!(!requests[1].0.lines().next().unwrap().contains("status="));
     }
 
     #[test]
@@ -975,14 +1071,7 @@ impl Client {
             .filter_map(|item| {
                 let id = positive_id(&item)?;
                 ids.binary_search(&id).ok()?;
-                let mut featured = serde_json::json!({ "id": id });
-                if let Some(source_url) = item["source_url"].as_str() {
-                    featured["source_url"] = source_url.into();
-                }
-                if let Some(sizes) = item["media_details"].get("sizes") {
-                    featured["media_details"] = serde_json::json!({ "sizes": sizes });
-                }
-                Some(featured)
+                featured_reference(&item)
             })
             .collect())
     }
@@ -1192,6 +1281,74 @@ impl Client {
         }
         retain_post_embeds(&mut item);
         Ok(item)
+    }
+
+    pub fn wp_posts_embeds(
+        &self,
+        me: &Url,
+        index: &Url,
+        post_type: &WpType,
+        ids: PostEmbedIds,
+        status: Vec<String>,
+    ) -> Result<Vec<PostEmbeds>, WpError> {
+        let ids = ids.0;
+        let mut url = post_type.collection_url(me, index)?;
+        url.query_pairs_mut()
+            .append_pair("include", &csv(ids.clone()).expect("validated post IDs"))
+            .append_pair("per_page", &ids.len().to_string())
+            .append_pair("_embed", "author,wp:term,wp:featuredmedia")
+            .append_pair("_fields", "id,_links,_embedded");
+        if let Some(status) = csv(status) {
+            url.query_pairs_mut().append_pair("status", &status);
+        }
+        let mut document = read_document(self.wp_get(&url)?)?;
+        let items = document.as_array_mut().ok_or_else(|| {
+            WpError::new(
+                "invalid_response",
+                "WordPress did not return a post list.",
+                None,
+            )
+        })?;
+        Ok(items
+            .iter_mut()
+            .filter_map(|item| {
+                let id = positive_id(item)?;
+                ids.binary_search(&id).ok()?;
+                let featured_media = item["_embedded"]["wp:featuredmedia"]
+                    .get(0)
+                    .filter(|media| {
+                        media["source_url"]
+                            .as_str()
+                            .is_some_and(|url| !url.is_empty())
+                    })
+                    .and_then(featured_reference);
+                retain_post_embeds(item);
+                let embeds = &mut item["_embedded"];
+                let author = embeds["author"]
+                    .get(0)
+                    .filter(|author| !author.is_null())
+                    .map(
+                        |author| serde_json::json!({ "id": author["id"], "name": author["name"] }),
+                    );
+                let terms = embeds["wp:term"]
+                    .as_array_mut()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_array_mut)
+                    .flat_map(std::mem::take)
+                    .map(|mut term| {
+                        term.as_object_mut().expect("projected term").remove("link");
+                        term
+                    })
+                    .collect();
+                Some(PostEmbeds {
+                    id,
+                    author,
+                    terms,
+                    featured_media,
+                })
+            })
+            .collect())
     }
 
     pub fn wp_taxonomies(&self, me: &Url, post_type: &str) -> Result<Value, WpError> {

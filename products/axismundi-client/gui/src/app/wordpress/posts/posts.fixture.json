@@ -15,6 +15,10 @@
   "portfolioList": {"items":[{"id":6618,"type":"jetpack-portfolio","featured_media":0}],"total":1,"totalPages":1,"page":1,"perPage":25},
   "portfolioGet": {"id":6618,"type":"jetpack-portfolio","author":7,"content":{"rendered":"<p>Project</p>","protected":false},"_embedded":{"author":[{"id":7,"name":"Editor","link":"https://blog.example/author/editor/"}],"wp:term":[[{"id":3,"name":"Bing","taxonomy":"jetpack-portfolio-type","link":"https://blog.example/project-type/bing/"}]]}},
   "authors": [{"id":7,"name":"Editor"}],
+  "postEmbeds": [
+    {"id":42,"author":{"id":7,"name":"Editor"},"terms":[{"id":3,"name":"Design &amp; Art","taxonomy":"category"}],"featuredMedia":{"id":8,"source_url":"https://blog.example/example.jpg","media_details":{"sizes":{}}}},
+    {"id":43,"author":null,"terms":[],"featuredMedia":null}
+  ],
   "termLookup": [{"id":3,"name":"Bing"}],
   "featuredMedia": [{"id":8,"source_url":"https://blog.example/example.jpg","media_details":{"sizes":{}}}],
   "taxonomies": {"category":{"slug":"category","name":"Categories","rest_base":"categories","rest_namespace":"wp/v2","hierarchical":true}},

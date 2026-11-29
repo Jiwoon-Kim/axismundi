@@ -1,6 +1,6 @@
 use axismundi_client_core::wordpress::{
-    MediaPage, MediaQuery, NamespaceIndex, PostQuery, TermLookupIds, TermQuery, Upload, WpError,
-    WpPage, WpType, check_post_type,
+    MediaPage, MediaQuery, NamespaceIndex, PostEmbedIds, PostEmbeds, PostQuery, TermLookupIds,
+    TermQuery, Upload, WpError, WpPage, WpType, check_post_type,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -198,6 +198,26 @@ pub(crate) async fn wp_posts_list(
                 per_page,
                 query.unwrap_or_default(),
             )
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn wp_posts_embeds(
+    state: State<'_, Connection>,
+    connection_id: u32,
+    r#type: String,
+    ids: Vec<u64>,
+    status: Option<Vec<String>>,
+) -> Result<Vec<PostEmbeds>, WpError> {
+    check_post_type(&r#type)?;
+    let ids = PostEmbedIds::new(ids)?;
+    run(&state, connection_id, move |active, me| {
+        with_post_type(active, me, &r#type, |post_type, index| {
+            active
+                .client
+                .wp_posts_embeds(me, index, post_type, ids, status.unwrap_or_default())
         })
     })
     .await

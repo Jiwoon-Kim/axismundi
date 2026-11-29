@@ -18,7 +18,42 @@ export interface SafeMarkup { fragment: DocumentFragment; images: string[]; hasC
 const inlineImage = /^data:image\/(?:png|jpeg|gif|webp|avif|bmp);base64,[A-Za-z0-9+/=]+$/;
 
 function defaultStyles(tokens: string, profile: FrameProfile = "mail"): string {
+  // The frame is sized to its body, so it never scrolls vertically; while a lazy image grows the body there was a
+  // moment with a scrollbar inside the frame before the height followed (2026-11-30). Sideways it still scrolls, and a
+  // table scrolls inside its own box, so nothing wide is cut off.
   const wordpress = profile === "wordpress" ? `
+    html { overflow-y:hidden; overflow-x:auto; }
+    /* Reading styles for core blocks, from the structure WordPress rendered (classes and elements; no block comments
+       reach content.rendered). The markup is kept as written; only its look follows the app's M3 tokens. */
+    /* Table (core/table): the figure scrolls sideways when the table is wider; a bare table scrolls itself. */
+    .wp-block-table { margin:16px 0; overflow-x:auto; }
+    .wp-block-table > table { width:100%; }
+    /* Columns take their content's width in a reading pane, even for has-fixed-layout (equal columns broke words
+       mid-way in a narrow pane, 2026-11-30); a table wider than the pane scrolls instead. */
+    .wp-block-table > table { table-layout:auto; }
+    :not(.wp-block-table) > table { display:block; max-width:100%; overflow-x:auto; }
+    table { border-collapse:collapse; font:var(--mat-sys-body-medium); }
+    th, td { padding:8px 12px; text-align:start; vertical-align:top; border-block-end:1px solid var(--mat-sys-outline-variant);
+      overflow-wrap:normal; word-break:keep-all; }
+    thead th, thead td { font:var(--mat-sys-title-small); color:var(--mat-sys-on-surface-variant); vertical-align:bottom;
+      border-block-end-color:var(--mat-sys-outline); }
+    tfoot td, tfoot th { border-block-start:1px solid var(--mat-sys-outline); border-block-end:0; }
+    .is-style-stripes tbody tr:nth-child(odd) { background:var(--mat-sys-surface-container); }
+    .is-style-stripes td, .is-style-stripes th { border-block-end:0; }
+    /* Gallery (core/gallery, nested images; the older ul.blocks-gallery-grid too): a grid whose column count follows
+       columns-N, three by default, two in a narrow frame. Cropped galleries fill each cell; captions stay. */
+    .wp-block-gallery, .blocks-gallery-grid { --columns:3; display:grid; gap:8px; margin:16px 0; padding:0; list-style:none;
+      grid-template-columns:repeat(var(--columns), minmax(0, 1fr)); }
+    .wp-block-gallery.columns-1 { --columns:1; } .wp-block-gallery.columns-2 { --columns:2; }
+    .wp-block-gallery.columns-4 { --columns:4; } .wp-block-gallery.columns-5 { --columns:5; }
+    .wp-block-gallery.columns-6 { --columns:6; } .wp-block-gallery.columns-7 { --columns:7; }
+    .wp-block-gallery.columns-8 { --columns:8; }
+    @media (width < 480px) { .wp-block-gallery, .blocks-gallery-grid { --columns:2 !important; } }
+    .wp-block-gallery > figure, .blocks-gallery-item { position:relative; display:flex; flex-direction:column; margin:0; min-width:0; }
+    .wp-block-gallery > figure img, .blocks-gallery-item img { display:block; width:100%; height:auto;
+      border-radius:var(--mat-sys-corner-small, 4px); }
+    .wp-block-gallery.is-cropped > figure img, .is-cropped .blocks-gallery-item img { flex:1; height:100%; object-fit:cover; }
+    .wp-block-gallery > figcaption, .blocks-gallery-caption { grid-column:1 / -1; text-align:center; }
     img, video { max-width:100%; height:auto; }
     figure { margin:16px 0; } figcaption { font:var(--mat-sys-body-small); color:var(--mat-sys-on-surface-variant); margin-top:4px; }
     [data-held-image] { display:inline-block; padding:8px 12px; border-radius:8px; font:var(--mat-sys-label-medium);
@@ -281,11 +316,14 @@ export class SafeHtmlFrameComponent {
     const measure = () => {
       const body = doc.body;
       const style = doc.defaultView?.getComputedStyle(body);
-      const top = body.getBoundingClientRect().top + (doc.defaultView?.scrollY ?? 0);
-      // The document's own scroll height too: fractional layout rounded it 1px past the body sum, and that pixel
-      // showed a scrollbar inside the frame (2026-11-30, a WordPress post: 2394 vs 2395).
-      this.height.set(Math.max(1, Math.ceil(top + Math.max(body.offsetHeight, body.scrollHeight)
-        + (parseFloat(style?.marginBottom ?? "") || 0)), doc.documentElement.scrollHeight));
+      // The body's fractional bottom, rounded up: offsetHeight rounds down, which left 1px to scroll inside the frame
+      // (2026-11-30, a WordPress post: 2394 vs 2395). Not the document's scrollHeight — that is never less than the
+      // frame itself, so the frame could grow but never shrink back when the pane widened.
+      const rect = body.getBoundingClientRect();
+      const bottom = rect.top + Math.max(rect.height, body.scrollHeight) + (doc.defaultView?.scrollY ?? 0);
+      // A horizontal scrollbar takes its height from the frame; add it so the last line is not under it.
+      const bar = Math.max(0, (doc.defaultView?.innerHeight ?? 0) - doc.documentElement.clientHeight);
+      this.height.set(Math.max(1, Math.ceil(bottom + (parseFloat(style?.marginBottom ?? "") || 0)) + bar));
     };
     const resize = new ResizeObserver(measure);
     resize.observe(doc.body);

@@ -18,7 +18,9 @@ export class MailBodyTheme {
   readonly tokens = computed(() => {
     this.settings();
     const style = getComputedStyle(this.root);
-    return ["surface", "surface-container", "on-surface", "primary", "body-large"].map(name => {
+    // The frame has no app stylesheet: these are the tokens its own rules use (the WordPress profile reads more).
+    return ["surface", "surface-container", "surface-container-high", "on-surface", "on-surface-variant", "outline",
+      "outline-variant", "primary", "body-large", "body-medium", "body-small", "label-medium", "title-small"].map(name => {
       const token = `--mat-sys-${name}`;
       return `${token}:${style.getPropertyValue(token)};`;
     }).join("");

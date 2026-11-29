@@ -45,6 +45,7 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             wordpress::wp_rest_namespace,
             wordpress::wp_types,
             wordpress::wp_featured_media,
+            wordpress::wp_post_authors,
             wordpress::wp_posts_list,
             wordpress::wp_post_get,
             wordpress::wp_taxonomies,

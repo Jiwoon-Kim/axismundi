@@ -182,6 +182,38 @@ fn endpoint(me: &Url, route: &str) -> Url {
         .expect("relative WordPress route")
 }
 
+fn named_reference(value: &Value, term: bool) -> Option<Value> {
+    let id = positive_id(value)?;
+    let name = value["name"].as_str()?;
+    let mut result = serde_json::json!({ "id": id, "name": name });
+    if let Some(link) = value["link"].as_str() {
+        result["link"] = link.into();
+    }
+    if term {
+        result["taxonomy"] = value["taxonomy"].as_str()?.into();
+    }
+    Some(result)
+}
+
+fn retain_post_embeds(item: &mut Value) {
+    let author = item["_embedded"]["author"]
+        .get(0)
+        .and_then(|value| named_reference(value, false));
+    let terms: Vec<Vec<Value>> = item["_embedded"]["wp:term"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_array)
+        .map(|group| {
+            group
+                .iter()
+                .filter_map(|value| named_reference(value, true))
+                .collect()
+        })
+        .collect();
+    item["_embedded"] = serde_json::json!({ "author": [author], "wp:term": terms });
+}
+
 fn response_error(status: u16, document: Option<&Value>) -> WpError {
     let field = |key| {
         document
@@ -365,7 +397,12 @@ mod tests {
             format!("HTTP/1.1 200 OK\nX-WP-Total: 1\nX-WP-TotalPages: 1\n\n{items}")
         };
         let listing = page(&fixture["portfolioList"]["items"]);
-        let detail = format!("HTTP/1.1 200 OK\n\n{}", fixture["portfolioGet"]);
+        let mut wire_detail = fixture["portfolioGet"].clone();
+        wire_detail["_embedded"]["author"][0]["avatar_urls"] =
+            serde_json::json!({"96": "https://avatar.example/"});
+        wire_detail["_embedded"]["wp:term"][0][0]["description"] = "Not needed".into();
+        wire_detail["_embedded"]["other"] = serde_json::json!([{}]);
+        let detail = format!("HTTP/1.1 200 OK\n\n{wire_detail}");
         let mut media_items = fixture["featuredMedia"].clone();
         media_items[0]["media_details"]["width"] = 960.into();
         let media = page(&media_items);
@@ -437,12 +474,52 @@ mod tests {
                 .0
                 .starts_with("GET /site/wp-json/wp/v2/jetpack-portfolio?")
         );
-        assert!(
-            requests[2]
-                .0
-                .starts_with("GET /site/wp-json/wp/v2/jetpack-portfolio/6618 ")
-        );
+        assert!(requests[2].0.starts_with(
+            "GET /site/wp-json/wp/v2/jetpack-portfolio/6618?_embed=author%2Cwp%3Aterm "
+        ));
         assert!(requests[3].0.starts_with("GET /site/wp-json/wp/v2/media?page=1&per_page=1&include=8&_fields=id%2Csource_url%2Cmedia_details "));
+    }
+
+    #[test]
+    fn missing_post_author_does_not_hide_the_post() {
+        let mut post = serde_json::json!({
+            "id": 7, "content": {"rendered": "<p>Post</p>"},
+            "_embedded": {"author": [{"code": "rest_user_invalid_id", "data": {"status": 404}}],
+                          "wp:term": [[{"code": "rest_forbidden"}]]}
+        });
+        retain_post_embeds(&mut post);
+        assert_eq!(post["content"]["rendered"], "<p>Post</p>");
+        assert_eq!(
+            post["_embedded"],
+            serde_json::json!({"author": [null], "wp:term": [[]]})
+        );
+    }
+
+    #[test]
+    fn post_authors_are_requested_once_and_restricted_to_requested_names() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../gui/src/app/wordpress/posts/posts.fixture.json"
+        ))
+        .unwrap();
+        let requests = exchange(
+            &[
+                "HTTP/1.1 200 OK\nX-WP-Total: 2\nX-WP-TotalPages: 1\n\n[{\"id\":7,\"name\":\"Editor\",\"extra\":true},{\"id\":8,\"name\":\"Other\"}]",
+            ],
+            |client, me| {
+                assert!(client.wp_post_authors(me, vec![]).unwrap().is_empty());
+                assert_eq!(
+                    client.wp_post_authors(me, vec![0]).unwrap_err().code,
+                    "invalid_author_ids"
+                );
+                assert_eq!(
+                    serde_json::json!(client.wp_post_authors(me, vec![7, 7]).unwrap()),
+                    fixture["authors"]
+                );
+            },
+        );
+        assert!(requests[0].0.starts_with(
+            "GET /site/wp-json/wp/v2/users?page=1&per_page=1&include=7&_fields=id%2Cname "
+        ));
     }
 
     #[test]
@@ -823,6 +900,39 @@ impl Client {
             .collect())
     }
 
+    pub fn wp_post_authors(&self, me: &Url, mut ids: Vec<u64>) -> Result<Vec<Value>, WpError> {
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        if ids.len() > 100 || ids.contains(&0) {
+            return Err(WpError::new(
+                "invalid_author_ids",
+                "Expected at most 100 positive author IDs.",
+                None,
+            ));
+        }
+        let page = self.collection(
+            endpoint(me, "users"),
+            1,
+            ids.len() as u32,
+            [
+                ("include", csv(ids.clone())),
+                ("_fields", Some("id,name".into())),
+            ],
+        )?;
+        Ok(page
+            .items
+            .into_iter()
+            .filter_map(|item| {
+                let id = positive_id(&item)?;
+                ids.binary_search(&id).ok()?;
+                Some(serde_json::json!({ "id": id, "name": item["name"].as_str()? }))
+            })
+            .collect())
+    }
+
     pub fn wp_media_list(
         &self,
         me: &Url,
@@ -983,7 +1093,9 @@ impl Client {
         url.path_segments_mut()
             .expect("validated WordPress URL")
             .push(&id.to_string());
-        let item = read_document(self.wp_get(&url)?)?;
+        url.query_pairs_mut()
+            .append_pair("_embed", "author,wp:term");
+        let mut item = read_document(self.wp_get(&url)?)?;
         if positive_id(&item) != Some(id) {
             return Err(WpError::new(
                 "invalid_response",
@@ -991,6 +1103,7 @@ impl Client {
                 None,
             ));
         }
+        retain_post_embeds(&mut item);
         Ok(item)
     }
 

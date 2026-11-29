@@ -167,6 +167,18 @@ pub(crate) async fn wp_featured_media(
 }
 
 #[tauri::command]
+pub(crate) async fn wp_post_authors(
+    state: State<'_, Connection>,
+    connection_id: u32,
+    ids: Vec<u64>,
+) -> Result<Vec<Value>, WpError> {
+    run(&state, connection_id, move |active, me| {
+        active.client.wp_post_authors(me, ids)
+    })
+    .await
+}
+
+#[tauri::command]
 pub(crate) async fn wp_posts_list(
     state: State<'_, Connection>,
     connection_id: u32,

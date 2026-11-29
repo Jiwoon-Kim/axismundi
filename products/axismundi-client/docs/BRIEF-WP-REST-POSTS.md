@@ -20,15 +20,18 @@
 ## 소유자 결정
 
 ```txt
-범위     ① Settings › Connections › 연결 › WordPress 상세(읽기 전용) → ② /wordpress/posts 목록 → 앱에서 읽기 → 원본 보기.
+범위     ① Settings › Connections › 연결 › WordPress 상세(읽기 전용) → ② /wordpress/types/:type 목록 → 앱에서 읽기 → 원본 보기.
+         이번 타입은 post · jetpack-portfolio (아래 "타입" 절, 2026-11-29 소유자).
          **쓰기 없음**: 새 초안·글 수정·대표 이미지 지정·미디어 편집은 이번 범위 밖(2026-11-29 소유자).  Media 화면은 그대로
 합격     ① 연결 상세 5탭이 REST 루트·발견 방식·현재 사용자·역할·권한·wp/v2 리소스와 라우트·네임스페이스 원문을 보여 주고,
-         열어도 활성 연결이 바뀌지 않는다 → ② 글 목록에서 상태 칩(권한 있으면 임시글 포함)·카테고리·검색으로 고른다 → ③ 상세에서 정제한
-         content.rendered 로 읽는다 → ④ "원본 보기"가 글의 link 를 시스템 브라우저로 연다
-순서     연결 상세 → Posts 목록·읽기.  그다음 types·statuses·settings·search 중 필요한 것, 쓰기는 그 뒤, 편집기 때 blocks·
+         열어도 활성 연결이 바뀌지 않는다 → ② 같은 화면에서 Posts 와 Portfolio 를 각각 열어 목록(상태 칩 — 권한 있으면 임시글
+         포함 · 검색, Posts 는 카테고리도)에서 고른다 → ③ 상세에서 정제한 content.rendered 로 읽는다 → ④ "원본 보기"가 글의 link 를
+         시스템 브라우저로 연다.  Portfolio 를 광고하지 않는 사이트(wp-env)에서는 그 메뉴가 없다
+순서     연결 상세 → types → Posts·Portfolio 목록·읽기.  그다음 statuses·settings·search 중 필요한 것, 쓰기는 그 뒤, 편집기 때 blocks·
          block-renderer.  pages·comments 는 범위 밖.  ActivityPub 클라이언트는 WP REST 를 몇 가지 더 한 뒤
-라우트   /wordpress/posts.  /wordpress/media 와 같은 WordPress 목적지 안 — 이번에 WordPress 내부 내비게이션
-         (Posts · Media)을 붙인다.  레일 항목은 여전히 "WordPress" 하나
+라우트   /wordpress/types/:type · /wordpress/types/:type/:id.  연결 id 는 URL 에 넣지 않는다 — Mail·Contacts 처럼 활성 연결을
+         따른다(소유자, 2026-11-29).  /wordpress/media 는 그대로(attachment 를 types 로 여는 별칭은 타입 내비가 필요할 때).
+         WordPress 내부 내비게이션(Posts · Portfolio · Media)을 붙인다.  레일 항목은 여전히 "WordPress" 하나
 경계     JMAP·AP 와 저장 모델을 섞지 않는다(첫 슬라이스와 같음).  Users 관리 화면 없음 — users/me 의 id 만("내 글")
 검증     designbusan.ai.kr 와 wp-env 둘 다 읽기만
 ```
@@ -81,6 +84,41 @@ Session 용으로 만든 경로라, 그것 없이도 WebFinger 만으로 Actor �
   로그인 주소를 만드는 경로(`connection.rs` 로그인 계획)가 유일하다. 순서: 서버(Actors/Activities)에 `/.well-known/activitypub`
   → 두 사이트 배포 확인 → 클라이언트에서 WordPress 인덱스 경로 제거. AP 클라이언트를 미뤘으므로 이번 범위 밖.
 
+## 타입 (소유자, 2026-11-29)
+
+경로는 글 종류마다 따로 만들지 않고 WordPress 포스트 타입 하나로 연다. `GET /wp/v2/types` 는 서버가 REST 에 낸 타입마다
+`rest_namespace` · `rest_base` · `taxonomies` · `hierarchical` 를 알려 준다(designbusan: post→posts, attachment→media,
+jetpack-portfolio→jetpack-portfolio, page→pages, 모두 wp/v2).
+
+```txt
+발견 ≠ 지원   wp_types 는 서버가 광고한 타입을 보여 준다.  목록·단건 읽기 명령은 앱에 화면이 있는 타입만 받는다:
+              이번엔 post · jetpack-portfolio.  attachment 는 기존 Media 그리드·업로드.  page 는 이번 내비에서 제외(계층형이고
+              쿼리 루프 같은 템플릿 의존이 커서 같은 읽기 화면에 맞지 않음) — Connections 에는 광고된 그대로 남는다.
+              내비 = 광고됨 ∧ 앱 지원.  권한(capabilities)으로 메뉴를 숨기지 않는다
+경로          Rust 가 그 연결에서 직접 받은 types 응답의 rest_namespace · rest_base 로 정한다(wp_rest_namespace 와 같은 세그먼트
+              검사, REST 루트 아래 같은 origin).  GUI 는 타입 slug 만 넘기고 경로·네임스페이스를 넘기지 않는다.
+              post 에 s 를 붙이는 식의 추측 금지
+공유하는 것   목록–상세 화면과 표시값(제목 · 평문 요약 · 대표 이미지 · 상태 · 날짜).  각 값은 있으면 쓰고, 빠져도 목록과 읽기는
+              동작한다
+안 하는 것    Posts 의 categories·tags 필터를 다른 타입에 보내지 않는다(Portfolio 는 jetpack-portfolio-type · -tag).
+              타입별 분류 필터는 후속 — 그때 types 응답의 taxonomies 를 따른다
+ActivityPub   타입을 보고 화면을 고르는 패턴만 같다.  AP 는 outbox·객체 id 로 읽고 받은 type 으로 표시를 고른다 —
+              타입으로 조회 경로를 만들지 않는다
+```
+
+## 화면 — Posts · Portfolio (소유자, 2026-11-29)
+
+```txt
+배치     List Detail.  칸 개수는 Mail 과 같은 M3 window size class: expanded 이상(≥840) 목록 + 읽기 두 칸, 그 미만 한 칸
+         전환(상세에서 뒤로 = 목록).  840 은 출발점 — 목록을 옆에 두고도 본문이 편히 읽히는지 실제 글로 재서 정한다.
+         뒤로 가면 보던 페이지 · 필터 · 스크롤 위치가 그대로.  선택 상태는 URL(/wordpress/types/:type/:id)에만
+목록 행  대표 이미지 · 제목 · 평문 요약이 핵심, 상태 · 날짜는 보조.  행 배치는 목록 칸 폭의 container query(Mail 과 같음).
+         excerpt.rendered 는 태그를 걷은 평문으로만(목록에서 HTML 렌더 안 함).  대표 이미지가 없어도 행 높이는 같다
+대표     그 페이지의 featured_media id 를 모아 media 를 한 번(include= · _fields=id,source_url,media_details.sizes) — _embed
+이미지   안 씀.  글 목록을 먼저 보여 주고, 이미지가 늦거나 실패해도 글은 바로 열린다.  썸네일 크기·사이트 판정은
+         wordpress-images(Media 와 같은 경로) — 사이트 밖 이미지는 본문 규칙처럼 허용 전에 부르지 않는다
+```
+
 ## 있는 것 (재사용)
 
 ```txt
@@ -123,12 +161,17 @@ posts 목록    GET wp/v2/posts.  status 기본 publish(class-wp-rest-posts-cont
    (구현됨 935aa0a: 연결 응답의 `wordpress_rest`.)  **추가**: `wp_rest_namespace(connectionId, namespace)` — 그 연결의
    `wordpress_rest.namespaces` 에 있는 이름만 받아 `GET <REST 루트><namespace>` 를 하고, 응답의 `routes`(경로 → methods ·
    endpoints 의 args 이름) 요약과 원문을 돌려준다.  요약이 없는 연결은 거절(발견 정보 없음).  활성 연결은 바꾸지 않는다.
-   fixture 는 `gui/src/app/settings/wordpress-namespace.fixture.json`.
+   fixture 는 `gui/src/app/settings/wordpress-namespace.fixture.json`.  (구현됨 511e0d2.)
+   **타입으로 바꾸기**(2026-11-29, 위 "타입" 절): `wp_types(connectionId)` — 서버가 광고한 타입(slug · name · rest_namespace ·
+   rest_base · taxonomies · hierarchical), 연결마다 Rust 가 들고 있는다.  `wp_posts_list`·`wp_post_get` 은 `type`(slug)을
+   받아 그 types 응답으로 경로를 정하고, 지원 타입(post · jetpack-portfolio) 밖이면 요청 전에 거절한다.  그 타입의
+   taxonomies 에 없는 분류 필터(categories·tags)도 요청 전에 거절.  이름은 구현자가 정해 보고(바꾸면 fixture·spec 같이).
+   알려진 예외: `wp_terms_list` 는 아직 GUI 가 rest_base 를 넘긴다 — 분류 캐시 P3 때 같은 방식(slug → Rust 가 경로)으로.
 4. **GUI**(내가):
    - 연결 상세 `/settings/connections/:id/wordpress`: 위 "연결 상세" 절.  연결 개요의 WordPress 카드에서 들어간다.
-   - WordPress 안 내비게이션: 사이트 헤더 아래 Posts · Media.  미디어 화면도 같은 틀에 넣는다.
-   - 목록: 상태 칩(게시됨 · 임시글 · 예약됨 · 비공개 · 휴지통 — 이름은 wp_statuses, 못 읽으면 코어 기본 이름),
-     작성자 메뉴(나 · 모두), 카테고리 필터, 검색, MatPaginator.  edit_posts 가 명시적 false 면 게시됨 칩만.
+   - WordPress 안 내비게이션: 사이트 헤더 아래 Posts · Portfolio(광고될 때만) · Media.  미디어 화면도 같은 틀에 넣는다.
+   - 목록: 위 "화면" 절의 행.  상태 칩(게시됨 · 임시글 · 예약됨 · 비공개 · 휴지통 — 이름은 wp_statuses, 못 읽으면 코어 기본
+     이름), 작성자 메뉴(나 · 모두), 카테고리 필터(post 만), 검색, MatPaginator.  edit_posts 가 명시적 false 면 게시됨 칩만.
    - 상세(list-detail) = **읽기**: 제목·상태·날짜·작성자·카테고리·태그 이름·대표 이미지(렌디션 URL 그대로) ·
      본문(아래 "본문 읽기").  **원본 보기**는 글의 `link` 를 시스템 브라우저로 연다 — 테마·플러그인이 적용된 원래 화면.
 
@@ -165,7 +208,7 @@ safe-html-frame 의 원격 이미지 허용은 지금 켜기/끄기 하나라, U
 
 ```txt
 새 초안 · 글 수정 · 대표 이미지 지정 · 미디어 편집 · 게시/예약/비공개 전환 · 휴지통·삭제 · 새 태그·카테고리 · 블록 편집기 ·
-리비전/자동저장 · pages · comments · Users 관리 · 사이트 이름(settings) — 헤더는 여전히 호스트만 · ActivityPub ·
+리비전/자동저장 · pages · 타입별 분류 필터(Portfolio) · comments · Users 관리 · 사이트 이름(settings) — 헤더는 여전히 호스트만 · ActivityPub ·
 연결 상세의 인증된 임의 요청 실행기 · 루트 인덱스 보관
 ```
 
@@ -191,6 +234,7 @@ cargo test --manifest-path core/Cargo.toml --lib · cargo test --manifest-path g
 node --test "gui/src/**/*.spec.ts"
 실창   연결 상세: designbusan(administrator)·wp-env 에서 값 확인, 열고 닫아도 활성 연결 그대로.
        Posts: designbusan 목록·상태 칩·카테고리·검색·상세 읽기(사이트 이미지 자동, 외부 이미지 토글, iframe → 링크/제거)·원본 보기.
-       wp-env 에서 같은 흐름 한 번
+       Portfolio: designbusan 에서 같은 화면으로 목록 → 읽기 → 원본 보기.  대표 이미지가 늦어도 목록이 먼저.
+       wp-env 에서 Posts 흐름 한 번 + Portfolio 메뉴 없음.  창 폭: 두 칸 ↔ 한 칸 전환, 뒤로 가면 페이지·스크롤 유지
 기록   docs/INTEROP-WP-REST.md 에 Posts 읽기 절 추가
 ```

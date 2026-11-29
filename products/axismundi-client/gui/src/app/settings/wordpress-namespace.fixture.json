@@ -1,0 +1,33 @@
+{
+  "namespace": "wp/v2",
+  "routes": [
+    {
+      "path": "/wp/v2/posts",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "args": [
+        "page",
+        "per_page",
+        "status",
+        "title"
+      ]
+    },
+    {
+      "path": "/wp/v2/posts/(?P<id>[\\d]+)",
+      "methods": [
+        "DELETE",
+        "GET",
+        "PATCH",
+        "POST",
+        "PUT"
+      ],
+      "args": [
+        "context",
+        "force"
+      ]
+    }
+  ],
+  "raw": "{\"namespace\":\"wp/v2\",\"routes\":{\"/wp/v2/posts\":{\"namespace\":\"wp/v2\",\"methods\":[\"GET\",\"POST\"],\"endpoints\":[{\"methods\":[\"GET\"],\"args\":{\"page\":{\"type\":\"integer\"},\"per_page\":{\"type\":\"integer\"},\"status\":{\"type\":\"array\"}}},{\"methods\":[\"POST\"],\"args\":{\"title\":{\"type\":\"object\"},\"status\":{\"type\":\"string\"}}}]},\"/wp/v2/posts/(?P<id>[\\\\d]+)\":{\"namespace\":\"wp/v2\",\"methods\":[\"GET\",\"POST\",\"PUT\",\"PATCH\",\"DELETE\"],\"endpoints\":[{\"methods\":[\"GET\"],\"args\":{\"context\":{\"type\":\"string\"}}},{\"methods\":[\"POST\",\"PUT\",\"PATCH\"],\"args\":[]},{\"methods\":[\"DELETE\"],\"args\":{\"force\":{\"type\":\"boolean\"}}}]}}}"
+}

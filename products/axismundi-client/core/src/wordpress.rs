@@ -1,6 +1,7 @@
 //! WordPress REST: the signed-in user (`users/me`) that a WordPress connection is checked against.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeSet;
 use std::io::Read;
 use ureq::{Body, http::Response};
 use url::Url;
@@ -201,6 +202,32 @@ mod tests {
         thread,
         time::Duration,
     };
+
+    #[test]
+    fn wordpress_namespace_matches_fixture_and_keeps_regex_routes() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../gui/src/app/settings/wordpress-namespace.fixture.json"
+        ))
+        .unwrap();
+        let raw = fixture["raw"].as_str().unwrap().to_owned();
+        let result = NamespaceIndex::from_document("wp/v2", 200, raw.clone()).unwrap();
+        assert_eq!(serde_json::to_value(result).unwrap(), fixture);
+        assert!(NamespaceIndex::from_document("different/v1", 200, raw).is_err());
+    }
+
+    #[test]
+    fn wordpress_namespace_url_stays_on_the_discovered_installation() {
+        let me = Url::parse("https://blog.test/site/wp-json/wp/v2/users/me").unwrap();
+        let index = "https://blog.test/site/wp-json/";
+        assert_eq!(
+            namespace_url(&me, index, "wp/v2").unwrap().as_str(),
+            "https://blog.test/site/wp-json/wp/v2"
+        );
+        for namespace in ["../wp/v2", "wp//v2", "wp/v2?x", "%2e%2e/wp", "/wp/v2"] {
+            assert!(namespace_url(&me, index, namespace).is_err(), "{namespace}");
+        }
+        assert!(namespace_url(&me, "https://other.test/wp-json/", "wp/v2").is_err());
+    }
 
     fn exchange(
         responses: &[&'static str],
@@ -439,7 +466,133 @@ fn positive_id(value: &Value) -> Option<u64> {
     value.get("id")?.as_u64().filter(|id| *id > 0)
 }
 
+#[derive(Debug, Serialize)]
+pub struct NamespaceIndex {
+    pub namespace: String,
+    pub routes: Vec<NamespaceRoute>,
+    pub raw: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NamespaceRoute {
+    pub path: String,
+    pub methods: BTreeSet<String>,
+    pub args: BTreeSet<String>,
+}
+
+fn namespace_url(me: &Url, index: &str, namespace: &str) -> Result<Url, WpError> {
+    let invalid = || {
+        WpError::new(
+            "local_request",
+            "Invalid WordPress namespace or discovery URL.",
+            None,
+        )
+    };
+    let mut url = checked_http_url(index).map_err(|_| invalid())?;
+    if url.origin() != me.origin() || url.query().is_some() || !url.path().ends_with('/') {
+        return Err(invalid());
+    }
+    let segments: Vec<_> = namespace.split('/').collect();
+    if segments.iter().any(|segment| {
+        segment.is_empty()
+            || matches!(*segment, "." | "..")
+            || !segment
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
+    }) {
+        return Err(invalid());
+    }
+    url.path_segments_mut()
+        .map_err(|_| invalid())?
+        .pop_if_empty()
+        .extend(segments);
+    Ok(url)
+}
+
+impl NamespaceIndex {
+    fn from_document(namespace: &str, status: u16, raw: String) -> Result<Self, WpError> {
+        let document = serde_json::from_str::<Value>(&raw);
+        if !(200..300).contains(&status) {
+            return Err(response_error(status, document.as_ref().ok()));
+        }
+        let invalid = || {
+            WpError::new(
+                "invalid_response",
+                "WordPress did not return the requested namespace index.",
+                None,
+            )
+        };
+        let document = document.map_err(|_| invalid())?;
+        if document["namespace"].as_str() != Some(namespace) {
+            return Err(invalid());
+        }
+        let mut routes = Vec::new();
+        for (path, route) in document["routes"].as_object().ok_or_else(invalid)? {
+            let mut methods = BTreeSet::new();
+            let mut args = BTreeSet::new();
+            for endpoint in route["endpoints"].as_array().into_iter().flatten() {
+                methods.extend(
+                    endpoint["methods"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned),
+                );
+                args.extend(
+                    endpoint["args"]
+                        .as_object()
+                        .into_iter()
+                        .flatten()
+                        .map(|(name, _)| name.clone()),
+                );
+            }
+            routes.push(NamespaceRoute {
+                path: path.clone(),
+                methods,
+                args,
+            });
+        }
+        Ok(Self {
+            namespace: namespace.into(),
+            routes,
+            raw,
+        })
+    }
+}
+
 impl Client {
+    pub fn wp_rest_namespace(
+        &self,
+        me: &Url,
+        index: &str,
+        namespace: &str,
+    ) -> Result<NamespaceIndex, WpError> {
+        let url = namespace_url(me, index, namespace)?;
+        let mut response = self.wp_get(&url)?;
+        let status = response.status().as_u16();
+        let bytes = response
+            .body_mut()
+            .with_config()
+            .limit(8 * 1024 * 1024)
+            .read_to_vec();
+        let raw = bytes
+            .ok()
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .ok_or_else(|| {
+                if (200..300).contains(&status) {
+                    WpError::new(
+                        "invalid_response",
+                        "Could not read the WordPress namespace response.",
+                        Some(status),
+                    )
+                } else {
+                    response_error(status, None)
+                }
+            })?;
+        NamespaceIndex::from_document(namespace, status, raw)
+    }
+
     fn wp_get(&self, address: &Url) -> Result<Response<Body>, WpError> {
         self.get_response(address.as_str(), "application/json")
             .map(|(response, _)| response)

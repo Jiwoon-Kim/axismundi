@@ -1,5 +1,5 @@
 use axismundi_client_core::wordpress::{
-    MediaPage, MediaQuery, PostQuery, TermQuery, Upload, WpError, WpPage,
+    MediaPage, MediaQuery, NamespaceIndex, PostQuery, TermQuery, Upload, WpError, WpPage,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -67,6 +67,21 @@ async fn run<T: Send + 'static>(
     .map_err(|_| local_error("The WordPress request did not complete."))?;
     state.current(connection_id).map_err(local_error)?;
     result
+}
+
+#[tauri::command]
+pub(crate) async fn wp_rest_namespace(
+    state: State<'_, Connection>,
+    connection_id: u32,
+    namespace: String,
+) -> Result<NamespaceIndex, WpError> {
+    run(&state, connection_id, move |active, me| {
+        let index = active
+            .wordpress_namespace_index(&namespace)
+            .map_err(local_error)?;
+        active.client.wp_rest_namespace(me, index, &namespace)
+    })
+    .await
 }
 
 #[tauri::command]

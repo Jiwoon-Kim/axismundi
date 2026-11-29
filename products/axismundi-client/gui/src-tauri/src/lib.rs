@@ -42,6 +42,7 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             files::files_usage,
             files_preview::files_preview,
             wordpress::wp_me,
+            wordpress::wp_rest_namespace,
             wordpress::wp_posts_list,
             wordpress::wp_post_get,
             wordpress::wp_taxonomies,

@@ -79,6 +79,14 @@ pub(crate) struct Active {
 }
 
 impl Active {
+    pub(crate) fn wordpress_namespace_index(&self, namespace: &str) -> Result<&str, &'static str> {
+        let rest = self.summary.wordpress_rest.as_ref().ok_or("No WordPress discovery information.")?;
+        if !rest.namespaces.iter().any(|name| name == namespace) {
+            return Err("This connection did not advertise that WordPress namespace.");
+        }
+        Ok(&rest.index_url)
+    }
+
     fn remember_actor_document(&self, actor_id: &str, document: &Value) -> Result<(), String> {
         if document["id"].as_str() != Some(actor_id)
             || !matches!(

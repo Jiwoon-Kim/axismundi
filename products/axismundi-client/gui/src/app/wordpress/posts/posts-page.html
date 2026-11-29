@@ -33,27 +33,27 @@
         <p class="state">{{ site.host() }} does not offer {{ label() }}.</p>
       } @else if (error()) {
         <p class="state" role="alert">{{ error() }}</p>
-      } @else if (listing() && !items().length) {
+      } @else if (listing() && !rows().length) {
         <p class="state">{{ search() ? "Nothing matches." : "Nothing here." }}</p>
       }
       <ul [attr.aria-label]="label()">
-        @for (item of items(); track item.id) {
+        @for (row of rows(); track row.id) {
           <li>
-            <a class="row" [class.selected]="item.id === openId()" [routerLink]="['/wordpress/types', type(), item.id]" [queryParams]="listQuery()"
-              [attr.aria-current]="item.id === openId() ? 'page' : null" (click)="$event.preventDefault(); open(item)">
-              <span class="thumb" [class.empty]="!thumb(item)" aria-hidden="true">
-                @if (thumb(item); as url) { <img [src]="url" alt="" loading="lazy" referrerpolicy="no-referrer"> }
-                @else if (!hasThumb(item)) { <mat-icon>article</mat-icon> }
+            <a class="row" [class.selected]="row.id === openId()" [routerLink]="['/wordpress/types', type(), row.id]" [queryParams]="listQuery()"
+              [attr.aria-current]="row.id === openId() ? 'page' : null" (click)="$event.preventDefault(); open(row)">
+              <span class="thumb" [class.empty]="!thumb(row)" aria-hidden="true">
+                @if (thumb(row); as url) { <img [src]="url" alt="" loading="lazy" referrerpolicy="no-referrer"> }
+                @else if (!row.featured) { <mat-icon>article</mat-icon> }
               </span>
               <span class="text">
-                <span class="title">{{ postTitle(item) || "(no title)" }}</span>
-                @if (excerptText(item); as excerpt) { <span class="excerpt">{{ excerpt }}</span> }
+                <span class="title">{{ row.title || "(no title)" }}</span>
+                @if (row.excerpt) { <span class="excerpt">{{ row.excerpt }}</span> }
                 <span class="meta">
-                  @if (item.status !== "publish") { <span class="badge">{{ statusLabel(item.status) }}</span> }
-                  @if (authorName(item); as name) { <span>{{ name }}</span> }
-                  @if (item.date) { <time [attr.datetime]="item.date">{{ item.date | date: "mediumDate" }}</time> }
+                  @if (row.status !== "publish") { <span class="badge">{{ statusLabel(row.status) }}</span> }
+                  @if (row.author?.name; as name) { <span>{{ name }}</span> }
+                  @if (row.date) { <time [attr.datetime]="row.date">{{ row.date | date: "mediumDate" }}</time> }
                 </span>
-                @let rowTerms = terms(item);
+                @let rowTerms = rowChips(row);
                 @if (rowTerms.shown.length) {
                   <!-- Shown only for now; each keeps its taxonomy and id so a later filter can use it. -->
                   <span class="row-terms">
@@ -71,7 +71,7 @@
     </div>
     @if (listing(); as shown) {
       @if (shown.totalPages > 1) {
-        <mat-paginator [length]="shown.total" [pageSize]="pageSize" [pageIndex]="pageIndex()" [hidePageSize]="true"
+        <mat-paginator [length]="shown.total" [pageSize]="view().perPage" [pageIndex]="pageIndex()" [hidePageSize]="true"
           (page)="changePage($event)" [attr.aria-label]="label() + ' pages'" />
       }
     }

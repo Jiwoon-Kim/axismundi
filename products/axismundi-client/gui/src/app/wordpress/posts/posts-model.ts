@@ -127,16 +127,93 @@ export function pageTermIds(items: readonly PostItem[], taxonomies: Taxonomies |
   return found;
 }
 
+// --- rows: the list's contract -------------------------------------------------------------------------------------
+// The list draws PostRow and nothing else (DataViews' field idea, not its package). How the extras are read — one
+// request per field now, one wp_posts_embeds later — ends at assembleRows; the rows, chips and filters do not change.
+
+/** What arrives after the rows, joined to them by id. Term names are keyed "taxonomy id" and already plain text. */
+export interface RowExtras {
+  media: ReadonlyMap<number, FeaturedMedia>;
+  authors: ReadonlyMap<number, string>;
+  terms: ReadonlyMap<string, string>;
+}
+export const NO_EXTRAS: RowExtras = {media: new Map(), authors: new Map(), terms: new Map()};
+
+/** A row's term: taxonomy and id are what a filter uses; the name is null until it is looked up. */
+export interface RowTermRef {taxonomy: string; id: number; name: string | null}
+
+export interface PostRow {
+  id: number;
+  title: string;
+  excerpt: string;
+  status: string;
+  date: string | null;
+  /** null: the post names no author; a null name: not looked up yet, or WordPress would not say. */
+  author: {id: number; name: string | null} | null;
+  terms: RowTermRef[];
+  /** null: no featured image; a null media: not looked up yet, or not readable. */
+  featured: {id: number; media: FeaturedMedia | null} | null;
+}
+
 /**
- * A row's terms in the taxonomies' order, the named ones only (`names` is keyed "taxonomy id"); `more` counts the rest,
- * unnamed included, beyond `limit`, so a row stays one line.
+ * The rows for a page from the list's items and whatever extras have arrived. `text` turns rendered HTML into text
+ * (the app's plainText; passed in so this file stays free of other modules for `node --test`).
  */
-export function rowTerms(item: PostItem, taxonomies: Taxonomies | null, names: ReadonlyMap<string, string>, limit = 3):
-    {shown: RowTerm[]; more: number} {
-  const all = Object.entries(taxonomies ?? {}).flatMap(([slug, entry]) => ids(item, entry.rest_base).map(id => ({taxonomy: slug, id})));
-  const named = all.flatMap(term => { const name = names.get(`${term.taxonomy} ${term.id}`); return name ? [{...term, name}] : []; });
-  const shown = named.slice(0, limit);
-  return {shown, more: all.length - shown.length};
+export function assembleRows(items: readonly PostItem[], taxonomies: Taxonomies | null, extras: RowExtras,
+    text: (html: string) => string): PostRow[] {
+  return items.map(item => ({
+    id: item.id,
+    title: text(item.title?.rendered ?? "").trim(),
+    excerpt: text(item.excerpt?.rendered ?? "").replace(/\s+/g, " ").trim(),
+    status: item.status ?? "",
+    date: item.date ?? null,
+    author: item.author ? {id: item.author, name: extras.authors.get(item.author) ?? null} : null,
+    terms: Object.entries(taxonomies ?? {}).flatMap(([slug, entry]) =>
+      ids(item, entry.rest_base).map(id => ({taxonomy: slug, id, name: extras.terms.get(`${slug} ${id}`) ?? null}))),
+    featured: item.featured_media ? {id: item.featured_media, media: extras.media.get(item.featured_media) ?? null} : null,
+  }));
+}
+
+/** One line of chips: up to `limit` named terms in the taxonomies' order; `more` counts the rest, unnamed included. */
+export function rowChips(row: PostRow, limit = 3): {shown: RowTerm[]; more: number} {
+  const shown = row.terms.flatMap(term => term.name ? [{taxonomy: term.taxonomy, id: term.id, name: term.name}] : []).slice(0, limit);
+  return {shown, more: row.terms.length - shown.length};
+}
+
+// --- view: the list's state, kept in the URL ------------------------------------------------------------------------
+// Only what the list has today. Filters and sort join when the term chips become filters (then as DataViews' view:
+// filters of {field, operator, value} with taxonomy + term id).
+
+export interface PostsView {status: string; search: string; page: number; perPage: number}
+
+/** The largest page the command takes (Rust u32). */
+const MAX_PAGE = 4_294_967_295;
+
+/**
+ * The view from the URL query; an unknown or unavailable status falls back to publish, and a page that is not a whole
+ * number from 1 to the command's u32 (Infinity, 1e20, 2.5, "x") to 1.
+ */
+export function readPostsView(get: (key: string) => string | null, statuses: readonly string[], perPage = 25): PostsView {
+  const status = get("status") ?? "publish";
+  const page = Number(get("page"));
+  const valid = Number.isInteger(page) && page >= 1 && page <= MAX_PAGE;
+  return {status: statuses.includes(status) ? status : "publish", search: get("search") ?? "", page: valid ? page : 1, perPage};
+}
+
+/** URL query for a change; defaults (publish, empty search, page 1) leave the URL. */
+export function viewParams(change: Partial<Pick<PostsView, "status" | "search" | "page">>): Record<string, string | null> {
+  const params: Record<string, string | null> = {};
+  if (change.status !== undefined) params["status"] = change.status === "publish" ? null : change.status;
+  if (change.search !== undefined) params["search"] = change.search.trim() || null;
+  if (change.page !== undefined) params["page"] = change.page > 1 ? String(change.page) : null;
+  return params;
+}
+
+/** The wp_posts_list arguments for a view, with the term fields the rows need. */
+export function viewRequest(view: PostsView, taxonomies: Taxonomies | null):
+    {page: number; perPage: number; query: {fields: string; status: string[]; search?: string}} {
+  return {page: view.page, perPage: view.perPage, query: {fields: [LIST_FIELDS, ...termFields(taxonomies)].join(","),
+    status: [view.status], ...(view.search ? {search: view.search} : {})}};
 }
 
 /** Only http(s) links leave the app, to the system browser. */

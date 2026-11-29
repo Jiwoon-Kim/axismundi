@@ -1,5 +1,4 @@
-// What a row and the reader show from a post: title and excerpt as text, and a thumbnail only when it loads without
-// asking. Uses media-model's text rule and wordpress-images' image rule, which are tested where they live.
+// The reader's title as text, and a row's thumbnail only when it loads without asking. Uses media-model's text rule and wordpress-images' image rule, which are tested where they live.
 
 import { type MediaItem, plainText, thumbnailUrl } from "../media/media-model";
 import { decideImage, siteOrigin } from "../wordpress-images";
@@ -7,11 +6,6 @@ import type { FeaturedMedia, PostItem } from "./posts-model";
 
 export function postTitle(item: PostItem): string {
   return plainText(item.title?.rendered ?? "").trim();
-}
-
-/** excerpt.rendered is HTML; a row shows it as text, whitespace collapsed. */
-export function excerptText(item: PostItem): string {
-  return plainText(item.excerpt?.rendered ?? "").replace(/\s+/g, " ").trim();
 }
 
 /**

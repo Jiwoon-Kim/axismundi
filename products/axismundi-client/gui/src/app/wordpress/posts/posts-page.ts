@@ -14,10 +14,10 @@ import { MatProgressBar } from "@angular/material/progress-bar";
 import { MatTooltip } from "@angular/material/tooltip";
 import { errorText, plainText } from "../media/media-model";
 import { WordPressSite } from "../wordpress-site";
-import { type FeaturedMedia, LIST_FIELDS, type PostItem, type PostPage, READABLE_TYPES, type RowTerm, type Taxonomies, authorIds,
-  featuredIds, pageTermIds, rowTerms, statusChoices, statusLabel, termFields }
-  from "./posts-model";
-import { excerptText, featuredThumb, postTitle } from "./posts-row";
+import { type FeaturedMedia, NO_EXTRAS, type PostPage, type PostRow, type PostsView, READABLE_TYPES, type RowExtras,
+  type Taxonomies, assembleRows, authorIds, featuredIds, pageTermIds, readPostsView, rowChips, statusChoices, statusLabel,
+  viewParams, viewRequest } from "./posts-model";
+import { featuredThumb } from "./posts-row";
 
 /**
  * Posts and Portfolio (docs/BRIEF-WP-REST-POSTS.md "화면"): one list–detail screen for every readable post type.
@@ -39,6 +39,11 @@ async function politely<T>(request: () => Promise<T>): Promise<T> {
       await new Promise(resolve => setTimeout(resolve, 1500 * (attempt + 1)));
     }
   }
+}
+
+/** A view that reads the same is the same view: a URL change that leaves it alone does not reload the list. */
+function sameView(a: PostsView, b: PostsView): boolean {
+  return a.status === b.status && a.search === b.search && a.page === b.page && a.perPage === b.perPage;
 }
 
 function readListWidth(): number {
@@ -80,34 +85,30 @@ export class PostsPage {
     return types === null ? null : this.site.readable().some(type => type.slug === this.type());
   });
   protected readonly statuses = computed(() => statusChoices(this.site.me()?.editPosts));
-  protected readonly status = computed(() => {
-    const value = this.query().get("status") ?? "publish";
-    return this.statuses().some(entry => entry.value === value) ? value : "publish";
-  });
-  protected readonly search = computed(() => this.query().get("search") ?? "");
-  protected readonly pageIndex = computed(() => Math.max(0, (Number(this.query().get("page")) || 1) - 1));
-  protected readonly pageSize = 25;
+  /** The list's state (status, search, page), read from and written to the URL in one place (posts-model "view"). */
+  protected readonly view = computed(() =>
+    readPostsView(key => this.query().get(key), this.statuses().map(entry => entry.value)), {equal: sameView});
+  protected readonly status = computed(() => this.view().status);
+  protected readonly search = computed(() => this.view().search);
+  protected readonly pageIndex = computed(() => this.view().page - 1);
   protected readonly searchDraft = signal("");
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
 
   protected readonly listing = signal<PostPage | null>(null);
-  protected readonly items = computed(() => this.listing()?.items ?? []);
+  /** The rows drawn: the page's items joined with the extras that have arrived (posts-model assembleRows). */
+  protected readonly rows = computed(() =>
+    assembleRows(this.listing()?.items ?? [], this.rowTaxonomies(), this.extras(), plainText));
   protected readonly loading = signal(false);
   protected readonly error = signal("");
-  /** Featured images arrive after the rows; a slow or failed lookup leaves the slots empty. */
-  private readonly media = signal<ReadonlyMap<number, FeaturedMedia>>(new Map());
-  /** Author names arrive after the rows too; one that cannot be read shows no name. */
-  private readonly authors = signal<ReadonlyMap<number, string>>(new Map());
-  /** Term names by "taxonomy id", arriving after the rows per taxonomy; chips show only named terms. */
-  private readonly termNames = signal<ReadonlyMap<string, string>>(new Map());
-  private rowTaxonomies: Taxonomies | null = null;
+  /** Pictures, author names and term names, arriving after the rows; what fails stays empty. */
+  private readonly extras = signal<RowExtras>(NO_EXTRAS);
+  private readonly rowTaxonomies = signal<Taxonomies | null>(null);
   private generation = 0;
   private readonly scroller = viewChild<ElementRef<HTMLElement>>("scroller");
   private savedScroll = 0;
 
-  protected readonly postTitle = postTitle;
-  protected readonly excerptText = excerptText;
   protected readonly statusLabel = statusLabel;
+  protected readonly rowChips = rowChips;
 
   constructor() {
     effect(onCleanup => {
@@ -119,12 +120,11 @@ export class PostsPage {
     });
     effect(() => this.searchDraft.set(this.search()));
     effect(() => {
-      const id = this.site.connectionId(), type = this.type(), available = this.available(), status = this.status(),
-        search = this.search(), page = this.pageIndex() + 1;
+      const id = this.site.connectionId(), type = this.type(), available = this.available(), view = this.view();
       // The term fields come from wp_taxonomies(type); the list waits for that one answer (or its failure).
       const taxonomies = this.site.taxonomies().get(type);
       if (taxonomies === undefined) { untracked(() => this.site.taxonomiesFor(type)); return; }
-      untracked(() => void this.load(available ? id : null, type, status, search, page, taxonomies));
+      untracked(() => void this.load(available ? id : null, type, view, taxonomies));
     });
     // One pane: the list is hidden while a post is open; its scroll position comes back with it.
     effect(() => {
@@ -136,20 +136,17 @@ export class PostsPage {
     });
   }
 
-  private async load(id: number | null, type: string, status: string, search: string, page: number,
+  private async load(id: number | null, type: string, view: PostsView,
       taxonomies: Taxonomies | null = this.site.taxonomies().get(type) ?? null): Promise<void> {
     const generation = ++this.generation;
     this.listing.set(null);
-    this.media.set(new Map());
-    this.authors.set(new Map());
-    this.termNames.set(new Map());
-    this.rowTaxonomies = taxonomies;
+    this.extras.set(NO_EXTRAS);
+    this.rowTaxonomies.set(taxonomies);
     this.error.set("");
     if (id === null) { this.loading.set(false); return; }
     this.loading.set(true);
     try {
-      const listing = await invoke<PostPage>("wp_posts_list", {connectionId: id, type, page, perPage: this.pageSize,
-        query: {fields: [LIST_FIELDS, ...termFields(taxonomies)].join(","), status: [status], ...(search ? {search} : {})}});
+      const listing = await invoke<PostPage>("wp_posts_list", {connectionId: id, type, ...viewRequest(view, taxonomies)});
       if (generation !== this.generation) return;
       this.listing.set(listing);
       this.loading.set(false);
@@ -160,40 +157,37 @@ export class PostsPage {
       if (media.length) {
         const found = await politely(() => invoke<FeaturedMedia[]>("wp_featured_media", {connectionId: id, ids: media})).catch(() => []);
         if (!current()) return;
-        this.media.set(new Map(found.map(item => [item.id, item])));
+        this.extras.update(extras => ({...extras, media: new Map(found.map(item => [item.id, item]))}));
       }
       const people = authorIds(listing.items);
       if (people.length) {
         const found = await politely(() => invoke<{id: number; name: string}[]>("wp_post_authors", {connectionId: id, ids: people}))
           .catch(() => []);
         if (!current()) return;
-        this.authors.set(new Map(found.map(author => [author.id, author.name])));
+        this.extras.update(extras => ({...extras, authors: new Map(found.map(author => [author.id, author.name]))}));
       }
       for (const [taxonomy, ids] of pageTermIds(listing.items, taxonomies)) {
         const found = await politely(() => invoke<{id: number; name: string}[]>("wp_terms_lookup",
           {connectionId: id, type, taxonomy, ids: ids.slice(0, 100)})).catch(() => []);
         if (!current()) return;
-        this.termNames.update(all => {
-          const next = new Map(all);
+        this.extras.update(extras => {
+          const terms = new Map(extras.terms);
           // Term names come HTML-escaped ("Software &amp; Tools"), as titles do.
-          for (const term of found) next.set(`${taxonomy} ${term.id}`, plainText(term.name));
-          return next;
+          for (const term of found) terms.set(`${taxonomy} ${term.id}`, plainText(term.name));
+          return {...extras, terms};
         });
       }
     } catch (error) {
       if (generation !== this.generation) return;
-      if ((error as {code?: string})?.code === "rest_post_invalid_page_number" && page > 1) { this.setQuery({page: null}); return; }
+      if ((error as {code?: string})?.code === "rest_post_invalid_page_number" && view.page > 1) { this.setQuery(viewParams({page: 1})); return; }
       this.error.set(errorText(error));
       this.loading.set(false);
     }
   }
 
-  protected thumb(item: PostItem): string | null {
-    return featuredThumb(this.media().get(item.featured_media ?? 0), this.site.server());
+  protected thumb(row: PostRow): string | null {
+    return featuredThumb(row.featured?.media ?? undefined, this.site.server());
   }
-  protected hasThumb(item: PostItem): boolean { return (item.featured_media ?? 0) > 0; }
-  protected authorName(item: PostItem): string | null { return this.authors().get(item.author ?? 0) ?? null; }
-  protected terms(item: PostItem): {shown: RowTerm[]; more: number} { return rowTerms(item, this.rowTaxonomies, this.termNames()); }
 
   private setQuery(params: Record<string, string | number | null>): void {
     void this.router.navigate(["/wordpress/types", this.type()], {queryParams: {...this.currentQuery(), ...params}});
@@ -206,12 +200,12 @@ export class PostsPage {
   /** The list's filters, carried to the post and back. */
   protected listQuery(): Record<string, string> { return this.currentQuery(); }
 
-  protected open(item: PostItem): void {
+  protected open(item: PostRow): void {
     this.savedScroll = this.scroller()?.nativeElement.scrollTop ?? 0;
     void this.router.navigate(["/wordpress/types", this.type(), item.id], {queryParams: this.currentQuery()});
   }
   protected setStatus(value: string): void {
-    if (value && value !== this.status()) this.setQuery({status: value === "publish" ? null : value, page: null});
+    if (value && value !== this.status()) this.setQuery(viewParams({status: value, page: 1}));
   }
   protected typeSearch(text: string): void {
     this.searchDraft.set(text);
@@ -221,13 +215,13 @@ export class PostsPage {
   protected applySearch(): void {
     clearTimeout(this.searchTimer);
     const text = this.searchDraft().trim();
-    if (text !== this.search()) this.setQuery({search: text || null, page: null});
+    if (text !== this.search()) this.setQuery(viewParams({search: text, page: 1}));
   }
   protected clearSearch(): void { this.searchDraft.set(""); this.applySearch(); }
   protected changePage(event: PageEvent): void {
     this.savedScroll = 0;
     this.scroller()?.nativeElement.scrollTo({top: 0});
-    this.setQuery({page: event.pageIndex ? event.pageIndex + 1 : null});
+    this.setQuery(viewParams({page: event.pageIndex + 1}));
   }
   // --- pane handle ------------------------------------------------------------------------------
   /** The panes' measured width (ResizeObserver): a narrower window within the same size class clamps the list again. */
@@ -270,7 +264,7 @@ export class PostsPage {
   protected resetWidth(): void { this.setListWidth(DEFAULT_WIDTH, true); }
 
   protected refresh(): void {
-    void this.load(this.available() ? this.site.connectionId() : null, this.type(), this.status(), this.search(), this.pageIndex() + 1,
+    void this.load(this.available() ? this.site.connectionId() : null, this.type(), this.view(),
       this.site.taxonomies().get(this.type()) ?? null);
   }
 }

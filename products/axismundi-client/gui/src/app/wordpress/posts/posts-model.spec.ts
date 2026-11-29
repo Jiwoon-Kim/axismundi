@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { type FeaturedMedia, type PostItem, type PostPage, type WpType, LIST_FIELDS, authorIds, featuredIds, postAuthor,
-  pageTermIds, readableTypes, rowTerms, statusChoices, statusLabel, termFields, termGroups, webLink } from "./posts-model.ts";
+  NO_EXTRAS, assembleRows, pageTermIds, readPostsView, readableTypes, rowChips, statusChoices, statusLabel, termFields, termGroups,
+  viewParams, viewRequest, webLink } from "./posts-model.ts";
 
 const fixture: {types: WpType[]; list: PostPage; portfolioList: PostPage; portfolioGet: PostItem; featuredMedia: FeaturedMedia[];
   authors: {id: number; name: string}[]} =
@@ -78,10 +79,47 @@ test("list rows: term fields from rest_base, ids per taxonomy for one lookup eac
   assert.deepEqual(termFields(null), []);
   const items = [{id: 1, categories: [3, 4], tags: [9]}, {id: 2, categories: [3], tags: []}, {id: 3}] as PostItem[];
   assert.deepEqual([...pageTermIds(items, taxonomies)], [["category", [3, 4]], ["post_tag", [9]]]);
-  const names = new Map([["category 3", "docs"], ["post_tag 9", "ai"]]);
-  // Category 4 has no name yet: not shown, but counted, so the row says there is more.
-  assert.deepEqual(rowTerms(items[0], taxonomies, names), {shown: [{taxonomy: "category", id: 3, name: "docs"},
-    {taxonomy: "post_tag", id: 9, name: "ai"}], more: 1});
-  assert.deepEqual(rowTerms(items[0], taxonomies, names, 1).more, 2);
-  assert.deepEqual(rowTerms(items[2], taxonomies, names), {shown: [], more: 0});
+  const text = (html: string) => html.replace(/<[^>]*>/g, "");
+  const extras = {...NO_EXTRAS, terms: new Map([["category 3", "docs"], ["post_tag 9", "ai"]])};
+  const [first, , third] = assembleRows(items, taxonomies, extras, text);
+  // Category 4 has no name yet: no chip, but counted, so the row says there is more.
+  assert.deepEqual(rowChips(first), {shown: [{taxonomy: "category", id: 3, name: "docs"}, {taxonomy: "post_tag", id: 9, name: "ai"}],
+    more: 1});
+  assert.equal(rowChips(first, 1).more, 2);
+  assert.deepEqual(rowChips(third), {shown: [], more: 0});
+});
+
+test("a row is the item joined with whatever extras have arrived; missing extras are null, not errors", () => {
+  const text = (html: string) => html.replace(/<[^>]*>/g, "").replace(/&amp;/g, "&");
+  const item: PostItem = {id: 7, title: {rendered: "A &amp; B"}, excerpt: {rendered: "<p>one\n two</p>"}, status: "draft",
+    date: "2026-01-01T00:00:00", author: 3, featured_media: 8, categories: [5]} as PostItem;
+  const taxonomies = {category: {name: "Categories", rest_base: "categories"}};
+  const [bare] = assembleRows([item], taxonomies, NO_EXTRAS, text);
+  assert.deepEqual(bare, {id: 7, title: "A & B", excerpt: "one two", status: "draft", date: "2026-01-01T00:00:00",
+    author: {id: 3, name: null}, terms: [{taxonomy: "category", id: 5, name: null}], featured: {id: 8, media: null}});
+  const media = fixture.featuredMedia[0];
+  const [full] = assembleRows([item], taxonomies, {media: new Map([[8, media]]), authors: new Map([[3, "Editor"]]),
+    terms: new Map([["category 5", "docs"]])}, text);
+  assert.equal(full.author?.name, "Editor");
+  assert.equal(full.featured?.media, media);
+  assert.equal(full.terms[0].name, "docs");
+  const [plain] = assembleRows([{id: 9}], null, NO_EXTRAS, text);
+  assert.deepEqual([plain.author, plain.featured, plain.terms, plain.date], [null, null, [], null]);
+});
+
+test("the view lives in the URL: defaults stay out, unknown values fall back", () => {
+  const query = (entries: Record<string, string>) => (key: string) => entries[key] ?? null;
+  const all = ["publish", "draft"];
+  assert.deepEqual(readPostsView(query({}), all), {status: "publish", search: "", page: 1, perPage: 25});
+  assert.deepEqual(readPostsView(query({status: "draft", search: "wp", page: "3"}), all), {status: "draft", search: "wp", page: 3, perPage: 25});
+  // A status this account cannot use (only publish offered) and a bad page fall back.
+  assert.deepEqual(readPostsView(query({status: "draft", page: "x"}), ["publish"]), {status: "publish", search: "", page: 1, perPage: 25});
+  for (const page of ["Infinity", "1e20", "4294967296", "2.5", "0", "-3", ""]) assert.equal(readPostsView(query({page}), all).page, 1, page);
+  assert.equal(readPostsView(query({page: "4294967295"}), all).page, 4294967295);
+  assert.deepEqual(viewParams({status: "publish", search: "  ", page: 1}), {status: null, search: null, page: null});
+  assert.deepEqual(viewParams({status: "draft", page: 2}), {status: "draft", page: "2"});
+  const request = viewRequest({status: "draft", search: "wp", page: 2, perPage: 25}, {category: {rest_base: "categories"}});
+  assert.deepEqual(request, {page: 2, perPage: 25, query: {fields: "id,type,title,excerpt,featured_media,status,date,link,author,categories",
+    status: ["draft"], search: "wp"}});
+  assert.equal("search" in viewRequest({status: "publish", search: "", page: 1, perPage: 25}, null).query, false);
 });

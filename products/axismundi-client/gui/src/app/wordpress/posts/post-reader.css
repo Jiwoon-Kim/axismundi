@@ -11,5 +11,10 @@ header h2 { margin: 0 0 4px; font: var(--mat-sys-headline-small); overflow-wrap:
 .badge { padding: 0 6px; border-radius: var(--mat-sys-corner-extra-small); background: var(--mat-sys-tertiary-container);
   color: var(--mat-sys-on-tertiary-container); }
 .state { margin: 0; padding: 16px 0; color: var(--mat-sys-on-surface-variant); }
+/* Terms by taxonomy: the taxonomy's name, then its terms as small outlined labels (read-only, not filters yet). */
+.terms { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0 0 8px; }
+.term-label { font: var(--mat-sys-label-medium); color: var(--mat-sys-on-surface-variant); margin-inline-end: 2px; }
+.term { padding: 2px 8px; border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--mat-sys-corner-small);
+  font: var(--mat-sys-label-medium); }
 app-safe-html-frame { display: block; }
 @media (width < 600px) { .body { padding-inline: 16px; } }

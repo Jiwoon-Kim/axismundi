@@ -31,7 +31,7 @@ export function readableTypes(advertised: readonly WpType[]): {slug: string; lab
 }
 
 /** What a row needs; the body is read only when a post is opened. */
-export const LIST_FIELDS = "id,type,title,excerpt,featured_media,status,date,link";
+export const LIST_FIELDS = "id,type,title,excerpt,featured_media,status,date,link,author";
 
 export interface PostItem {
   id: number;
@@ -40,10 +40,18 @@ export interface PostItem {
   status?: string;
   link?: string;
   featured_media?: number;
+  author?: number;
   title?: {rendered?: string};
   excerpt?: {rendered?: string; protected?: boolean};
   content?: {rendered?: string; protected?: boolean};
+  /** wp_post_get only: the author (null when WordPress would not say) and the terms by taxonomy. */
+  _embedded?: {author?: (PostAuthor | null)[]; "wp:term"?: PostTerm[][]};
 }
+
+export interface PostAuthor {id: number; name: string; link?: string}
+export interface PostTerm {id: number; name: string; taxonomy: string; link?: string}
+/** wp_taxonomies(type): slug → the taxonomy; only its human name is read here. */
+export type Taxonomies = Record<string, {name?: string}>;
 
 export interface PostPage {items: PostItem[]; total: number; totalPages: number; page: number; perPage: number}
 
@@ -72,6 +80,28 @@ export function statusLabel(status: string | undefined): string {
 /** Unique positive featured_media ids on a page, for one wp_featured_media request. */
 export function featuredIds(items: readonly PostItem[]): number[] {
   return [...new Set(items.map(item => item.featured_media ?? 0).filter(id => Number.isInteger(id) && id > 0))];
+}
+
+/** Unique positive author ids on a page, for one wp_post_authors request. */
+export function authorIds(items: readonly PostItem[]): number[] {
+  return [...new Set(items.map(item => item.author ?? 0).filter(id => Number.isInteger(id) && id > 0))];
+}
+
+export function postAuthor(post: PostItem | null): PostAuthor | null {
+  return post?._embedded?.author?.[0] ?? null;
+}
+
+/**
+ * The post's terms grouped by taxonomy, in the order WordPress embedded them, named by wp_taxonomies (the slug
+ * when the name is not known yet). Empty groups are left out.
+ */
+export function termGroups(post: PostItem | null, taxonomies: Taxonomies | null): {taxonomy: string; label: string; terms: PostTerm[]}[] {
+  const groups = new Map<string, PostTerm[]>();
+  for (const term of (post?._embedded?.["wp:term"] ?? []).flat()) {
+    if (!term?.taxonomy || !term.name) continue;
+    groups.set(term.taxonomy, [...(groups.get(term.taxonomy) ?? []), term]);
+  }
+  return [...groups].map(([taxonomy, terms]) => ({taxonomy, label: taxonomies?.[taxonomy]?.name || taxonomy, terms}));
 }
 
 /** Only http(s) links leave the app, to the system browser. */

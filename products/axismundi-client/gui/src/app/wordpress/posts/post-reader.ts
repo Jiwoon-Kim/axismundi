@@ -14,7 +14,7 @@ import { PrivacySettings } from "../../settings/privacy-settings";
 import { errorText } from "../media/media-model";
 import { WordPressSite } from "../wordpress-site";
 import { decideImage, siteOrigin } from "../wordpress-images";
-import { type PostItem, statusLabel, webLink } from "./posts-model";
+import { type PostItem, postAuthor, statusLabel, termGroups, webLink } from "./posts-model";
 import { postTitle } from "./posts-row";
 
 /**
@@ -49,6 +49,8 @@ export class PostReader {
   protected readonly linkFailed = signal(false);
   protected readonly title = computed(() => { const post = this.post(); return post ? postTitle(post) : ""; });
   protected readonly link = computed(() => webLink(this.post()?.link));
+  protected readonly author = computed(() => postAuthor(this.post()));
+  protected readonly terms = computed(() => termGroups(this.post(), this.site.taxonomies().get(this.type()) ?? null));
   protected readonly statusLabel = statusLabel;
   /** Hosts whose images wait for the reader (the frame decides each one the same way when it renders). */
   protected readonly heldHosts = computed(() => {
@@ -73,7 +75,7 @@ export class PostReader {
   constructor() {
     effect(() => {
       const connectionId = this.site.connectionId(), type = this.type(), id = this.id();
-      untracked(() => void this.load(connectionId, type, id));
+      untracked(() => { this.site.taxonomiesFor(type); void this.load(connectionId, type, id); });
     });
   }
 

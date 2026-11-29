@@ -23,8 +23,13 @@
       <h2>{{ title() || "(no title)" }}</h2>
       <p class="meta">
         @if (item.status && item.status !== "publish") { <span class="badge">{{ statusLabel(item.status) }}</span> }
+        @if (author(); as who) { <span>{{ who.name }}</span> }
         @if (item.date) { <time [attr.datetime]="item.date">{{ item.date | date: "longDate" }}</time> }
       </p>
+      @for (group of terms(); track group.taxonomy) {
+        <p class="terms"><span class="term-label">{{ group.label }}</span>
+          @for (term of group.terms; track term.id) { <span class="term">{{ term.name }}</span> }</p>
+      }
       @if (linkFailed()) { <p class="state" role="status">Could not open the link.</p> }
     </header>
     @if (item.content?.protected) {

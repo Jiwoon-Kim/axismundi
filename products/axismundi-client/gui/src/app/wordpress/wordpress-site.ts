@@ -4,7 +4,7 @@ import { BreakpointObserver } from "@angular/cdk/layout";
 import { map } from "rxjs";
 import { invoke } from "@tauri-apps/api/core";
 import { ConnectionService } from "../connection.service";
-import { type WpType, readableTypes } from "./posts/posts-model";
+import { type Taxonomies, type WpType, readableTypes } from "./posts/posts-model";
 
 export interface WordPressMe {user: {id?: number; name?: string} | null; uploadFiles: boolean | null; editPosts: boolean | null;
   publishPosts: boolean | null; error: unknown}
@@ -33,6 +33,18 @@ export class WordPressSite {
   readonly large = toSignal(inject(BreakpointObserver).observe("(min-width: 1200px)").pipe(map(state => state.matches)),
     {requireSync: true});
   readonly navOpen = signal(false);
+  /** wp_taxonomies per post type for this connection, asked once each; read for the taxonomies' names. */
+  readonly taxonomies = signal<ReadonlyMap<string, Taxonomies>>(new Map());
+  private readonly askedTaxonomies = new Set<string>();
+  taxonomiesFor(type: string): void {
+    const id = this.connectionId();
+    const key = `${id} ${type}`;
+    if (id === null || this.askedTaxonomies.has(key)) return;
+    this.askedTaxonomies.add(key);
+    void invoke<Taxonomies>("wp_taxonomies", {connectionId: id, type}).then(
+      found => { if (id === this.connectionId()) this.taxonomies.update(all => new Map(all).set(type, found)); },
+      () => this.askedTaxonomies.delete(key));
+  }
   /**
    * Posts read beside their list from the expanded size class (>=840), whatever the interface layout setting: a post
    * is read with its list in view (owner, 2026-11-30). Below that, one pane at a time.
@@ -49,6 +61,7 @@ export class WordPressSite {
         this.types.set(null);
         this.typesError.set(null);
         this.me.set(null);
+        this.taxonomies.set(new Map());
         if (id === null) return;
         void invoke<WpType[]>("wp_types", {connectionId: id}).then(
           types => { if (id === this.connectionId()) this.types.set(types); },

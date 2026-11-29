@@ -50,6 +50,7 @@
                 @if (excerptText(item); as excerpt) { <span class="excerpt">{{ excerpt }}</span> }
                 <span class="meta">
                   @if (item.status !== "publish") { <span class="badge">{{ statusLabel(item.status) }}</span> }
+                  @if (authorName(item); as name) { <span>{{ name }}</span> }
                   @if (item.date) { <time [attr.datetime]="item.date">{{ item.date | date: "mediumDate" }}</time> }
                 </span>
               </span>

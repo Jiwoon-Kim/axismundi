@@ -14,7 +14,8 @@ import { MatProgressBar } from "@angular/material/progress-bar";
 import { MatTooltip } from "@angular/material/tooltip";
 import { errorText } from "../media/media-model";
 import { WordPressSite } from "../wordpress-site";
-import { type FeaturedMedia, LIST_FIELDS, type PostItem, type PostPage, READABLE_TYPES, featuredIds, statusChoices, statusLabel }
+import { type FeaturedMedia, LIST_FIELDS, type PostItem, type PostPage, READABLE_TYPES, authorIds, featuredIds, statusChoices,
+  statusLabel }
   from "./posts-model";
 import { excerptText, featuredThumb, postTitle } from "./posts-row";
 
@@ -85,6 +86,8 @@ export class PostsPage {
   protected readonly error = signal("");
   /** Featured images arrive after the rows; a slow or failed lookup leaves the slots empty. */
   private readonly media = signal<ReadonlyMap<number, FeaturedMedia>>(new Map());
+  /** Author names arrive after the rows too; one that cannot be read shows no name. */
+  private readonly authors = signal<ReadonlyMap<number, string>>(new Map());
   private generation = 0;
   private readonly scroller = viewChild<ElementRef<HTMLElement>>("scroller");
   private savedScroll = 0;
@@ -121,6 +124,7 @@ export class PostsPage {
     const generation = ++this.generation;
     this.listing.set(null);
     this.media.set(new Map());
+    this.authors.set(new Map());
     this.error.set("");
     if (id === null) { this.loading.set(false); return; }
     this.loading.set(true);
@@ -130,6 +134,10 @@ export class PostsPage {
       if (generation !== this.generation) return;
       this.listing.set(listing);
       this.loading.set(false);
+      const people = authorIds(listing.items);
+      if (people.length) void invoke<{id: number; name: string}[]>("wp_post_authors", {connectionId: id, ids: people}).then(
+        found => { if (generation === this.generation) this.authors.set(new Map(found.map(author => [author.id, author.name]))); },
+        () => undefined);
       const ids = featuredIds(listing.items);
       if (!ids.length) return;
       const media = await invoke<FeaturedMedia[]>("wp_featured_media", {connectionId: id, ids}).catch(() => []);
@@ -146,6 +154,7 @@ export class PostsPage {
     return featuredThumb(this.media().get(item.featured_media ?? 0), this.site.server());
   }
   protected hasThumb(item: PostItem): boolean { return (item.featured_media ?? 0) > 0; }
+  protected authorName(item: PostItem): string | null { return this.authors().get(item.author ?? 0) ?? null; }
 
   private setQuery(params: Record<string, string | number | null>): void {
     void this.router.navigate(["/wordpress/types", this.type()], {queryParams: {...this.currentQuery(), ...params}});

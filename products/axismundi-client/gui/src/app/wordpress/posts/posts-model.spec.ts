@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { type FeaturedMedia, type PostItem, type PostPage, type WpType, LIST_FIELDS, featuredIds, readableTypes, statusChoices,
-  statusLabel, webLink } from "./posts-model.ts";
+import { type FeaturedMedia, type PostItem, type PostPage, type WpType, LIST_FIELDS, authorIds, featuredIds, postAuthor,
+  readableTypes, statusChoices, statusLabel, termGroups, webLink } from "./posts-model.ts";
 
-const fixture: {types: WpType[]; list: PostPage; portfolioList: PostPage; portfolioGet: PostItem; featuredMedia: FeaturedMedia[]} =
+const fixture: {types: WpType[]; list: PostPage; portfolioList: PostPage; portfolioGet: PostItem; featuredMedia: FeaturedMedia[];
+  authors: {id: number; name: string}[]} =
   JSON.parse(readFileSync(new URL("posts.fixture.json", import.meta.url), "utf8"));
 
 test("the Rust fixture reads as the GUI types it", () => {
@@ -45,4 +46,27 @@ test("only http(s) links leave the app", () => {
   assert.equal(webLink("https://designbusan.ai.kr/portfolio/diptyque-ppt/"), "https://designbusan.ai.kr/portfolio/diptyque-ppt/");
   assert.equal(webLink("javascript:alert(1)"), null);
   assert.equal(webLink(undefined), null);
+});
+
+test("the author and the terms come from the post's embeds; a missing author is no name, not an error", () => {
+  assert.equal(postAuthor(fixture.portfolioGet)?.name, "Editor");
+  assert.equal(postAuthor({id: 1, _embedded: {author: [null]}}), null);
+  assert.equal(postAuthor(null), null);
+  assert.deepEqual(fixture.authors, [{id: 7, name: "Editor"}]);
+  assert.deepEqual(authorIds([{id: 1, author: 7}, {id: 2, author: 7}, {id: 3, author: 0}, {id: 4}]), [7]);
+  assert.ok(LIST_FIELDS.split(",").includes("author"));
+});
+
+test("terms are grouped by taxonomy and named by wp_taxonomies, the slug until it answers", () => {
+  const post: PostItem = {id: 1, _embedded: {"wp:term": [
+    [{id: 3, name: "Bing", taxonomy: "jetpack-portfolio-type"}],
+    [],
+    [{id: 5, name: "AI", taxonomy: "jetpack-portfolio-tag"}, {id: 6, name: "Art", taxonomy: "jetpack-portfolio-tag"}],
+  ]}};
+  assert.deepEqual(termGroups(post, null).map(group => [group.label, group.terms.map(term => term.name)]),
+    [["jetpack-portfolio-type", ["Bing"]], ["jetpack-portfolio-tag", ["AI", "Art"]]]);
+  assert.deepEqual(termGroups(post, {"jetpack-portfolio-type": {name: "프로젝트 형식"}}).map(group => group.label),
+    ["프로젝트 형식", "jetpack-portfolio-tag"]);
+  assert.deepEqual(termGroups(fixture.portfolioGet, null).map(group => group.taxonomy), ["jetpack-portfolio-type"]);
+  assert.deepEqual(termGroups(null, null), []);
 });

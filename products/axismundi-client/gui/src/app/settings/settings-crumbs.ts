@@ -14,6 +14,8 @@ export function settingsCrumbs(url: string, connectionName: (id: string) => stri
     if (path[2] && protocol) trail.push({label: protocol, link: `/settings/connections/${path[2]}/${path[3]}`});
   } else if (path[1] === "appearance") {
     trail.push({label: "Appearance", link: "/settings/appearance"});
+  } else if (path[1] === "privacy") {
+    trail.push({label: "Privacy", link: "/settings/privacy"});
   }
   return trail.map((crumb, i) => ({label: crumb.label, link: i === trail.length - 1 ? null : crumb.link}));
 }

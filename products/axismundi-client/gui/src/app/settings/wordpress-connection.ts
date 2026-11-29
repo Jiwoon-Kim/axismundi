@@ -98,11 +98,15 @@ const resourceNames = new Map(Object.entries({
   wp_pattern_category: "Pattern categories", icons: "Icons", "icon-collections": "Icon collections",
 }));
 
-export function namespaceResources(routes: readonly NamespaceRoute[], postsAvailable: boolean) {
+/**
+ * `readable` is the wp/v2 bases of the post types this app reads, as wp_types reported them for this connection
+ * (the server names each type's route; it is not guessed from the slug). Media is its own screen.
+ */
+export function namespaceResources(routes: readonly NamespaceRoute[], readable: readonly string[]) {
   return routes.flatMap(route => {
     const base = /^\/wp\/v2\/([\w.-]+)$/.exec(route.path)?.[1];
     if (!base) return [];
-    const status = base === "media" ? "In this app" : base === "posts" && postsAvailable
+    const status = base === "media" ? "In this app" : readable.includes(base)
       ? "In this app · Read-only" : "Advertised · Not in this app";
     return [{...route, name: resourceNames.get(base) ?? base, status}];
   }).sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));

@@ -189,10 +189,13 @@ Photon 이 감싼 것).  srcset 34개(후보도 Photon 리사이즈 주소).  if
 살린다      제목·문단·목록·인용·코드·표·이미지·캡션(figcaption)·갤러리·구분선·링크·강조.  동적 블록은 서버가 만든 HTML 그대로
 벗긴다      script · style 요소 · on* · data-wp-* · 테마/플러그인 CSS(가져오지 않음).  스타일은 앱이 핵심 블록용 읽기
             스타일을 M3 토큰으로 준다(갤러리 flex, 정렬, 프리셋 글자 크기 정도).  테마 변형 is-style-* 은 기본 모양 — 알려진 한계
-이미지      사이트 제공 = 사이트 origin, 또는 i0~i3.wp.com 의 첫 경로 조각이 사이트 호스트이고 그 뒤가 wp-content/uploads/ 인 것.
-            Photon 이라는 이유만으로 사이트 것으로 보지 않는다.
-            사이트 제공은 처음부터 불러온다.  그 밖(외부 핫링크, Photon 이 감싼 외부 포함)은 막고 자리에 "외부 이미지 · <원래 호스트>",
-            글 단위 "외부 이미지 보기"로 허용.  같은 판정을 src · srcset 각 후보 · <picture><source srcset> 각 후보에 적용하고,
+이미지      판정 기준은 요청이 가는 곳(2026-11-30 소유자).  사이트 제공 = 사이트 origin, 또는 i0~i3.wp.com 의 첫 경로 조각이
+            사이트 호스트인 것 — 처음부터 불러온다.  Photon 이 감싼 외부(예: i0.wp.com/blog.gravatar.com/…)는 요청이 Photon 으로만
+            가므로 기본 자동 표시, Settings › Privacy "Load external images served through Jetpack Photon" 를 끄면 글 단위 허용
+            전까지 대기.  직접 연결되는 외부 이미지는 설정과 관계없이 막고 자리에 "External image · <호스트>", 글 단위 "Show
+            external images"로 허용.  Photon 은 WordPress.com·Jetpack 이미지 CDN 을 쓰는 사이트에만 해당한다(그 밖의 호스팅엔
+            해당 없음).  나중의 개인정보 보호 페이지: Photon 을 거치면 원래 호스트엔 앱이 요청하지 않지만 Photon 운영자
+            (Automattic)에게는 이미지 요청과 IP 주소가 간다고 적는다.  같은 판정을 src · srcset 각 후보 · <picture><source srcset> 각 후보에 적용하고,
             허용된 것의 srcset·sizes 는 살린다.  CSP img-src 는 호스트까지만(사이트 origin + i0~i3.wp.com, 허용 시 외부 https) —
             경로 판정은 정제 단계에서
 임베드      iframe 은 띄우지 않는다.  출처가 확인되는 임베드(figure.wp-block-embed 안의 URL, 사이트 글 임베드)는 눌러서 시스템

@@ -1,0 +1,8 @@
+:host { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.site { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 24px 0; min-width: 0;
+  font: var(--mat-sys-label-large); color: var(--mat-sys-on-surface-variant); }
+.site mat-icon { flex: none; width: 20px; height: 20px; }
+.host { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+nav { flex: none; padding-inline: 12px; }
+.note { margin: 0; padding: 8px 24px; font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }
+.panel { display: block; flex: 1; min-height: 0; }

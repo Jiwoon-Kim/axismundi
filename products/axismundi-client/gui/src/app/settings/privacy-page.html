@@ -1,0 +1,11 @@
+<h1>Privacy</h1>
+<h2>WordPress posts</h2>
+<p>A post's images from its own site load at once. Images linked directly from any other host wait until you choose
+  "Show external images" for that post, whatever is set here.</p>
+<mat-slide-toggle [checked]="privacy.value().photonExternalImages" (change)="privacy.set('photonExternalImages', $event.checked)">
+  Load external images served through Jetpack Photon
+</mat-slide-toggle>
+<p>Sites on WordPress.com or with Jetpack's image CDN serve other sites' images through Photon (i0.wp.com). The app then
+  asks Photon, not the original host — but Photon's operator (Automattic) receives the image request and your IP address.
+  Off, these images wait like any other external image. Sites without Photon are not affected.</p>
+@if (privacy.storageFailed()) { <p role="status">This choice could not be saved; it lasts until the app is closed.</p> }

@@ -1,0 +1,104 @@
+import { Component, computed, effect, inject, signal, untracked } from "@angular/core";
+import { toSignal } from "@angular/core/rxjs-interop";
+import { DatePipe } from "@angular/common";
+import { ActivatedRoute, RouterLink } from "@angular/router";
+import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { MatButton, MatIconButton } from "@angular/material/button";
+import { MatIcon } from "@angular/material/icon";
+import { MatProgressBar } from "@angular/material/progress-bar";
+import { MatTooltip } from "@angular/material/tooltip";
+import { SafeHtmlFrameComponent } from "../../safe-html-frame.component";
+import { Scaffold } from "../../shell/scaffold";
+import { MailBodyTheme } from "../../settings/mail-body-theme";
+import { PrivacySettings } from "../../settings/privacy-settings";
+import { errorText } from "../media/media-model";
+import { WordPressSite } from "../wordpress-site";
+import { decideImage, siteOrigin } from "../wordpress-images";
+import { type PostItem, statusLabel, webLink } from "./posts-model";
+import { postTitle } from "./posts-row";
+
+/**
+ * One post, read in the app (docs/BRIEF-WP-REST-POSTS.md "본문 읽기"): content.rendered through the WordPress
+ * frame profile — the site's and Photon's images load, others wait for "Show external images" — and "Open original"
+ * hands the post's link to the system browser, where the theme and plugins apply.
+ */
+@Component({
+  selector: "app-post-reader",
+  imports: [DatePipe, RouterLink, MatButton, MatIconButton, MatIcon, MatProgressBar, MatTooltip, SafeHtmlFrameComponent],
+  templateUrl: "./post-reader.html",
+  styleUrl: "./post-reader.css",
+})
+export class PostReader {
+  protected readonly site = inject(WordPressSite);
+  private readonly route = inject(ActivatedRoute);
+  private readonly params = toSignal(this.route.paramMap, {requireSync: true});
+  private readonly parent = toSignal(this.route.parent!.paramMap, {requireSync: true});
+  protected readonly listQuery = toSignal(this.route.queryParams, {requireSync: true});
+  private readonly scaffold = inject(Scaffold);
+  /** The body's light or dark follows the reading setting Mail uses (Appearance › message body). */
+  protected readonly scheme = inject(MailBodyTheme).scheme;
+  protected readonly privacy = inject(PrivacySettings);
+  protected readonly single = computed(() => this.scaffold.layout().reading !== "side");
+  protected readonly type = computed(() => this.parent().get("type") ?? "post");
+  protected readonly id = computed(() => Number(this.params().get("id")));
+
+  protected readonly post = signal<PostItem | null>(null);
+  protected readonly loading = signal(false);
+  protected readonly error = signal("");
+  /** Per post: opening another starts with external images held again. */
+  protected readonly external = signal(false);
+  protected readonly linkFailed = signal(false);
+  protected readonly title = computed(() => { const post = this.post(); return post ? postTitle(post) : ""; });
+  protected readonly link = computed(() => webLink(this.post()?.link));
+  protected readonly statusLabel = statusLabel;
+  /** Hosts whose images wait for the reader (the frame decides each one the same way when it renders). */
+  protected readonly heldHosts = computed(() => {
+    const html = this.post()?.content?.rendered;
+    if (!html) return [];
+    const site = siteOrigin(this.post()?.link);
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const urls = [...doc.querySelectorAll("img[src], picture source[srcset], img[srcset]")].flatMap(node => [
+      node.getAttribute("src") ?? "",
+      ...(node.getAttribute("srcset") ?? "").split(",").map(part => part.trim().split(/\s+/)[0] ?? ""),
+    ]).filter(Boolean);
+    const photon = this.privacy.value().photonExternalImages;
+    return [...new Set(urls.map(url => decideImage(url, site, false, photon)).filter(decision => decision.action === "hold").map(decision => decision.source))];
+  });
+  protected readonly noResource = () => null;
+  protected readonly openLink = (url: string) => {
+    const allowed = webLink(url);
+    if (allowed) void openUrl(allowed).catch(() => this.linkFailed.set(true));
+  };
+  private generation = 0;
+
+  constructor() {
+    effect(() => {
+      const connectionId = this.site.connectionId(), type = this.type(), id = this.id();
+      untracked(() => void this.load(connectionId, type, id));
+    });
+  }
+
+  private async load(connectionId: number | null, type: string, id: number): Promise<void> {
+    const generation = ++this.generation;
+    this.post.set(null);
+    this.error.set("");
+    this.external.set(false);
+    this.linkFailed.set(false);
+    if (connectionId === null || !Number.isInteger(id) || id <= 0) return;
+    this.loading.set(true);
+    try {
+      const post = await invoke<PostItem>("wp_post_get", {connectionId, type, id});
+      if (generation === this.generation) this.post.set(post);
+    } catch (error) {
+      if (generation === this.generation) this.error.set(errorText(error));
+    } finally {
+      if (generation === this.generation) this.loading.set(false);
+    }
+  }
+
+  protected openOriginal(): void {
+    const link = this.link();
+    if (link) this.openLink(link);
+  }
+}

@@ -1,0 +1,40 @@
+<div class="bar">
+  @if (single()) {
+    <a matIconButton [routerLink]="['/wordpress/types', type()]" [queryParams]="listQuery()" aria-label="Back to the list">
+      <mat-icon>arrow_back</mat-icon>
+    </a>
+  }
+  <span class="spacer"></span>
+  @if (heldHosts().length && !external()) {
+    <button matButton type="button" [matTooltip]="heldHosts().join(', ')" (click)="external.set(true)">
+      <mat-icon>image</mat-icon> Show external images
+    </button>
+  }
+  <button matButton="tonal" type="button" [disabled]="!link()" (click)="openOriginal()">
+    <mat-icon>open_in_new</mat-icon> Open original
+  </button>
+</div>
+@if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading" /> }
+<article class="body">
+  @if (error()) {
+    <p class="state" role="alert">{{ error() }}</p>
+  } @else if (post(); as item) {
+    <header>
+      <h2>{{ title() || "(no title)" }}</h2>
+      <p class="meta">
+        @if (item.status && item.status !== "publish") { <span class="badge">{{ statusLabel(item.status) }}</span> }
+        @if (item.date) { <time [attr.datetime]="item.date">{{ item.date | date: "longDate" }}</time> }
+      </p>
+      @if (linkFailed()) { <p class="state" role="status">Could not open the link.</p> }
+    </header>
+    @if (item.content?.protected) {
+      <p class="state">This post is password protected. Open the original to read it.</p>
+    } @else if (item.content?.rendered) {
+      <app-safe-html-frame [html]="item.content!.rendered!" profile="wordpress" [site]="item.link ?? site.server()"
+        [allowRemote]="external()" [resolveResource]="noResource" [openLink]="openLink" [scheme]="scheme()"
+        [photonExternal]="privacy.value().photonExternalImages" />
+    } @else {
+      <p class="state">This post has no body.</p>
+    }
+  }
+</article>

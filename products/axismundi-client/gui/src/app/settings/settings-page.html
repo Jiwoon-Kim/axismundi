@@ -20,6 +20,11 @@
         <mat-icon matListItemIcon aria-hidden="true">palette</mat-icon>
         <span matListItemTitle>Appearance</span>
       </a>
+      <a mat-list-item routerLink="/settings/privacy" routerLinkActive="active" #privacy="routerLinkActive"
+        [attr.aria-current]="privacy.isActive ? 'page' : null">
+        <mat-icon matListItemIcon aria-hidden="true">shield</mat-icon>
+        <span matListItemTitle>Privacy</span>
+      </a>
     </mat-nav-list>
   </mat-sidenav>
   <mat-sidenav-content>

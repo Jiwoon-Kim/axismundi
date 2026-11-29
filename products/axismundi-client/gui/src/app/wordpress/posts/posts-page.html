@@ -1,0 +1,73 @@
+<div class="panes" [class.single]="!sidePane()">
+  <section class="list" [hidden]="!sidePane() && openId() !== null" [attr.aria-label]="label()">
+    <div class="list-head">
+      <h1>{{ label() }}</h1>
+      @if (listing(); as shown) { <span class="count">{{ shown.total }}</span> }
+      <span class="spacer"></span>
+      <button matIconButton type="button" aria-label="Refresh" matTooltip="Refresh" (click)="refresh()"><mat-icon>refresh</mat-icon></button>
+    </div>
+    @if (available() !== false) {
+      <div class="filters">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="search">
+          <mat-icon matPrefix aria-hidden="true">search</mat-icon>
+          <input matInput type="search" [placeholder]="'Search ' + label()" [attr.aria-label]="'Search ' + label()" [value]="searchDraft()"
+            (input)="typeSearch($any($event.target).value)" (keydown.enter)="applySearch()">
+          @if (searchDraft()) {
+            <button matIconButton matSuffix type="button" aria-label="Clear search" (click)="clearSearch()"><mat-icon>close</mat-icon></button>
+          }
+        </mat-form-field>
+        <mat-chip-listbox aria-label="Status" hideSingleSelectionIndicator [value]="status()" (change)="setStatus($event.value)">
+          @for (entry of statuses(); track entry.value) {
+            <mat-chip-option [value]="entry.value" [selected]="entry.value === status()" [selectable]="entry.value !== status()">{{ entry.label }}</mat-chip-option>
+          }
+        </mat-chip-listbox>
+      </div>
+    }
+    @if (loading()) { <mat-progress-bar mode="indeterminate" [attr.aria-label]="'Loading ' + label()" /> }
+    <div #scroller class="rows">
+      @if (available() === false) {
+        <p class="state">{{ site.host() }} does not offer {{ label() }}.</p>
+      } @else if (error()) {
+        <p class="state" role="alert">{{ error() }}</p>
+      } @else if (listing() && !items().length) {
+        <p class="state">{{ search() ? "Nothing matches." : "Nothing here." }}</p>
+      }
+      <ul [attr.aria-label]="label()">
+        @for (item of items(); track item.id) {
+          <li>
+            <a class="row" [class.selected]="item.id === openId()" [routerLink]="['/wordpress/types', type(), item.id]" [queryParams]="listQuery()"
+              [attr.aria-current]="item.id === openId() ? 'page' : null" (click)="$event.preventDefault(); open(item)">
+              <span class="thumb" [class.empty]="!thumb(item)" aria-hidden="true">
+                @if (thumb(item); as url) { <img [src]="url" alt="" loading="lazy" referrerpolicy="no-referrer"> }
+                @else if (!hasThumb(item)) { <mat-icon>article</mat-icon> }
+              </span>
+              <span class="text">
+                <span class="title">{{ postTitle(item) || "(no title)" }}</span>
+                @if (excerptText(item); as excerpt) { <span class="excerpt">{{ excerpt }}</span> }
+                <span class="meta">
+                  @if (item.status !== "publish") { <span class="badge">{{ statusLabel(item.status) }}</span> }
+                  @if (item.date) { <time [attr.datetime]="item.date">{{ item.date | date: "mediumDate" }}</time> }
+                </span>
+              </span>
+            </a>
+          </li>
+        }
+      </ul>
+    </div>
+    @if (listing(); as shown) {
+      @if (shown.totalPages > 1) {
+        <mat-paginator [length]="shown.total" [pageSize]="pageSize" [pageIndex]="pageIndex()" [hidePageSize]="true"
+          (page)="changePage($event)" [attr.aria-label]="label() + ' pages'" />
+      }
+    }
+  </section>
+  @if (sidePane() || openId() !== null) {
+    <section class="reader">
+      @if (openId() !== null) {
+        <router-outlet />
+      } @else {
+        <p class="state empty-reader">Select an item to read it.</p>
+      }
+    </section>
+  }
+</div>

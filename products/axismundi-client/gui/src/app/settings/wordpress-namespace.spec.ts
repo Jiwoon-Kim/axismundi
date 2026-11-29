@@ -20,11 +20,11 @@ test("namespace fixture preserves the original index and summarizes endpoint met
 test("resource discovery keeps unrecognized collections without treating regex routes as resources", () => {
   const paths = ["/wp/v2/posts", "/wp/v2/posts/(?P<id>[0-9]+)", "/wp/v2/pages", "/wp/v2/activity-log-events"];
   const routes = paths.map(path => ({path, methods: ["GET"], args: []}));
-  assert.deepEqual(namespaceResources(routes, true).map(row => [row.name, row.status]), [
+  assert.deepEqual(namespaceResources(routes, ["posts"]).map(row => [row.name, row.status]), [
     ["activity-log-events", "Advertised · Not in this app"],
     ["Pages", "Advertised · Not in this app"], ["Posts", "In this app · Read-only"],
   ]);
-  assert.equal(namespaceResources(routes, false).find(row => row.name === "Posts")?.status, "Advertised · Not in this app");
+  assert.equal(namespaceResources(routes, []).find(row => row.name === "Posts")?.status, "Advertised · Not in this app");
 });
 
 test("formatted JSON is separate from the received text", () => {

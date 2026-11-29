@@ -16,6 +16,7 @@ import { ContactAvatar } from "../contacts/contact-avatar";
 import { type WordPressMe, avatarUrl, capabilityReport, capabilityRows, foundByLabel, namespaceGroups, reportedCapabilities, roleLabel }
   from "./wordpress-connection";
 import { type NamespaceIndex, formatNamespaceJson, namespaceResources } from "./wordpress-connection";
+import { READABLE_TYPES, type WpType } from "../wordpress/posts/posts-model";
 
 const tabs = ["overview", "user", "resources", "routes", "json"] as const;
 type NamespaceState = {kind: "loading"} | {kind: "error"; message: string} | {kind: "ready"; data: NamespaceIndex};
@@ -75,8 +76,15 @@ export class WordPressConnectionPage {
   });
   protected readonly resources = computed(() => {
     const index = this.coreIndex();
-    return index?.kind === "ready" ? namespaceResources(index.data.routes,
-      this.router.config.some(route => route.path === "wordpress/posts")) : [];
+    return index?.kind === "ready" ? namespaceResources(index.data.routes, this.readableBases()) : [];
+  });
+  /** wp_types for this connection, asked with the wp/v2 index: which wp/v2 bases this app reads. */
+  private readonly types = signal<{id: number; types: WpType[]} | null>(null);
+  private readonly readableBases = computed(() => {
+    const entry = this.types();
+    if (!entry || entry.id !== this.wordpressId()) return [];
+    const readable = new Set(READABLE_TYPES.map(type => type.slug));
+    return entry.types.filter(type => readable.has(type.slug) && type.rest_namespace === "wp/v2").map(type => type.rest_base);
   });
   protected readonly jsonText = computed(() => {
     const index = this.selectedIndex();
@@ -98,6 +106,7 @@ export class WordPressConnectionPage {
         ? (this.groups().core ? "wp/v2" : null)
         : tab === "routes" || tab === "json" ? this.namespace() : null;
       if (id !== null && namespace) untracked(() => this.loadIndex(id, namespace));
+      if (id !== null && namespace === "wp/v2") untracked(() => this.loadTypes(id));
     });
     effect(() => {
       const id = this.wordpressId();
@@ -132,6 +141,12 @@ export class WordPressConnectionPage {
     void invoke<NamespaceIndex>("wp_rest_namespace", {connectionId: id, namespace}).then(
       data => set({kind: "ready", data}),
       error => set({kind: "error", message: String(error?.message ?? error)}));
+  }
+
+  private loadTypes(id: number): void {
+    if (this.types()?.id === id) return;
+    // A failure leaves every resource "Not in this app": the status is about this app, and it cannot say.
+    void invoke<WpType[]>("wp_types", {connectionId: id}).then(types => this.types.set({id, types}), () => undefined);
   }
 
   protected selectNamespace(ns: string): void {

@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { type FeaturedMedia, type PostItem, type PostPage, type WpType, LIST_FIELDS, featuredIds, readableTypes, statusChoices,
+  statusLabel, webLink } from "./posts-model.ts";
+
+const fixture: {types: WpType[]; list: PostPage; portfolioList: PostPage; portfolioGet: PostItem; featuredMedia: FeaturedMedia[]} =
+  JSON.parse(readFileSync(new URL("posts.fixture.json", import.meta.url), "utf8"));
+
+test("the Rust fixture reads as the GUI types it", () => {
+  assert.deepEqual(fixture.types.map(type => [type.slug, type.rest_base]), [["jetpack-portfolio", "jetpack-portfolio"], ["post", "posts"]]);
+  assert.equal(fixture.portfolioList.items[0].type, "jetpack-portfolio");
+  assert.equal(fixture.portfolioGet.content?.rendered, "<p>Project</p>");
+  assert.equal(fixture.featuredMedia[0].id, 8);
+});
+
+test("navigation is advertised and readable here, in the app's order", () => {
+  assert.deepEqual(readableTypes(fixture.types).map(type => type.label), ["Posts", "Portfolio"]);
+  // A site without Jetpack Portfolio (wp-env): no Portfolio entry. Pages are advertised but not read here.
+  const plain = fixture.types.filter(type => type.slug === "post").concat({...fixture.types[1], slug: "page", rest_base: "pages"});
+  assert.deepEqual(readableTypes(plain).map(type => type.slug), ["post"]);
+  assert.deepEqual(readableTypes([]), []);
+});
+
+test("a row asks for its fields only; the body comes with the post", () => {
+  assert.ok(!LIST_FIELDS.split(",").includes("content"));
+  for (const field of ["title", "excerpt", "featured_media", "status", "date", "link"]) assert.ok(LIST_FIELDS.includes(field));
+});
+
+test("featured ids are unique and positive, for one request", () => {
+  assert.deepEqual(featuredIds([{id: 1, featured_media: 8}, {id: 2, featured_media: 0}, {id: 3, featured_media: 8}, {id: 4}, {id: 5, featured_media: 9}]),
+    [8, 9]);
+});
+
+test("only an explicit false narrows the status chips", () => {
+  assert.equal(statusChoices(false).length, 1);
+  assert.equal(statusChoices(null).length, 6);
+  assert.equal(statusChoices(true).length, 6);
+  assert.equal(statusLabel("draft"), "Draft");
+  assert.equal(statusLabel("future"), "Scheduled");
+  assert.equal(statusLabel("custom"), "custom");
+});
+
+test("only http(s) links leave the app", () => {
+  assert.equal(webLink("https://designbusan.ai.kr/portfolio/diptyque-ppt/"), "https://designbusan.ai.kr/portfolio/diptyque-ppt/");
+  assert.equal(webLink("javascript:alert(1)"), null);
+  assert.equal(webLink(undefined), null);
+});

@@ -54,11 +54,7 @@
   </mat-sidenav>
   <mat-sidenav-content>
     <mat-card appearance="filled" class="pane">
-      <!-- The site, then the section: Media within the WordPress site, as the WordPress apps put it. -->
-      <header class="site">
-        <mat-icon svgIcon="wordpress" aria-hidden="true" />
-        <span class="host" [title]="site()">{{ site() }}</span>
-      </header>
+      <!-- The site's header and the section tabs are the WordPress shell's (wordpress-shell.ts). -->
       <mat-toolbar class="bar">
         <h1 class="heading">Media</h1>
         <span class="spacer"></span>

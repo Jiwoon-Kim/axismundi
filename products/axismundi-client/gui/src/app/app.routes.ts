@@ -18,7 +18,7 @@ export const routes: Routes = [
       if (connection.supports(MAIL)) return "mail";
       if (connection.supports(CONTACTS)) return "contacts";
       if (connection.supports(FILENODE)) return "files";
-      if (connection.connected()?.wordpress) return "wordpress/media";
+      if (connection.connected()?.wordpress) return "wordpress";
       return "settings";
     },
   },
@@ -43,11 +43,22 @@ export const routes: Routes = [
     loadComponent: () => import("./files/files-page").then(m => m.FilesPage),
   },
   // WordPress REST: the source names the route (/wordpress/…), so its media never mixes with JMAP /files.
-  {path: "wordpress", pathMatch: "full", redirectTo: "wordpress/media"},
+  // Inside it, post types by the site's own slugs (docs/BRIEF-WP-REST-POSTS.md "타입"); no connection id in the URL.
   {
-    path: "wordpress/media",
+    path: "wordpress",
     canActivate: [offered(connection => !!connection.connected()?.wordpress)],
-    loadComponent: () => import("./wordpress/media/media-page").then(m => m.WordpressMediaPage),
+    loadComponent: () => import("./wordpress/wordpress-shell").then(m => m.WordPressShell),
+    children: [
+      {path: "", pathMatch: "full", redirectTo: "types/post"},
+      {
+        path: "types/:type",
+        loadComponent: () => import("./wordpress/posts/posts-page").then(m => m.PostsPage),
+        children: [
+          {path: ":id", loadComponent: () => import("./wordpress/posts/post-reader").then(m => m.PostReader)},
+        ],
+      },
+      {path: "media", loadComponent: () => import("./wordpress/media/media-page").then(m => m.WordpressMediaPage)},
+    ],
   },
   {
     path: "settings",
@@ -59,6 +70,7 @@ export const routes: Routes = [
       {path: "connections/:id/jmap", loadComponent: () => import("./settings/connection-detail").then(m => m.ConnectionDetailPage)},
       {path: "connections/:id/wordpress", loadComponent: () => import("./settings/wordpress-connection-page").then(m => m.WordPressConnectionPage)},
       {path: "appearance", loadComponent: () => import("./settings/appearance-page").then(m => m.AppearancePage)},
+      {path: "privacy", loadComponent: () => import("./settings/privacy-page").then(m => m.PrivacyPage)},
     ],
   },
   {path: "**", redirectTo: ""},

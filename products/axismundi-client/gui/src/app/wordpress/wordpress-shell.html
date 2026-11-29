@@ -1,0 +1,12 @@
+<header class="site">
+  <mat-icon svgIcon="wordpress" aria-hidden="true" />
+  <span class="host" [title]="site.host()">{{ site.host() }}</span>
+</header>
+<nav mat-tab-nav-bar [tabPanel]="panel" mat-stretch-tabs="false" animationDuration="0ms" aria-label="WordPress sections">
+  @for (type of site.readable(); track type.slug) {
+    <a mat-tab-link [routerLink]="['types', type.slug]" routerLinkActive #rla="routerLinkActive" [active]="rla.isActive">{{ type.label }}</a>
+  }
+  <a mat-tab-link routerLink="media" routerLinkActive #media="routerLinkActive" [active]="media.isActive">Media</a>
+</nav>
+@if (site.typesError(); as error) { <p class="note" role="status">Post types could not be read: {{ error }}</p> }
+<mat-tab-nav-panel #panel class="panel"><router-outlet /></mat-tab-nav-panel>

@@ -15,6 +15,7 @@ test("the trail follows the path, and only earlier crumbs link", () => {
     ["alice@example.org", "/settings/connections/2"], ["JMAP", null],
   ]);
   assert.deepEqual(settingsCrumbs("/settings/appearance", names).map(c => c.label), ["Settings", "Appearance"]);
+  assert.deepEqual(settingsCrumbs("/settings/privacy", names).map(c => c.label), ["Settings", "Privacy"]);
   assert.equal(settingsCrumbs("/settings/connections/9", names).at(-1)!.label, "Connection");
   assert.deepEqual(settingsCrumbs("/mail", names), []);
 });

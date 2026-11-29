@@ -1,4 +1,6 @@
-use axismundi_client_core::wordpress::{MediaPage, MediaQuery, Upload, WpError};
+use axismundi_client_core::wordpress::{
+    MediaPage, MediaQuery, PostQuery, TermQuery, Upload, WpError, WpPage,
+};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::State;
@@ -12,6 +14,8 @@ static UPLOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
 pub(crate) struct Me {
     user: Option<Value>,
     upload_files: Option<bool>,
+    edit_posts: Option<bool>,
+    publish_posts: Option<bool>,
     error: Option<WpError>,
 }
 
@@ -19,13 +23,18 @@ impl Me {
     fn from_result(result: Result<Value, WpError>) -> Self {
         match result {
             Ok(user) => Self {
+                // Missing allcaps entries do not rule out runtime grants or multisite privileges.
                 upload_files: user["capabilities"]["upload_files"].as_bool(),
+                edit_posts: user["capabilities"]["edit_posts"].as_bool(),
+                publish_posts: user["capabilities"]["publish_posts"].as_bool(),
                 user: Some(user),
                 error: None,
             },
             Err(error) => Self {
                 user: None,
                 upload_files: None,
+                edit_posts: None,
+                publish_posts: None,
                 error: Some(error),
             },
         }
@@ -80,6 +89,76 @@ pub(crate) async fn wp_media_list(
         active
             .client
             .wp_media_list(me, page, per_page, query.unwrap_or_default())
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn wp_posts_list(
+    state: State<'_, Connection>,
+    connection_id: u32,
+    page: u32,
+    per_page: u32,
+    query: Option<PostQuery>,
+) -> Result<WpPage, WpError> {
+    run(&state, connection_id, move |active, me| {
+        active
+            .client
+            .wp_posts_list(me, page, per_page, query.unwrap_or_default())
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn wp_post_get(
+    state: State<'_, Connection>,
+    connection_id: u32,
+    id: u64,
+) -> Result<Value, WpError> {
+    run(&state, connection_id, move |active, me| {
+        active.client.wp_post_get(me, id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn wp_taxonomies(
+    state: State<'_, Connection>,
+    connection_id: u32,
+    r#type: Option<String>,
+) -> Result<Value, WpError> {
+    run(&state, connection_id, move |active, me| {
+        active
+            .client
+            .wp_taxonomies(me, r#type.as_deref().unwrap_or("post"))
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn wp_terms_list(
+    state: State<'_, Connection>,
+    connection_id: u32,
+    rest_base: String,
+    page: u32,
+    per_page: u32,
+    query: Option<TermQuery>,
+) -> Result<WpPage, WpError> {
+    run(&state, connection_id, move |active, me| {
+        active
+            .client
+            .wp_terms_list(me, &rest_base, page, per_page, query.unwrap_or_default())
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn wp_statuses(
+    state: State<'_, Connection>,
+    connection_id: u32,
+) -> Result<Value, WpError> {
+    run(&state, connection_id, move |active, me| {
+        active.client.wp_statuses(me)
     })
     .await
 }
@@ -173,7 +252,7 @@ mod tests {
         assert_eq!(
             fixture["upload"],
             json!({
-                "ready": Upload::Ready { item: json!({"id":42}) },
+                "ready": Upload::Ready { item: json!({"id":42}), recovered: false },
                 "failed": Upload::Failed { error: WpError {
                     code: "rest_cannot_create".into(), message: "Upload denied.".into(),
                     status: Some(403), wp_status: Some(403),
@@ -182,5 +261,34 @@ mod tests {
                 "unconfirmed": Upload::Unconfirmed { attachment_id: 42, error: unavailable },
             })
         );
+        assert_eq!(
+            fixture["recoveredUpload"],
+            json!(Upload::Ready {
+                item: json!({"id":42}),
+                recovered: true
+            })
+        );
+    }
+
+    #[test]
+    fn posts_fixture_matches_ipc() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../src/app/wordpress/posts/posts.fixture.json"
+        ))
+        .unwrap();
+        assert_eq!(
+            fixture["me"],
+            json!(Me::from_result(Ok(fixture["me"]["user"].clone())))
+        );
+        for key in ["list", "terms"] {
+            let page = WpPage {
+                items: fixture[key]["items"].as_array().unwrap().clone(),
+                total: 1,
+                total_pages: 1,
+                page: 1,
+                per_page: 25,
+            };
+            assert_eq!(fixture[key], json!(page));
+        }
     }
 }

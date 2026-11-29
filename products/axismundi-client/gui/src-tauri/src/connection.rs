@@ -132,8 +132,18 @@ impl Active {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LoginPlan {
     pub(crate) wordpress: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) wordpress_rest: Option<WordPressRest>,
     pub(crate) jmap: Option<String>,
     pub(crate) activitypub: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub(crate) struct WordPressRest {
+    index_url: String,
+    found_by: String,
+    namespaces: Vec<String>,
+    application_passwords: Option<String>,
 }
 
 impl LoginPlan {
@@ -181,6 +191,7 @@ pub struct Connected {
     server: String,
     wordpress: Option<String>,
     wordpress_document: Option<Value>,
+    wordpress_rest: Option<WordPressRest>,
     jmap: Option<Vec<AccountSummary>>,
     /// Session.primaryAccounts: capability URI → the Account the server suggests for it.
     jmap_primary_accounts: Option<std::collections::BTreeMap<String, String>>,
@@ -623,6 +634,14 @@ fn login_plan(discovery: &Discovery) -> (LoginPlan, Vec<String>) {
             } else if index.path().ends_with("/wp-json/") && index.query().is_none() {
                 if info.namespaces.iter().any(|name| name == "wp/v2") {
                     plan.wordpress = index.join("wp/v2/users/me").ok().map(|url| url.to_string());
+                    if plan.wordpress.is_some() {
+                        plan.wordpress_rest = Some(WordPressRest {
+                            index_url: info.index_url.clone(),
+                            found_by: info.found_by.into(),
+                            namespaces: info.namespaces.clone(),
+                            application_passwords: info.application_passwords.clone(),
+                        });
+                    }
                 }
                 if activitypub_requested && info.ap_session_advertised {
                     plan.activitypub = index
@@ -697,6 +716,7 @@ fn connect(
             Ok(document) => {
                 connected.wordpress = document["name"].as_str().map(str::to_owned);
                 connected.wordpress_document = Some(document);
+                connected.wordpress_rest = plan.wordpress_rest.clone();
             }
             Err(error) => {
                 let message = match error.code.as_str() {
@@ -705,6 +725,7 @@ fn connect(
                     "application_passwords_disabled" => "This site has disabled application passwords.",
                     "application_passwords_disabled_for_user" => "Application passwords are disabled for this user.",
                     "rest_not_logged_in" => "Authentication failed. Check the credentials and whether the server receives the Authorization header.",
+                    "transport" => &error.message,
                     _ => "Could not sign in.",
                 };
                 let status = error.status.map(|status| format!(" (HTTP {status})")).unwrap_or_default();
@@ -1147,6 +1168,7 @@ mod tests {
                 name: "Blog".into(),
                 namespaces: vec!["wp/v2".into()],
                 ap_session_advertised: true,
+                application_passwords: None,
             }),
             jmap: Probe::Skipped,
             activitypub: Probe::Skipped,
@@ -1169,6 +1191,7 @@ mod tests {
                 name: "Blog".into(),
                 namespaces: vec!["wp/v2".into()],
                 ap_session_advertised: true,
+                application_passwords: None,
             }),
             jmap: Probe::Skipped,
             activitypub: Probe::Skipped,
@@ -1190,6 +1213,7 @@ mod tests {
                 name: "Blog".into(),
                 namespaces: vec!["wp/v2".into(), "axismundi/activitypub".into()],
                 ap_session_advertised: true,
+                application_passwords: None,
             }),
             jmap: Probe::LoginRequired(Jmap {
                 session_url: "https://jmap.test/session".into(),

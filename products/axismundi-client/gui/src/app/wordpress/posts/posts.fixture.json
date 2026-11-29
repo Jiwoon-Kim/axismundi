@@ -1,0 +1,15 @@
+{
+  "me": {
+    "user": {"id":7,"name":"Editor","roles":["editor"],"capabilities":{"edit_posts":true,"publish_posts":false}},
+    "uploadFiles": null,
+    "editPosts": true,
+    "publishPosts": false,
+    "error": null
+  },
+  "list": {"items":[{"id":42,"title":{"rendered":"Example"},"status":"publish"}],"total":1,"totalPages":1,"page":1,"perPage":25},
+  "get": {"id":42,"link":"https://blog.example/example/","content":{"rendered":"<p>Example</p>","protected":false}},
+  "taxonomies": {"category":{"slug":"category","name":"Categories","rest_base":"categories","rest_namespace":"wp/v2","hierarchical":true}},
+  "terms": {"items":[{"id":3,"name":"Notes","parent":0}],"total":1,"totalPages":1,"page":1,"perPage":25},
+  "statuses": {"publish":{"name":"Published"},"draft":{"name":"Draft"}},
+  "forbiddenStatus": {"code":"rest_forbidden_status","message":"You do not have permission to query this post status.","status":400,"wpStatus":400}
+}

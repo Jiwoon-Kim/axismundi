@@ -44,6 +44,7 @@ pub struct WordPress {
     pub found_by: &'static str,
     pub name: String,
     pub namespaces: Vec<String>,
+    pub application_passwords: Option<String>,
     pub ap_session_advertised: bool,
 }
 
@@ -195,6 +196,8 @@ fn index(agent: &ureq::Agent, url: Url, found_by: &'static str) -> Probe<WordPre
             found_by,
             name,
             namespaces,
+            application_passwords: body["authentication"]["application-passwords"]["endpoints"]
+                ["authorization"].as_str().map(str::to_owned),
             ap_session_advertised,
         })
     })

@@ -74,6 +74,40 @@ pub struct MediaPage {
     pub per_page: u32,
 }
 
+pub type WpPage = MediaPage;
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PostQuery {
+    pub context: Option<String>,
+    pub fields: Option<String>,
+    pub search: Option<String>,
+    pub orderby: Option<String>,
+    pub order: Option<String>,
+    #[serde(default)]
+    pub status: Vec<String>,
+    pub author: Option<u64>,
+    #[serde(default)]
+    pub author_exclude: Vec<u64>,
+    #[serde(default)]
+    pub categories: Vec<u64>,
+    #[serde(default)]
+    pub tags: Vec<u64>,
+    pub sticky: Option<bool>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TermQuery {
+    pub search: Option<String>,
+    pub fields: Option<String>,
+    pub orderby: Option<String>,
+    pub order: Option<String>,
+    pub parent: Option<u64>,
+    pub post: Option<u64>,
+    pub hide_empty: Option<bool>,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(
     tag = "kind",
@@ -83,6 +117,8 @@ pub struct MediaPage {
 pub enum Upload {
     Ready {
         item: Value,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        recovered: bool,
     },
     Failed {
         #[serde(flatten)]
@@ -243,6 +279,58 @@ mod tests {
     }
 
     #[test]
+    fn posts_and_terms_use_read_only_collection_routes() {
+        let requests = exchange(
+            &[
+                "HTTP/1.1 400 Bad Request\n\n{\"code\":\"rest_forbidden_status\",\"message\":\"Denied\",\"data\":{\"status\":400}}",
+                "HTTP/1.1 200 OK\n\n{\"category\":{\"rest_base\":\"categories\",\"rest_namespace\":\"wp/v2\"}}",
+                "HTTP/1.1 200 OK\nX-WP-Total: 1\nX-WP-TotalPages: 1\n\n[{\"id\":3}]",
+                "HTTP/1.1 200 OK\n\n{\"category\":{\"rest_base\":\"categories\",\"rest_namespace\":\"wp/v2\"}}",
+            ],
+            |client, me| {
+                let error = client
+                    .wp_posts_list(
+                        me,
+                        1,
+                        25,
+                        PostQuery {
+                            status: vec!["publish".into(), "draft".into()],
+                            ..Default::default()
+                        },
+                    )
+                    .unwrap_err();
+                assert_eq!(error.code, "rest_forbidden_status");
+                let terms = client
+                    .wp_terms_list(
+                        me,
+                        "categories",
+                        1,
+                        25,
+                        TermQuery {
+                            hide_empty: Some(false),
+                            ..Default::default()
+                        },
+                    )
+                    .unwrap();
+                assert_eq!((terms.items[0]["id"].as_u64(), terms.total), (Some(3), 1));
+                assert_eq!(
+                    client
+                        .wp_terms_list(me, "users/me", 1, 25, TermQuery::default())
+                        .unwrap_err()
+                        .code,
+                    "unknown_taxonomy"
+                );
+            },
+        );
+        assert!(requests[0].0.starts_with(
+            "GET /site/wp-json/wp/v2/posts?page=1&per_page=25&status=publish%2Cdraft "
+        ));
+        assert!(requests[2].0.starts_with(
+            "GET /site/wp-json/wp/v2/categories?page=1&per_page=25&hide_empty=false "
+        ));
+    }
+
+    #[test]
     fn list_uses_server_paging_and_structured_errors() {
         let requests = exchange(
             &[
@@ -303,7 +391,9 @@ mod tests {
             ],
             |client, me| {
                 let upload = || client.wp_media_upload(me, name, "image/png", 3, &b"png"[..]);
-                assert!(matches!(upload(), Upload::Ready { item } if item["id"] == 42));
+                assert!(
+                    matches!(upload(), Upload::Ready { item, recovered: false } if item["id"] == 42)
+                );
                 assert!(matches!(
                     upload(),
                     Upload::Unconfirmed {
@@ -353,7 +443,17 @@ impl Client {
     fn wp_get(&self, address: &Url) -> Result<Response<Body>, WpError> {
         self.get_response(address.as_str(), "application/json")
             .map(|(response, _)| response)
-            .map_err(|_| WpError::new("transport", "Could not reach WordPress.", None))
+            .map_err(|error| {
+                let detail = match error {
+                    crate::Error::Transport(detail) => detail,
+                    other => other.to_string(),
+                };
+                WpError::new(
+                    "transport",
+                    &format!("Could not reach WordPress: {detail}"),
+                    None,
+                )
+            })
     }
 
     pub fn wp_me(&self, me: &Url) -> Result<Value, WpError> {
@@ -361,7 +461,7 @@ impl Client {
         address
             .query_pairs_mut()
             .append_pair("context", "edit")
-            .append_pair("_fields", "id,name,capabilities");
+            .append_pair("_fields", "id,name,roles,capabilities");
         read_document(self.wp_get(&address)?)
     }
 
@@ -401,7 +501,11 @@ impl Client {
                 }
             }
         }
-        let response = self.wp_get(&address)?;
+        self.read_page(&address, page, per_page)
+    }
+
+    fn read_page(&self, address: &Url, page: u32, per_page: u32) -> Result<WpPage, WpError> {
+        let response = self.wp_get(address)?;
         let total = header_number(&response, "x-wp-total");
         let total_pages = header_number(&response, "x-wp-totalpages");
         let mut document = read_document(response)?;
@@ -413,11 +517,7 @@ impl Client {
             ));
         };
         let items = document.as_array_mut().map(std::mem::take).ok_or_else(|| {
-            WpError::new(
-                "invalid_response",
-                "WordPress did not return a media list.",
-                None,
-            )
+            WpError::new("invalid_response", "WordPress did not return a list.", None)
         })?;
         Ok(MediaPage {
             items,
@@ -426,6 +526,128 @@ impl Client {
             page,
             per_page,
         })
+    }
+
+    fn collection(
+        &self,
+        mut address: Url,
+        page: u32,
+        per_page: u32,
+        args: impl IntoIterator<Item = (&'static str, Option<String>)>,
+    ) -> Result<WpPage, WpError> {
+        if page == 0 || !(1..=100).contains(&per_page) {
+            return Err(WpError::new(
+                "invalid_page",
+                "Invalid WordPress page or page size.",
+                None,
+            ));
+        }
+        {
+            let mut pairs = address.query_pairs_mut();
+            pairs
+                .append_pair("page", &page.to_string())
+                .append_pair("per_page", &per_page.to_string());
+            for (key, value) in args {
+                if let Some(value) = value {
+                    pairs.append_pair(key, &value);
+                }
+            }
+        }
+        self.read_page(&address, page, per_page)
+    }
+
+    pub fn wp_posts_list(
+        &self,
+        me: &Url,
+        page: u32,
+        per_page: u32,
+        query: PostQuery,
+    ) -> Result<WpPage, WpError> {
+        self.collection(
+            endpoint(me, "posts"),
+            page,
+            per_page,
+            [
+                ("context", query.context),
+                ("_fields", query.fields),
+                ("search", query.search),
+                ("orderby", query.orderby),
+                ("order", query.order),
+                ("status", csv(query.status)),
+                ("author", query.author.map(|v| v.to_string())),
+                ("author_exclude", csv(query.author_exclude)),
+                ("categories", csv(query.categories)),
+                ("tags", csv(query.tags)),
+                ("sticky", query.sticky.map(|v| v.to_string())),
+            ],
+        )
+    }
+
+    pub fn wp_post_get(&self, me: &Url, id: u64) -> Result<Value, WpError> {
+        let item = read_document(self.wp_get(&endpoint(me, &format!("posts/{id}")))?)?;
+        if id == 0 || positive_id(&item) != Some(id) {
+            return Err(WpError::new(
+                "invalid_response",
+                "WordPress did not return the requested post.",
+                None,
+            ));
+        }
+        Ok(item)
+    }
+
+    pub fn wp_taxonomies(&self, me: &Url, post_type: &str) -> Result<Value, WpError> {
+        let mut address = endpoint(me, "taxonomies");
+        address.query_pairs_mut().append_pair("type", post_type);
+        read_document(self.wp_get(&address)?)
+    }
+
+    pub fn wp_statuses(&self, me: &Url) -> Result<Value, WpError> {
+        let mut address = endpoint(me, "statuses");
+        address.query_pairs_mut().append_pair("context", "edit");
+        read_document(self.wp_get(&address)?)
+    }
+
+    pub fn wp_terms_list(
+        &self,
+        me: &Url,
+        rest_base: &str,
+        page: u32,
+        per_page: u32,
+        query: TermQuery,
+    ) -> Result<WpPage, WpError> {
+        let taxonomies = self.wp_taxonomies(me, "post")?;
+        let advertised = taxonomies.as_object().and_then(|all| {
+            all.values().find(|taxonomy| {
+                taxonomy["rest_base"].as_str() == Some(rest_base)
+                    && taxonomy["rest_namespace"].as_str() == Some("wp/v2")
+            })
+        });
+        if advertised.is_none()
+            || rest_base.is_empty()
+            || !rest_base
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+        {
+            return Err(WpError::new(
+                "unknown_taxonomy",
+                "WordPress did not advertise that wp/v2 taxonomy.",
+                None,
+            ));
+        }
+        self.collection(
+            endpoint(me, rest_base),
+            page,
+            per_page,
+            [
+                ("_fields", query.fields),
+                ("search", query.search),
+                ("orderby", query.orderby),
+                ("order", query.order),
+                ("parent", query.parent.map(|v| v.to_string())),
+                ("post", query.post.map(|v| v.to_string())),
+                ("hide_empty", query.hide_empty.map(|v| v.to_string())),
+            ],
+        )
     }
 
     pub fn wp_media_get(&self, me: &Url, id: u64, edit: bool) -> Result<Value, WpError> {
@@ -484,6 +706,12 @@ impl Client {
         let Ok(mut response) = self
             .agent
             .post(address.as_str())
+            .config()
+            .timeout_global(None)
+            .timeout_connect(Some(std::time::Duration::from_secs(15)))
+            .timeout_send_body(Some(std::time::Duration::from_secs(300)))
+            .timeout_recv_response(Some(std::time::Duration::from_secs(180)))
+            .build()
             .header("Authorization", self.authorization())
             .header("Accept", "application/json")
             .header(
@@ -508,7 +736,10 @@ impl Client {
         };
         if let Some(attachment_id) = id {
             return match self.wp_media_get(me, attachment_id, true) {
-                Ok(item) => Upload::Ready { item },
+                Ok(item) => Upload::Ready {
+                    item,
+                    recovered: !status.is_success(),
+                },
                 Err(error) => Upload::Unconfirmed {
                     attachment_id,
                     error,
@@ -525,4 +756,14 @@ impl Client {
             attachment_id: None,
         }
     }
+}
+
+fn csv<T: ToString>(values: Vec<T>) -> Option<String> {
+    (!values.is_empty()).then(|| {
+        values
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(",")
+    })
 }

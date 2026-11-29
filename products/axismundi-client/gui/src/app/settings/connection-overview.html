@@ -50,6 +50,9 @@
           </mat-expansion-panel>
         } @else { <p class="muted">This sign-in did not reach a WordPress site.</p> }
       </mat-card-content>
+      @if (c.wordpress_document) {
+        <mat-card-actions><a matButton [routerLink]="['/settings/connections', c.id, 'wordpress']">Open WordPress</a></mat-card-actions>
+      }
     </mat-card>
   </div>
 

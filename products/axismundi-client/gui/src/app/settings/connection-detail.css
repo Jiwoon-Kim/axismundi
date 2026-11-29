@@ -8,6 +8,7 @@ h3 { font: var(--mat-sys-title-small); margin-block: 12px 4px; color: var(--mat-
 .status { padding: 16px 0; }
 .page-header { display: flex; align-items: center; gap: 8px; margin-block-end: 8px; }
 .heading p { font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); }
+.heading p.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.8125rem; }
 .tab { padding-block: 16px; }
 
 .overview { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
@@ -96,3 +97,14 @@ pre { margin-block-start: 12px; padding: 16px; max-height: 70vh; overflow: auto;
   .fields .fields { grid-template-columns: minmax(0, 1fr); gap: 0 0; }
   .fields .fields dd { margin-block-end: 6px; }
 }
+.note { margin-block-start: 12px; font: var(--mat-sys-body-small); }
+.profile mat-card-content { display: flex; align-items: center; gap: 16px; padding-block: 16px; }
+.profile h2 { margin: 0; }
+.profile-text { min-width: 0; overflow-wrap: anywhere; }
+.avatar { --avatar-size: 56px; font: var(--mat-sys-title-large); }
+.permissions { list-style: none; margin: 0; padding: 0; }
+.permissions li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px;
+  padding-block: 10px; border-block-end: 1px solid var(--mat-sys-outline-variant); }
+.permissions li:last-child { border-block-end: 0; }
+/* Narrow windows: each term above its value, so values (URLs, chips) get the full width. */
+@media (width < 600px) { .fields { grid-template-columns: minmax(0, 1fr); gap: 2px 0; } .fields dd { margin-block-end: 8px; } }

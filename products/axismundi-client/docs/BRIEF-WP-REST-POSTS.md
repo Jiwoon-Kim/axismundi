@@ -22,8 +22,8 @@
 ```txt
 범위     ① Settings › Connections › 연결 › WordPress 상세(읽기 전용) → ② /wordpress/posts 목록 → 앱에서 읽기 → 원본 보기.
          **쓰기 없음**: 새 초안·글 수정·대표 이미지 지정·미디어 편집은 이번 범위 밖(2026-11-29 소유자).  Media 화면은 그대로
-합격     ① 연결 상세가 REST 루트·발견 방식·현재 사용자·역할·확인된 권한·광고된 네임스페이스를 보여 주고, 열어도 활성 연결이
-         바뀌지 않는다 → ② 글 목록에서 상태 칩(권한 있으면 임시글 포함)·카테고리·검색으로 고른다 → ③ 상세에서 정제한
+합격     ① 연결 상세 5탭이 REST 루트·발견 방식·현재 사용자·역할·권한·wp/v2 리소스와 라우트·네임스페이스 원문을 보여 주고,
+         열어도 활성 연결이 바뀌지 않는다 → ② 글 목록에서 상태 칩(권한 있으면 임시글 포함)·카테고리·검색으로 고른다 → ③ 상세에서 정제한
          content.rendered 로 읽는다 → ④ "원본 보기"가 글의 link 를 시스템 브라우저로 연다
 순서     연결 상세 → Posts 목록·읽기.  그다음 types·statuses·settings·search 중 필요한 것, 쓰기는 그 뒤, 편집기 때 blocks·
          block-renderer.  pages·comments 는 범위 밖.  ActivityPub 클라이언트는 WP REST 를 몇 가지 더 한 뒤
@@ -33,28 +33,37 @@
 검증     designbusan.ai.kr 와 wp-env 둘 다 읽기만
 ```
 
-## 연결 상세 (Settings) — 시안에서 가져올 것과 덜어낼 것
+## 연결 상세 (Settings) — 시안의 5탭으로 (소유자, 2026-11-29)
 
-시안(Connections / WordPress / REST API, Overview · User · Capabilities · Resources · Routes · JSON 6탭)에서 **연결과 콘텐츠
-작업 공간을 나누는 구조**만 가져온다. WordPress 연결 상세를 범용 REST 탐색기로 만드는 부분은 덜어낸다.
+처음엔 탭을 덜어내려 했으나 소유자가 시안 구조로 정했다: **Overview · Current user · Resources · Routes · JSON**.
+처음 시안의 User · Capabilities 는 같은 users/me 한 번의 답이라 나눌 이유가 없어 Current user 하나로 합쳤다(소유자).
+JMAP 상세(Overview · Accounts · Capabilities · Session)와 같은 결이다. `wp-json` 을 기본 지원하고, `wp/v2` 를 코어로 본다.
 
 ```txt
-계층        Settings › Connections › <로그인한 사람, 예: kimjiwoon96> › WordPress   (소유자, 2026-11-29)
-            연결 = 누구로 로그인했나(목록·개요에선 인증 주체가 먼저, 호스트를 같이 — 같은 이름으로 여러 사이트에 연결할 수 있다).
-            그 아래 WordPress · JMAP · ActivityPub 이 나란히 — 프로토콜 상세에선 API 가 먼저.  경로: /settings/connections/:id/wordpress
-            (settings-crumbs 는 이미 이 라벨을 앎)
-제목        "WordPress REST API", 바로 아래 "kimjiwoon96 · designbusan.ai.kr"(누구로 연결됐는지 첫눈에)
-두 섹션     REST API      REST 루트(index URL) · 발견 방식(Link 헤더 / HTML 링크) · 광고된 네임스페이스 · Application Passwords 광고 여부
-            현재 사용자   이름 · id · 역할 · 확인된 권한(upload_files · edit_posts · publish_posts 를 있음 / 없음 / 확인 못 함)
-            User ID·역할을 API 요약 카드와 같은 줄에 두지 않는다 — 현재 사용자 아래에 묶는다.  별도 탭·사용자 전환 없음
-JMAP 과     질문은 같고 답은 각자 모델대로.  서버가 무엇을 제공하나: JMAP Session capabilities ↔ REST 루트·네임스페이스.
-            이 연결로 어디까지 되나: JMAP Accounts·accountCapabilities ↔ users/me 의 사용자·역할·권한.
-            WordPress 사용자는 JMAP Account 처럼 고르는 대상이 아니다(로그인한 그 사람 하나)
-세 사실     "서버가 광고함" · "이 사용자에게 권한이 있음" · "앱에 화면이 있음"은 다른 사실이다.  Pages·Comments 가 발견됐어도
-            쓸 수 있는 기능처럼 카드로 띄우지 않는다
-읽기 전용   화면을 열어도 활성 연결은 그대로
-빼는 것     6탭 구성 · 전체 라우트/스키마 탐색기 · 인증된 임의 요청 실행기 · REST 인덱스 원문(JSON) 탭 — 인덱스는 1 MB 안팎이라
-            발견 때 한 번만 읽는다(INTEROP)
+계층        Settings › Connections › <로그인한 사람, 예: kimjiwoon96> › WordPress   (/settings/connections/:id/wordpress)
+            연결 목록·개요에선 인증 주체가 먼저(호스트를 같이), 프로토콜 상세에선 API 가 먼저.  WordPress · JMAP · ActivityPub 은 나란히
+제목        "WordPress REST API", 아래 "kimjiwoon96 · designbusan.ai.kr"
+Overview    REST 루트 · 발견 방식 · Application Passwords · 네임스페이스(`wp/v2` / "기타 광고된 네임스페이스" — 전부를 "플러그인"이라
+            부르지 않는다: wp-site-health/v1 처럼 코어가 내는 것도 있다. 설치 출처는 확인된 경우만)
+            · 위에 Discovered resources 타일(아래 Resources 와 같은 데이터).  사용자 정보는 두지 않는다(Current user 탭)
+Current user users/me 한 번: 프로필(avatar_urls 가장 큰 크기 · 이름 · id · 역할).  아바타는 사이트가 정한 곳에서
+            불러온다(기본 Gravatar, 로컬 아바타 플러그인이면 사이트) — 실패하면 이니셜, referrer 없음 (소유자, 2026-11-29)
+            "Key WordPress capabilities"(upload_files · edit_posts · publish_posts — publish_posts 는 읽기 슬라이스에서
+            아직 안 쓰므로 "Used by this app" 이라 부르지 않는다), "Reported by the site"(allcaps 전체).
+            목록에 없는 권한은 "No" 가 아니라 "Not reported".  조회 실패·필드 없음도 "Not reported" — "빈 목록을 받음"과 구분.
+            users/me 는 Current user 탭을 처음 열 때 연결마다 한 번(Overview 만 열면 안 부름), 늦게 온 이전 응답은 버림
+Resources   wp/v2 네임스페이스 인덱스에서 사람이 읽는 리소스 목록(posts · pages · media · comments · categories · tags · users ·
+            types · taxonomies · statuses · settings …).  JMAP 의 Available services 처럼 상태를 셋으로:
+              In this app            Posts(· Read-only) · Media — 실제 화면이 있을 때만, "앱에서 열기"
+              Advertised · Not in this app   Pages · Comments 등 — 클라이언트 구현 상태이지 권한이 없다는 뜻이 아니다
+              (광고 안 됨)           카드 없음
+            서버 광고 = 네임스페이스 인덱스, 앱 지원 = 실제 구현, 사용자 권한 = users/me — 각각 따로 판단
+Routes      선택한 네임스페이스의 경로와 메서드(기본 wp/v2, 기타 네임스페이스는 골라서)
+JSON        선택한 네임스페이스 응답 원문(읽기 전용)
+데이터      루트 인덱스(1 MB 안팎)는 보관·재조회하지 않는다.  Resources·Routes·JSON 은 탭을 열 때 **네임스페이스 인덱스**
+            (GET /wp-json/<namespace>)를 한 번 받아 세 탭이 같이 쓴다.  Rust 명령 wp_rest_namespace(connectionId, namespace):
+            그 연결이 광고한 네임스페이스만 허용, 활성 연결은 바꾸지 않음.  요약이 없는 예전 연결은 "발견 정보 없음"
+빼는 것     인증된 임의 요청 실행기 · 편집 기능
 ```
 
 ### 프로토콜끼리는 서로 모른다 (소유자, 2026-11-29)
@@ -110,6 +119,10 @@ posts 목록    GET wp/v2/posts.  status 기본 publish(class-wp-rest-posts-cont
 3. **Tauri 명령**(얇은 래퍼, 공용 fixture `gui/src/app/wordpress/posts/posts.fixture.json`):
    `wp_posts_list`(page, perPage, query) · `wp_post_get`(id) · `wp_taxonomies`(type) · `wp_terms_list`(restBase, page, perPage,
    query) · `wp_statuses`.  연결 상세는 기존 연결 목록 응답(또는 별도 `wp_connection`)으로 — 구현자가 판단·보고.
+   (구현됨 935aa0a: 연결 응답의 `wordpress_rest`.)  **추가**: `wp_rest_namespace(connectionId, namespace)` — 그 연결의
+   `wordpress_rest.namespaces` 에 있는 이름만 받아 `GET <REST 루트><namespace>` 를 하고, 응답의 `routes`(경로 → methods ·
+   endpoints 의 args 이름) 요약과 원문을 돌려준다.  요약이 없는 연결은 거절(발견 정보 없음).  활성 연결은 바꾸지 않는다.
+   fixture 는 `gui/src/app/settings/wordpress-namespace.fixture.json`.
 4. **GUI**(내가):
    - 연결 상세 `/settings/connections/:id/wordpress`: 위 "연결 상세" 절.  연결 개요의 WordPress 카드에서 들어간다.
    - WordPress 안 내비게이션: 사이트 헤더 아래 Posts · Media.  미디어 화면도 같은 틀에 넣는다.
@@ -152,7 +165,7 @@ safe-html-frame 의 원격 이미지 허용은 지금 켜기/끄기 하나라, U
 ```txt
 새 초안 · 글 수정 · 대표 이미지 지정 · 미디어 편집 · 게시/예약/비공개 전환 · 휴지통·삭제 · 새 태그·카테고리 · 블록 편집기 ·
 리비전/자동저장 · pages · comments · Users 관리 · 사이트 이름(settings) — 헤더는 여전히 호스트만 · ActivityPub ·
-연결 상세의 라우트 탐색기·임의 요청 실행기·인덱스 원문
+연결 상세의 인증된 임의 요청 실행기 · 루트 인덱스 보관
 ```
 
 후속 후보(이번 범위 아님, 2026-11-29):

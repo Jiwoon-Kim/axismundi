@@ -38,6 +38,8 @@ export interface Connected {
   server: string;
   wordpress: string | null;
   wordpress_document: object | null;
+  /** What WordPress discovery found when this connection was made; null for a sign-in saved before it was kept. */
+  wordpress_rest: import("./settings/wordpress-connection").WordPressRest | null;
   jmap: Account[] | null;
   /** Capability URI → the Account the server suggests for it. */
   jmap_primary_accounts: Record<string, string> | null;

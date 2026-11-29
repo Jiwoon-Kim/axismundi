@@ -1,0 +1,128 @@
+<ng-template #mark let-answer>
+  <span class="flag" [class.off]="answer !== 'yes'">
+    <mat-icon aria-hidden="true">{{ answer === "yes" ? "check_circle" : answer === "no" ? "remove" : "help_outline" }}</mat-icon>
+    {{ answer === "yes" ? "Yes" : answer === "no" ? "No" : "Not reported" }}
+  </span>
+</ng-template>
+<ng-template #chips let-names let-label="label">
+  <mat-chip-set class="values" [attr.aria-label]="names.length + ' ' + label">
+    @for (name of names; track name) { <mat-chip disabled class="value-chip">{{ name }}</mat-chip> }
+  </mat-chip-set>
+</ng-template>
+
+<header class="page-header">
+  @if (item(); as connection) {
+    <div class="heading">
+      <h1>WordPress REST API</h1>
+      @if (rest(); as rest) { <p class="mono">{{ rest.index_url }}</p> }
+      <p>{{ connection.username }} · {{ host() }}</p>
+    </div>
+  } @else {
+    <h1>Connection not found</h1>
+  }
+</header>
+
+@if (item(); as connection) {
+  @if (!connection.wordpress) {
+    <p class="status" role="status">This connection did not reach a WordPress site.</p>
+  } @else {
+    <mat-tab-group [selectedIndex]="tabIndex()" (selectedIndexChange)="selectTab($event)" mat-stretch-tabs="false" animationDuration="0ms">
+      <mat-tab label="Overview">
+        <div class="tab">
+          <!-- "Discovered resources" tiles join here with wp_rest_namespace (docs/BRIEF-WP-REST-POSTS.md). -->
+          <h2>Discovery</h2>
+          <mat-card appearance="outlined">
+            <mat-card-content>
+              @if (rest(); as rest) {
+                <dl class="fields">
+                  <dt>Discovery method</dt><dd>{{ foundByLabel(rest.found_by) }}</dd>
+                  <dt>Application Passwords</dt>
+                  <dd>
+                    @if (rest.application_passwords; as url) { Advertised<br><span class="mono">{{ url }}</span> }
+                    @else { <span class="muted">Not advertised</span> }
+                  </dd>
+                  <dt>Core namespace</dt>
+                  <dd>
+                    @if (groups().core) { <span class="mono">wp/v2</span><span class="muted"> · used by this app</span> }
+                    @else { <span class="flag off"><mat-icon aria-hidden="true">remove</mat-icon>wp/v2 not advertised</span> }
+                  </dd>
+                  <dt>Other advertised namespaces</dt>
+                  <dd>
+                    @if (groups().others.length) {
+                      <ng-container *ngTemplateOutlet="chips; context: {$implicit: groups().others, label: 'namespaces'}" />
+                    } @else { <span class="muted">None</span> }
+                  </dd>
+                </dl>
+                <p class="muted note">What the site advertised when this connection was made. An advertised namespace is not a feature
+                  of this app and not a permission.</p>
+              } @else {
+                <!-- An older saved sign-in kept no summary; that is not "unsupported", and the index is not fetched again here. -->
+                <p class="muted">No discovery information. This connection was saved before it was recorded; signing in again fills it.</p>
+              }
+            </mat-card-content>
+          </mat-card>
+        </div>
+      </mat-tab>
+
+      <mat-tab label="Current user">
+        <div class="tab">
+          @switch (me()) {
+            @case ("loading") { <p class="muted" role="status">Checking…</p> }
+            @case (null) { <p class="muted">Not checked.</p> }
+            @default {
+              @if (error(); as error) { <p class="muted" role="status">Could not check: {{ error }}</p> }
+              @if (user(); as who) {
+                <mat-card appearance="outlined" class="profile">
+                  <mat-card-content>
+                    <app-contact-avatar class="avatar" [name]="who.name ?? ''" [source]="avatar()" />
+                    <div class="profile-text">
+                      <h2>{{ who.name || "Name not reported" }}</h2>
+                      <p class="muted">User ID {{ who.id ?? "not reported" }} · {{ roleLabel(who.roles) }}</p>
+                      <p class="mono muted">/wp/v2/users/me</p>
+                    </div>
+                  </mat-card-content>
+                </mat-card>
+              }
+
+              <h2>Key WordPress capabilities</h2>
+              <mat-card appearance="outlined">
+                <mat-card-content>
+                  <ul class="permissions">
+                    @for (row of rows(); track row.capability) {
+                      <li>
+                        <span>{{ row.label }} <span class="mono muted">{{ row.capability }}</span></span>
+                        <ng-container *ngTemplateOutlet="mark; context: {$implicit: row.answer}" />
+                      </li>
+                    }
+                  </ul>
+                </mat-card-content>
+              </mat-card>
+
+              <h2>Reported by the site</h2>
+              <mat-card appearance="outlined">
+                <mat-card-content>
+                  @switch (report()) {
+                    @case ("unanswered") { <p class="muted">Not reported: users/me did not answer.</p> }
+                    @case ("not_reported") { <p class="muted">Not reported: the answer did not include capabilities.</p> }
+                    @default {
+                      @if (reported().granted.length || reported().denied.length) {
+                        <h3>Granted · {{ reported().granted.length }}</h3>
+                        <ng-container *ngTemplateOutlet="chips; context: {$implicit: reported().granted, label: 'granted capabilities'}" />
+                        @if (reported().denied.length) {
+                          <h3>Explicitly denied · {{ reported().denied.length }}</h3>
+                          <ng-container *ngTemplateOutlet="chips; context: {$implicit: reported().denied, label: 'denied capabilities'}" />
+                        }
+                      } @else { <p class="muted">The site reported an empty capability list.</p> }
+                    }
+                  }
+                  <p class="muted note">As users/me reported them (the user's roles). A capability not listed is "Not reported", not
+                    "No": the site can grant more at request time, and decides each request.</p>
+                </mat-card-content>
+              </mat-card>
+            }
+          }
+        </div>
+      </mat-tab>
+    </mat-tab-group>
+  }
+}

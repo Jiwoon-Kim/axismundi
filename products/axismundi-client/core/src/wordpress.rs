@@ -461,7 +461,7 @@ impl Client {
         address
             .query_pairs_mut()
             .append_pair("context", "edit")
-            .append_pair("_fields", "id,name,roles,capabilities");
+            .append_pair("_fields", "id,name,avatar_urls,roles,capabilities");
         read_document(self.wp_get(&address)?)
     }
 

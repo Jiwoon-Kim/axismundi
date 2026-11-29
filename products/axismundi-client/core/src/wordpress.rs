@@ -77,6 +77,46 @@ pub struct MediaPage {
 
 pub type WpPage = MediaPage;
 
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct WpType {
+    pub slug: String,
+    pub name: String,
+    pub rest_namespace: String,
+    pub rest_base: String,
+    pub taxonomies: Vec<String>,
+    pub hierarchical: bool,
+}
+
+pub fn check_post_type(slug: &str) -> Result<(), WpError> {
+    if matches!(slug, "post" | "jetpack-portfolio") {
+        Ok(())
+    } else {
+        Err(WpError::new(
+            "unsupported_type",
+            "This post type is not supported.",
+            None,
+        ))
+    }
+}
+
+impl WpType {
+    fn collection_url(&self, me: &Url, index: &Url) -> Result<Url, WpError> {
+        check_post_type(&self.slug)?;
+        if self.rest_base.contains('/') {
+            return Err(WpError::new(
+                "local_request",
+                "Invalid WordPress post type route.",
+                None,
+            ));
+        }
+        namespace_url(
+            me,
+            index.as_str(),
+            &format!("{}/{}", self.rest_namespace, self.rest_base),
+        )
+    }
+}
+
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PostQuery {
@@ -229,10 +269,7 @@ mod tests {
         assert!(namespace_url(&me, "https://other.test/wp-json/", "wp/v2").is_err());
     }
 
-    fn exchange(
-        responses: &[&'static str],
-        request: impl FnOnce(&Client, &Url),
-    ) -> Vec<(String, Vec<u8>)> {
+    fn exchange(responses: &[&str], request: impl FnOnce(&Client, &Url)) -> Vec<(String, Vec<u8>)> {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let me = Url::parse(&format!(
@@ -240,7 +277,10 @@ mod tests {
             listener.local_addr().unwrap()
         ))
         .unwrap();
-        let responses = responses.to_vec();
+        let responses: Vec<_> = responses
+            .iter()
+            .map(|response| response.to_string())
+            .collect();
         let worker = thread::spawn(move || {
             let mut requests = Vec::new();
             for response in responses {
@@ -306,6 +346,106 @@ mod tests {
     }
 
     #[test]
+    fn typed_reads_use_discovered_routes_and_validate_before_fetching() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../gui/src/app/wordpress/posts/posts.fixture.json"
+        ))
+        .unwrap();
+        let types: std::collections::BTreeMap<&str, &Value> = fixture["types"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| (entry["slug"].as_str().unwrap(), entry))
+            .collect();
+        let discovery = format!(
+            "HTTP/1.1 200 OK\n\n{}",
+            serde_json::to_string(&types).unwrap()
+        );
+        let page = |items: &Value| {
+            format!("HTTP/1.1 200 OK\nX-WP-Total: 1\nX-WP-TotalPages: 1\n\n{items}")
+        };
+        let listing = page(&fixture["portfolioList"]["items"]);
+        let detail = format!("HTTP/1.1 200 OK\n\n{}", fixture["portfolioGet"]);
+        let mut media_items = fixture["featuredMedia"].clone();
+        media_items[0]["media_details"]["width"] = 960.into();
+        let media = page(&media_items);
+        let requests = exchange(&[&discovery, &listing, &detail, &media], |client, me| {
+            let index = me.join("../../../").unwrap();
+            let found = client.wp_types(me).unwrap();
+            assert_eq!(serde_json::to_value(&found).unwrap(), fixture["types"]);
+            let portfolio = &found[0];
+            assert_eq!(
+                check_post_type("page").unwrap_err().code,
+                "unsupported_type"
+            );
+            assert_eq!(
+                client
+                    .wp_posts_list(
+                        me,
+                        &index,
+                        portfolio,
+                        1,
+                        25,
+                        PostQuery {
+                            categories: vec![1],
+                            ..Default::default()
+                        }
+                    )
+                    .unwrap_err()
+                    .code,
+                "unsupported_taxonomy"
+            );
+            let mut foreign = portfolio.clone();
+            foreign.rest_namespace = "https://other.example/wp/v2".into();
+            assert_eq!(
+                client
+                    .wp_post_get(me, &index, &foreign, 6618)
+                    .unwrap_err()
+                    .code,
+                "local_request"
+            );
+            let foreign_root = Url::parse("https://other.example/wp-json/").unwrap();
+            assert_eq!(
+                client
+                    .wp_post_get(me, &foreign_root, portfolio, 6618)
+                    .unwrap_err()
+                    .code,
+                "local_request"
+            );
+            assert_eq!(
+                serde_json::to_value(
+                    client
+                        .wp_posts_list(me, &index, portfolio, 1, 25, PostQuery::default())
+                        .unwrap()
+                )
+                .unwrap(),
+                fixture["portfolioList"]
+            );
+            assert_eq!(
+                client.wp_post_get(me, &index, portfolio, 6618).unwrap(),
+                fixture["portfolioGet"]
+            );
+            assert!(client.wp_featured_media(me, vec![]).unwrap().is_empty());
+            assert_eq!(
+                client.wp_featured_media(me, vec![8, 8]).unwrap(),
+                fixture["featuredMedia"].as_array().unwrap().clone()
+            );
+        });
+        assert!(requests[0].0.starts_with("GET /site/wp-json/wp/v2/types "));
+        assert!(
+            requests[1]
+                .0
+                .starts_with("GET /site/wp-json/wp/v2/jetpack-portfolio?")
+        );
+        assert!(
+            requests[2]
+                .0
+                .starts_with("GET /site/wp-json/wp/v2/jetpack-portfolio/6618 ")
+        );
+        assert!(requests[3].0.starts_with("GET /site/wp-json/wp/v2/media?page=1&per_page=1&include=8&_fields=id%2Csource_url%2Cmedia_details "));
+    }
+
+    #[test]
     fn posts_and_terms_use_read_only_collection_routes() {
         let requests = exchange(
             &[
@@ -316,8 +456,8 @@ mod tests {
             ],
             |client, me| {
                 let error = client
-                    .wp_posts_list(
-                        me,
+                    .posts_list(
+                        endpoint(me, "posts"),
                         1,
                         25,
                         PostQuery {
@@ -618,6 +758,71 @@ impl Client {
         read_document(self.wp_get(&address)?)
     }
 
+    pub fn wp_types(&self, me: &Url) -> Result<Vec<WpType>, WpError> {
+        let document = read_document(self.wp_get(&endpoint(me, "types"))?)?;
+        let invalid = || {
+            WpError::new(
+                "invalid_response",
+                "Invalid WordPress post types response.",
+                None,
+            )
+        };
+        let types = document.as_object().ok_or_else(invalid)?;
+        types
+            .iter()
+            .map(|(slug, value)| {
+                let entry: WpType = serde_json::from_value(value.clone()).map_err(|_| invalid())?;
+                if entry.slug != *slug {
+                    return Err(invalid());
+                }
+                Ok(entry)
+            })
+            .collect()
+    }
+
+    pub fn wp_featured_media(&self, me: &Url, mut ids: Vec<u64>) -> Result<Vec<Value>, WpError> {
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        if ids.len() > 100 || ids.contains(&0) {
+            return Err(WpError::new(
+                "invalid_media_ids",
+                "Expected at most 100 positive attachment IDs.",
+                None,
+            ));
+        }
+        let count = ids.len() as u32;
+        let page = self.collection(
+            endpoint(me, "media"),
+            1,
+            count,
+            [
+                ("include", csv(ids.clone())),
+                // Some WordPress installations omit the dynamic media_details field
+                // altogether when asked for only media_details.sizes.
+                ("_fields", Some("id,source_url,media_details".into())),
+            ],
+        )?;
+        Ok(page
+            .items
+            .into_iter()
+            .filter_map(|item| {
+                let id = positive_id(&item)?;
+                ids.binary_search(&id).ok()?;
+                let mut featured = serde_json::json!({ "id": id });
+                if let Some(source_url) = item["source_url"].as_str() {
+                    featured["source_url"] = source_url.into();
+                }
+                if let Some(sizes) = item["media_details"].get("sizes") {
+                    featured["media_details"] = serde_json::json!({ "sizes": sizes });
+                }
+                Some(featured)
+            })
+            .collect())
+    }
+
     pub fn wp_media_list(
         &self,
         me: &Url,
@@ -712,12 +917,36 @@ impl Client {
     pub fn wp_posts_list(
         &self,
         me: &Url,
+        index: &Url,
+        post_type: &WpType,
+        page: u32,
+        per_page: u32,
+        query: PostQuery,
+    ) -> Result<WpPage, WpError> {
+        if [("category", &query.categories), ("post_tag", &query.tags)]
+            .into_iter()
+            .any(|(taxonomy, ids)| {
+                !ids.is_empty() && !post_type.taxonomies.iter().any(|name| name == taxonomy)
+            })
+        {
+            return Err(WpError::new(
+                "unsupported_taxonomy",
+                "This post type does not support the requested taxonomy filter.",
+                None,
+            ));
+        }
+        self.posts_list(post_type.collection_url(me, index)?, page, per_page, query)
+    }
+
+    fn posts_list(
+        &self,
+        address: Url,
         page: u32,
         per_page: u32,
         query: PostQuery,
     ) -> Result<WpPage, WpError> {
         self.collection(
-            endpoint(me, "posts"),
+            address,
             page,
             per_page,
             [
@@ -736,9 +965,26 @@ impl Client {
         )
     }
 
-    pub fn wp_post_get(&self, me: &Url, id: u64) -> Result<Value, WpError> {
-        let item = read_document(self.wp_get(&endpoint(me, &format!("posts/{id}")))?)?;
-        if id == 0 || positive_id(&item) != Some(id) {
+    pub fn wp_post_get(
+        &self,
+        me: &Url,
+        index: &Url,
+        post_type: &WpType,
+        id: u64,
+    ) -> Result<Value, WpError> {
+        if id == 0 {
+            return Err(WpError::new(
+                "invalid_post_id",
+                "Expected a positive post ID.",
+                None,
+            ));
+        }
+        let mut url = post_type.collection_url(me, index)?;
+        url.path_segments_mut()
+            .expect("validated WordPress URL")
+            .push(&id.to_string());
+        let item = read_document(self.wp_get(&url)?)?;
+        if positive_id(&item) != Some(id) {
             return Err(WpError::new(
                 "invalid_response",
                 "WordPress did not return the requested post.",

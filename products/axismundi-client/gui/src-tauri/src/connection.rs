@@ -73,12 +73,27 @@ pub(crate) struct Active {
     pub(crate) contacts: Option<crate::contacts::Contacts>,
     pub(crate) files_session: Option<axismundi_client_core::jmap::Session>,
     pub(crate) wordpress_me: Option<Url>,
+    pub(crate) wordpress_types: Mutex<Option<Arc<Vec<axismundi_client_core::wordpress::WpType>>>>,
     actors_url: Option<Url>,
     actor_ids: Vec<String>,
     outboxes: Mutex<std::collections::BTreeMap<String, String>>,
 }
 
 impl Active {
+    pub(crate) fn wordpress_type_index(
+        &self,
+        me: &Url,
+        namespace: &str,
+    ) -> Result<Url, &'static str> {
+        if self.summary.wordpress_rest.is_none() && namespace == "wp/v2" {
+            return me
+                .join("../../../")
+                .map_err(|_| "Invalid WordPress REST root.");
+        }
+        Url::parse(self.wordpress_namespace_index(namespace)?)
+            .map_err(|_| "Invalid WordPress REST root.")
+    }
+
     pub(crate) fn wordpress_namespace_index(&self, namespace: &str) -> Result<&str, &'static str> {
         let rest = self.summary.wordpress_rest.as_ref().ok_or("No WordPress discovery information.")?;
         if !rest.namespaces.iter().any(|name| name == namespace) {
@@ -841,6 +856,7 @@ fn connect(
             contacts,
             files_session,
             wordpress_me,
+            wordpress_types: Mutex::new(None),
             actors_url,
             actor_ids,
             outboxes: Mutex::new(Default::default()),
@@ -961,6 +977,7 @@ mod tests {
             contacts: None,
             files_session: None,
             wordpress_me: None,
+            wordpress_types: Mutex::new(None),
             actors_url: None,
             actor_ids: vec![],
             outboxes: Mutex::new(Default::default()),
@@ -1125,6 +1142,7 @@ mod tests {
             contacts: None,
             files_session: None,
             wordpress_me: None,
+            wordpress_types: Mutex::new(None),
             actors_url: Some(root),
             actor_ids: vec![id.into()],
             outboxes: Mutex::new(Default::default()),

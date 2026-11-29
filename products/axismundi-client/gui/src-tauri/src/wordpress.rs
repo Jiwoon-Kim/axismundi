@@ -1,8 +1,10 @@
 use axismundi_client_core::wordpress::{
-    MediaPage, MediaQuery, NamespaceIndex, PostQuery, TermQuery, Upload, WpError, WpPage,
+    MediaPage, MediaQuery, NamespaceIndex, PostQuery, TermQuery, Upload, WpError, WpPage, WpType,
+    check_post_type,
 };
 use serde::Serialize;
 use serde_json::Value;
+use std::sync::Arc;
 use tauri::State;
 
 use crate::{compose_files::ComposeFiles, connection::Connection};
@@ -109,17 +111,82 @@ pub(crate) async fn wp_media_list(
 }
 
 #[tauri::command]
+pub(crate) async fn wp_types(
+    state: State<'_, Connection>,
+    connection_id: u32,
+) -> Result<Vec<WpType>, WpError> {
+    run(&state, connection_id, |active, me| {
+        Ok(types(active, me)?.as_ref().clone())
+    })
+    .await
+}
+
+fn types(active: &crate::connection::Active, me: &url::Url) -> Result<Arc<Vec<WpType>>, WpError> {
+    let mut cache = active
+        .wordpress_types
+        .lock()
+        .map_err(|_| local_error("WordPress post types are unavailable."))?;
+    if let Some(types) = cache.as_ref() {
+        return Ok(Arc::clone(types));
+    }
+    let types = Arc::new(active.client.wp_types(me)?);
+    *cache = Some(Arc::clone(&types));
+    Ok(types)
+}
+
+fn with_post_type<T>(
+    active: &crate::connection::Active,
+    me: &url::Url,
+    slug: &str,
+    request: impl FnOnce(&WpType, &url::Url) -> Result<T, WpError>,
+) -> Result<T, WpError> {
+    let types = types(active, me)?;
+    let post_type = types
+        .iter()
+        .find(|entry| entry.slug == slug)
+        .ok_or_else(|| WpError {
+            code: "unadvertised_type".into(),
+            ..local_error("This connection did not advertise that WordPress post type.")
+        })?;
+    let index = active
+        .wordpress_type_index(me, &post_type.rest_namespace)
+        .map_err(local_error)?;
+    request(post_type, &index)
+}
+
+#[tauri::command]
+pub(crate) async fn wp_featured_media(
+    state: State<'_, Connection>,
+    connection_id: u32,
+    ids: Vec<u64>,
+) -> Result<Vec<Value>, WpError> {
+    run(&state, connection_id, move |active, me| {
+        active.client.wp_featured_media(me, ids)
+    })
+    .await
+}
+
+#[tauri::command]
 pub(crate) async fn wp_posts_list(
     state: State<'_, Connection>,
     connection_id: u32,
+    r#type: String,
     page: u32,
     per_page: u32,
     query: Option<PostQuery>,
 ) -> Result<WpPage, WpError> {
+    check_post_type(&r#type)?;
     run(&state, connection_id, move |active, me| {
-        active
-            .client
-            .wp_posts_list(me, page, per_page, query.unwrap_or_default())
+        with_post_type(active, me, &r#type, |post_type, index| {
+            active.client.wp_posts_list(
+                me,
+                index,
+                post_type,
+                page,
+                per_page,
+                query.unwrap_or_default(),
+            )
+        })
     })
     .await
 }
@@ -128,10 +195,14 @@ pub(crate) async fn wp_posts_list(
 pub(crate) async fn wp_post_get(
     state: State<'_, Connection>,
     connection_id: u32,
+    r#type: String,
     id: u64,
 ) -> Result<Value, WpError> {
+    check_post_type(&r#type)?;
     run(&state, connection_id, move |active, me| {
-        active.client.wp_post_get(me, id)
+        with_post_type(active, me, &r#type, |post_type, index| {
+            active.client.wp_post_get(me, index, post_type, id)
+        })
     })
     .await
 }

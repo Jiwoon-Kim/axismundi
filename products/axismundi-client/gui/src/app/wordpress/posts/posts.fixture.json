@@ -6,8 +6,15 @@
     "publishPosts": false,
     "error": null
   },
-  "list": {"items":[{"id":42,"title":{"rendered":"Example"},"status":"publish"}],"total":1,"totalPages":1,"page":1,"perPage":25},
-  "get": {"id":42,"link":"https://blog.example/example/","content":{"rendered":"<p>Example</p>","protected":false}},
+  "types": [
+    {"slug":"jetpack-portfolio","name":"\ud504\ub85c\uc81d\ud2b8","rest_namespace":"wp/v2","rest_base":"jetpack-portfolio","taxonomies":["jetpack-portfolio-type","jetpack-portfolio-tag"],"hierarchical":false},
+    {"slug":"post","name":"\uae00","rest_namespace":"wp/v2","rest_base":"posts","taxonomies":["category","post_tag","axismundi_geo_area","axismundi_geotag","ax_hashtag"],"hierarchical":false}
+  ],
+  "list": {"items":[{"id":42,"type":"post","featured_media":8,"title":{"rendered":"Example"},"status":"publish"}],"total":1,"totalPages":1,"page":1,"perPage":25},
+  "get": {"id":42,"type":"post","link":"https://blog.example/example/","content":{"rendered":"<p>Example</p>","protected":false}},
+  "portfolioList": {"items":[{"id":6618,"type":"jetpack-portfolio","featured_media":0}],"total":1,"totalPages":1,"page":1,"perPage":25},
+  "portfolioGet": {"id":6618,"type":"jetpack-portfolio","content":{"rendered":"<p>Project</p>","protected":false}},
+  "featuredMedia": [{"id":8,"source_url":"https://blog.example/example.jpg","media_details":{"sizes":{}}}],
   "taxonomies": {"category":{"slug":"category","name":"Categories","rest_base":"categories","rest_namespace":"wp/v2","hierarchical":true}},
   "terms": {"items":[{"id":3,"name":"Notes","parent":0}],"total":1,"totalPages":1,"page":1,"perPage":25},
   "statuses": {"publish":{"name":"Published"},"draft":{"name":"Draft"}},

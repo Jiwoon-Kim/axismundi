@@ -4,6 +4,22 @@
     {{ answer === "yes" ? "Yes" : answer === "no" ? "No" : "Not reported" }}
   </span>
 </ng-template>
+<ng-template #indexStatus let-state>
+  @if (!rest()) { <p class="muted">No discovery information. Sign in again to discover namespaces.</p> }
+  @else if (state?.kind === 'error') { <p class="status" role="alert">{{ state.message }}</p> }
+  @else if (state?.kind === 'loading') { <p class="muted" role="status">Loading namespace…</p> }
+  @else if (!state) { <p class="muted">No matching namespace advertised.</p> }
+</ng-template>
+<ng-template #namespacePicker>
+  @if (namespaces().length) {
+    <mat-form-field appearance="outline">
+      <mat-label>Namespace</mat-label>
+      <mat-select [value]="namespace()" (selectionChange)="selectNamespace($event.value)">
+        @for (ns of namespaces(); track ns) { <mat-option [value]="ns">{{ ns }}</mat-option> }
+      </mat-select>
+    </mat-form-field>
+  }
+</ng-template>
 <ng-template #chips let-names let-label="label">
   <mat-chip-set class="values" [attr.aria-label]="names.length + ' ' + label">
     @for (name of names; track name) { <mat-chip disabled class="value-chip">{{ name }}</mat-chip> }
@@ -29,7 +45,23 @@
     <mat-tab-group [selectedIndex]="tabIndex()" (selectedIndexChange)="selectTab($event)" mat-stretch-tabs="false" animationDuration="0ms">
       <mat-tab label="Overview">
         <div class="tab">
-          <!-- "Discovered resources" tiles join here with wp_rest_namespace (docs/BRIEF-WP-REST-POSTS.md). -->
+          <h2>Discovered resources</h2>
+          <ng-container *ngTemplateOutlet="indexStatus; context: {$implicit: coreIndex()}" />
+          @if (coreIndex()?.kind === 'ready' && !resources().length) { <p class="muted">No wp/v2 resources advertised.</p> }
+          @if (resources().length) {
+            <div class="wp-resource-grid">
+              @for (resource of resources(); track resource.path) {
+                <mat-card appearance="outlined"><mat-card-content>
+                  <h4>{{ resource.name }}</h4>
+                  <p class="mono muted">{{ resource.path }}</p>
+                  <p class="flag" [class.off]="resource.status.startsWith('Advertised')">
+                    <mat-icon aria-hidden="true">{{ resource.status.startsWith('Advertised') ? 'extension_off' : 'check_circle' }}</mat-icon>
+                    {{ resource.status }}
+                  </p>
+                </mat-card-content></mat-card>
+              }
+            </div>
+          }
           <h2>Discovery</h2>
           <mat-card appearance="outlined">
             <mat-card-content>
@@ -120,6 +152,73 @@
                 </mat-card-content>
               </mat-card>
             }
+          }
+        </div>
+      </mat-tab>
+      <mat-tab label="Resources">
+        <div class="tab">
+          <ng-container *ngTemplateOutlet="indexStatus; context: {$implicit: coreIndex()}" />
+          @if (coreIndex()?.kind === 'ready') {
+            @if (!resources().length) { <p class="muted">No wp/v2 resources advertised.</p> }
+            @if (resources().length) {
+              <table class="wp-route-table" aria-label="Discovered wp/v2 resources">
+                <thead><tr><th scope="col">Resource</th><th scope="col">Route</th><th scope="col">Methods</th><th scope="col">App status</th></tr></thead>
+                <tbody>
+                  @for (resource of resources(); track resource.path) {
+                    <tr><th scope="row">{{ resource.name }}</th>
+                      <td class="mono" data-label="Route">{{ resource.path }}</td>
+                      <td data-label="Methods">{{ resource.methods.join(', ') || 'Not reported' }}</td>
+                      <td data-label="App status">{{ resource.status }}</td></tr>
+                  }
+                </tbody>
+              </table>
+            }
+            <p class="muted note">Advertised methods do not indicate user permissions.</p>
+          }
+        </div>
+      </mat-tab>
+      <mat-tab label="Routes">
+        <div class="tab">
+          <div class="wp-namespace-tools">
+            <ng-container *ngTemplateOutlet="namespacePicker" />
+            @if (selectedIndex()?.kind === 'ready') {
+              <mat-form-field appearance="outline">
+                <mat-label>Filter routes</mat-label>
+                <input matInput [value]="routeFilter()" (input)="routeFilter.set($any($event.target).value)">
+              </mat-form-field>
+            }
+          </div>
+          <ng-container *ngTemplateOutlet="indexStatus; context: {$implicit: selectedIndex()}" />
+          @if (selectedIndex()?.kind === 'ready') {
+            @if (routes().length) {
+              <table class="wp-route-table" aria-label="Advertised routes">
+                <thead><tr><th scope="col">Path</th><th scope="col">Methods</th></tr></thead>
+                <tbody>
+                  @for (route of routes(); track route.path) {
+                    <tr><th scope="row" class="mono">{{ route.path }}</th>
+                      <td data-label="Methods">{{ route.methods.join(', ') || 'Not reported' }}</td></tr>
+                  }
+                </tbody>
+              </table>
+            } @else { <p class="muted">{{ routeFilter().trim() ? 'No matching routes.' : 'No routes advertised.' }}</p> }
+          }
+        </div>
+      </mat-tab>
+      <mat-tab label="JSON">
+        <div class="tab">
+          <div class="wp-namespace-tools">
+            <ng-container *ngTemplateOutlet="namespacePicker" />
+            @if (jsonText() !== null) {
+              <mat-button-toggle-group aria-label="JSON view" [value]="received()" (change)="received.set($event.value)">
+                <mat-button-toggle [value]="false">Formatted</mat-button-toggle>
+                <mat-button-toggle [value]="true">As received</mat-button-toggle>
+              </mat-button-toggle-group>
+            }
+          </div>
+          <ng-container *ngTemplateOutlet="indexStatus; context: {$implicit: selectedIndex()}" />
+          @if (selectedIndex()?.kind === 'ready') {
+            @if (jsonText(); as json) { <pre class="mono wp-json" tabindex="0">{{ json }}</pre> }
+            @else { <p class="muted">Original response text is unavailable.</p> }
           }
         </div>
       </mat-tab>

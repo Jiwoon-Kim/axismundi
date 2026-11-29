@@ -6,14 +6,19 @@ import { invoke } from "@tauri-apps/api/core";
 import { MatCard, MatCardContent } from "@angular/material/card";
 import { MatChip, MatChipSet } from "@angular/material/chips";
 import { MatIcon } from "@angular/material/icon";
+import { MatFormField, MatLabel } from "@angular/material/form-field";
+import { MatInput } from "@angular/material/input";
+import { MatOption, MatSelect } from "@angular/material/select";
+import { MatButtonToggle, MatButtonToggleGroup } from "@angular/material/button-toggle";
 import { MatTab, MatTabGroup } from "@angular/material/tabs";
 import { ConnectionService } from "../connection.service";
 import { ContactAvatar } from "../contacts/contact-avatar";
 import { type WordPressMe, avatarUrl, capabilityReport, capabilityRows, foundByLabel, namespaceGroups, reportedCapabilities, roleLabel }
   from "./wordpress-connection";
+import { type NamespaceIndex, formatNamespaceJson, namespaceResources } from "./wordpress-connection";
 
-/** The tabs, in order; Resources · Routes · JSON join when wp_rest_namespace exists (docs/BRIEF-WP-REST-POSTS.md). */
-const tabs = ["overview", "user"] as const;
+const tabs = ["overview", "user", "resources", "routes", "json"] as const;
+type NamespaceState = {kind: "loading"} | {kind: "error"; message: string} | {kind: "ready"; data: NamespaceIndex};
 
 /**
  * Settings › Connections › <connection> › WordPress, read-only (docs/BRIEF-WP-REST-POSTS.md "연결 상세"), in the
@@ -22,7 +27,8 @@ const tabs = ["overview", "user"] as const;
  * Opening it does not change the connection shown in the app.
  */
 @Component({
-  imports: [NgTemplateOutlet, ContactAvatar, MatCard, MatCardContent, MatChip, MatChipSet, MatIcon, MatTab, MatTabGroup],
+  imports: [NgTemplateOutlet, ContactAvatar, MatCard, MatCardContent, MatChip, MatChipSet, MatIcon, MatTab, MatTabGroup,
+    MatFormField, MatLabel, MatInput, MatOption, MatSelect, MatButtonToggle, MatButtonToggleGroup],
   templateUrl: "./wordpress-connection-page.html",
   styleUrl: "./connection-detail.css",
 })
@@ -51,6 +57,32 @@ export class WordPressConnectionPage {
   protected readonly foundByLabel = foundByLabel;
   protected readonly roleLabel = roleLabel;
   protected readonly avatar = computed(() => avatarUrl(this.user()?.avatar_urls));
+  protected readonly namespaces = computed(() => [...new Set(this.rest()?.namespaces ?? [])].sort((a, b) =>
+    a === b ? 0 : a === "wp/v2" ? -1 : b === "wp/v2" ? 1 : a.localeCompare(b)));
+  protected readonly namespace = computed(() => {
+    const ns = this.query().get("ns");
+    return ns && this.namespaces().includes(ns) ? ns : this.namespaces()[0] ?? null;
+  });
+  private readonly cache = signal(new Map<string, NamespaceState>());
+  protected readonly coreIndex = computed(() => this.lookup(this.groups().core ? "wp/v2" : null));
+  protected readonly selectedIndex = computed(() => this.lookup(this.namespace()));
+  protected readonly routeFilter = signal("");
+  protected readonly received = signal(false);
+  protected readonly routes = computed(() => {
+    const index = this.selectedIndex();
+    const filter = this.routeFilter().trim().toLowerCase();
+    return index?.kind === "ready" ? index.data.routes.filter(route => route.path.toLowerCase().includes(filter)) : [];
+  });
+  protected readonly resources = computed(() => {
+    const index = this.coreIndex();
+    return index?.kind === "ready" ? namespaceResources(index.data.routes,
+      this.router.config.some(route => route.path === "wordpress/posts")) : [];
+  });
+  protected readonly jsonText = computed(() => {
+    const index = this.selectedIndex();
+    if (index?.kind !== "ready" || typeof index.data.raw !== "string") return null;
+    return this.received() ? index.data.raw : formatNamespaceJson(index.data.raw);
+  });
 
   /** The id alone, so a refreshed connection list (same id, new object) does not ask again. */
   private readonly wordpressId = computed(() => { const item = this.item(); return item?.wordpress ? item.id : null; });
@@ -59,6 +91,14 @@ export class WordPressConnectionPage {
   private request = 0;
 
   constructor() {
+    effect(() => {
+      const id = this.wordpressId();
+      const tab = tabs[this.tabIndex()];
+      const namespace = tab === "overview" || tab === "resources"
+        ? (this.groups().core ? "wp/v2" : null)
+        : tab === "routes" || tab === "json" ? this.namespace() : null;
+      if (id !== null && namespace) untracked(() => this.loadIndex(id, namespace));
+    });
     effect(() => {
       const id = this.wordpressId();
       const wanted = tabs[this.tabIndex()] === "user";
@@ -76,6 +116,28 @@ export class WordPressConnectionPage {
             error: {code: "local_request", message: String((error as {message?: string})?.message ?? error), status: null}}); });
       });
     });
+  }
+
+  private lookup(namespace: string | null): NamespaceState | undefined {
+    const id = this.wordpressId();
+    return id !== null && namespace ? this.cache().get(JSON.stringify([id, namespace])) : undefined;
+  }
+
+  private loadIndex(id: number, namespace: string): void {
+    const key = JSON.stringify([id, namespace]);
+    if (this.cache().has(key)) return;
+    const set = (state: NamespaceState) => this.cache.update(cache => new Map(cache).set(key, state));
+    set({kind: "loading"});
+    // Each key has only one request; late answers cannot replace another selection.
+    void invoke<NamespaceIndex>("wp_rest_namespace", {connectionId: id, namespace}).then(
+      data => set({kind: "ready", data}),
+      error => set({kind: "error", message: String(error?.message ?? error)}));
+  }
+
+  protected selectNamespace(ns: string): void {
+    if (!this.namespaces().includes(ns)) return;
+    this.routeFilter.set("");
+    void this.router.navigate([], {relativeTo: this.route, queryParamsHandling: "merge", queryParams: {ns}, replaceUrl: true});
   }
 
   protected selectTab(index: number): void {

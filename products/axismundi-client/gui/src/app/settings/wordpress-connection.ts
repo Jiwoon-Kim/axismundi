@@ -81,3 +81,33 @@ export function roleLabel(roles: readonly string[] | undefined): string {
   if (!roles?.length) return "Not reported";
   return roles.map(role => role.charAt(0).toUpperCase() + role.slice(1).replace(/_/g, " ")).join(", ");
 }
+export interface NamespaceRoute {path: string; methods: string[]; args: string[]}
+export interface NamespaceIndex {namespace: string; routes: NamespaceRoute[]; raw: string}
+
+// Display names only. A wp/v2 route does not identify who registered it.
+const resourceNames = new Map(Object.entries({
+  posts: "Posts", pages: "Pages", media: "Media", comments: "Comments", categories: "Categories",
+  tags: "Tags", users: "Users", types: "Post types", taxonomies: "Taxonomies", statuses: "Post statuses",
+  settings: "Settings", search: "Search", blocks: "Synced patterns", "block-types": "Block types",
+  "block-renderer": "Block renderer", plugins: "Plugins", themes: "Themes", templates: "Templates",
+  "template-parts": "Template parts", "global-styles": "Global styles", navigation: "Navigation",
+  menus: "Menus", "menu-items": "Menu items", "menu-locations": "Menu locations", sidebars: "Sidebars",
+  widgets: "Widgets", "widget-types": "Widget types", "font-families": "Font families",
+  "font-collections": "Font collections", "pattern-directory": "Pattern directory",
+  "block-patterns": "Block patterns",
+  wp_pattern_category: "Pattern categories", icons: "Icons", "icon-collections": "Icon collections",
+}));
+
+export function namespaceResources(routes: readonly NamespaceRoute[], postsAvailable: boolean) {
+  return routes.flatMap(route => {
+    const base = /^\/wp\/v2\/([\w.-]+)$/.exec(route.path)?.[1];
+    if (!base) return [];
+    const status = base === "media" ? "In this app" : base === "posts" && postsAvailable
+      ? "In this app · Read-only" : "Advertised · Not in this app";
+    return [{...route, name: resourceNames.get(base) ?? base, status}];
+  }).sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
+}
+
+export function formatNamespaceJson(raw: string): string {
+  return JSON.stringify(JSON.parse(raw), null, 2);
+}

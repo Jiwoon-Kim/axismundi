@@ -59,7 +59,8 @@ Resources   wp/v2 네임스페이스 인덱스에서 사람이 읽는 리소스 
               (광고 안 됨)           카드 없음
             서버 광고 = 네임스페이스 인덱스, 앱 지원 = 실제 구현, 사용자 권한 = users/me — 각각 따로 판단
 Routes      선택한 네임스페이스의 경로와 메서드(기본 wp/v2, 기타 네임스페이스는 골라서)
-JSON        선택한 네임스페이스 응답 원문(읽기 전용)
+JSON        읽기 전용. Formatted(기본)는 들여쓰기한 JSON, As received는 서버가 보낸 응답 텍스트 그대로.
+            raw는 파싱 전 텍스트이고 Routes 요약만 파싱한 값에서 만든다.
 데이터      루트 인덱스(1 MB 안팎)는 보관·재조회하지 않는다.  Resources·Routes·JSON 은 탭을 열 때 **네임스페이스 인덱스**
             (GET /wp-json/<namespace>)를 한 번 받아 세 탭이 같이 쓴다.  Rust 명령 wp_rest_namespace(connectionId, namespace):
             그 연결이 광고한 네임스페이스만 허용, 활성 연결은 바꾸지 않음.  요약이 없는 예전 연결은 "발견 정보 없음"

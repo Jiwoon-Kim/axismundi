@@ -171,9 +171,19 @@ WordPress    ① 홈페이지 응답의 HTTP Link 헤더  rel="https://api.w.org
              추측은 하지 않는다 — ?rest_route=/ 추측을 잠시 넣었다가 뺐다(소유자, 2026-11-22).
              퍼머링크 "기본" 사이트는 Link 헤더에 ?rest_route=/ 주소를 직접 광고하므로 추측이 필요 없다
 
-ActivityPub  다중 Actor Session — 우리 Pre-FEP (docs/UPSTREAM-SOCIALHUB-PRE-FEP-C2S-SESSION.md)
-             ① https://<domain>/.well-known/activitypub → { "session": <같은 오리진 URL> }
+ActivityPub  **기본은 단일 Actor 발견**(소유자, 2026-11-29) — Session 이 없는 서버에서도 클라이언트가 Actor 를 찾고 동작해야 한다
+             ⓦ WebFinger(RFC 7033): https://<domain>/.well-known/webfinger?resource=acct:<user>@<domain>
+                → rel="self" type="application/activity+json" 링크의 Actor → Actor 문서의 inbox·outbox·endpoints
+                (uploadMedia·proxyUrl·oauth*).  핸들(@user@domain)이나 Actor URL 을 직접 받아도 같은 지점에서 시작
+             확장: 다중 Actor Session — 우리 Pre-FEP (docs/UPSTREAM-SOCIALHUB-PRE-FEP-C2S-SESSION.md). 있으면 한 자격증명으로
+             고를 수 있는 Actor 목록·capability 를 더 받는다. 없어도 ⓦ 경로는 그대로 동작
+             ① https://<domain>/.well-known/activitypub → { "session": <같은 오리진 URL> }   — 우리가 다중 Actor Session 용으로 만든 경로
              ② WordPress REST 의 users/me (Activities C2S.md §15, 지금 서버가 내는 유일한 경로)
+             **② 는 없앤다**(소유자, 2026-11-29): 프로토콜끼리는 서로 모른다 — WordPress 발견 결과로 AP 로그인 주소를 만들지 않는다.
+             2026-11-29 실측 /.well-known/activitypub = designbusan·wp-env 둘 다 404 라 지금은 ② 가 유일하다.
+             순서: 서버에 ① → 배포 확인 → 클라이언트 ② 제거.  그사이 ② 는 ActivityPub 을 체크했을 때만 쓴다(aa26b9e)
+             단일 Actor 의 인증(앱 비밀번호로 그 Actor 의 outbox 에 쓰는지, 아니면 provideClientKey·OAuth)은 AP 클라이언트 착수 때
+             서버 동작을 재서 정한다 — 지금 클라이언트에는 ⓦ 경로가 없다
              서버는 아직 ① 을 내지 않는다. ① 을 서버에 붙이는 일은 Pre-FEP 진행과 같이 정한다.
              SRV _activitypub._tcp 는 Pre-FEP 에 없다 — 넣으려면 Pre-FEP 토론 쪽 질문이다
 ```

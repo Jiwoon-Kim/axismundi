@@ -1,9 +1,9 @@
-# Brief — WordPress REST 두 번째 슬라이스 (Posts · 분류)
+# Brief — WordPress REST 두 번째 슬라이스 (연결 상세 · Posts 읽기)
 
 > **범위**: 코어(Rust) + Tauri 명령 + GUI. 첫 슬라이스([BRIEF-WP-REST-FIRST-SLICE.md](BRIEF-WP-REST-FIRST-SLICE.md))의 결정·경계를
 > 그대로 잇는다. 실측은 [INTEROP-WP-REST.md](INTEROP-WP-REST.md). 코어 동작 근거는 wp-env 의 WordPress 7.1.x 소스.
 
-2026-11-29 작성. "소유자 결정"·"있는 것"은 확정, "지시"는 착수 지시다. 측정이 지시와 어긋나면 멈추고 보고한다.
+2026-11-29 작성, 같은 날 읽기 전용으로 범위 축소(소유자 — 쓰기는 후속). "소유자 결정"·"있는 것"은 확정, "지시"는 착수 지시다. 측정이 지시와 어긋나면 멈추고 보고한다.
 
 ## 먼저 처리 (첫 슬라이스에서 넘어온 것, Codex)
 
@@ -20,25 +20,65 @@
 ## 소유자 결정
 
 ```txt
-순서     Posts·분류 → (그다음) types·statuses·settings·search 중 필요한 것 → 편집기 때 blocks·block-renderer.
-         pages·comments 는 범위 밖.  ActivityPub 클라이언트는 WP REST 를 몇 가지 더 한 뒤(2026-11-29)
-합격     ① 글 목록에서 상태 칩으로 "임시글"을 고른다 → ② 새 임시글을 제목·본문·카테고리·대표 이미지로 만든다 →
-         ③ 반환된 id 로 다시 읽어 그 값들이 그대로인지 확인한다 → ④ 임시글 목록에 나타난다.  이 흐름뿐
+범위     ① Settings › Connections › 연결 › WordPress 상세(읽기 전용) → ② /wordpress/posts 목록 → 앱에서 읽기 → 원본 보기.
+         **쓰기 없음**: 새 초안·글 수정·대표 이미지 지정·미디어 편집은 이번 범위 밖(2026-11-29 소유자).  Media 화면은 그대로
+합격     ① 연결 상세가 REST 루트·발견 방식·현재 사용자·역할·확인된 권한·광고된 네임스페이스를 보여 주고, 열어도 활성 연결이
+         바뀌지 않는다 → ② 글 목록에서 상태 칩(권한 있으면 임시글 포함)·카테고리·검색으로 고른다 → ③ 상세에서 정제한
+         content.rendered 로 읽는다 → ④ "원본 보기"가 글의 link 를 시스템 브라우저로 연다
+순서     연결 상세 → Posts 목록·읽기.  그다음 types·statuses·settings·search 중 필요한 것, 쓰기는 그 뒤, 편집기 때 blocks·
+         block-renderer.  pages·comments 는 범위 밖.  ActivityPub 클라이언트는 WP REST 를 몇 가지 더 한 뒤
 라우트   /wordpress/posts.  /wordpress/media 와 같은 WordPress 목적지 안 — 이번에 WordPress 내부 내비게이션
          (Posts · Media)을 붙인다.  레일 항목은 여전히 "WordPress" 하나
 경계     JMAP·AP 와 저장 모델을 섞지 않는다(첫 슬라이스와 같음).  Users 관리 화면 없음 — users/me 의 id 만("내 글")
-쓰기     이번 쓰기는 **새 임시글 만들기 하나**.  기존 글 본문 수정은 하지 않는다: 블록 마크업을 평문 편집기로
-         다시 쓰면 블록이 깨진다.  게시·예약·삭제(휴지통)도 하지 않는다
-검증     쓰기는 wp-env(localhost:8884)에서.  designbusan.ai.kr 에선 읽기만(목록·상세·분류)
+검증     designbusan.ai.kr 와 wp-env 둘 다 읽기만
 ```
+
+## 연결 상세 (Settings) — 시안에서 가져올 것과 덜어낼 것
+
+시안(Connections / WordPress / REST API, Overview · User · Capabilities · Resources · Routes · JSON 6탭)에서 **연결과 콘텐츠
+작업 공간을 나누는 구조**만 가져온다. WordPress 연결 상세를 범용 REST 탐색기로 만드는 부분은 덜어낸다.
+
+```txt
+계층        Settings › Connections › <로그인한 사람, 예: kimjiwoon96> › WordPress   (소유자, 2026-11-29)
+            연결 = 누구로 로그인했나(목록·개요에선 인증 주체가 먼저, 호스트를 같이 — 같은 이름으로 여러 사이트에 연결할 수 있다).
+            그 아래 WordPress · JMAP · ActivityPub 이 나란히 — 프로토콜 상세에선 API 가 먼저.  경로: /settings/connections/:id/wordpress
+            (settings-crumbs 는 이미 이 라벨을 앎)
+제목        "WordPress REST API", 바로 아래 "kimjiwoon96 · designbusan.ai.kr"(누구로 연결됐는지 첫눈에)
+두 섹션     REST API      REST 루트(index URL) · 발견 방식(Link 헤더 / HTML 링크) · 광고된 네임스페이스 · Application Passwords 광고 여부
+            현재 사용자   이름 · id · 역할 · 확인된 권한(upload_files · edit_posts · publish_posts 를 있음 / 없음 / 확인 못 함)
+            User ID·역할을 API 요약 카드와 같은 줄에 두지 않는다 — 현재 사용자 아래에 묶는다.  별도 탭·사용자 전환 없음
+JMAP 과     질문은 같고 답은 각자 모델대로.  서버가 무엇을 제공하나: JMAP Session capabilities ↔ REST 루트·네임스페이스.
+            이 연결로 어디까지 되나: JMAP Accounts·accountCapabilities ↔ users/me 의 사용자·역할·권한.
+            WordPress 사용자는 JMAP Account 처럼 고르는 대상이 아니다(로그인한 그 사람 하나)
+세 사실     "서버가 광고함" · "이 사용자에게 권한이 있음" · "앱에 화면이 있음"은 다른 사실이다.  Pages·Comments 가 발견됐어도
+            쓸 수 있는 기능처럼 카드로 띄우지 않는다
+읽기 전용   화면을 열어도 활성 연결은 그대로
+빼는 것     6탭 구성 · 전체 라우트/스키마 탐색기 · 인증된 임의 요청 실행기 · REST 인덱스 원문(JSON) 탭 — 인덱스는 1 MB 안팎이라
+            발견 때 한 번만 읽는다(INTEROP)
+```
+
+### 프로토콜끼리는 서로 모른다 (소유자, 2026-11-29)
+
+WordPress REST(`api.w.org` → `wp/v2`), JMAP(SRV · `/.well-known/jmap`), ActivityPub(기본은 WebFinger → Actor, 우리 다중 Actor
+Session 은 `/.well-known/activitypub` 확장)은 각자 발견하고 각자 인증한다.  `/.well-known/activitypub` 은 우리가 다중 Actor
+Session 용으로 만든 경로라, 그것 없이도 WebFinger 만으로 Actor 를 찾아 동작해야 한다(DESIGN-CONNECTION-DISCOVERY.md).
+같은 호스트이거나 `/wp-json/axismundi/` 아래 경로가 겹쳐도 서버 배치일 뿐이다 — 나중에 JMAP·AP 가 다른 서브도메인으로 옮겨도
+화면 계층은 그대로이고, WordPress 앱 비밀번호가 새 호스트로 따라가지 않는다. Connections 는 연결을 한곳에 보여 주는 UI 이지
+한 프로토콜이 다른 프로토콜 주소를 알아내는 곳이 아니다.
+
+- JMAP 은 이미 그렇다(실측: 두 사이트 모두 `/.well-known/jmap` 이 자기 Session 으로 302).
+- ActivityPub 은 아직 아니다: `/.well-known/activitypub` 이 designbusan·wp-env 둘 다 404 라, WordPress 인덱스의 AP Session 광고로
+  로그인 주소를 만드는 경로(`connection.rs` 로그인 계획)가 유일하다. 순서: 서버(Actors/Activities)에 `/.well-known/activitypub`
+  → 두 사이트 배포 확인 → 클라이언트에서 WordPress 인덱스 경로 제거. AP 클라이언트를 미뤘으므로 이번 범위 밖.
 
 ## 있는 것 (재사용)
 
 ```txt
 페이지 처리      core/src/wordpress.rs — page·per_page·X-WP-Total·X-WP-TotalPages, 헤더 없거나 이상하면 invalid_pagination
 오류             WpError {code, message, status, wpStatus}
-권한             wp_me → users/me?context=edit 의 capabilities.  이번엔 edit_posts·publish_posts 도 읽는다(같은 응답)
-미디어           wp_media_list / wp_media_get — 대표 이미지 고르기에 그대로
+권한             wp_me → users/me?context=edit 의 capabilities.  이번엔 edit_posts·publish_posts·roles 도 읽는다(같은 응답)
+발견             connection.rs 가 로그인 때 WordPress 발견 결과(index_url · found_by · namespaces · ap_session_advertised)를 쓰지만
+                 연결(Connected)에 남기지 않는다 — 연결 상세에 쓰려면 남겨야 한다(지시 1)
 GUI              wordpress/media/ (그리드·필터 칩·상세 시트·페이지네이터), safe-html-frame.component.ts(메일 HTML:
                  DOMPurify + sandbox srcdoc + CSP, 원격 이미지 토글)
 ```
@@ -59,28 +99,24 @@ posts 목록    GET wp/v2/posts.  status 기본 publish(class-wp-rest-posts-cont
 ## 지시
 
 0. **위 "먼저 처리" 1~4.**
-1. **코어 `wordpress` 모듈 확장**(Codex):
+1. **연결에 WordPress 발견 정보 남기기**(Codex): 로그인 때 쓴 발견 결과에서 `index_url`·`found_by`·`namespaces`·
+   `application_passwords`(먼저 처리 3)를 연결 정보로 남긴다. REST 인덱스를 다시 읽지 않는다. 기존(저장된) 연결을 복원할 때
+   값이 없으면 "발견 정보 없음"으로 둔다 — 다시 발견하지 않는다.
+2. **코어 `wordpress` 모듈 확장**(Codex):
+   - `wp_me` 의 `_fields` 에 `roles` 를 더하고, 응답에 `editPosts`·`publishPosts` 를 `uploadFiles` 와 같은 세 판정으로.
    - 목록 공용 경로를 posts·terms 에 같이 쓴다. 필터는 리소스별 구조(`PostQuery`, `TermQuery`) — 미디어 때와 같다.
-   - `status` 는 여러 값(쉼표). 권한 밖 상태의 400 은 그대로 올린다(GUI 가 문장으로).
-   - **임시글 만들기**: `POST wp/v2/posts {title, content, status: "draft", categories, tags, featured_media}`.
-     본문은 GUI 가 준 **평문**을 Rust 가 문단 블록으로 만든다 — 빈 줄로 문단을 나누고, 각 문단을 HTML 이스케이프해
-     `<!-- wp:paragraph --><p>…</p><!-- /wp:paragraph -->` 로 감싼다(줄바꿈은 `<br>`).  GUI 는 블록 마크업을 만들지 않는다.
-   - 결과는 업로드와 같은 네 갈래: **4xx = failed, 5xx·응답 유실 = unknown(다시 보내지 않음), 201 뒤 다시 읽기 실패 =
-     unconfirmed, 다시 읽기 성공 = ready**.  만들기는 멱등이 아니라 재전송하면 임시글이 둘 생긴다.
-   - 다시 읽기는 `context=edit` 로, 응답의 title.raw·categories·featured_media 가 보낸 값과 같은지 GUI 가 볼 수 있게
-     그대로 돌려준다.
-2. **Tauri 명령**(얇은 래퍼, 공용 fixture `gui/src/app/wordpress/posts/posts.fixture.json`):
-   `wp_posts_list`(page, perPage, query) · `wp_post_get`(id) · `wp_post_create_draft`(title, text, categories, tags,
-   featuredMedia) · `wp_taxonomies`(type) · `wp_terms_list`(restBase, page, perPage, query) · `wp_statuses`.
-   `wp_me` 는 응답에 `editPosts`·`publishPosts` 를 `uploadFiles` 와 같은 세 판정(true/false/null)으로 더한다.
-3. **GUI `/wordpress/posts`**(내가):
+   - `status` 는 여러 값(쉼표). 권한 밖 상태의 400(rest_forbidden_status)은 그대로 올린다(GUI 가 문장으로).
+   - 쓰기 명령은 만들지 않는다.
+3. **Tauri 명령**(얇은 래퍼, 공용 fixture `gui/src/app/wordpress/posts/posts.fixture.json`):
+   `wp_posts_list`(page, perPage, query) · `wp_post_get`(id) · `wp_taxonomies`(type) · `wp_terms_list`(restBase, page, perPage,
+   query) · `wp_statuses`.  연결 상세는 기존 연결 목록 응답(또는 별도 `wp_connection`)으로 — 구현자가 판단·보고.
+4. **GUI**(내가):
+   - 연결 상세 `/settings/connections/:id/wordpress`: 위 "연결 상세" 절.  연결 개요의 WordPress 카드에서 들어간다.
    - WordPress 안 내비게이션: 사이트 헤더 아래 Posts · Media.  미디어 화면도 같은 틀에 넣는다.
    - 목록: 상태 칩(게시됨 · 임시글 · 예약됨 · 비공개 · 휴지통 — 이름은 wp_statuses, 못 읽으면 코어 기본 이름),
      작성자 메뉴(나 · 모두), 카테고리 필터, 검색, MatPaginator.  edit_posts 가 명시적 false 면 게시됨 칩만.
    - 상세(list-detail) = **읽기**: 제목·상태·날짜·작성자·카테고리·태그 이름·대표 이미지(렌디션 URL 그대로) ·
      본문(아래 "본문 읽기").  **원본 보기**는 글의 `link` 를 시스템 브라우저로 연다 — 테마·플러그인이 적용된 원래 화면.
-   - 새 임시글: 제목, 본문(평문), 카테고리(체크 목록), 태그(기존 태그만), 대표 이미지(미디어 그리드에서 고르기).
-     결과 문장은 업로드 대기열과 같은 네 갈래.  unknown 이면 "임시글 목록을 확인하세요" — 다시 만들기 버튼 없음.
 
 ## 본문 읽기 (GUI) — WordPress Reader 의 "읽기"처럼, 테마 재현이 아니라 읽히게
 
@@ -114,11 +150,17 @@ safe-html-frame 의 원격 이미지 허용은 지금 켜기/끄기 하나라, U
 ## 하지 않는 것
 
 ```txt
-기존 글 본문 수정 · 게시/예약/비공개 전환 · 휴지통·삭제 · 새 태그·카테고리 만들기 · 블록 편집기 · 리비전/자동저장 ·
-pages · comments · Users 관리 · 사이트 이름(settings) — 헤더는 여전히 호스트만 · ActivityPub
+새 초안 · 글 수정 · 대표 이미지 지정 · 미디어 편집 · 게시/예약/비공개 전환 · 휴지통·삭제 · 새 태그·카테고리 · 블록 편집기 ·
+리비전/자동저장 · pages · comments · Users 관리 · 사이트 이름(settings) — 헤더는 여전히 호스트만 · ActivityPub ·
+연결 상세의 라우트 탐색기·임의 요청 실행기·인덱스 원문
 ```
 
 후속 후보(이번 범위 아님, 2026-11-29):
+
+- **새 초안 만들기**(처음 초안에 있던 지시를 보존) — `POST wp/v2/posts {title, content, status: "draft", categories, tags,
+  featured_media}`. 본문은 GUI 가 준 평문을 Rust 가 이스케이프한 문단 블록(`<!-- wp:paragraph --><p>…</p><!-- /wp:paragraph -->`,
+  빈 줄로 문단, 줄바꿈은 `<br>`)으로. 결과는 업로드와 같은 네 갈래(4xx failed · 5xx·유실 unknown 재전송 금지 · 다시 읽기 실패
+  unconfirmed · ready) — 만들기는 멱등이 아니다. 대표 이미지는 미디어 그리드에서 고르기. 쓰기 검증은 wp-env 에서만.
 
 - **YouTube 앱 안 재생** — 이번엔 원본 링크만. 붙일 때는 사용자가 눌렀을 때만 본문 프레임 밖의 별도 플레이어에
   youtube-nocookie iframe 을 연다(`@angular/youtube-player` 는 iframe_api 스크립트를 메인 문서에서 돌려 쓰지 않는다).
@@ -133,8 +175,8 @@ pages · comments · Users 관리 · 사이트 이름(settings) — 헤더는 �
 ```txt
 cargo test --manifest-path core/Cargo.toml --lib · cargo test --manifest-path gui/src-tauri/Cargo.toml --lib
 node --test "gui/src/**/*.spec.ts"
-실창   wp-env: 합격 흐름 ①~④, 한글 제목·여러 문단 본문이 블록 편집기에서 문단 블록으로 열리는지(wp-admin 에서 확인),
-       결과 불명(전송 중 끊기) 한 번.  designbusan: 목록·상태 칩·상세·분류 읽기만.
-       테스트로 만든 임시글은 끝나고 지우되 영구 삭제라 소유자 확인 후
-기록   docs/INTEROP-WP-REST.md 에 Posts 절 추가
+실창   연결 상세: designbusan(administrator)·wp-env 에서 값 확인, 열고 닫아도 활성 연결 그대로.
+       Posts: designbusan 목록·상태 칩·카테고리·검색·상세 읽기(사이트 이미지 자동, 외부 이미지 토글, iframe → 링크/제거)·원본 보기.
+       wp-env 에서 같은 흐름 한 번
+기록   docs/INTEROP-WP-REST.md 에 Posts 읽기 절 추가
 ```

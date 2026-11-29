@@ -34,7 +34,8 @@ export class WordPressSite {
     {requireSync: true});
   readonly navOpen = signal(false);
   /** wp_taxonomies per post type for this connection, asked once each; read for the taxonomies' names. */
-  readonly taxonomies = signal<ReadonlyMap<string, Taxonomies>>(new Map());
+  /** A type's entry is null when wp_taxonomies failed: the list then goes on without terms. */
+  readonly taxonomies = signal<ReadonlyMap<string, Taxonomies | null>>(new Map());
   private readonly askedTaxonomies = new Set<string>();
   taxonomiesFor(type: string): void {
     const id = this.connectionId();
@@ -43,7 +44,7 @@ export class WordPressSite {
     this.askedTaxonomies.add(key);
     void invoke<Taxonomies>("wp_taxonomies", {connectionId: id, type}).then(
       found => { if (id === this.connectionId()) this.taxonomies.update(all => new Map(all).set(type, found)); },
-      () => this.askedTaxonomies.delete(key));
+      () => { if (id === this.connectionId()) this.taxonomies.update(all => new Map(all).set(type, null)); });
   }
   /**
    * Posts read beside their list from the expanded size class (>=840), whatever the interface layout setting: a post

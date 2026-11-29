@@ -53,6 +53,16 @@
                   @if (authorName(item); as name) { <span>{{ name }}</span> }
                   @if (item.date) { <time [attr.datetime]="item.date">{{ item.date | date: "mediumDate" }}</time> }
                 </span>
+                @let rowTerms = terms(item);
+                @if (rowTerms.shown.length) {
+                  <!-- Shown only for now; each keeps its taxonomy and id so a later filter can use it. -->
+                  <span class="row-terms">
+                    @for (term of rowTerms.shown; track term.taxonomy + term.id) {
+                      <span class="term" [attr.data-taxonomy]="term.taxonomy" [attr.data-term]="term.id">{{ term.name }}</span>
+                    }
+                    @if (rowTerms.more) { <span class="more">+{{ rowTerms.more }}</span> }
+                  </span>
+                }
               </span>
             </a>
           </li>

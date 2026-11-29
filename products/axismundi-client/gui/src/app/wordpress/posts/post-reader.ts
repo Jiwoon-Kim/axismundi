@@ -11,7 +11,7 @@ import { MatTooltip } from "@angular/material/tooltip";
 import { SafeHtmlFrameComponent } from "../../safe-html-frame.component";
 import { MailBodyTheme } from "../../settings/mail-body-theme";
 import { PrivacySettings } from "../../settings/privacy-settings";
-import { errorText } from "../media/media-model";
+import { errorText, plainText } from "../media/media-model";
 import { WordPressSite } from "../wordpress-site";
 import { decideImage, siteOrigin } from "../wordpress-images";
 import { type PostItem, postAuthor, statusLabel, termGroups, webLink } from "./posts-model";
@@ -50,7 +50,8 @@ export class PostReader {
   protected readonly title = computed(() => { const post = this.post(); return post ? postTitle(post) : ""; });
   protected readonly link = computed(() => webLink(this.post()?.link));
   protected readonly author = computed(() => postAuthor(this.post()));
-  protected readonly terms = computed(() => termGroups(this.post(), this.site.taxonomies().get(this.type()) ?? null));
+  protected readonly terms = computed(() => termGroups(this.post(), this.site.taxonomies().get(this.type()) ?? null)
+    .map(group => ({...group, label: plainText(group.label), terms: group.terms.map(term => ({...term, name: plainText(term.name)}))})));
   protected readonly statusLabel = statusLabel;
   /** Hosts whose images wait for the reader (the frame decides each one the same way when it renders). */
   protected readonly heldHosts = computed(() => {

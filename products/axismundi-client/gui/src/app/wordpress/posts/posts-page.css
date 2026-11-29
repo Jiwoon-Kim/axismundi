@@ -41,6 +41,11 @@ mat-paginator { flex: none; border-block-start: 1px solid var(--mat-sys-outline-
 .row.selected .excerpt { color: inherit; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font: var(--mat-sys-label-medium); color: var(--mat-sys-on-surface-variant); }
 .row.selected .meta { color: inherit; }
+/* One line of terms: the first three named ones, then +N; the full list is in the reader. */
+.row-terms { display: flex; gap: 4px; min-width: 0; overflow: hidden; white-space: nowrap; margin-block-start: 2px; }
+.row-terms .term { flex: none; max-inline-size: 12em; overflow: hidden; text-overflow: ellipsis; padding: 0 6px;
+  border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--mat-sys-corner-small); font: var(--mat-sys-label-small); }
+.row-terms .more { flex: none; font: var(--mat-sys-label-small); color: var(--mat-sys-on-surface-variant); }
 .badge { padding: 0 6px; border-radius: var(--mat-sys-corner-extra-small); background: var(--mat-sys-tertiary-container);
   color: var(--mat-sys-on-tertiary-container); }
 /* A narrow list: a smaller thumbnail and one line of excerpt. */

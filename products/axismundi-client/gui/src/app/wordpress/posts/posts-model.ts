@@ -50,8 +50,11 @@ export interface PostItem {
 
 export interface PostAuthor {id: number; name: string; link?: string}
 export interface PostTerm {id: number; name: string; taxonomy: string; link?: string}
-/** wp_taxonomies(type): slug → the taxonomy; only its human name is read here. */
-export type Taxonomies = Record<string, {name?: string}>;
+/** wp_taxonomies(type): slug → the taxonomy; its name labels terms, its rest_base names the post field holding ids. */
+export type Taxonomies = Record<string, {name?: string; rest_base?: string}>;
+
+/** A term on a list row: the taxonomy and term id are what a filter will use; the name is only shown. */
+export interface RowTerm {taxonomy: string; id: number; name: string}
 
 export interface PostPage {items: PostItem[]; total: number; totalPages: number; page: number; perPage: number}
 
@@ -102,6 +105,38 @@ export function termGroups(post: PostItem | null, taxonomies: Taxonomies | null)
     groups.set(term.taxonomy, [...(groups.get(term.taxonomy) ?? []), term]);
   }
   return [...groups].map(([taxonomy, terms]) => ({taxonomy, label: taxonomies?.[taxonomy]?.name || taxonomy, terms}));
+}
+
+/** The post fields that hold each taxonomy's term ids (its rest_base), to add to the list's _fields. */
+export function termFields(taxonomies: Taxonomies | null): string[] {
+  return Object.values(taxonomies ?? {}).map(entry => entry.rest_base ?? "").filter(base => /^[\w-]+$/.test(base));
+}
+
+function ids(item: PostItem, base: string | undefined): number[] {
+  const value = base ? (item as unknown as Record<string, unknown>)[base] : undefined;
+  return Array.isArray(value) ? value.filter((id): id is number => Number.isInteger(id) && id > 0) : [];
+}
+
+/** The page's term ids by taxonomy slug, unique, for one wp_terms_lookup per taxonomy. */
+export function pageTermIds(items: readonly PostItem[], taxonomies: Taxonomies | null): Map<string, number[]> {
+  const found = new Map<string, number[]>();
+  for (const [slug, entry] of Object.entries(taxonomies ?? {})) {
+    const all = [...new Set(items.flatMap(item => ids(item, entry.rest_base)))];
+    if (all.length) found.set(slug, all);
+  }
+  return found;
+}
+
+/**
+ * A row's terms in the taxonomies' order, the named ones only (`names` is keyed "taxonomy id"); `more` counts the rest,
+ * unnamed included, beyond `limit`, so a row stays one line.
+ */
+export function rowTerms(item: PostItem, taxonomies: Taxonomies | null, names: ReadonlyMap<string, string>, limit = 3):
+    {shown: RowTerm[]; more: number} {
+  const all = Object.entries(taxonomies ?? {}).flatMap(([slug, entry]) => ids(item, entry.rest_base).map(id => ({taxonomy: slug, id})));
+  const named = all.flatMap(term => { const name = names.get(`${term.taxonomy} ${term.id}`); return name ? [{...term, name}] : []; });
+  const shown = named.slice(0, limit);
+  return {shown, more: all.length - shown.length};
 }
 
 /** Only http(s) links leave the app, to the system browser. */

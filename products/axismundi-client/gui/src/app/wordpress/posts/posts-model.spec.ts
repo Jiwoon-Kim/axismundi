@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { type FeaturedMedia, type PostItem, type PostPage, type WpType, LIST_FIELDS, authorIds, featuredIds, postAuthor,
-  readableTypes, statusChoices, statusLabel, termGroups, webLink } from "./posts-model.ts";
+  pageTermIds, readableTypes, rowTerms, statusChoices, statusLabel, termFields, termGroups, webLink } from "./posts-model.ts";
 
 const fixture: {types: WpType[]; list: PostPage; portfolioList: PostPage; portfolioGet: PostItem; featuredMedia: FeaturedMedia[];
   authors: {id: number; name: string}[]} =
@@ -69,4 +69,19 @@ test("terms are grouped by taxonomy and named by wp_taxonomies, the slug until i
     ["프로젝트 형식", "jetpack-portfolio-tag"]);
   assert.deepEqual(termGroups(fixture.portfolioGet, null).map(group => group.taxonomy), ["jetpack-portfolio-type"]);
   assert.deepEqual(termGroups(null, null), []);
+});
+
+test("list rows: term fields from rest_base, ids per taxonomy for one lookup each, one line of named terms", () => {
+  const taxonomies = {category: {name: "Categories", rest_base: "categories"}, post_tag: {name: "Tags", rest_base: "tags"},
+    odd: {name: "Odd", rest_base: "bad/base"}};
+  assert.deepEqual(termFields(taxonomies), ["categories", "tags"]);
+  assert.deepEqual(termFields(null), []);
+  const items = [{id: 1, categories: [3, 4], tags: [9]}, {id: 2, categories: [3], tags: []}, {id: 3}] as PostItem[];
+  assert.deepEqual([...pageTermIds(items, taxonomies)], [["category", [3, 4]], ["post_tag", [9]]]);
+  const names = new Map([["category 3", "docs"], ["post_tag 9", "ai"]]);
+  // Category 4 has no name yet: not shown, but counted, so the row says there is more.
+  assert.deepEqual(rowTerms(items[0], taxonomies, names), {shown: [{taxonomy: "category", id: 3, name: "docs"},
+    {taxonomy: "post_tag", id: 9, name: "ai"}], more: 1});
+  assert.deepEqual(rowTerms(items[0], taxonomies, names, 1).more, 2);
+  assert.deepEqual(rowTerms(items[2], taxonomies, names), {shown: [], more: 0});
 });

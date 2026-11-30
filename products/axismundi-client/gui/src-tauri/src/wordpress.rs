@@ -188,7 +188,21 @@ pub(crate) async fn wp_posts_list(
     query: Option<PostQuery>,
 ) -> Result<WpPage, WpError> {
     check_post_type(&r#type)?;
+    let mut query = query.unwrap_or_default();
+    query.normalize_term_ids()?;
     run(&state, connection_id, move |active, me| {
+        let discovered = if query.terms.is_empty() {
+            None
+        } else {
+            let cached = active.wordpress_taxonomies.lock()
+                .map_err(|_| local_error("WordPress taxonomies are unavailable."))?
+                .get(&r#type).cloned();
+            Some(cached.filter(|data| query.terms.keys().all(|slug| data.get(slug).is_some()))
+                .ok_or_else(|| WpError {
+                    code: "unsupported_taxonomy".into(),
+                    ..local_error("This connection has not discovered the requested taxonomy for this post type.")
+                })?)
+        };
         with_post_type(active, me, &r#type, |post_type, index| {
             active.client.wp_posts_list(
                 me,
@@ -196,7 +210,8 @@ pub(crate) async fn wp_posts_list(
                 post_type,
                 page,
                 per_page,
-                query.unwrap_or_default(),
+                query,
+                discovered.as_deref().unwrap_or(&Value::Null),
             )
         })
     })

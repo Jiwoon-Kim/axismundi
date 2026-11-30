@@ -1,7 +1,7 @@
 //! WordPress REST: the signed-in user (`users/me`) that a WordPress connection is checked against.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use ureq::{Body, http::Response};
 use url::Url;
@@ -169,10 +169,93 @@ pub struct PostQuery {
     #[serde(default)]
     pub author_exclude: Vec<u64>,
     #[serde(default)]
-    pub categories: Vec<u64>,
-    #[serde(default)]
-    pub tags: Vec<u64>,
+    pub terms: BTreeMap<String, Vec<u64>>,
     pub sticky: Option<bool>,
+}
+
+impl PostQuery {
+    pub fn normalize_term_ids(&mut self) -> Result<(), WpError> {
+        for ids in self.terms.values_mut() {
+            ids.sort_unstable();
+            ids.dedup();
+            if ids.len() > 100 || ids.contains(&0) {
+                return Err(WpError::new(
+                    "invalid_term_ids",
+                    "Expected at most 100 positive IDs per taxonomy.",
+                    None,
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn append_terms(
+        &self,
+        url: &mut Url,
+        post_type: &WpType,
+        taxonomies: &Value,
+    ) -> Result<(), WpError> {
+        const RESERVED: &[&str] = &[
+            "after",
+            "author",
+            "author_exclude",
+            "before",
+            "context",
+            "exclude",
+            "format",
+            "include",
+            "modified_after",
+            "modified_before",
+            "offset",
+            "order",
+            "orderby",
+            "page",
+            "parent",
+            "parent_exclude",
+            "per_page",
+            "search",
+            "search_columns",
+            "slug",
+            "status",
+            "sticky",
+            "tax_relation",
+            "_fields",
+            "_embed",
+            "_envelope",
+            "_method",
+            "_jsonp",
+            "_locale",
+        ];
+        let mut used = BTreeSet::new();
+        for (slug, ids) in &self.terms {
+            let entry = &taxonomies[slug];
+            let base = entry["rest_base"].as_str().filter(|base| {
+                !base.is_empty()
+                    && !base.starts_with('_')
+                    && !base.ends_with("_exclude")
+                    && base
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+                    && !RESERVED.contains(base)
+                    && used.insert(*base)
+            });
+            let Some(base) = base.filter(|_| {
+                post_type.taxonomies.contains(slug)
+                    && entry["slug"].as_str() == Some(slug.as_str())
+                    && entry["rest_namespace"].as_str() == Some("wp/v2")
+            }) else {
+                return Err(WpError::new(
+                    "unsupported_taxonomy",
+                    "This post type does not support the requested taxonomy filter.",
+                    None,
+                ));
+            };
+            if let Some(ids) = csv(ids.clone()) {
+                url.query_pairs_mut().append_pair(base, &ids);
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -483,9 +566,10 @@ mod tests {
                         1,
                         25,
                         PostQuery {
-                            categories: vec![1],
+                            terms: BTreeMap::from([("category".into(), vec![1])]),
                             ..Default::default()
-                        }
+                        },
+                        &fixture["taxonomies"],
                     )
                     .unwrap_err()
                     .code,
@@ -511,7 +595,15 @@ mod tests {
             assert_eq!(
                 serde_json::to_value(
                     client
-                        .wp_posts_list(me, &index, portfolio, 1, 25, PostQuery::default())
+                        .wp_posts_list(
+                            me,
+                            &index,
+                            portfolio,
+                            1,
+                            25,
+                            PostQuery::default(),
+                            &Value::Null
+                        )
                         .unwrap()
                 )
                 .unwrap(),
@@ -537,6 +629,63 @@ mod tests {
             "GET /site/wp-json/wp/v2/jetpack-portfolio/6618?_embed=author%2Cwp%3Aterm "
         ));
         assert!(requests[3].0.starts_with("GET /site/wp-json/wp/v2/media?page=1&per_page=1&include=8&_fields=id%2Csource_url%2Cmedia_details "));
+    }
+
+    #[test]
+    fn post_taxonomy_filters_use_discovered_safe_parameters() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../gui/src/app/wordpress/posts/posts.fixture.json"
+        ))
+        .unwrap();
+        let requests = exchange(
+            &["HTTP/1.1 200 OK\nX-WP-Total: 0\nX-WP-TotalPages: 0\n\n[]"],
+            |client, me| {
+                let index = me.join("../../../").unwrap();
+                let post: WpType = serde_json::from_value(fixture["types"][1].clone()).unwrap();
+                let mut tax = fixture["taxonomies"].clone();
+                tax["axismundi_geo_area"] = serde_json::json!({
+                    "slug":"axismundi_geo_area", "rest_namespace":"wp/v2", "rest_base":"axismundi_geo_area"
+                });
+                let query =
+                    || serde_json::from_value::<PostQuery>(fixture["termFilter"].clone()).unwrap();
+                for (base, namespace) in [
+                    ("author", "wp/v2"),
+                    ("post_tag[]", "wp/v2"),
+                    ("categories", "wp/v2"),
+                    ("geo", "plugin/v1"),
+                ] {
+                    let mut invalid = tax.clone();
+                    invalid["axismundi_geo_area"]["rest_base"] = base.into();
+                    invalid["axismundi_geo_area"]["rest_namespace"] = namespace.into();
+                    assert_eq!(
+                        client
+                            .wp_posts_list(me, &index, &post, 1, 25, query(), &invalid)
+                            .unwrap_err()
+                            .code,
+                        "unsupported_taxonomy"
+                    );
+                }
+                for ids in [vec![0], (1..=101).collect()] {
+                    let mut invalid = query();
+                    invalid.terms.insert("category".into(), ids);
+                    assert_eq!(
+                        client
+                            .wp_posts_list(me, &index, &post, 1, 25, invalid, &tax)
+                            .unwrap_err()
+                            .code,
+                        "invalid_term_ids"
+                    );
+                }
+                assert_eq!(
+                    client
+                        .wp_posts_list(me, &index, &post, 1, 25, query(), &tax)
+                        .unwrap()
+                        .total,
+                    0
+                );
+            },
+        );
+        assert!(requests[0].0.starts_with("GET /site/wp-json/wp/v2/posts?axismundi_geo_area=5&categories=3%2C4&page=1&per_page=25&author=7 "));
     }
 
     #[test]
@@ -1207,21 +1356,13 @@ impl Client {
         post_type: &WpType,
         page: u32,
         per_page: u32,
-        query: PostQuery,
+        mut query: PostQuery,
+        taxonomies: &Value,
     ) -> Result<WpPage, WpError> {
-        if [("category", &query.categories), ("post_tag", &query.tags)]
-            .into_iter()
-            .any(|(taxonomy, ids)| {
-                !ids.is_empty() && !post_type.taxonomies.iter().any(|name| name == taxonomy)
-            })
-        {
-            return Err(WpError::new(
-                "unsupported_taxonomy",
-                "This post type does not support the requested taxonomy filter.",
-                None,
-            ));
-        }
-        self.posts_list(post_type.collection_url(me, index)?, page, per_page, query)
+        query.normalize_term_ids()?;
+        let mut url = post_type.collection_url(me, index)?;
+        query.append_terms(&mut url, post_type, taxonomies)?;
+        self.posts_list(url, page, per_page, query)
     }
 
     fn posts_list(
@@ -1244,8 +1385,6 @@ impl Client {
                 ("status", csv(query.status)),
                 ("author", query.author.map(|v| v.to_string())),
                 ("author_exclude", csv(query.author_exclude)),
-                ("categories", csv(query.categories)),
-                ("tags", csv(query.tags)),
                 ("sticky", query.sticky.map(|v| v.to_string())),
             ],
         )

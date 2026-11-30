@@ -300,6 +300,27 @@ URL 을 만드는 곳이 흩어져 있다(2026-11-30 측정): OP 의 `activitypu
 이름      ActivitySubmission 이 Activity 일반을 말하려면 activity_type 이 필요하다(지금 스키마는 Create 만 가정 — 같은 결정 문서)
 ```
 
+## 후속: 표현 계층 정리 (0.2.0 뒤, 2026-12-01 — 둘 다 확정 아님)
+
+```txt
+OP 의 역할  라우팅(프런트 경로 차지·Accept 협상)은 크게 줄어든다 — id 는 wp-json 안에서 모델 주인이 라우트를 갖는다.
+            투영은 AS2 가 아닌 원천에만 필요하다: WP 포스트 · 첨부 · CPT · Actor.  C2S 로컬 객체와 Activity 는 처음부터
+            AS2 로 저장되는 원본이라 투영이 없다(검증하고 내보내기만).  어휘·컨텍스트 레지스트리 · 렌더러 · 원격 객체 캐시는
+            모든 객체가 쓰는 공통 기반으로 남는다
+GET 일원화  검토 항목.  먼저 OP 의 JSON-LD 직렬화와 응답 정책(묻는 사람별 bto·bcc 제거, Cache-Control: private,
+            Tombstone 410, 컨텍스트)을 공통으로 쓸 수 있는지 본다.  라우트까지 OP 한 곳에 모아야 그 이점을 얻는 건 아니다.
+            누가 어떤 객체·컬렉션을 읽을 수 있는지는 모델 주인이 계속 판단한다.
+            URL 은 어느 플러그인이 라우트를 등록하든 같으므로 나중에 옮겨도 클라이언트·원격은 모른다.
+            같이 볼 것: Activities 스냅숏 읽기가 OP 조립 함수(axismundi_op_resolve_object_assembly)를 빌려 쓰는 의존
+Event       결정 보류.  소셜에서 발행하는 이벤트는 C2S 의 AS2 Event 만으로 충분할 수 있다.
+            수정·반복·참석 관리가 필요한 캘린더 일정은 Calendar 재구축(JMAP 코어) 때 정본을 정한다 —
+            정본이 JSCalendar 면 AP Event 는 그 투영이다.  CPT 를 만들지는 별개 결정
+featured·   0.2.0 은 컬렉션 UUID·라우트를 Activities 가 갖고, 멤버십은 Actors 의 기존 저장소를 provider 로 유지한다.
+moderators  저장까지 Activities 로 옮길지(featured 는 Add/Remove 의 결과)는 0.2.0 뒤 별도 마이그레이션
+0.2.0 확인  레지스트리 행이 있다는 이유만으로 그 Actor 가 지원하지 않는 컬렉션(Person 의 moderators 등)을 광고하지 않는지,
+            광고한 주소가 실제로 응답하는지
+```
+
 ## 클라이언트 작업 순서
 
 ```txt

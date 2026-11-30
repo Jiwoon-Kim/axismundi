@@ -6,8 +6,11 @@ import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterOutlet } from 
 import { filter, map } from "rxjs";
 import { invoke } from "@tauri-apps/api/core";
 import { MatButton, MatIconButton } from "@angular/material/button";
-import { MatChip, MatChipListbox, MatChipOption, MatChipRemove, MatChipSet } from "@angular/material/chips";
+import { MatChip, MatChipRemove, MatChipSet } from "@angular/material/chips";
 import { MatIcon } from "@angular/material/icon";
+import { CdkConnectedOverlay, CdkOverlayOrigin } from "@angular/cdk/overlay";
+import { MatCheckbox } from "@angular/material/checkbox";
+import { MatRadioButton, MatRadioGroup } from "@angular/material/radio";
 import { MatPaginator, type PageEvent } from "@angular/material/paginator";
 import { MatProgressBar } from "@angular/material/progress-bar";
 import { MatTooltip } from "@angular/material/tooltip";
@@ -16,7 +19,7 @@ import { Scaffold } from "../../shell/scaffold";
 import { politely } from "../politely";
 import { WordPressSite } from "../wordpress-site";
 import { NO_EXTRAS, type PostEmbeds, type PostPage, type PostRow, type PostsView, READABLE_TYPES, type RowExtras, type Taxonomies,
-  assembleRows, extrasFromEmbeds, filterParams, readPostsView, removeFilter, rowChips, sameFilters, statusChoices, statusLabel,
+  assembleRows, extrasFromEmbeds, filterParams, termTree, treeTaxonomies, readPostsView, removeFilter, rowChips, sameFilters, statusChoices, statusLabel,
   viewParams, viewRequest } from "./posts-model";
 import { featuredThumb } from "./posts-row";
 
@@ -44,8 +47,8 @@ function readListWidth(): number {
 }
 
 @Component({
-  imports: [DatePipe, NgTemplateOutlet, RouterLink, RouterOutlet, MatButton, MatIconButton, MatChipListbox, MatChip, MatChipOption, MatChipRemove,
-    MatChipSet, MatIcon, MatPaginator, MatProgressBar, MatTooltip],
+  imports: [DatePipe, NgTemplateOutlet, RouterLink, RouterOutlet, MatButton, MatIconButton, MatChip, MatChipRemove,
+    MatChipSet, CdkConnectedOverlay, CdkOverlayOrigin, MatCheckbox, MatRadioButton, MatRadioGroup, MatIcon, MatPaginator, MatProgressBar, MatTooltip],
   templateUrl: "./posts-page.html",
   styleUrl: "./posts-page.css",
 })
@@ -213,6 +216,61 @@ export class PostsPage {
   protected unfilter(field: string, id: number): void {
     const filters = this.view().filters;
     this.setQuery({...filterParams(filters, removeFilter(filters, field, id)), ...viewParams({page: 1})});
+  }
+  /** One dropdown per hierarchical taxonomy of the type; its options once the terms are read (see termsFor). */
+  protected readonly trees = computed(() => {
+    const type = this.type(), lists = this.site.termLists(), filters = this.view().filters;
+    return treeTaxonomies(this.site.taxonomies().get(type) ?? null).map(taxonomy => {
+      const list = lists.get(`${type} ${taxonomy.slug}`);
+      const nodes = Array.isArray(list) ? termTree(list, plainText) : [];
+      const selected = filters.find(filter => filter.field === taxonomy.slug)?.value ?? [];
+      return {...taxonomy, label: plainText(taxonomy.label), state: list === undefined ? "unread" : list === "loading" ? "loading"
+        : list === null ? "failed" : "ready", nodes, selected,
+        // Chosen terms not in the read list (or before it is read) still show as chosen.
+        unlisted: selected.filter(id => !nodes.some(node => node.id === id))};
+    });
+  });
+  protected filterName(field: string, id: number): string { return this.site.filterNames().get(`${field} ${id}`) ?? `#${id}`; }
+  // --- filter panels: one open at a time ("all", "status" or a taxonomy slug) ---------------------------------------
+  protected readonly panel = signal<string | null>(null);
+  protected togglePanel(name: string): void {
+    if (this.panel() === name) { this.panel.set(null); return; }
+    this.panel.set(name);
+    // A taxonomy's terms are read when its panel first opens; All filters shows every taxonomy.
+    const trees = name === "all" ? this.trees().map(tree => tree.slug) : this.trees().some(tree => tree.slug === name) ? [name] : [];
+    for (const slug of trees) this.site.termsFor(this.type(), slug);
+  }
+  protected closePanel(): void { this.panel.set(null); }
+  /**
+   * A panel's overlay was detached. Switching from one panel to another detaches the old one after the new one is
+   * set, so only a panel that is still the open one clears the state.
+   */
+  protected detached(name: string): void { if (this.panel() === name) this.panel.set(null); }
+  /** A taxonomy that could not be read is asked again (opening its panel again does the same). */
+  protected retryTerms(taxonomy: string): void { this.site.termsFor(this.type(), taxonomy); }
+  /** A click outside closes the panel — but not one on its own chip, whose click toggles it. */
+  protected outside(event: MouseEvent, origin: CdkOverlayOrigin): void {
+    if (!(origin.elementRef.nativeElement as HTMLElement).contains(event.target as Node)) this.closePanel();
+  }
+  protected panelKey(event: KeyboardEvent): void { if (event.key === "Escape") this.closePanel(); }
+  protected toggleTerm(taxonomy: string, id: number, on: boolean): void {
+    const current = this.view().filters.find(filter => filter.field === taxonomy)?.value ?? [];
+    this.setTerms(taxonomy, on ? [...current, id] : current.filter(other => other !== id));
+  }
+  /** The chip: the taxonomy's name; with one term chosen, "name: term"; with several, "name · count". */
+  protected chipLabel(tree: {slug: string; label: string; selected: number[]}): string {
+    if (!tree.selected.length) return tree.label;
+    return tree.selected.length === 1 ? `${tree.label}: ${this.filterName(tree.slug, tree.selected[0])}` : `${tree.label} · ${tree.selected.length}`;
+  }
+  protected readonly anyFilter = computed(() => this.status() !== "publish" || this.view().filters.length > 0);
+  protected clearAll(): void {
+    this.setQuery({...filterParams(this.view().filters, []), ...viewParams({status: "publish", page: 1})});
+  }
+  /** A dropdown's choice replaces that taxonomy's filter (any of the chosen terms); none clears it. */
+  protected setTerms(taxonomy: string, ids: number[]): void {
+    const filters = this.view().filters, others = filters.filter(filter => filter.field !== taxonomy);
+    const next = ids.length ? [...others, {field: taxonomy, operator: "isAny" as const, value: [...new Set(ids)].slice(0, 100)}] : others;
+    this.setQuery({...filterParams(filters, next), ...viewParams({page: 1})});
   }
   /** The users/me id: "Mine" is the author filter set to it. */
   protected readonly myId = computed(() => this.site.me()?.user?.id ?? null);

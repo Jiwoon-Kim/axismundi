@@ -4,7 +4,9 @@ import { BreakpointObserver } from "@angular/cdk/layout";
 import { map } from "rxjs";
 import { invoke } from "@tauri-apps/api/core";
 import { ConnectionService } from "../connection.service";
-import { type Taxonomies, type WpType, readableTypes } from "./posts/posts-model";
+import { type Taxonomies, type TermItem, type WpType, readableTypes } from "./posts/posts-model";
+import { plainText } from "./media/media-model";
+import { politely } from "./politely";
 
 export interface WordPressMe {user: {id?: number; name?: string} | null; uploadFiles: boolean | null; editPosts: boolean | null;
   publishPosts: boolean | null; error: unknown}
@@ -36,6 +38,37 @@ export class WordPressSite {
   /** wp_taxonomies per post type for this connection, asked once each; read for the taxonomies' names. */
   /** A type's entry is null when wp_taxonomies failed: the list then goes on without terms. */
   readonly taxonomies = signal<ReadonlyMap<string, Taxonomies | null>>(new Map());
+  /**
+   * A hierarchical taxonomy's terms for its dropdown, keyed "type taxonomy": read when the dropdown first opens, all
+   * pages (to 5) one after another, with hide_empty; kept for the connection. null: it could not be read.
+   */
+  readonly termLists = signal<ReadonlyMap<string, TermItem[] | "loading" | null>>(new Map());
+  termsFor(type: string, taxonomy: string): void {
+    const id = this.connectionId(), key = `${type} ${taxonomy}`;
+    // A list read (or being read) is kept; a failed one (null) is asked again.
+    const known = this.termLists().get(key);
+    if (id === null || (known !== undefined && known !== null)) return;
+    const set = (value: TermItem[] | "loading" | null) => {
+      if (id === this.connectionId()) this.termLists.update(all => new Map(all).set(key, value));
+    };
+    set("loading");
+    void (async () => {
+      const items: TermItem[] = [];
+      try {
+        for (let page = 1; page <= 5; page++) {
+          const found = await politely(() => invoke<{items: TermItem[]; totalPages: number}>("wp_terms_list",
+            {connectionId: id, type, taxonomy, page, perPage: 100, query: {hideEmpty: true}}));
+          items.push(...found.items);
+          // The tree is built from items; whether more follow is totalPages (designbusan's total did not match items).
+          if (page >= found.totalPages) break;
+        }
+        // A slow answer for a connection no longer shown changes nothing: neither the list nor the chips' names.
+        if (id !== this.connectionId()) return;
+        set(items);
+        this.rememberNames(items.map(item => [`${taxonomy} ${item.id}`, plainText(item.name)] as [string, string]));
+      } catch { set(null); }
+    })();
+  }
   /** Names seen for filter values, keyed "field id" (field = "author" or a taxonomy slug): the chips' labels. */
   readonly filterNames = signal<ReadonlyMap<string, string>>(new Map());
   rememberNames(names: Iterable<[string, string]>): void {
@@ -71,6 +104,7 @@ export class WordPressSite {
         // Asked-for marks go with the answers: coming back to a connection must ask again, or the list waits forever.
         this.askedTaxonomies.clear();
         this.filterNames.set(new Map());
+        this.termLists.set(new Map());
         if (id === null) return;
         void invoke<WpType[]>("wp_types", {connectionId: id}).then(
           types => { if (id === this.connectionId()) this.types.set(types); },

@@ -51,7 +51,7 @@ export interface PostItem {
 export interface PostAuthor {id: number; name: string; link?: string}
 export interface PostTerm {id: number; name: string; taxonomy: string; link?: string}
 /** wp_taxonomies(type): slug → the taxonomy; its name labels terms, its rest_base names the post field holding ids. */
-export type Taxonomies = Record<string, {name?: string; rest_base?: string; rest_namespace?: string}>;
+export type Taxonomies = Record<string, {name?: string; rest_base?: string; rest_namespace?: string; hierarchical?: boolean}>;
 
 /**
  * The taxonomies a list of this type can be filtered by, as Rust checks them: advertised for the type, in wp/v2, with
@@ -306,6 +306,49 @@ export function viewRequest(view: PostsView, taxonomies: Taxonomies | null): {pa
   return {page: view.page, perPage: view.perPage, query: {fields: [LIST_FIELDS, ...termFields(taxonomies)].join(","),
     status: [view.status], ...(view.search ? {search: view.search} : {}), ...(author ? {author} : {}),
     ...(Object.keys(terms).length ? {terms} : {})}};
+}
+
+// --- hierarchical taxonomies: the list's dropdowns -----------------------------------------------------------------
+// A taxonomy with parents (categories, a portfolio's project types, places) is a small tree, read once when its
+// dropdown first opens; a flat one (tags) can be thousands and is filtered from a post instead.
+
+/** The type's taxonomies that get a dropdown: filterable and hierarchical, in the order WordPress lists them. */
+export function treeTaxonomies(taxonomies: Taxonomies | null): {slug: string; label: string}[] {
+  const filterable = filterableTaxonomies(taxonomies);
+  return Object.entries(taxonomies ?? {}).filter(([slug, entry]) => entry.hierarchical === true && filterable.has(slug))
+    .map(([slug, entry]) => ({slug, label: entry.name || slug}));
+}
+
+/** wp_terms_list items (fields id,name,parent,count). */
+export interface TermItem {id: number; name: string; parent?: number; count?: number}
+/** A term in display order with its depth; `count` is WordPress's published count for it (not its children's). */
+export interface TermNode {id: number; name: string; depth: number; count: number | null}
+
+/**
+ * The terms as a tree flattened depth-first, siblings in the order WordPress sent them (name order by default). A term
+ * whose parent is not among the items starts at the root; a parent cycle cannot loop. `text` unescapes names.
+ */
+export function termTree(items: readonly TermItem[], text: (html: string) => string): TermNode[] {
+  const ids = new Set(items.map(item => item.id));
+  const children = new Map<number, TermItem[]>();
+  for (const item of items) {
+    const parent = item.parent && ids.has(item.parent) && item.parent !== item.id ? item.parent : 0;
+    children.set(parent, [...(children.get(parent) ?? []), item]);
+  }
+  const out: TermNode[] = [], seen = new Set<number>();
+  const walk = (parent: number, depth: number) => {
+    for (const item of children.get(parent) ?? []) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      out.push({id: item.id, name: text(item.name), depth, count: Number.isInteger(item.count) ? item.count! : null});
+      walk(item.id, depth + 1);
+    }
+  };
+  walk(0, 0);
+  // Anything left belongs to a cycle with no way in from the root: show it at the root rather than lose it.
+  for (const item of items) if (!seen.has(item.id)) { seen.add(item.id);
+    out.push({id: item.id, name: text(item.name), depth: 0, count: Number.isInteger(item.count) ? item.count! : null}); }
+  return out;
 }
 
 /** Only http(s) links leave the app, to the system browser. */

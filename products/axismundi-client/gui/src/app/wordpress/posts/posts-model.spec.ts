@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { addFilter, filterParams, filterableTaxonomies, removeFilter, sameFilters } from "./posts-model.ts";
+import { addFilter, filterParams, filterableTaxonomies, removeFilter, sameFilters, termTree, treeTaxonomies } from "./posts-model.ts";
 import { type FeaturedMedia, type PostItem, type PostPage, type WpType, LIST_FIELDS, authorIds, featuredIds, postAuthor,
   NO_EXTRAS, type PostEmbeds, assembleRows, extrasFromEmbeds, pageTermIds, readPostsView, readableTypes, rowChips, statusChoices, statusLabel, termFields, termGroups,
   viewParams, viewRequest, webLink } from "./posts-model.ts";
@@ -170,4 +170,20 @@ test("one author at a time, and only wp/v2 taxonomies of the type are offered as
     plugin_tax: {rest_base: "plugin-tax", rest_namespace: "plugin/v1"}, odd: {rest_base: "a/b", rest_namespace: "wp/v2"}, bare: {}});
   assert.deepEqual([...filterable], ["category"]);
   assert.deepEqual([...filterableTaxonomies(null)], []);
+});
+
+test("hierarchical taxonomies get a dropdown; their terms become a depth-first tree that never loses a term", () => {
+  const taxonomies = {category: {name: "카테고리", rest_base: "categories", rest_namespace: "wp/v2", hierarchical: true},
+    post_tag: {name: "Tags", rest_base: "tags", rest_namespace: "wp/v2", hierarchical: false},
+    plugin_tree: {name: "P", rest_base: "p", rest_namespace: "plugin/v1", hierarchical: true}};
+  assert.deepEqual(treeTaxonomies(taxonomies), [{slug: "category", label: "카테고리"}]);
+  const text = (html: string) => html.replace(/&amp;/g, "&");
+  const nodes = termTree([
+    {id: 1, name: "Art &amp; Design", parent: 0, count: 3}, {id: 2, name: "Photo", parent: 0, count: 0},
+    {id: 3, name: "Sketch", parent: 1, count: 2}, {id: 4, name: "Ink", parent: 3},
+    {id: 5, name: "Orphan", parent: 99, count: 1},           // parent not read: at the root
+    {id: 6, name: "Loop A", parent: 7}, {id: 7, name: "Loop B", parent: 6},  // a cycle: still shown
+  ], text);
+  assert.deepEqual(nodes.map(node => [node.name, node.depth, node.count]), [
+    ["Art & Design", 0, 3], ["Sketch", 1, 2], ["Ink", 2, null], ["Photo", 0, 0], ["Orphan", 0, 1], ["Loop A", 0, null], ["Loop B", 0, null]]);
 });

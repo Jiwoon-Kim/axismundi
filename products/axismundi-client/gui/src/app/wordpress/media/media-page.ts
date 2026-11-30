@@ -22,6 +22,7 @@ import { MatToolbar } from "@angular/material/toolbar";
 import { MatTooltip } from "@angular/material/tooltip";
 import { ConnectionService } from "../../connection.service";
 import { WordPressSite } from "../wordpress-site";
+import { politely } from "../politely";
 import { EXPANDED } from "../../shell/scaffold";
 import { UploadQueueComponent } from "../../shell/upload-queue.component";
 import { type QueueFile, type QueueItem, clearFinished, enqueue, settle } from "../../shell/upload-queue";
@@ -83,6 +84,9 @@ export class WordpressMediaPage {
 
   // --- list ---------------------------------------------------------------------------------------
   protected readonly mediaType = signal("");
+  /** Only what the signed-in user uploaded (author = the users/me id, already read for upload permission). */
+  protected readonly mine = signal(false);
+  protected readonly myId = computed(() => this.me()?.user?.id ?? null);
   /** The search sent to WordPress (`search`); the field's text becomes it on Enter or after a pause. */
   protected readonly search = signal("");
   protected readonly searchDraft = signal("");
@@ -145,8 +149,9 @@ export class WordpressMediaPage {
     });
     effect(() => {
       const id = this.connectionId(), page = this.pageIndex() + 1, perPage = this.pageSize(), mediaType = this.mediaType(),
+        author = this.mine() ? this.myId() : null,
         search = this.search();
-      untracked(() => void this.load(id, page, perPage, mediaType, search));
+      untracked(() => void this.load(id, page, perPage, mediaType, search, author));
     });
     effect(() => {
       const id = this.selectedId(), open = this.detailsOpen(), connectionId = this.connectionId();
@@ -157,14 +162,15 @@ export class WordpressMediaPage {
     inject(DestroyRef).onDestroy(() => { this.destroyed = true; clearTimeout(this.searchTimer); void unlisten.then(stop => stop()); this.release(this.queue().map(item => item.file.handle)); });
   }
 
-  private async load(id: number | null, page: number, perPage: number, mediaType: string, search: string): Promise<void> {
+  private async load(id: number | null, page: number, perPage: number, mediaType: string, search: string,
+      author: number | null = null): Promise<void> {
     const generation = ++this.generation;
     if (id === null) return;
     this.loading.set(true);
     this.error.set("");
     try {
-      const listing = await invoke<MediaPage>("wp_media_list", {connectionId: id, page, perPage,
-        query: {fields: LIST_FIELDS, ...(mediaType ? {mediaType} : {}), ...(search ? {search} : {})}});
+      const listing = await politely(() => invoke<MediaPage>("wp_media_list", {connectionId: id, page, perPage,
+        query: {fields: LIST_FIELDS, ...(mediaType ? {mediaType} : {}), ...(search ? {search} : {}), ...(author ? {author} : {})}}));
       if (generation !== this.generation) return;
       this.listing.set(listing);
     } catch (error) {
@@ -195,13 +201,20 @@ export class WordpressMediaPage {
   protected refresh(): void {
     this.broken.set(new Set());
     this.fetched.set(new Map());
-    void this.load(this.connectionId(), this.pageIndex() + 1, this.pageSize(), this.mediaType(), this.search());
+    void this.load(this.connectionId(), this.pageIndex() + 1, this.pageSize(), this.mediaType(), this.search(),
+      this.mine() ? this.myId() : null);
   }
   protected page(event: PageEvent): void {
     this.pageSize.set(event.pageSize);
     this.pageIndex.set(event.pageIndex);
   }
   /** A new kind or search asks WordPress again from the first page. */
+  protected setMine(on: boolean): void {
+    if (on === this.mine()) return;
+    this.selectedId.set(null);
+    this.pageIndex.set(0);
+    this.mine.set(on);
+  }
   protected filter(value: string): void {
     if (value === this.mediaType()) return;
     this.selectedId.set(null);

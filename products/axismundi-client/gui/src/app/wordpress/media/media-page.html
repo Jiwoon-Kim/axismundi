@@ -97,9 +97,13 @@
             <mat-chip-option [value]="type.value" [selected]="type.value === mediaType()" [selectable]="type.value !== mediaType()">{{ type.label }}</mat-chip-option>
           }
         </mat-chip-listbox>
+        <!-- Who uploaded it: a toggle on its own, so it combines with any kind. Off until users/me says who this is. -->
+        <mat-chip-listbox aria-label="Uploaded by">
+          <mat-chip-option [selected]="mine()" [disabled]="myId() === null" (selectionChange)="setMine($event.selected)">Mine</mat-chip-option>
+        </mat-chip-listbox>
       </div>
       @if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading media" /> }
-      @if (error()) { <p class="status" role="alert">{{ error() }}</p> }
+      @if (error()) { <p class="status" role="alert">{{ error() }} <button matButton type="button" (click)="refresh()">Retry</button></p> }
       <div class="table-scroll">
         @if (view() === "grid") {
           <ul class="grid" aria-label="Media">

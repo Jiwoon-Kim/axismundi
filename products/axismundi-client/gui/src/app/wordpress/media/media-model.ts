@@ -61,6 +61,8 @@ export function errorText(error: unknown): string {
     switch (code) {
       case "invalid_pagination": return "WordPress did not say how many items there are, so the list cannot be paged.";
       case "transport": return "Could not reach WordPress.";
+      // A bare http_error says nothing of what happened; the status does (429 too many, 5xx the server).
+      case "http_error": return `${message} (HTTP ${(error as WpError).status ?? "?"})`;
       default: return code && code !== "local_request" ? `${message} (${code})` : message;
     }
   }

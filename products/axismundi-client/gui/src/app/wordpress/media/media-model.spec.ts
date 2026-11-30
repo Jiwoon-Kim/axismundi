@@ -36,6 +36,8 @@ test("each upload result lands in its own queue state, and only a refusal offers
 
 test("errors read as sentences with their WordPress code", () => {
   assert.equal(errorText({code: "rest_forbidden", message: "Sorry, you are not allowed.", status: 403}), "Sorry, you are not allowed. (rest_forbidden)");
+  assert.equal(errorText({code: "http_error", message: "WordPress returned an HTTP error.", status: 429}),
+    "WordPress returned an HTTP error. (HTTP 429)");
   assert.equal(errorText({code: "local_request", message: "WordPress is not available on this connection.", status: null}),
     "WordPress is not available on this connection.");
   assert.match(errorText({code: "invalid_pagination", message: "x", status: null}), /cannot be paged/);

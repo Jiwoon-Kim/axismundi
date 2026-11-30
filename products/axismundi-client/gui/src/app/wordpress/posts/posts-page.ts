@@ -13,6 +13,7 @@ import { MatProgressBar } from "@angular/material/progress-bar";
 import { MatTooltip } from "@angular/material/tooltip";
 import { errorText, plainText } from "../media/media-model";
 import { Scaffold } from "../../shell/scaffold";
+import { politely } from "../politely";
 import { WordPressSite } from "../wordpress-site";
 import { NO_EXTRAS, type PostEmbeds, type PostPage, type PostRow, type PostsView, READABLE_TYPES, type RowExtras, type Taxonomies,
   assembleRows, extrasFromEmbeds, filterParams, readPostsView, removeFilter, rowChips, sameFilters, statusChoices, statusLabel,
@@ -31,16 +32,6 @@ const WIDTH_KEY = "axismundi.wordpress.posts.listWidth";
 const DEFAULT_WIDTH = 360;
 const MIN_LIST = 280;
 const MIN_READER = 400;
-/** A follow-up request again after a pause when WordPress says too many (429), twice at most; anything else fails at once. */
-async function politely<T>(request: () => Promise<T>): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try { return await request(); } catch (error) {
-      if ((error as {status?: number})?.status !== 429 || attempt >= 2) throw error;
-      await new Promise(resolve => setTimeout(resolve, 1500 * (attempt + 1)));
-    }
-  }
-}
-
 /** A view that reads the same is the same view: a URL change that leaves it alone does not reload the list. */
 function sameView(a: PostsView, b: PostsView): boolean {
   return a.status === b.status && a.search === b.search && a.page === b.page && a.perPage === b.perPage
@@ -162,7 +153,7 @@ export class PostsPage {
     if (id === null) { this.loading.set(false); return; }
     this.loading.set(true);
     try {
-      const listing = await invoke<PostPage>("wp_posts_list", {connectionId: id, type, ...viewRequest(view, taxonomies)});
+      const listing = await politely(() => invoke<PostPage>("wp_posts_list", {connectionId: id, type, ...viewRequest(view, taxonomies)}));
       if (generation !== this.generation) return;
       this.listing.set(listing);
       this.loading.set(false);
@@ -222,6 +213,19 @@ export class PostsPage {
   protected unfilter(field: string, id: number): void {
     const filters = this.view().filters;
     this.setQuery({...filterParams(filters, removeFilter(filters, field, id)), ...viewParams({page: 1})});
+  }
+  /** The users/me id: "Mine" is the author filter set to it. */
+  protected readonly myId = computed(() => this.site.me()?.user?.id ?? null);
+  protected readonly mine = computed(() => {
+    const me = this.myId();
+    return me !== null && this.view().filters.some(filter => filter.field === "author" && filter.value[0] === me);
+  });
+  protected setMine(on: boolean): void {
+    const me = this.myId(), filters = this.view().filters;
+    if (me === null || on === this.mine()) return;
+    const others = filters.filter(filter => filter.field !== "author");
+    const next = on ? [...others, {field: "author", operator: "isAny" as const, value: [me]}] : others;
+    this.setQuery({...filterParams(filters, next), ...viewParams({page: 1})});
   }
   protected clearFilters(): void { this.setQuery({...filterParams(this.view().filters, []), ...viewParams({page: 1})}); }
   protected changePage(event: PageEvent): void {

@@ -38,6 +38,10 @@
             <mat-chip-option [value]="entry.value" [selected]="entry.value === status()" [selectable]="entry.value !== status()">{{ entry.label }}</mat-chip-option>
           }
         </mat-chip-listbox>
+        <!-- "Mine" is the author filter set to the signed-in user (WordPress apps' Me / Everyone); no extra request. -->
+        <mat-chip-listbox aria-label="Author">
+          <mat-chip-option [selected]="mine()" [disabled]="myId() === null" (selectionChange)="setMine($event.selected)">Mine</mat-chip-option>
+        </mat-chip-listbox>
       </div>
       @if (filterChips().length) {
         <!-- Filters in force: taxonomy terms (any of, per taxonomy) and the author; each chip removes its value. -->
@@ -59,7 +63,7 @@
       @if (available() === false) {
         <p class="state">{{ site.host() }} does not offer {{ label() }}.</p>
       } @else if (error()) {
-        <p class="state" role="alert">{{ error() }}</p>
+        <p class="state" role="alert">{{ error() }} <button matButton type="button" (click)="refresh()">Retry</button></p>
       } @else if (listing() && !rows().length) {
         <p class="state">{{ search() ? "Nothing matches." : "Nothing here." }}</p>
       }

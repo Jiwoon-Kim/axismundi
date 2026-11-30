@@ -3,7 +3,7 @@ Contributors: kimjiwoon
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.1.6
+Stable tag: 0.1.7
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 Tags: activitypub, activitystreams, federation, social
@@ -109,6 +109,15 @@ it is worth naming because a visitor rather than an administrator sets it off:
 Nothing else here reaches outside this site.
 
 == Changelog ==
+
+= 0.1.7 =
+* Accept several attributedTo Actors and address a Group from the C2S composer.
+* Publish polls as Create(Question) and submit referenced WordPress posts through the C2S outbox.
+* Fix a post's publishing authority to its first Create, and filter native post and media lists by publishing Actor.
+* Publish an uploaded Video by reference, refuse an Update that has no Create, and name what a refused Update refused.
+* Refuse a Delete whose object is not a local Object, and stop carrying an Accept or Reject through an Undo.
+* Serve the C2S Session at the user route as an AS2 document listing the Actors the login may submit as.
+* Page the admin activity history and label the admin outbox Sent, with a Created view.
 
 = 0.1.6 =
 * Add object-based Sent membership and audience and reply filters independently of Outbox Activity history.

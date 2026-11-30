@@ -3,7 +3,7 @@ Contributors: kimjiwoon
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.1.9
+Stable tag: 0.1.10
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 Tags: activitypub, identity, actor, federation
@@ -116,6 +116,14 @@ not done here. Where another plugin performs that federation, it discloses it it
 section covers only what this plugin's own code requests.
 
 == Changelog ==
+
+= 0.1.10 =
+* Retire the legacy actor_scope column once Account access relations are installed; access to an Actor is answered by those relations.
+* Allow a local Actor to be published before it registers a handle.
+* Refuse WordPress user Account roles on the system Actor.
+* Search the local Actors a user may be assigned as a publishing Actor.
+* Link Group profiles to the /group/@handle route that serves them.
+* Fix a fatal error when remote Actor images were cached outside wp-admin, such as during cron.
 
 = 0.1.9 =
 * Advertise ActivityPub collections under the protocol-named REST namespace without changing Actor identities.

@@ -3,7 +3,7 @@ Contributors: kimjiwoon
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.1.8
+Stable tag: 0.1.9
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 Tags: activitypub, activitystreams, jsonld, federation
@@ -144,6 +144,15 @@ nothing to its author. Each server contacted is somebody else's, run under its o
 service and privacy policy.
 
 == Changelog ==
+
+= 0.1.9 =
+* Author a Tombstone for a deleted local Object and serve deletion from stored state; edit an unpublished local Object without recording an Activity.
+* Accept C2S uploadMedia for video, taking the allowance from the vocabulary registry.
+* Choose a post's publishing Actor from the editor sidebar and the Posts and Media lists, and project outbound Create history onto local object listings.
+* Read local Actor and Object documents as a named Actor, look documents up by URI through AS2 collections, and filter the object collection by type and attribution.
+* List local Actors by type as a directory.
+* Separate recorded vocabulary semantics from enforced input policy.
+* Upgrade the database schema to version 17.
 
 = 0.1.8 =
 * Serve remote Object views at remote-objects/{hash}, retaining remote identity URIs and redirecting previous query-based links.

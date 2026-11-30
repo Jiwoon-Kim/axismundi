@@ -2,6 +2,15 @@ import { Service, computed, linkedSignal, signal } from "@angular/core";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { defaultAccount } from "./default-account";
 import type { WordPressFound } from "./settings/wordpress-discovery";
+import { SHOWN_KEY, findShown, readShown, shownFor } from "./shown-connection";
+
+/** localStorage can be blocked (private window, cleared data): the app then forgets, and works. */
+function readStorage(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function writeStorage(key: string, value: string): void {
+  try { localStorage.setItem(key, value); } catch { /* this run only */ }
+}
 
 export type Probe<T> = {status: "found" | "login_required"; detail: T}
   | {status: "not_found" | "unconfirmed"; detail: string} | {status: "skipped"};
@@ -94,6 +103,12 @@ export class ConnectionService {
   readonly saved = signal<SavedEntry[]>([]);
   /** False where no OS credential store is available yet; sign-ins then last only this run. */
   readonly canStoreSecrets = signal(true);
+  /**
+   * The connection shown before a reload or restart (shown-connection.ts), shown again once it is signed in — unless
+   * one was chosen in this run first. Written only when one is chosen, so a restore order never overwrites it.
+   */
+  private readonly remembered = readShown(readStorage(SHOWN_KEY));
+  private chosenThisRun = false;
 
   constructor() {
     if (this.native) void this.restoreSaved();
@@ -105,7 +120,10 @@ export class ConnectionService {
       const list = await invoke<{canStoreSecrets: boolean; items: SavedItem[]; active: Connected[]}>("saved_connections");
       this.canStoreSecrets.set(list.canStoreSecrets);
       this.connections.set(list.active);
-      if (this.activeId() === null) this.activeId.set(list.active[0]?.id ?? null);
+      // A reload: the connections are still signed in, so the one shown before is among them.
+      const shown = findShown(list.active, this.remembered);
+      if (shown) this.activeId.set(shown.id);
+      else if (this.activeId() === null) this.activeId.set(list.active[0]?.id ?? null);
       const pending = list.items.filter(item => !list.active.some(active => active.saved_key === item.key));
       this.saved.set(pending.map(entryFor));
       // An entry whose secret could not be removed at sign-out is shown, never signed in.
@@ -123,7 +141,8 @@ export class ConnectionService {
       const unsaved = added.errors.find(message => message.startsWith("Not saved on this device"));
       if (unsaved) this.notice.set(unsaved);
       this.connections.update(list => [...list, added]);
-      if (this.activeId() === null) this.activeId.set(added.id);
+      // A restart signs saved connections in one by one: the one shown before takes over when it arrives.
+      if (this.activeId() === null || (!this.chosenThisRun && findShown([added], this.remembered))) this.activeId.set(added.id);
       this.saved.update(list => list.filter(item => item.key !== key));
     } catch (error) {
       const message = String(error);
@@ -193,7 +212,7 @@ export class ConnectionService {
       const unsaved = added.errors.find(message => message.startsWith("Not saved on this device"));
       if (unsaved) this.notice.set(unsaved);
       this.connections.update(list => [...list, added]);
-      this.activeId.set(added.id);
+      this.show(added);
       this.discovered.set(null);
     } catch (error) {
       this.error.set(String(error));
@@ -203,7 +222,15 @@ export class ConnectionService {
   }
 
   switchTo(connectionId: number): void {
-    if (this.connections().some(item => item.id === connectionId)) this.activeId.set(connectionId);
+    const connection = this.connections().find(item => item.id === connectionId);
+    if (connection) this.show(connection);
+  }
+
+  /** Shows a connection the user chose, and remembers it for the next reload or restart. */
+  private show(connection: Connected): void {
+    this.chosenThisRun = true;
+    this.activeId.set(connection.id);
+    writeStorage(SHOWN_KEY, JSON.stringify(shownFor(connection)));
   }
 
   /**
@@ -222,7 +249,9 @@ export class ConnectionService {
     } finally {
       const left = this.connections().filter(item => item.id !== connectionId);
       this.connections.set(left);
-      if (this.activeId() === connectionId) this.activeId.set(left[0]?.id ?? null);
+      if (this.activeId() === connectionId) {
+        if (left[0]) this.show(left[0]); else this.activeId.set(null);
+      }
       this.busy.set(null);
     }
   }

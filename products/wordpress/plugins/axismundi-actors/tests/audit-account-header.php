@@ -119,6 +119,15 @@ try {
 	$alice = axismundi_actors_get_by_uuid( $alice->get_uuid() );
 	ax_ah_assert( $ax_ah_results, 'fixture gives the current Actor a real local header image', true === $header_set && $alice instanceof Axismundi_Actor && $header_id === $alice->get_header_attachment_id() );
 
+	// An Actor no longer borrows its user's gravatar (ec53053): without its own image the
+	// Avatar block renders nothing, like Core's Avatar. Give Alice one for the route checks.
+	$GLOBALS['axismundi_actors_profile_actor'] = $alice;
+	ax_ah_assert( $ax_ah_results, 'an Actor without its own image renders no Avatar, not its user gravatar', '' === trim( do_blocks( '<!-- wp:axismundi/actor-avatar /-->' ) ) );
+	$avatar_id  = $alice_user instanceof WP_User ? ax_ah_header_attachment( $ax_ah_atts, $alice_user->ID ) : 0;
+	$avatar_set = $avatar_id > 0 ? axismundi_actors_set_profile_media( $alice, 'avatar', $avatar_id, $alice_user->ID ) : false;
+	$alice      = axismundi_actors_get_by_uuid( $alice->get_uuid() );
+	ax_ah_assert( $ax_ah_results, 'fixture gives the current Actor a real local avatar image', true === $avatar_set && $alice instanceof Axismundi_Actor && $avatar_id === $alice->get_avatar_attachment_id() );
+
 	$GLOBALS['axismundi_actors_profile_actor'] = $alice;
 	$route_markup = '<!-- wp:group {"className":"ax-actor-profile__header"} --><div class="wp-block-group ax-actor-profile__header"><!-- wp:axismundi/object-featured-image {"showPlaceholder":true} /--><!-- wp:group {"className":"ax-actor-profile__head"} --><div class="wp-block-group ax-actor-profile__head"><!-- wp:axismundi/actor-avatar /--><!-- wp:axismundi/actor-identity /--></div><!-- /wp:group --><!-- wp:axismundi/actor-biography /--></div><!-- /wp:group -->';
 	$route_rendered = do_blocks( $route_markup );
@@ -210,6 +219,13 @@ try {
 		$ax_ah_ids[] = $carol->get_identity_id();
 	}
 
+	// A handleless Actor is public on its status alone (439815f), so it gets no preview notice.
+	$GLOBALS['axismundi_actors_profile_actor'] = $carol;
+	ax_ah_assert( $ax_ah_results, 'a public handleless route actor renders no private-preview notice', false === strpos( do_blocks( '<!-- wp:axismundi/actor-biography /-->' ), 'Private preview' ) );
+
+	$disabled = $carol instanceof Axismundi_Actor ? axismundi_actors_set_status( $carol->get_identity_id(), 'disabled' ) : false;
+	$carol    = $carol instanceof Axismundi_Actor ? axismundi_actors_get_by_uuid( $carol->get_uuid() ) : null;
+	ax_ah_assert( $ax_ah_results, 'fixture disables the preview-notice Actor', true === $disabled && $carol instanceof Axismundi_Actor && 'disabled' === $carol->get_status() );
 	$GLOBALS['axismundi_actors_profile_actor'] = $carol;
 	$preview_rendered = do_blocks( '<!-- wp:axismundi/actor-biography /-->' );
 	ax_ah_assert( $ax_ah_results, 'a non-public route actor renders the biography private-preview notice', false !== strpos( $preview_rendered, 'Private preview' ) );

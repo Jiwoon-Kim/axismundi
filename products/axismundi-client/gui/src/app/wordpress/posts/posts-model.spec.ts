@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { addFilter, filterParams, filterableTaxonomies, removeFilter, sameFilters } from "./posts-model.ts";
 import { type FeaturedMedia, type PostItem, type PostPage, type WpType, LIST_FIELDS, authorIds, featuredIds, postAuthor,
   NO_EXTRAS, type PostEmbeds, assembleRows, extrasFromEmbeds, pageTermIds, readPostsView, readableTypes, rowChips, statusChoices, statusLabel, termFields, termGroups,
   viewParams, viewRequest, webLink } from "./posts-model.ts";
@@ -110,18 +111,18 @@ test("a row is the item joined with whatever extras have arrived; missing extras
 test("the view lives in the URL: defaults stay out, unknown values fall back", () => {
   const query = (entries: Record<string, string>) => (key: string) => entries[key] ?? null;
   const all = ["publish", "draft"];
-  assert.deepEqual(readPostsView(query({}), all), {status: "publish", search: "", page: 1, perPage: 25});
-  assert.deepEqual(readPostsView(query({status: "draft", search: "wp", page: "3"}), all), {status: "draft", search: "wp", page: 3, perPage: 25});
+  assert.deepEqual(readPostsView(query({}), all), {status: "publish", search: "", page: 1, perPage: 25, filters: []});
+  assert.deepEqual(readPostsView(query({status: "draft", search: "wp", page: "3"}), all), {status: "draft", search: "wp", page: 3, perPage: 25, filters: []});
   // A status this account cannot use (only publish offered) and a bad page fall back.
-  assert.deepEqual(readPostsView(query({status: "draft", page: "x"}), ["publish"]), {status: "publish", search: "", page: 1, perPage: 25});
+  assert.deepEqual(readPostsView(query({status: "draft", page: "x"}), ["publish"]), {status: "publish", search: "", page: 1, perPage: 25, filters: []});
   for (const page of ["Infinity", "1e20", "4294967296", "2.5", "0", "-3", ""]) assert.equal(readPostsView(query({page}), all).page, 1, page);
   assert.equal(readPostsView(query({page: "4294967295"}), all).page, 4294967295);
   assert.deepEqual(viewParams({status: "publish", search: "  ", page: 1}), {status: null, search: null, page: null});
   assert.deepEqual(viewParams({status: "draft", page: 2}), {status: "draft", page: "2"});
-  const request = viewRequest({status: "draft", search: "wp", page: 2, perPage: 25}, {category: {rest_base: "categories"}});
+  const request = viewRequest({status: "draft", search: "wp", page: 2, perPage: 25, filters: []}, {category: {rest_base: "categories"}});
   assert.deepEqual(request, {page: 2, perPage: 25, query: {fields: "id,type,title,excerpt,featured_media,status,date,link,author,categories",
     status: ["draft"], search: "wp"}});
-  assert.equal("search" in viewRequest({status: "publish", search: "", page: 1, perPage: 25}, null).query, false);
+  assert.equal("search" in viewRequest({status: "publish", search: "", page: 1, perPage: 25, filters: []}, null).query, false);
 });
 
 test("one wp_posts_embeds answer becomes the rows' extras: pictures by id, names unescaped, empty posts add nothing", () => {
@@ -134,4 +135,39 @@ test("one wp_posts_embeds answer becomes the rows' extras: pictures by id, names
   const [row] = assembleRows([{id: 42, author: 7, featured_media: 8, categories: [3]} as PostItem],
     {category: {rest_base: "categories"}}, extras, text);
   assert.deepEqual([row.author?.name, row.terms[0].name, row.featured?.media?.id], ["Editor", "Design & Art", 8]);
+});
+
+test("filters: f.<field>=ids in the URL, any-of per field, author as one user and taxonomies as terms", () => {
+  const entries: Record<string, string> = {"f.post_tag": "9,9,x,0", "f.category": "3,4", "f.author": "7", "f.bad/key": "1", "f.empty": ""};
+  const view = readPostsView(key => entries[key] ?? null, ["publish"], 25, Object.keys(entries));
+  // Sorted by key, bad values and keys dropped, ids unique.
+  assert.deepEqual(view.filters, [{field: "author", operator: "isAny", value: [7]}, {field: "category", operator: "isAny", value: [3, 4]},
+    {field: "post_tag", operator: "isAny", value: [9]}]);
+  const request = viewRequest(view, null).query;
+  assert.equal(request.author, 7);
+  assert.deepEqual(request.terms, {category: [3, 4], post_tag: [9]});
+  assert.equal("terms" in viewRequest({...view, filters: []}, null).query, false);
+
+  let filters = addFilter([], "category", 3);
+  filters = addFilter(filters, "category", 5);
+  filters = addFilter(filters, "category", 5);
+  filters = addFilter(filters, "author", 7);
+  assert.deepEqual(filters, [{field: "category", operator: "isAny", value: [3, 5]}, {field: "author", operator: "isAny", value: [7]}]);
+  const fewer = removeFilter(filters, "author", 7);
+  assert.deepEqual(fewer, [{field: "category", operator: "isAny", value: [3, 5]}]);
+  // Every old f.* key is cleared, the new ones set: the URL holds exactly the filters.
+  assert.deepEqual(filterParams(filters, fewer), {"f.category": "3,5", "f.author": null});
+  assert.deepEqual(filterParams(fewer, []), {"f.category": null});
+  assert.equal(sameFilters(fewer, [{field: "category", operator: "isAny", value: [3, 5]}]), true);
+});
+
+test("one author at a time, and only wp/v2 taxonomies of the type are offered as filters", () => {
+  const view = readPostsView(key => ({"f.author": "7,8"} as Record<string, string>)[key] ?? null, ["publish"], 25, ["f.author"]);
+  assert.deepEqual(view.filters, [{field: "author", operator: "isAny", value: [7]}]);
+  assert.deepEqual(addFilter(view.filters, "author", 8), [{field: "author", operator: "isAny", value: [8]}]);
+  assert.deepEqual(addFilter([{field: "category", operator: "isAny", value: [3]}], "category", 4)[0].value, [3, 4]);
+  const filterable = filterableTaxonomies({category: {rest_base: "categories", rest_namespace: "wp/v2"},
+    plugin_tax: {rest_base: "plugin-tax", rest_namespace: "plugin/v1"}, odd: {rest_base: "a/b", rest_namespace: "wp/v2"}, bare: {}});
+  assert.deepEqual([...filterable], ["category"]);
+  assert.deepEqual([...filterableTaxonomies(null)], []);
 });

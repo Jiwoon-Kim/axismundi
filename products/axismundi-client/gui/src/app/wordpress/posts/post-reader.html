@@ -23,12 +23,19 @@
       <h2>{{ title() || "(no title)" }}</h2>
       <p class="meta">
         @if (item.status && item.status !== "publish") { <span class="badge">{{ statusLabel(item.status) }}</span> }
-        @if (author(); as who) { <span>{{ who.name }}</span> }
+        @if (author(); as who) {
+          <button type="button" class="filter-link" [attr.aria-label]="'Show posts by ' + who.name" (click)="filterBy('author', who.id, who.name)">{{ who.name }}</button>
+        }
         @if (item.date) { <time [attr.datetime]="item.date">{{ item.date | date: "longDate" }}</time> }
       </p>
       @for (group of terms(); track group.taxonomy) {
         <p class="terms"><span class="term-label">{{ group.label }}</span>
-          @for (term of group.terms; track term.id) { <span class="term">{{ term.name }}</span> }</p>
+          @for (term of group.terms; track term.id) {
+            @if (filterable().has(group.taxonomy)) {
+              <button type="button" class="term" [attr.aria-label]="'Show ' + group.label + ' ' + term.name"
+                (click)="filterBy(group.taxonomy, term.id, term.name)">{{ term.name }}</button>
+            } @else { <span class="term">{{ term.name }}</span> }
+          }</p>
       }
       @if (linkFailed()) { <p class="state" role="status">Could not open the link.</p> }
     </header>

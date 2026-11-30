@@ -51,7 +51,17 @@ export interface PostItem {
 export interface PostAuthor {id: number; name: string; link?: string}
 export interface PostTerm {id: number; name: string; taxonomy: string; link?: string}
 /** wp_taxonomies(type): slug → the taxonomy; its name labels terms, its rest_base names the post field holding ids. */
-export type Taxonomies = Record<string, {name?: string; rest_base?: string}>;
+export type Taxonomies = Record<string, {name?: string; rest_base?: string; rest_namespace?: string}>;
+
+/**
+ * The taxonomies a list of this type can be filtered by, as Rust checks them: advertised for the type, in wp/v2, with
+ * a plain rest_base (Rust also refuses a rest_base that is one of the list's own parameters). Others are shown, not
+ * offered as filters — a term of a plugin's own namespace would end the list in unsupported_taxonomy.
+ */
+export function filterableTaxonomies(taxonomies: Taxonomies | null): Set<string> {
+  return new Set(Object.entries(taxonomies ?? {}).filter(([, entry]) =>
+    entry.rest_namespace === "wp/v2" && /^[\w-]+$/.test(entry.rest_base ?? "")).map(([slug]) => slug));
+}
 
 /** A term on a list row: the taxonomy and term id are what a filter will use; the name is only shown. */
 export interface RowTerm {taxonomy: string; id: number; name: string}
@@ -200,10 +210,55 @@ export function rowChips(row: PostRow, limit = 3): {shown: RowTerm[]; more: numb
 }
 
 // --- view: the list's state, kept in the URL ------------------------------------------------------------------------
-// Only what the list has today. Filters and sort join when the term chips become filters (then as DataViews' view:
-// filters of {field, operator, value} with taxonomy + term id).
+// DataViews' view, as much as the list uses: status, search, page, and filters of {field, operator, value} where the
+// field is "author" or a taxonomy slug and the value is ids (names are only shown). Sort joins when the list sorts.
 
-export interface PostsView {status: string; search: string; page: number; perPage: number}
+/** One filter: the posts whose `field` is any of `value` (term ids for a taxonomy slug, user ids for "author"). */
+export interface PostsFilter {field: string; operator: "isAny"; value: number[]}
+export interface PostsView {status: string; search: string; page: number; perPage: number; filters: PostsFilter[]}
+
+/** Filters live in the URL as f.<field>=<ids>, e.g. f.category=3,4 or f.author=7. */
+const FILTER_PREFIX = "f.";
+const FIELD = /^[a-z0-9_-]+$/i;
+
+function filterIds(raw: string | null): number[] {
+  const ids = (raw ?? "").split(",").map(Number).filter(id => Number.isInteger(id) && id > 0 && id <= MAX_PAGE);
+  return [...new Set(ids)].slice(0, 100);
+}
+
+/** Fields that hold one value: wp_posts_list takes one author, so another author replaces it. */
+const SINGLE = new Set(["author"]);
+
+/** Adds an id to a field's filter (a new filter when the field had none); for a single-valued field, replaces it. */
+export function addFilter(filters: readonly PostsFilter[], field: string, id: number): PostsFilter[] {
+  const found = filters.find(filter => filter.field === field);
+  if (found?.value.includes(id)) return [...filters];
+  if (found && SINGLE.has(field)) return filters.map(filter => filter === found ? {...filter, value: [id]} : filter);
+  return found
+    ? filters.map(filter => filter === found ? {...filter, value: [...filter.value, id]} : filter)
+    : [...filters, {field, operator: "isAny", value: [id]}];
+}
+
+/** Removes an id; a filter left with no ids goes. */
+export function removeFilter(filters: readonly PostsFilter[], field: string, id: number): PostsFilter[] {
+  return filters.flatMap(filter => {
+    if (filter.field !== field) return [filter];
+    const value = filter.value.filter(other => other !== id);
+    return value.length ? [{...filter, value}] : [];
+  });
+}
+
+/** URL query that replaces the filters: every f.* key now in the URL is cleared, then the new ones are set. */
+export function filterParams(current: readonly PostsFilter[], next: readonly PostsFilter[]): Record<string, string | null> {
+  const params: Record<string, string | null> = {};
+  for (const filter of current) params[FILTER_PREFIX + filter.field] = null;
+  for (const filter of next) if (filter.value.length) params[FILTER_PREFIX + filter.field] = filter.value.join(",");
+  return params;
+}
+
+export function sameFilters(a: readonly PostsFilter[], b: readonly PostsFilter[]): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
 
 /** The largest page the command takes (Rust u32). */
 const MAX_PAGE = 4_294_967_295;
@@ -212,11 +267,21 @@ const MAX_PAGE = 4_294_967_295;
  * The view from the URL query; an unknown or unavailable status falls back to publish, and a page that is not a whole
  * number from 1 to the command's u32 (Infinity, 1e20, 2.5, "x") to 1.
  */
-export function readPostsView(get: (key: string) => string | null, statuses: readonly string[], perPage = 25): PostsView {
+export function readPostsView(get: (key: string) => string | null, statuses: readonly string[], perPage = 25,
+    keys: Iterable<string> = []): PostsView {
   const status = get("status") ?? "publish";
   const page = Number(get("page"));
   const valid = Number.isInteger(page) && page >= 1 && page <= MAX_PAGE;
-  return {status: statuses.includes(status) ? status : "publish", search: get("search") ?? "", page: valid ? page : 1, perPage};
+  // Filters in field order, so the same filters in another key order are the same view.
+  const filters = [...keys].filter(key => key.startsWith(FILTER_PREFIX) && FIELD.test(key.slice(FILTER_PREFIX.length))).sort()
+    .flatMap(key => {
+      const field = key.slice(FILTER_PREFIX.length);
+      const ids = filterIds(get(key));
+      const value = SINGLE.has(field) ? ids.slice(0, 1) : ids;
+      return value.length ? [{field, operator: "isAny" as const, value}] : [];
+    });
+  return {status: statuses.includes(status) ? status : "publish", search: get("search") ?? "", page: valid ? page : 1, perPage,
+    filters};
 }
 
 /** URL query for a change; defaults (publish, empty search, page 1) leave the URL. */
@@ -228,11 +293,19 @@ export function viewParams(change: Partial<Pick<PostsView, "status" | "search" |
   return params;
 }
 
-/** The wp_posts_list arguments for a view, with the term fields the rows need. */
-export function viewRequest(view: PostsView, taxonomies: Taxonomies | null):
-    {page: number; perPage: number; query: {fields: string; status: string[]; search?: string}} {
+/**
+ * The wp_posts_list arguments for a view, with the term fields the rows need. The author filter goes as `author`
+ * (one user: the command takes one); taxonomy filters go as terms {slug: ids}, which Rust checks against the type's
+ * taxonomies and turns into each taxonomy's rest_base parameter. Within a taxonomy the ids are any-of; across
+ * taxonomies all must hold (WordPress's default relation).
+ */
+export function viewRequest(view: PostsView, taxonomies: Taxonomies | null): {page: number; perPage: number;
+    query: {fields: string; status: string[]; search?: string; author?: number; terms?: Record<string, number[]>}} {
+  const author = view.filters.find(filter => filter.field === "author")?.value[0];  // one, as readPostsView keeps it
+  const terms = Object.fromEntries(view.filters.filter(filter => filter.field !== "author").map(filter => [filter.field, filter.value]));
   return {page: view.page, perPage: view.perPage, query: {fields: [LIST_FIELDS, ...termFields(taxonomies)].join(","),
-    status: [view.status], ...(view.search ? {search: view.search} : {})}};
+    status: [view.status], ...(view.search ? {search: view.search} : {}), ...(author ? {author} : {}),
+    ...(Object.keys(terms).length ? {terms} : {})}};
 }
 
 /** Only http(s) links leave the app, to the system browser. */

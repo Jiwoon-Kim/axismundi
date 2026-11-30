@@ -14,7 +14,12 @@ header h2 { margin: 0 0 4px; font: var(--mat-sys-headline-small); overflow-wrap:
 /* Terms by taxonomy: the taxonomy's name, then its terms as small outlined labels (read-only, not filters yet). */
 .terms { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0 0 8px; }
 .term-label { font: var(--mat-sys-label-medium); color: var(--mat-sys-on-surface-variant); margin-inline-end: 2px; }
+/* Terms and the author filter the list: buttons that look like the labels they are. */
 .term { padding: 2px 8px; border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--mat-sys-corner-small);
-  font: var(--mat-sys-label-medium); }
+  background: none; color: inherit; font: var(--mat-sys-label-medium); cursor: pointer; }
+.term:hover, .filter-link:hover { background: color-mix(in srgb, var(--mat-sys-on-surface) 8%, transparent); }
+.term:focus-visible, .filter-link:focus-visible { outline: 2px solid var(--mat-sys-secondary); outline-offset: 1px; }
+.filter-link { padding: 0 2px; border: 0; border-radius: var(--mat-sys-corner-extra-small); background: none; color: var(--mat-sys-primary);
+  font: inherit; cursor: pointer; }
 app-safe-html-frame { display: block; }
 @media (width < 600px) { .body { padding-inline: 16px; } }

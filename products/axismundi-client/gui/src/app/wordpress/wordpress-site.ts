@@ -36,6 +36,11 @@ export class WordPressSite {
   /** wp_taxonomies per post type for this connection, asked once each; read for the taxonomies' names. */
   /** A type's entry is null when wp_taxonomies failed: the list then goes on without terms. */
   readonly taxonomies = signal<ReadonlyMap<string, Taxonomies | null>>(new Map());
+  /** Names seen for filter values, keyed "field id" (field = "author" or a taxonomy slug): the chips' labels. */
+  readonly filterNames = signal<ReadonlyMap<string, string>>(new Map());
+  rememberNames(names: Iterable<[string, string]>): void {
+    this.filterNames.update(known => { const next = new Map(known); for (const [key, name] of names) next.set(key, name); return next; });
+  }
   private readonly askedTaxonomies = new Set<string>();
   taxonomiesFor(type: string): void {
     const id = this.connectionId();
@@ -63,6 +68,9 @@ export class WordPressSite {
         this.typesError.set(null);
         this.me.set(null);
         this.taxonomies.set(new Map());
+        // Asked-for marks go with the answers: coming back to a connection must ask again, or the list waits forever.
+        this.askedTaxonomies.clear();
+        this.filterNames.set(new Map());
         if (id === null) return;
         void invoke<WpType[]>("wp_types", {connectionId: id}).then(
           types => { if (id === this.connectionId()) this.types.set(types); },

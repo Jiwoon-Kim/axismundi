@@ -1,21 +1,22 @@
-import { Component, ElementRef, Injector, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from "@angular/core";
+import { Component, DestroyRef, ElementRef, Injector, type TemplateRef, afterNextRender, computed, effect, inject, signal, untracked,
+  viewChild } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
-import { DatePipe } from "@angular/common";
+import { DatePipe, NgTemplateOutlet } from "@angular/common";
 import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterOutlet } from "@angular/router";
 import { filter, map } from "rxjs";
 import { invoke } from "@tauri-apps/api/core";
-import { MatIconButton } from "@angular/material/button";
-import { MatChipListbox, MatChipOption } from "@angular/material/chips";
-import { MatFormField, MatPrefix, MatSuffix } from "@angular/material/form-field";
+import { MatButton, MatIconButton } from "@angular/material/button";
+import { MatChip, MatChipListbox, MatChipOption, MatChipRemove, MatChipSet } from "@angular/material/chips";
 import { MatIcon } from "@angular/material/icon";
-import { MatInput } from "@angular/material/input";
 import { MatPaginator, type PageEvent } from "@angular/material/paginator";
 import { MatProgressBar } from "@angular/material/progress-bar";
 import { MatTooltip } from "@angular/material/tooltip";
 import { errorText, plainText } from "../media/media-model";
+import { Scaffold } from "../../shell/scaffold";
 import { WordPressSite } from "../wordpress-site";
 import { NO_EXTRAS, type PostEmbeds, type PostPage, type PostRow, type PostsView, READABLE_TYPES, type RowExtras, type Taxonomies,
-  assembleRows, extrasFromEmbeds, readPostsView, rowChips, statusChoices, statusLabel, viewParams, viewRequest } from "./posts-model";
+  assembleRows, extrasFromEmbeds, filterParams, readPostsView, removeFilter, rowChips, sameFilters, statusChoices, statusLabel,
+  viewParams, viewRequest } from "./posts-model";
 import { featuredThumb } from "./posts-row";
 
 /**
@@ -42,7 +43,8 @@ async function politely<T>(request: () => Promise<T>): Promise<T> {
 
 /** A view that reads the same is the same view: a URL change that leaves it alone does not reload the list. */
 function sameView(a: PostsView, b: PostsView): boolean {
-  return a.status === b.status && a.search === b.search && a.page === b.page && a.perPage === b.perPage;
+  return a.status === b.status && a.search === b.search && a.page === b.page && a.perPage === b.perPage
+    && sameFilters(a.filters, b.filters);
 }
 
 function readListWidth(): number {
@@ -51,8 +53,8 @@ function readListWidth(): number {
 }
 
 @Component({
-  imports: [DatePipe, RouterLink, RouterOutlet, MatIconButton, MatChipListbox, MatChipOption, MatFormField, MatPrefix, MatSuffix,
-    MatIcon, MatInput, MatPaginator, MatProgressBar, MatTooltip],
+  imports: [DatePipe, NgTemplateOutlet, RouterLink, RouterOutlet, MatButton, MatIconButton, MatChipListbox, MatChip, MatChipOption, MatChipRemove,
+    MatChipSet, MatIcon, MatPaginator, MatProgressBar, MatTooltip],
   templateUrl: "./posts-page.html",
   styleUrl: "./posts-page.css",
 })
@@ -86,10 +88,22 @@ export class PostsPage {
   protected readonly statuses = computed(() => statusChoices(this.site.me()?.editPosts));
   /** The list's state (status, search, page), read from and written to the URL in one place (posts-model "view"). */
   protected readonly view = computed(() =>
-    readPostsView(key => this.query().get(key), this.statuses().map(entry => entry.value)), {equal: sameView});
+    readPostsView(key => this.query().get(key), this.statuses().map(entry => entry.value), 25, this.query().keys), {equal: sameView});
   protected readonly status = computed(() => this.view().status);
   protected readonly search = computed(() => this.view().search);
   protected readonly pageIndex = computed(() => this.view().page - 1);
+  /** The filters as removable chips: the taxonomy's (or "Author") label and the value's name, its id until known. */
+  protected readonly filterChips = computed(() => {
+    const taxonomies = this.site.taxonomies().get(this.type()) ?? null, names = this.site.filterNames();
+    return this.view().filters.flatMap(filter => filter.value.map(id => ({field: filter.field, id,
+      group: filter.field === "author" ? "Author" : plainText(taxonomies?.[filter.field]?.name ?? filter.field),
+      name: names.get(`${filter.field} ${id}`) ?? `#${id}`})));
+  });
+  /** Where the search bar goes: the window-wide search app bar when it spans the window, else above the list. */
+  private readonly scaffold = inject(Scaffold);
+  protected readonly searchInAppBar = computed(() => this.scaffold.layout().appBarScope === "window");
+  private readonly appBarLeading = viewChild<TemplateRef<unknown>>("appBarLeading");
+  private readonly appBarSearch = viewChild<TemplateRef<unknown>>("appBarSearch");
   protected readonly searchDraft = signal("");
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -118,6 +132,9 @@ export class PostsPage {
       onCleanup(() => observer.disconnect());
     });
     effect(() => this.searchDraft.set(this.search()));
+    // The search bar handed to the shell (as Mail does); the shell draws it only while its bar spans the window.
+    effect(() => this.scaffold.appBar.set({leading: this.appBarLeading() ?? null, search: this.appBarSearch() ?? null}));
+    inject(DestroyRef).onDestroy(() => this.scaffold.appBar.set(null));
     effect(() => {
       const id = this.site.connectionId(), type = this.type(), available = this.available(), view = this.view();
       // The term fields come from wp_taxonomies(type); the list waits for that one answer (or its failure).
@@ -155,7 +172,12 @@ export class PostsPage {
       if (!ids.length) return;
       const embeds = await politely(() => invoke<PostEmbeds[]>("wp_posts_embeds",
         {connectionId: id, type, ids, status: [view.status]})).catch(() => null);
-      if (generation === this.generation && embeds) this.extras.set(extrasFromEmbeds(embeds, plainText));
+      if (generation !== this.generation || !embeds) return;
+      const extras = extrasFromEmbeds(embeds, plainText);
+      this.extras.set(extras);
+      // Names for the filter chips, so a filter picked from this page reads as a name, not an id.
+      this.site.rememberNames([...[...extras.authors].map(([id, name]) => [`author ${id}`, name] as [string, string]),
+        ...[...extras.terms].map(([key, name]) => [key, name] as [string, string])]);
     } catch (error) {
       if (generation !== this.generation) return;
       if ((error as {code?: string})?.code === "rest_post_invalid_page_number" && view.page > 1) { this.setQuery(viewParams({page: 1})); return; }
@@ -197,6 +219,11 @@ export class PostsPage {
     if (text !== this.search()) this.setQuery(viewParams({search: text, page: 1}));
   }
   protected clearSearch(): void { this.searchDraft.set(""); this.applySearch(); }
+  protected unfilter(field: string, id: number): void {
+    const filters = this.view().filters;
+    this.setQuery({...filterParams(filters, removeFilter(filters, field, id)), ...viewParams({page: 1})});
+  }
+  protected clearFilters(): void { this.setQuery({...filterParams(this.view().filters, []), ...viewParams({page: 1})}); }
   protected changePage(event: PageEvent): void {
     this.savedScroll = 0;
     this.scroller()?.nativeElement.scrollTo({top: 0});

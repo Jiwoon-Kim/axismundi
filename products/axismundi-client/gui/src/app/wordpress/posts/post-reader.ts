@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, signal, untracked } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { DatePipe } from "@angular/common";
-import { ActivatedRoute, RouterLink } from "@angular/router";
+import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { MatButton, MatIconButton } from "@angular/material/button";
@@ -14,7 +14,8 @@ import { PrivacySettings } from "../../settings/privacy-settings";
 import { errorText, plainText } from "../media/media-model";
 import { WordPressSite } from "../wordpress-site";
 import { decideImage, siteOrigin } from "../wordpress-images";
-import { type PostItem, postAuthor, statusLabel, termGroups, webLink } from "./posts-model";
+import { type PostItem, addFilter, filterParams, filterableTaxonomies, postAuthor, readPostsView, statusLabel, termGroups, webLink }
+  from "./posts-model";
 import { postTitle } from "./posts-row";
 
 /**
@@ -34,6 +35,7 @@ export class PostReader {
   private readonly params = toSignal(this.route.paramMap, {requireSync: true});
   private readonly parent = toSignal(this.route.parent!.paramMap, {requireSync: true});
   protected readonly listQuery = toSignal(this.route.queryParams, {requireSync: true});
+  private readonly router = inject(Router);
   /** The body's light or dark follows the reading setting Mail uses (Appearance › message body). */
   protected readonly scheme = inject(MailBodyTheme).scheme;
   protected readonly privacy = inject(PrivacySettings);
@@ -50,6 +52,8 @@ export class PostReader {
   protected readonly title = computed(() => { const post = this.post(); return post ? postTitle(post) : ""; });
   protected readonly link = computed(() => webLink(this.post()?.link));
   protected readonly author = computed(() => postAuthor(this.post()));
+  /** Taxonomies whose terms are offered as filters (the rest are shown as labels only). */
+  protected readonly filterable = computed(() => filterableTaxonomies(this.site.taxonomies().get(this.type()) ?? null));
   protected readonly terms = computed(() => termGroups(this.post(), this.site.taxonomies().get(this.type()) ?? null)
     .map(group => ({...group, label: plainText(group.label), terms: group.terms.map(term => ({...term, name: plainText(term.name)}))})));
   protected readonly statusLabel = statusLabel;
@@ -96,6 +100,18 @@ export class PostReader {
     } finally {
       if (generation === this.generation) this.loading.set(false);
     }
+  }
+
+  /**
+   * The list of this type filtered by an author or a term (added to the filters already in force, back to page 1).
+   * The name is remembered for the list's filter chip.
+   */
+  protected filterBy(field: string, id: number, name: string): void {
+    this.site.rememberNames([[`${field} ${id}`, name]]);
+    const query = this.listQuery();
+    const current = readPostsView(key => query[key] ?? null, [], 25, Object.keys(query)).filters;
+    void this.router.navigate(["/wordpress/types", this.type()],
+      {queryParams: {...query, ...filterParams(current, addFilter(current, field, id)), page: null}});
   }
 
   protected openOriginal(): void {

@@ -1,3 +1,23 @@
+<!-- Handed to the shell's search app bar (Scaffold), as Mail does; drawn there only while that bar spans the window. -->
+<ng-template #appBarLeading>
+  @if (!site.large()) {
+    <button matIconButton type="button" aria-label="WordPress sections" matTooltip="WordPress sections" [attr.aria-expanded]="site.navOpen()"
+      (click)="site.navOpen.set(true)"><mat-icon>menu</mat-icon></button>
+  }
+</ng-template>
+<ng-template #appBarSearch><ng-container *ngTemplateOutlet="searchBar; context: {$implicit: true}" /></ng-template>
+<!-- One search bar (M3 search bar shape), above the list or in the window's bar; the text goes to WordPress as search. -->
+<ng-template #searchBar let-inAppBar>
+  <div class="search-bar" [class.in-app-bar]="inAppBar" role="search">
+    <mat-icon aria-hidden="true">search</mat-icon>
+    <input type="search" [placeholder]="'Search ' + label()" [attr.aria-label]="'Search ' + label()" [value]="searchDraft()"
+      (input)="typeSearch($any($event.target).value)" (keydown.enter)="applySearch()">
+    @if (searchDraft()) {
+      <button matIconButton type="button" aria-label="Clear search" matTooltip="Clear search" (click)="clearSearch()"><mat-icon>close</mat-icon></button>
+    }
+  </div>
+</ng-template>
+
 <div #panes class="panes" [class.single]="!sidePane()" [style.--list-width.px]="sidePane() ? shownListWidth() : null">
   <section class="list" [hidden]="!sidePane() && openId() !== null" [attr.aria-label]="label()">
     <div class="list-head">
@@ -12,20 +32,27 @@
     </div>
     @if (available() !== false) {
       <div class="filters">
-        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="search">
-          <mat-icon matPrefix aria-hidden="true">search</mat-icon>
-          <input matInput type="search" [placeholder]="'Search ' + label()" [attr.aria-label]="'Search ' + label()" [value]="searchDraft()"
-            (input)="typeSearch($any($event.target).value)" (keydown.enter)="applySearch()">
-          @if (searchDraft()) {
-            <button matIconButton matSuffix type="button" aria-label="Clear search" (click)="clearSearch()"><mat-icon>close</mat-icon></button>
-          }
-        </mat-form-field>
+        @if (!searchInAppBar()) { <ng-container *ngTemplateOutlet="searchBar; context: {$implicit: false}" /> }
         <mat-chip-listbox aria-label="Status" hideSingleSelectionIndicator [value]="status()" (change)="setStatus($event.value)">
           @for (entry of statuses(); track entry.value) {
             <mat-chip-option [value]="entry.value" [selected]="entry.value === status()" [selectable]="entry.value !== status()">{{ entry.label }}</mat-chip-option>
           }
         </mat-chip-listbox>
       </div>
+      @if (filterChips().length) {
+        <!-- Filters in force: taxonomy terms (any of, per taxonomy) and the author; each chip removes its value. -->
+        <div class="active-filters">
+          <mat-chip-set aria-label="Filters">
+            @for (chip of filterChips(); track chip.field + chip.id) {
+              <mat-chip (removed)="unfilter(chip.field, chip.id)" [attr.data-field]="chip.field" [attr.data-id]="chip.id">
+                <span class="filter-group">{{ chip.group }}</span> {{ chip.name }}
+                <button matChipRemove [attr.aria-label]="'Remove filter ' + chip.group + ' ' + chip.name"><mat-icon>cancel</mat-icon></button>
+              </mat-chip>
+            }
+          </mat-chip-set>
+          <button matButton type="button" (click)="clearFilters()">Clear filters</button>
+        </div>
+      }
     }
     @if (loading()) { <mat-progress-bar mode="indeterminate" [attr.aria-label]="'Loading ' + label()" /> }
     <div #scroller class="rows">

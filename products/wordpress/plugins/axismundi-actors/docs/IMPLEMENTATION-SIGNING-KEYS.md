@@ -63,3 +63,33 @@ ownership 29건, Account operations 51건, JMAP Session 47건 통과.
 지문 비교 제거 변이는 오래된 지문 거부 검사에서, owner 검사 제거 변이는 발행 가능한
 editor의 회전 거부 검사에서 실패했다. 정상 코드 복원 후 키 감사를 다시 통과했다.
 암호 API 기준: [PHP OpenSSL encrypt](https://www.php.net/manual/en/function.openssl-encrypt.php).
+
+## 후속: 키링과 재암호화 (설계 확정, 2026-12-01 — 구현은 0.2.0 뒤)
+
+지금은 **직접 암호화**다. 암호화 키가 Actor 비밀키를 곧바로 잠근다(행마다 데이터 키를 두는 봉투 암호화가 아니다).
+행은 어느 키로 잠겼는지 기록하지 않으므로, 상수를 바꾸거나 기본 모드에서 salts 가 바뀌면 저장된 비밀키를 전부 못 연다.
+비밀키를 드는 행은 활성 키뿐이라(은퇴·삭제 때 `secret_box` 를 NULL 로 지운다) 다시 잠글 행은 로컬 Actor 수만큼이다.
+
+```txt
+형식       v2:<kid>:base64(nonce 12 | tag 16 | 암호문).  키 id 를 암호문과 같은 값에 둔다 — kek_id 열은 두지 않는다
+           (둘이 어긋날 수 없고, 스키마·DB 버전 변경이 없고, "옛 키를 쓰는 행"은 secret_box LIKE 'v2:<kid>:%' 로 찾는다)
+AAD        형식 버전 · kid · 공개키 지문을 함께 인증한다
+키링       wp-config.php 상수 두 개: AXISMUNDI_ACTORS_KEY_ENCRYPTION_KEYS(kid → base64 32바이트)
+           · AXISMUNDI_ACTORS_KEY_ENCRYPTION_CURRENT(새로 잠글 kid).  WP.com Atomic 에 KMS 가 없어서 이 자리
+모르는 kid 다른 키를 시도하지 않고 실패한다.  salts·upstream 키로 조용히 대신하지 않는다
+HKDF       v2 에만: hash_hkdf('sha256', 키링값, 32, 'axismundi-actor-signing-box/v2').  같은 키링으로 다른 비밀을 잠가도 용도가 섞이지 않게
+v1 행      복호화 규칙은 그대로(단일 상수가 있으면 그것, 없으면 salts).  행만 봐서는 어느 쪽으로 잠겼는지 모른다 —
+           재암호화는 운영자가 출처를 명시하고 열리는지 확인한 뒤에만 한다.  추측하지 않는다
+명령       wp axismundi signing-keys status   — 활성 행마다 형식·kid·열리는지(비밀은 출력하지 않음)
+           wp axismundi signing-keys reseal [--dry-run]  — CURRENT 가 아닌 행을 열고, 비밀키가 공개키 지문과 맞는지 확인하고,
+           새 키로 잠근다.  "옛 값일 때만 바꾸기"라 여러 번 돌려도 같고, 멈추면 이어서 돌린다.  실패한 행은 그대로 두고 보고
+재암호화≠회전  같은 비밀키를 다시 잠그는 일이다.  Actor 문서와 원격 서버가 보는 공개키는 바뀌지 않는다
+옛 키 폐기  현재 DB 사용이 0 이어도 바로 지우지 않는다 — 그 키로 잠긴 행이 든 백업을 복원할 수 있어야 한다.
+           백업 보존 기간이 지난 뒤 운영자가 wp-config 에서 지운다
+절차       새 키를 키링에 추가 → CURRENT 변경 → reseal → status 로 확인 → 새 키 따로 백업 → (백업 보존 기간 뒤) 옛 키 제거
+```
+
+키링은 암호화 키를 바꾸는 동안 옛 비밀키를 읽게 해 줄 뿐이다. 0.2.0 id 전환의 배달 일시정지를 대신하지 않는다 —
+옛 Actor URI·`keyId`·원문을 담은 배달 작업을 새 id 로 안전하게 바꿔 주지 않기 때문이다
+(Bridge [ID-CUTOVER-KEYS.md](../../axismundi-s2s-bridge-for-activitypub/docs/ID-CUTOVER-KEYS.md)).
+구현 때 Bridge `tests/audit-signing-keys.php` 가 `v1:` 접두사를 직접 확인하므로 함께 고친다.

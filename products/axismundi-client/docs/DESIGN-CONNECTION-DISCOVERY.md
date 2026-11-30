@@ -171,7 +171,10 @@ WordPress    ① 홈페이지 응답의 HTTP Link 헤더  rel="https://api.w.org
              추측은 하지 않는다 — ?rest_route=/ 추측을 잠시 넣었다가 뺐다(소유자, 2026-11-22).
              퍼머링크 "기본" 사이트는 Link 헤더에 ?rest_route=/ 주소를 직접 광고하므로 추측이 필요 없다
 
-ActivityPub  **기본은 단일 Actor 발견**(소유자, 2026-11-29) — Session 이 없는 서버에서도 클라이언트가 Actor 를 찾고 동작해야 한다
+ActivityPub  **2026-11-30 소유자 결정으로 연결은 세션이 기본이 됐다** — acct 인증이 없고 자격은 WP 사용자 + 앱 비밀번호라
+             세션 오브젝트를 쓴다. /.well-known/activitypub → axismundi/activitypub/v1/session 확정, 연결은 NodeInfo·WebFinger
+             를 쓰지 않는다. 아래 ⓦ 는 연결이 아니라 로그인 없는 원격 Actor 찾기(열린 결정)에만 남는다 — BRIEF-AP-CLIENT-READ.md
+             (이전 기록) **기본은 단일 Actor 발견**(소유자, 2026-11-29) — Session 이 없는 서버에서도 클라이언트가 Actor 를 찾고 동작해야 한다
              ⓦ WebFinger(RFC 7033): https://<domain>/.well-known/webfinger?resource=acct:<user>@<domain>
                 → rel="self" type="application/activity+json" 링크의 Actor → Actor 문서의 inbox·outbox·endpoints
                 (uploadMedia·proxyUrl·oauth*).  핸들(@user@domain)이나 Actor URL 을 직접 받아도 같은 지점에서 시작

@@ -31,10 +31,17 @@
           id 자체를 wp-json 아래에 두면 permission_callback 이 묻는 사람(앱 비밀번호 principal, 원격은 서명 Actor)을 알고,
           같은 id 가 묻는 사람에 따라 다른 본문을 낸다.  플러그인을 끄면 200+홈페이지가 아니라 rest_no_route 404 가 된다
 id 공간   영구, 버전 없음.  모델별로 나눈다 — 라우트가 곧 소유 플러그인(WordPress 의 users · posts 처럼)
-            axismundi/activitypub/actors/{uuid}         Actors
+            axismundi/activitypub/actors/{uuid}         Actors.  멀티 Actor 라 actors/me 는 없다 — me 는 principal(wp/v2/users/me),
+                                                        쓸 수 있는 Actor 목록은 세션 accounts
+            axismundi/activitypub/actors?type=…         (후속) 로컬 Actor 목록 — AS2 Collection, type 은 AS2 이름(Person·Group·
+                                                        Organization·Application·Service).  익명은 공개·discoverable 만,
+                                                        principal 은 자기가 쓸 수 있는 것까지, tombstone 제외
             axismundi/activitypub/activities/{uuid}     Activities 원장
             axismundi/activitypub/objects/{uuid}        OP 로컬 객체(C2S 원장)
             axismundi/activitypub/collections/{uuid}    inbox · outbox · followers · following · liked · featured · folder …
+                                                        레지스트리·라우트 = Activities(컬렉션은 대부분 Activity 의 부작용).
+                                                        멤버십 저장은 그 종류의 주인이 provider 로 등록 — Activities: inbox·outbox·
+                                                        liked·followers·following / Actors: featured·moderators / Media Library: folder
 API 공간  버전 있음, 깨고 옮긴다.  id 를 여기에 넣지 않는다(v2 로 갈 때 v1 의 id 라우트만 영원히 못 지우게 된다)
             axismundi/activitypub/v1/session
             axismundi/activitypub/v1/types              지금 axismundi/activitystreams/local-objects/types 를 옮긴다
@@ -272,6 +279,26 @@ Actor 원장   Actor URI 하나에 레코드 하나.  내가 로그인한 Actor 
 
 URL 을 만드는 곳이 흩어져 있다(2026-11-30 측정): OP 의 `activitypub-routes.php` 헬퍼 말고도 Actors·OP·Activities 의 약 15곳이
 `rest_url('axismundi/activitypub/…')` 를 직접 쓴다. 먼저 헬퍼 하나로 모으고(동작 그대로), 그다음 네임스페이스를 한 곳에서 바꾼다.
+
+## 후속: ActivitySubmission 조회 (C2S 쓰기 슬라이스, 소유자 2026-12-01)
+
+이번 읽기 슬라이스와 0.2.0 id 전환에는 넣지 않는다. Rust 클라이언트가 첫 C2S 쓰기를 붙일 때 **제출 결과 확인**부터 같이 설계한다.
+자리는 이미 정해져 있다 — [DECISION-ACCOUNT-VS-ACTOR-POLICY.md](../../../docs/DECISION-ACCOUNT-VS-ACTOR-POLICY.md) 의
+`EmailSubmission → ActivitySubmission`(Activities, wp_ax_activity_submission) · `deliveryStatus → Bridge 배달 기록`.
+
+```txt
+소유      ActivitySubmission 객체와 그 GET = Activities.  배달 상태는 Bridge 가 provider 로 보탠다
+          (Activities 는 Bridge 를 모른다 — 컬렉션 레지스트리와 같은 방향)
+위치      AS2 객체가 아니라 "제출 행위의 기록"이라 id 공간이 아니라 API:  axismundi/activitypub/v1/submissions/{id}
+          발신 Actor 를 쓸 수 있는 principal 만 읽는다.  Cache-Control: private
+세 사건   outbox 가 제출을 수락함 ≠ 원격 inbox 가 배달을 수락함 ≠ 상대 화면에 표시됨.  화면에 같이 보여도 값은 나눠 둔다
+결과 모름 POST 응답을 잃으면 submission id 도 모른다 — 그래서 principal·발신 Actor 범위 안에서
+          클라이언트가 이미 가진 멱등 키로도 찾을 수 있어야 한다.  못 찾았다고 실패로 단정하지 않고, 다시 보낼 때도 같은 키
+          (메일 GUI 의 "결과 모름 잠금"과 같은 규칙)
+배달 상태 처음엔 집계만: 대기 · 원격 수락 · 실패 건수.  수신자별 상세는 필요할 때
+노출 금지 조회 API 로 bto·bcc 나 원격 inbox URL 이 새로 드러나면 안 된다
+이름      ActivitySubmission 이 Activity 일반을 말하려면 activity_type 이 필요하다(지금 스키마는 Create 만 가정 — 같은 결정 문서)
+```
 
 ## 클라이언트 작업 순서
 

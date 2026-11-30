@@ -18,7 +18,7 @@ $read = static function ( string $path ) use ( $origin, $headers ) {
 	return $r;
 };
 try {
-	foreach ( array( 'axismundi-all-accounts' => 'All Accounts', 'axismundi-local-actors' => 'Local Actors', 'axismundi-add-local-actor' => 'Add Local Actor', 'axismundi-remote-actors' => 'Remote Actors', 'axismundi-managed-actors' => 'Managed actors' ) as $slug => $label ) {
+	foreach ( array( 'axismundi-local-actors' => 'Local Actors', 'axismundi-add-local-actor' => 'Add Local Actor', 'axismundi-remote-actors' => 'Remote Actors', 'axismundi-managed-actors' => 'Managed actors' ) as $slug => $label ) {
 		$r = $read( 'admin.php?page=' . $slug );
 		$assert( 200 === wp_remote_retrieve_response_code( $r ) && str_contains( wp_remote_retrieve_body( $r ), '<h1>' . $label . '</h1>' ), $label . ': HTTP 200 and page heading' );
 	}

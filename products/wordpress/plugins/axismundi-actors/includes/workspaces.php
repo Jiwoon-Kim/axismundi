@@ -3,7 +3,7 @@
  * Protocol-neutral access to local operating identities.
  *
  * Resolving a workspace grants neither publication nor domain-specific data rights.
- * JMAP may project these identities as Accounts, but Actors never depends on JMAP.
+ * Client protocols may project these identities, but Actors never depends on them.
  *
  * @package AxismundiActors
  */

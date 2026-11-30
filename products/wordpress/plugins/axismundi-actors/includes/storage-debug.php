@@ -17,7 +17,6 @@ function axismundi_actors_storage_debug( array $information ) : array {
 	}
 	$put( 'System storage gate', '1' === get_option( 'ax_actors_body_version' ) && AXISMUNDI_ACTORS_DB_VERSION === get_option( 'ax_actors_db_version' ) ? 'ready' : 'not ready' );
 	$put( 'Account selection effective', axismundi_actors_account_selection_enabled() ? 'enabled' : 'disabled' );
-	$put( 'JMAP inventory available', function_exists( '\Axismundi\Jmap\admin_account_inventory' ) ? 'yes' : 'no' );
 	$columns = array();
 	$previous = $wpdb->suppress_errors( true );
 	try {

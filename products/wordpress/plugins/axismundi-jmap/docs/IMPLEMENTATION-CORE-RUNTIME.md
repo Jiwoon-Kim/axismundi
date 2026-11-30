@@ -61,8 +61,9 @@ Do not publish these in-process Sessions as a complete public server before the 
 
 ## Browser Adapter
 
-The Actors-owned adapter preserves existing `axismundi-jmap-accounts` URLs, POST action, nonce and CSS
-selectors for compatibility. Its list contains Actor display names, not fabricated JMAP rights. JMAP's old
+The Actors-owned adapter is the wp-admin Actor switcher. Since Actors 0.1.10 it carries no JMAP names
+(`axismundi-switch-account` screen, `axismundi_actors_select_account` POST action); the earlier
+`axismundi-jmap-accounts` URLs were dropped without a redirect. Its list contains Actor display names, not fabricated JMAP rights. JMAP's old
 PHP entry points forward to Actors. `ax_actors_account_selection_enabled` defaults to false and can be
 explicitly enabled without an MU plugin; existing rollout filters still apply. No environment option was
 enabled by this implementation, and WP User Gravatar synchronization was not changed here.

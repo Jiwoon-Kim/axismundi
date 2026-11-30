@@ -27,13 +27,13 @@ try {
 		$assert( ( 'administrator' === $kind ) === in_array( 'axismundi-remote-actors', $pages, true ), $kind . ': Remote Actors keeps manage_options gate' );
 		$assert( ! isset( $GLOBALS['submenu']['users.php'] ) && ! isset( $GLOBALS['submenu']['profile.php'] ), $kind . ': no old Users/Profile entries' );
 		$assert( ! in_array( $parent, $pages, true ), $kind . ': no duplicate Accounts child' );
-		$assert( ( 'administrator' === $kind ? 'axismundi-all-accounts' : 'axismundi-actor-profile' ) === $pages[0], $kind . ': first accessible child' );
+		$assert( ( 'administrator' === $kind ? 'axismundi-local-actors' : 'axismundi-actor-profile' ) === $pages[0], $kind . ': first accessible child' );
 		$assert( ( 'administrator' === $kind ) === in_array( 'axismundi-local-actors', $pages, true ), $kind . ': local inventory requires administration' );
 		$assert( ( 'administrator' === $kind ) === in_array( 'axismundi-add-local-actor', $pages, true ), $kind . ': creation retains edit_posts gate' );
 		$assert( in_array( 'axismundi-managed-actors', $pages, true ), $kind . ': Managed Actors retained' );
 		if ( 'administrator' === $kind ) {
-			$assert( array_slice( $pages, 0, 5 ) === array( 'axismundi-all-accounts', 'axismundi-local-actors', 'axismundi-add-local-actor', 'axismundi-remote-actors', 'axismundi-managed-actors' ), 'requested menu order' );
-			foreach ( array( 'axismundi_actors_render_all_accounts', 'axismundi_actors_render_local_actors', 'axismundi_actors_render_add_local_actor' ) as $render ) {
+			$assert( array_slice( $pages, 0, 4 ) === array( 'axismundi-local-actors', 'axismundi-add-local-actor', 'axismundi-remote-actors', 'axismundi-managed-actors' ), 'requested menu order' );
+			foreach ( array( 'axismundi_actors_render_local_actors', 'axismundi_actors_render_add_local_actor' ) as $render ) {
 				ob_start(); $render(); $html = ob_get_clean();
 				$assert( str_contains( $html, '<h1>' ), $render . ': renders' );
 			}
@@ -42,7 +42,7 @@ try {
 		$assert( str_contains( axismundi_act_follows_admin_url(), '/admin.php?page=axismundi-follows' ), $kind . ': follow URL uses admin parent' );
 		$assert( str_contains( axismundi_contacts_screen_url(), '/admin.php?page=axismundi-contacts' ), $kind . ': contact URL uses admin parent' );
 		$assert( get_plugin_page_hookname( 'axismundi-contacts', $parent ) === $GLOBALS['axismundi_contacts_admin_hook'], $kind . ': Contacts assets use registered screen hook' );
-		$assert( str_contains( \Axismundi\Actors\Selection\account_selection_page_url(), '/admin.php?page=axismundi-jmap-accounts' ), $kind . ': selection URL independent of list_users' );
+		$assert( str_contains( \Axismundi\Actors\Selection\account_selection_page_url(), '/admin.php?page=axismundi-switch-account' ), $kind . ': selection URL independent of list_users' );
 	}
 } finally {
 	wp_set_current_user( 0 ); wp_set_current_user( $old_user );

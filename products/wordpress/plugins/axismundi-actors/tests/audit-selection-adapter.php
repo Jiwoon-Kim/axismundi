@@ -54,8 +54,8 @@ try {
 	$token = WP_Session_Tokens::get_instance( $users[0] )->create( $expiration );
 	$_COOKIE[ LOGGED_IN_COOKIE ] = wp_generate_auth_cookie( $users[0], $expiration, 'logged_in', $token );
 	unset( $_COOKIE[ axismundi_actors_selection_cookie_name() ] );
-	$nonce = wp_create_nonce( 'ax_jmap_account_selection' );
-	$error( apply_account_selection( 'select', 'a' . $first->get_identity_id(), $nonce ), 'ax_jmap_selection_disabled', 'UI remains review-gated' );
+	$nonce = wp_create_nonce( 'ax_actors_account_selection' );
+	$error( apply_account_selection( 'select', 'a' . $first->get_identity_id(), $nonce ), 'ax_actors_selection_disabled', 'UI remains review-gated' );
 	update_user_meta( $users[0], AXISMUNDI_ACTORS_ACTING_META, $first->get_identity_id() );
 	update_user_meta( $users[0], axismundi_actors_account_default_key( 'workspace' ), $first->get_identity_id() );
 	$assert( $first->get_identity_id() === axismundi_actors_current_workspace()->get_identity_id(), 'Disabled rollout retains legacy workspace' );
@@ -71,17 +71,17 @@ try {
 	$view = account_selection_view();
 	$assert( is_array( $view ) && 2 === count( get_object_vars( $view['accounts'] ) ) && '' === $view['current'], 'JMAP projects both Accounts without selecting the first' );
 	$assert( ! isset( $view['accounts']->{'a' . $first->get_identity_id()}->accountCapabilities ), 'Actor selector does not invent protocol capabilities' );
-	$error( apply_account_selection( 'select', 'a' . $first->get_identity_id(), '' ), 'ax_jmap_selection_nonce', 'Missing nonce rejected' );
+	$error( apply_account_selection( 'select', 'a' . $first->get_identity_id(), '' ), 'ax_actors_selection_nonce', 'Missing nonce rejected' );
 	$observed_nonce = null;
 	$observe_nonce = static function ( $value ) use ( &$observed_nonce ) { $observed_nonce = $value; };
 	add_action( 'wp_verify_nonce_failed', $observe_nonce );
 	try {
-		$error( apply_account_selection( 'select', 'a' . $first->get_identity_id(), '<b>invalid</b>' ), 'ax_jmap_selection_nonce', 'Sanitized invalid nonce remains rejected' );
+		$error( apply_account_selection( 'select', 'a' . $first->get_identity_id(), '<b>invalid</b>' ), 'ax_actors_selection_nonce', 'Sanitized invalid nonce remains rejected' );
 		$assert( 'invalid' === $observed_nonce, 'Nonce verifier receives sanitized text' );
 	} finally { remove_action( 'wp_verify_nonce_failed', $observe_nonce ); }
-	$error( apply_account_selection( 'select', 'a' . $foreign->get_identity_id(), $nonce ), 'ax_jmap_selection_account', 'Other User Account rejected' );
-	$error( apply_account_selection( 'select', 'a0' . $first->get_identity_id(), $nonce ), 'ax_jmap_selection_account', 'Malformed Account ID rejected without coercion' );
-	$error( apply_account_selection( 'unknown', '', $nonce ), 'ax_jmap_selection_operation', 'Unknown operation rejected' );
+	$error( apply_account_selection( 'select', 'a' . $foreign->get_identity_id(), $nonce ), 'ax_actors_selection_account', 'Other User Account rejected' );
+	$error( apply_account_selection( 'select', 'a0' . $first->get_identity_id(), $nonce ), 'ax_actors_selection_account', 'Malformed Account ID rejected without coercion' );
+	$error( apply_account_selection( 'unknown', '', $nonce ), 'ax_actors_selection_operation', 'Unknown operation rejected' );
 	$assert( true === apply_account_selection( 'login_default', 'a' . $first->get_identity_id(), $nonce ), 'Explicit login default saved' );
 	$assert( null === axismundi_actors_current_workspace(), 'Saving login default does not select current workspace' );
 	$auth_cookie = $_COOKIE[ LOGGED_IN_COOKIE ];
@@ -108,14 +108,14 @@ try {
 	ob_start();
 	try { render_account_selection_page(); }
 	finally { $html = ob_get_clean(); }
-	$assert( str_contains( $html, 'axismundi_jmap_select_account' ) && str_contains( $html, '_wpnonce' ), 'Form uses new action and nonce' );
+	$assert( str_contains( $html, 'axismundi_actors_select_account' ) && str_contains( $html, '_wpnonce' ), 'Form uses new action and nonce' );
 	$assert( ! str_contains( $html, 'axismundi_actors_set_acting_actor' ) && ! str_contains( $html, 'Foreign Account' ), 'UI contains neither legacy action nor foreign Account' );
 	$assert( ! str_contains( $html, 'value="clear"' ) && str_contains( $html, 'type="radio"' ), 'UI separates single login preference from selection without a clear-selection command' );
 	$wpdb->delete( axismundi_actors_managers_table(), array( 'identity_id' => $second->get_identity_id(), 'principal_kind' => 'wp_user', 'principal_id' => $users[0] ) );
 	$view = account_selection_view();
 	$assert( '' === $view['current'] && is_wp_error( $view['error'] ) && ! isset( $view['accounts']->{'a' . $second->get_identity_id()} ), 'Revocation removes stale choice without selecting A' );
 	$assert( is_wp_error( axismundi_actors_current_workspace_result() ) && null === axismundi_actors_current_workspace(), 'Revoked workspace cannot fallback to legacy A' );
-	$error( apply_account_selection( 'select', 'a' . $second->get_identity_id(), $nonce ), 'ax_jmap_selection_account', 'Stale form cannot select revoked Account' );
+	$error( apply_account_selection( 'select', 'a' . $second->get_identity_id(), $nonce ), 'ax_actors_selection_account', 'Stale form cannot select revoked Account' );
 	$assert( true === apply_account_selection( 'clear', '', $nonce ) && '' === account_selection_view()['current'], 'Clear selection recovers from stale cookie' );
 	$assert( null === axismundi_actors_current_workspace(), 'Clearing selection leaves workspace unselected despite stored default' );
 	$assert( true === apply_account_selection( 'login_default', 'a' . $first->get_identity_id(), $nonce ), 'Login default remains explicit' );

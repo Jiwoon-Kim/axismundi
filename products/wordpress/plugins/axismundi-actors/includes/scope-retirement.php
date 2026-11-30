@@ -22,10 +22,8 @@ function axismundi_actors_drop_scope_columns( string $table ) : bool {
 		if ( $wpdb->last_error ) { return false; }
 		$indexes = $wpdb->get_col( $wpdb->prepare( "SHOW INDEX FROM %i WHERE Key_name='scope_type'", $table ) );
 		if ( $wpdb->last_error ) { return false; }
-		$changes = array();
-		if ( $indexes ) { $changes[] = 'DROP INDEX scope_type'; }
-		if ( in_array( 'actor_scope', $columns, true ) ) { $changes[] = 'DROP COLUMN actor_scope'; }
-		if ( $changes && false === $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ' . implode( ', ', $changes ), $table ) ) ) { return false; }
+		if ( $indexes && false === $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i DROP INDEX scope_type', $table ) ) ) { return false; }
+		if ( in_array( 'actor_scope', $columns, true ) && false === $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i DROP COLUMN actor_scope', $table ) ) ) { return false; }
 		$remaining = $wpdb->get_col( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $table ) );
 		if ( $wpdb->last_error || in_array( 'actor_scope', $remaining, true ) ) { return false; }
 		$indexes = $wpdb->get_col( $wpdb->prepare( "SHOW INDEX FROM %i WHERE Key_name='scope_type'", $table ) );

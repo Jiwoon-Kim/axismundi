@@ -1,5 +1,5 @@
 <?php
-/** Typed access subjects; authentication and JMAP wire representations remain separate. @package AxismundiActors */
+/** Typed access subjects; authentication and protocol wire representations remain separate. @package AxismundiActors */
 defined( 'ABSPATH' ) || exit;
 
 const AXISMUNDI_ACTORS_PRINCIPAL_SCHEMA_VERSION = '1';

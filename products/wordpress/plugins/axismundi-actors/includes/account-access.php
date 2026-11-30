@@ -1,6 +1,6 @@
 <?php
 /**
- * Local account ownership and operating access, independent of JMAP.
+ * Local account ownership and operating access, independent of any client protocol.
  *
  * The existing manager relation is reused; a manager's owner role does not imply
  * personal ownership. Legacy local_user_id remains an upstream compatibility link.

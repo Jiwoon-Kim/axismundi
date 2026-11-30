@@ -14,7 +14,7 @@ function axismundi_act_admin_publisher() {
 /** Reuse Actors' selection adapters; do not store another composer preference. */
 function axismundi_act_admin_account_switcher() : void {
 	if ( axismundi_actors_account_selection_enabled() ) {
-		echo '<p><a href="' . esc_url( axismundi_actors_account_admin_url( 'axismundi-jmap-accounts' ) ) . '">' . esc_html__( 'Switch Account', 'axismundi-activities' ) . '</a></p>';
+		echo '<p><a href="' . esc_url( axismundi_actors_account_selection_url() ) . '">' . esc_html__( 'Switch Account', 'axismundi-activities' ) . '</a></p>';
 		return;
 	}
 	echo '<details><summary>' . esc_html__( 'Switch Account', 'axismundi-activities' ) . '</summary>';

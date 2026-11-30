@@ -124,6 +124,8 @@ section covers only what this plugin's own code requests.
 * Search the local Actors a user may be assigned as a publishing Actor.
 * Link Group profiles to the /group/@handle route that serves them.
 * Fix a fatal error when remote Actor images were cached outside wp-admin, such as during cron.
+* Drop JMAP names from the wp-admin Account switcher: its screen is now axismundi-switch-account and the earlier axismundi-jmap-accounts URL is gone.
+* Remove the All Accounts screen, which listed another plugin's JMAP Account table; administrators land on Local Actors.
 
 = 0.1.9 =
 * Advertise ActivityPub collections under the protocol-named REST namespace without changing Actor identities.

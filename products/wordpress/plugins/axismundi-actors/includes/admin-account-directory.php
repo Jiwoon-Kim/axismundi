@@ -1,30 +1,10 @@
 <?php
-/** Separate Account inventory, Actor inventory and local Actor creation surfaces. */
+/** Local Actor inventory and local Actor creation surfaces. */
 defined( 'ABSPATH' ) || exit;
 
 function axismundi_actors_render_accounts_landing() : void {
-	if ( current_user_can( 'manage_options' ) ) { axismundi_actors_render_all_accounts(); }
+	if ( current_user_can( 'manage_options' ) ) { axismundi_actors_render_local_actors(); }
 	else { axismundi_actors_render_admin_page(); }
-}
-
-function axismundi_actors_render_all_accounts() : void {
-	if ( ! current_user_can( 'manage_options' ) ) { wp_die( 'Forbidden', '', array( 'response' => 403 ) ); }
-	echo '<div class="wrap"><h1>All Accounts</h1>';
-	if ( ! function_exists( '\\Axismundi\\Jmap\\admin_account_inventory' ) ) {
-		echo '<p>' . esc_html__( 'JMAP is inactive. Account inventory is unavailable.', 'axismundi-actors' ) . '</p></div>';
-		return;
-	}
-	$page = max( 1, absint( $_GET['paged'] ?? 1 ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-	$inventory = \Axismundi\Jmap\admin_account_inventory( $page, 50 );
-	echo '<table class="widefat striped"><thead><tr><th>Account ID</th><th>Name</th><th>Status</th><th>Revision</th><th>Updated</th></tr></thead><tbody>';
-	foreach ( $inventory['items'] as $row ) {
-		$actor = axismundi_actors_get_by_identity( (int) $row['actor_id'] );
-		if ( ! $actor || ! $actor->is_local() ) { continue; }
-		echo '<tr><td>' . esc_html( 'a' . $row['actor_id'] ) . '</td><td>' . esc_html( $actor->get_display_name() ) . '</td><td>' . esc_html( axismundi_actors_status_label( $actor ) ) . '</td><td>' . esc_html( $row['revision'] ) . '</td><td>' . esc_html( $row['updated_at'] ) . '</td></tr>';
-	}
-	echo '</tbody></table>';
-	axismundi_actors_directory_pagination( $page, (int) $inventory['total'], 'axismundi-all-accounts' );
-	echo '</div>';
 }
 
 function axismundi_actors_directory_pagination( int $page, int $total, string $slug ) : void {

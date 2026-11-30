@@ -266,7 +266,6 @@ pub struct TermQuery {
     pub orderby: Option<String>,
     pub order: Option<String>,
     pub parent: Option<u64>,
-    pub post: Option<u64>,
     pub hide_empty: Option<bool>,
 }
 
@@ -856,12 +855,18 @@ mod tests {
 
     #[test]
     fn posts_and_terms_use_read_only_collection_routes() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../gui/src/app/wordpress/posts/posts.fixture.json"
+        ))
+        .unwrap();
+        let response = format!(
+            "HTTP/1.1 200 OK\nX-WP-Total: 2\nX-WP-TotalPages: 1\n\n{}",
+            fixture["hierarchicalTerms"]["items"]
+        );
         let requests = exchange(
             &[
                 "HTTP/1.1 400 Bad Request\n\n{\"code\":\"rest_forbidden_status\",\"message\":\"Denied\",\"data\":{\"status\":400}}",
-                "HTTP/1.1 200 OK\n\n{\"category\":{\"rest_base\":\"categories\",\"rest_namespace\":\"wp/v2\"}}",
-                "HTTP/1.1 200 OK\nX-WP-Total: 1\nX-WP-TotalPages: 1\n\n[{\"id\":3}]",
-                "HTTP/1.1 200 OK\n\n{\"category\":{\"rest_base\":\"categories\",\"rest_namespace\":\"wp/v2\"}}",
+                &response,
             ],
             |client, me| {
                 let error = client
@@ -876,33 +881,41 @@ mod tests {
                     )
                     .unwrap_err();
                 assert_eq!(error.code, "rest_forbidden_status");
+                let index = me.join("../../../").unwrap();
+                let taxonomy = &fixture["hierarchicalTaxonomy"];
                 let terms = client
                     .wp_terms_list(
                         me,
-                        "categories",
+                        &index,
+                        taxonomy,
                         1,
-                        25,
+                        100,
                         TermQuery {
-                            hide_empty: Some(false),
+                            hide_empty: Some(true),
                             ..Default::default()
                         },
                     )
                     .unwrap();
-                assert_eq!((terms.items[0]["id"].as_u64(), terms.total), (Some(3), 1));
+                assert_eq!(
+                    serde_json::to_value(terms).unwrap(),
+                    fixture["hierarchicalTerms"]
+                );
+                let mut invalid = taxonomy.clone();
+                invalid["rest_base"] = "users/me".into();
                 assert_eq!(
                     client
-                        .wp_terms_list(me, "users/me", 1, 25, TermQuery::default())
+                        .wp_terms_list(me, &index, &invalid, 1, 25, TermQuery::default())
                         .unwrap_err()
                         .code,
-                    "unknown_taxonomy"
+                    "local_request"
                 );
             },
         );
         assert!(requests[0].0.starts_with(
             "GET /site/wp-json/wp/v2/posts?page=1&per_page=25&status=publish%2Cdraft "
         ));
-        assert!(requests[2].0.starts_with(
-            "GET /site/wp-json/wp/v2/categories?page=1&per_page=25&hide_empty=false "
+        assert!(requests[1].0.starts_with(
+            "GET /site/wp-json/wp/v2/jetpack-portfolio-type?page=1&per_page=100&_fields=id%2Cname%2Cparent%2Ccount&hide_empty=true "
         ));
     }
 
@@ -1056,6 +1069,16 @@ fn namespace_url(me: &Url, index: &str, namespace: &str) -> Result<Url, WpError>
         .pop_if_empty()
         .extend(segments);
     Ok(url)
+}
+
+fn taxonomy_url(me: &Url, index: &Url, taxonomy: &Value) -> Result<Url, WpError> {
+    let invalid = || WpError::new("local_request", "Invalid WordPress taxonomy route.", None);
+    let namespace = taxonomy["rest_namespace"].as_str().ok_or_else(invalid)?;
+    let base = taxonomy["rest_base"]
+        .as_str()
+        .filter(|base| !base.contains('/'))
+        .ok_or_else(invalid)?;
+    namespace_url(me, index.as_str(), &format!("{namespace}/{base}"))
 }
 
 impl NamespaceIndex {
@@ -1503,13 +1526,7 @@ impl Client {
         taxonomy: &Value,
         ids: TermLookupIds,
     ) -> Result<Vec<Value>, WpError> {
-        let invalid = || WpError::new("local_request", "Invalid WordPress taxonomy route.", None);
-        let namespace = taxonomy["rest_namespace"].as_str().ok_or_else(invalid)?;
-        let base = taxonomy["rest_base"]
-            .as_str()
-            .filter(|base| !base.contains('/'))
-            .ok_or_else(invalid)?;
-        let mut url = namespace_url(me, index.as_str(), &format!("{namespace}/{base}"))?;
+        let mut url = taxonomy_url(me, index, taxonomy)?;
         if ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -1545,41 +1562,29 @@ impl Client {
     pub fn wp_terms_list(
         &self,
         me: &Url,
-        rest_base: &str,
+        index: &Url,
+        taxonomy: &Value,
         page: u32,
         per_page: u32,
         query: TermQuery,
     ) -> Result<WpPage, WpError> {
-        let taxonomies = self.wp_taxonomies(me, "post")?;
-        let advertised = taxonomies.as_object().and_then(|all| {
-            all.values().find(|taxonomy| {
-                taxonomy["rest_base"].as_str() == Some(rest_base)
-                    && taxonomy["rest_namespace"].as_str() == Some("wp/v2")
-            })
-        });
-        if advertised.is_none()
-            || rest_base.is_empty()
-            || !rest_base
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
-        {
-            return Err(WpError::new(
-                "unknown_taxonomy",
-                "WordPress did not advertise that wp/v2 taxonomy.",
-                None,
-            ));
-        }
         self.collection(
-            endpoint(me, rest_base),
+            taxonomy_url(me, index, taxonomy)?,
             page,
             per_page,
             [
-                ("_fields", query.fields),
+                (
+                    "_fields",
+                    Some(
+                        query
+                            .fields
+                            .unwrap_or_else(|| "id,name,parent,count".into()),
+                    ),
+                ),
                 ("search", query.search),
                 ("orderby", query.orderby),
                 ("order", query.order),
                 ("parent", query.parent.map(|v| v.to_string())),
-                ("post", query.post.map(|v| v.to_string())),
                 ("hide_empty", query.hide_empty.map(|v| v.to_string())),
             ],
         )

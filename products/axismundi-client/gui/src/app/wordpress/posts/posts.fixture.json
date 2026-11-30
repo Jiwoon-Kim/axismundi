@@ -24,6 +24,8 @@
   "featuredMedia": [{"id":8,"source_url":"https://blog.example/example.jpg","media_details":{"sizes":{}}}],
   "taxonomies": {"category":{"slug":"category","name":"Categories","rest_base":"categories","rest_namespace":"wp/v2","hierarchical":true}},
   "terms": {"items":[{"id":3,"name":"Notes","parent":0}],"total":1,"totalPages":1,"page":1,"perPage":25},
+  "hierarchicalTaxonomy": {"slug":"jetpack-portfolio-type","rest_base":"jetpack-portfolio-type","rest_namespace":"wp/v2","hierarchical":true},
+  "hierarchicalTerms": {"items":[{"id":3,"name":"Design","parent":0,"count":2},{"id":4,"name":"Type","parent":3,"count":1}],"total":2,"totalPages":1,"page":1,"perPage":100},
   "statuses": {"publish":{"name":"Published"},"draft":{"name":"Draft"}},
   "forbiddenStatus": {"code":"rest_forbidden_status","message":"You do not have permission to query this post status.","status":400,"wpStatus":400}
 }

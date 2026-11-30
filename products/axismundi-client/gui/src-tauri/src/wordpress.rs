@@ -305,38 +305,61 @@ pub(crate) async fn wp_terms_lookup(
             return Ok(Vec::new());
         }
         let discovered = taxonomies(active, me, &r#type)?;
-        let entry = discovered
-            .as_object()
-            .and_then(|entries| entries.get(&taxonomy))
-            .filter(|entry| entry["slug"].as_str() == Some(taxonomy.as_str()))
-            .ok_or_else(|| WpError {
-                code: "unknown_taxonomy".into(),
-                ..local_error("WordPress did not advertise this taxonomy for the post type.")
-            })?;
-        let namespace = entry["rest_namespace"].as_str().ok_or_else(|| {
-            local_error("WordPress did not advertise a namespace for this taxonomy.")
-        })?;
-        let index = active
-            .wordpress_type_index(me, namespace)
-            .map_err(local_error)?;
+        let (entry, index) = term_route(active, me, &discovered, &taxonomy)?;
         active.client.wp_terms_lookup(me, &index, entry, ids)
     })
     .await
+}
+
+fn term_route<'a>(
+    active: &crate::connection::Active,
+    me: &url::Url,
+    discovered: &'a Value,
+    slug: &str,
+) -> Result<(&'a Value, url::Url), WpError> {
+    let entry = discovered
+        .get(slug)
+        .filter(|entry| entry["slug"].as_str() == Some(slug))
+        .ok_or_else(|| WpError {
+            code: "unknown_taxonomy".into(),
+            ..local_error("WordPress did not advertise this taxonomy for the post type.")
+        })?;
+    let namespace = entry["rest_namespace"]
+        .as_str()
+        .ok_or_else(|| local_error("WordPress did not advertise a namespace for this taxonomy."))?;
+    let index = active
+        .wordpress_type_index(me, namespace)
+        .map_err(local_error)?;
+    Ok((entry, index))
 }
 
 #[tauri::command]
 pub(crate) async fn wp_terms_list(
     state: State<'_, Connection>,
     connection_id: u32,
-    rest_base: String,
+    r#type: String,
+    taxonomy: String,
     page: u32,
     per_page: u32,
     query: Option<TermQuery>,
 ) -> Result<WpPage, WpError> {
+    check_post_type(&r#type)?;
     run(&state, connection_id, move |active, me| {
+        let discovered = active
+            .wordpress_taxonomies
+            .lock()
+            .map_err(|_| local_error("WordPress taxonomies are unavailable."))?
+            .get(&r#type)
+            .cloned();
+        let (entry, index) = term_route(
+            active,
+            me,
+            discovered.as_deref().unwrap_or(&Value::Null),
+            &taxonomy,
+        )?;
         active
             .client
-            .wp_terms_list(me, &rest_base, page, per_page, query.unwrap_or_default())
+            .wp_terms_list(me, &index, entry, page, per_page, query.unwrap_or_default())
     })
     .await
 }

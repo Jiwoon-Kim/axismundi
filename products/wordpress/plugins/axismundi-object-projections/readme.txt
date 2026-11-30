@@ -147,7 +147,6 @@ service and privacy policy.
 
 = 0.1.9 =
 * Author a Tombstone for a deleted local Object and serve deletion from stored state; edit an unpublished local Object without recording an Activity.
-* Accept C2S uploadMedia for video, taking the allowance from the vocabulary registry.
 * Choose a post's publishing Actor from the editor sidebar and the Posts and Media lists, and project outbound Create history onto local object listings.
 * Read local Actor and Object documents as a named Actor, look documents up by URI through AS2 collections, and filter the object collection by type and attribution.
 * List local Actors by type as a directory.

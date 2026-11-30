@@ -739,9 +739,8 @@ AS2 `attachment` 는 Object 도 Link 도 받으므로 PeerTube Video 를 그 `id
 **이 네 근거는 리모트 발행물에 대한 것이다** (2026-11-14 범위 명시). 로컬 객체를
 `attachment` 멤버로 넣는 것은 합법이고, 살아남는 근거는 "대화" 하나뿐이다 — 삭제와 저작자는
 양쪽을 우리가 가지므로 성립하지 않고, 렌더링은 inline 으로 해결된다. 그래서 로컬에 대해서는
-금지가 아니라 **레인 분리**가 정책이다: 미디어 라이브러리 파일이 `attachment` 로 가고,
-`uploadMedia` 로 올린 1급 미디어 객체는 그 자체로 발행된다. 근거와 경계는
-`axismundi-object-projections/docs/DESIGN-MEDIA-UPLOAD.md` §3 에 있다.
+금지가 아니라 **레인 분리**가 정책이다: 미디어 라이브러리 파일은 `attachment` 로 간다.
+`uploadMedia` 및 업로드한 Video의 참조 발행은 현재 제공하지 않는다.
 
 ### 측정된 공백 -- URL 해석이 렌디션을 놓친다
 
@@ -839,16 +838,11 @@ delivery_id     어느 수신처로 보내는 작업   bridge delivery + recipie
                                    $intent = null 로 통과한다 (c2s.php:169)
 ② activity_type 이 Create 하나     Update·Delete·Announce 는 intent 행이 없다.
                                    마이그레이션도 'Create' 를 하드코딩한다
-③ 별도 소스를 연결한다             업로드된 Video는 연결됨. JMAP 발 객체는 별도 슬라이스.
+③ 별도 소스를 연결한다             업로드 및 JMAP 발 객체는 후속 작업.
 ```
 
 3단계는 이미 따로 돌릴 수 있다 — `enqueue_delivery()`, `find_delivery($activity_uri)`,
 `retry_failed_delivery()`, `cancel_delivery()`, `delivery_report()`.
-
-업로드한 공개 `Video`는 같은 Actor의 Outbox에 `Create`의 `object`로 URI만 제출해
-발행한다. 이 경로는 객체의 기존 주소를 사용하고 요청의 주소 덮어쓰기를 거부한다.
-객체나 바이트는 다시 저장하지 않는다. 첫 제출은 `201`, 반복 제출은 같은 Activity URI를
-`200`으로 반환하고 배달을 다시 예약하지 않는다. 비공개 Video의 참조형 발행은 지원하지 않는다.
 
 **독립 호출은 임의 순서가 아니다.** 객체가 준비되기 전에 `Create` 를 기록하지 않고, 기록
 전에 배달하지 않는다. 배달이 실패하면 **같은 Activity id 로 배달만** 다시 돌린다. 단계를
@@ -864,11 +858,7 @@ AP §6.12 Uploading Media 는 **non-normative** 이고, "the precise mechanism i
 for this version of ActivityPub" 라고만 말한다. 규범은 "servers MAY support uploading
 document types to be referenced in activities" 한 문장이다. (§6.11 은 Delivery 다.)
 
-그래서 업로드 엔드포인트는 스펙이 강요한 결합을 푸는 작업이 아니라, 결합할 스펙이 없는
-자리에 우리 계약을 쓰는 작업이다. 바이트는 JMAP blob 로 가고(`axismundi-jmap-blob-store`),
-파일 URL 과 Video object URI 를 묶은 다음, 그 **기존** 객체를 참조해 ③의 소스로 2단계에
-들어간다. 트랜스코딩이 안 끝났으면 1단계에서 멈추고 Activity 를 만들지 않는다 — 이것이
-단계 분리가 사는 자리다.
+바이너리 전송과 발행의 계약은 Rust 클라이언트와 함께 다시 설계한다.
 
 ### 가시성과의 접점은 한 문장이다
 

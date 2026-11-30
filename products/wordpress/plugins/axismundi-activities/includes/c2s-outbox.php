@@ -119,9 +119,6 @@ function axismundi_act_submit_referenced_create( int $user_id, Axismundi_Actor $
 		}
 	}
 	$uri = $payload['object'];
-	if ( function_exists( 'axismundi_op_get_local_object' ) && axismundi_op_get_local_object( $uri ) ) {
-		return axismundi_act_submit_referenced_video( $user_id, $actor, $uri, $replayed );
-	}
 	$post = function_exists( 'axismundi_op_resolve_source_by_uri' ) ? axismundi_op_resolve_source_by_uri( $uri ) : null;
 	if ( ! $post instanceof WP_Post || 'post' !== $post->post_type || ! hash_equals( axismundi_op_post_object_uri( $post ), $uri ) ) {
 		return new WP_Error( 'ax_c2s_reference_source', 'The URI does not identify a supported local source.', array( 'status' => 404 ) );
@@ -184,52 +181,6 @@ function axismundi_act_submit_referenced_create( int $user_id, Axismundi_Actor $
 	} finally {
 		axismundi_op_attribution_lock( $post->ID, true );
 	}
-}
-
-/** Record publication without creating or updating the source Object. */
-function axismundi_act_submit_referenced_video( int $user_id, Axismundi_Actor $actor, string $uri, bool &$replayed ) {
-	// Serialize with Outbox Update/Delete as well as concurrent publication requests.
-	$result = axismundi_act_submission_lock( array( 'source_owner' => 'axismundi-activities', 'source_kind' => 'outbox', 'source_ref' => $actor->get_identity_id() ), static function () use ( $user_id, $actor, $uri, &$replayed ) {
-		$allowed = axismundi_act_outbox_authorize( $user_id, $actor );
-		if ( is_wp_error( $allowed ) ) { return $allowed; }
-		$row = axismundi_op_get_local_object( $uri );
-		if ( ! $row || $uri !== $row['object_uri'] ) {
-			return new WP_Error( 'ax_c2s_reference_source', 'The URI does not identify a supported local source.', array( 'status' => 404 ) );
-		}
-		if ( ! hash_equals( $row['attributed_to_uri'], $actor->get_uri() ) ) {
-			return new WP_Error( 'ax_act_c2s_attribution', 'This Object is attributed to another Actor.', array( 'status' => 403 ) );
-		}
-		$deleted = axismundi_act_has_outbound_delete( $uri );
-		$first = axismundi_act_first_outbound_create_row( $uri );
-		if ( null === $deleted || null === $first ) {
-			return new WP_Error( 'ax_act_object_history', 'The Object publication history is unavailable.', array( 'status' => 503 ) );
-		}
-		if ( $deleted || axismundi_op_local_object_is_deleted( $row ) ) {
-			return new WP_Error( 'ax_act_object_deleted', 'A deleted Object URI cannot be created again.', array( 'status' => 409 ) );
-		}
-		$document = $row['document'];
-		if ( 'Video' !== $row['object_type'] || 'active' !== $row['object_status'] || $uri !== ( $document['id'] ?? null ) ) {
-			return new WP_Error( 'ax_c2s_reference_source', 'The URI does not identify a supported local Video.', array( 'status' => 404 ) );
-		}
-		if ( $first ) {
-			if ( ! hash_equals( $first['actor_uri'], $actor->get_uri() ) ) {
-				return new WP_Error( 'ax_act_c2s_attribution', 'This Object was created by another Actor.', array( 'status' => 403 ) );
-			}
-			$replayed = true;
-			return axismundi_act_hydrate( $first );
-		}
-		// Peers receive a URI, not a body. Do not announce a source they cannot retrieve.
-		if ( empty( $row['publicly_readable'] ) ) {
-			return new WP_Error( 'ax_c2s_reference_projection', 'This Video is not available for reference publication.', array( 'status' => 422 ) );
-		}
-		$activity = array( 'type' => 'Create', 'actor' => $actor->get_uri(), 'object' => $uri )
-			+ array_intersect_key( $document, array_flip( array( 'to', 'cc', 'bto', 'bcc', 'audience' ) ) );
-		return axismundi_act_record_source_activity( $activity, 'outbound', 'ap-c2s:video-create:' . hash( 'sha256', $uri ) );
-	} );
-	if ( is_wp_error( $result ) && 'ax_act_pending_lock' === $result->get_error_code() ) {
-		return new WP_Error( 'ax_c2s_reference_busy', 'Publication is in progress. Retry the request.', array( 'status' => 409 ) );
-	}
-	return $result;
 }
 
 /** HTTP adapter: permission uses URL parameters, never JSON-shadowed route parameters. */

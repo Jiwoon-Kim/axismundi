@@ -87,7 +87,7 @@ function axismundi_op_admin_render_actor_assignment( WP_Post $post, string $uri,
 	if ( $assignable && 'trash' !== $post->post_status && current_user_can( 'edit_post', $post->ID ) && function_exists( 'axismundi_actors_search_assignable' ) ) {
 		printf(
 			'<br><button type="button" class="button-link ax-assign-list-actor" aria-haspopup="dialog" aria-controls="find-actors" data-post-id="%d" data-post-type="%s" data-current-actor="%s">%s</button>',
-			$post->ID,
+			(int) $post->ID,
 			esc_attr( $post->post_type ),
 			esc_attr( $uri ),
 			esc_html__( 'Assign', 'axismundi-object-projections' )
@@ -232,7 +232,7 @@ function axismundi_op_admin_publishing_grid_controls() : void {
 	<form method="get" action="<?php echo esc_url( admin_url( 'upload.php' ) ); ?>">
 		<input type="hidden" name="mode" value="grid">
 		<?php axismundi_op_admin_publishing_controls( axismundi_op_admin_publishing_selection( $input ) ); ?>
-		<?php submit_button( __( 'Filter' ), 'secondary', '', false ); ?>
+		<?php submit_button( __( 'Filter', 'axismundi-object-projections' ), 'secondary', '', false ); ?>
 	</form>
 	<?php
 }

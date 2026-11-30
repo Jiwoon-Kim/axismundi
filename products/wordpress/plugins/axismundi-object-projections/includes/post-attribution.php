@@ -58,8 +58,10 @@ function axismundi_op_local_object_publisher_uri( array $object ) : string {
 function axismundi_op_attribution_lock( int $post_id, bool $release = false ) : bool {
 	global $wpdb;
 	$name = 'axattr:' . substr( hash( 'sha256', $wpdb->prefix . ':' . $post_id ), 0, 48 );
-	$sql = $release ? 'SELECT RELEASE_LOCK(%s)' : 'SELECT GET_LOCK(%s,0)';
-	return '1' === (string) $wpdb->get_var( $wpdb->prepare( $sql, $name ) );
+	$held = $release
+		? $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) )
+		: $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s,0)', $name ) );
+	return '1' === (string) $held;
 }
 
 function axismundi_op_stored_post_attribution( int $post_id ) : string {

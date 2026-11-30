@@ -8,7 +8,6 @@
 |---|---|---|
 | AP 컬렉션 GET/HEAD | axismundi/activitypub | OP |
 | C2S outbox POST | axismundi/activitypub | Activities |
-| C2S uploadMedia POST | axismundi/activitypub | Object Projections (not advertised) |
 | inbox/sharedInbox POST | axismundi/activitypub | Bridge |
 | NodeInfo 2.1 | axismundi/nodeinfo | Actors |
 | 앱 객체 조회와 운영 동작 | axismundi/v1 | 기존 소유자 유지 |
@@ -18,7 +17,7 @@ AP 경로는 /inbox, /actors/{uuid}/inbox, /outbox, /followers, /following,
 /liked, /featured, /sent, /moderators와 /objects/replies, /likes,
 /shares, /emoji-reactions, /media/{id}/used-in이다. 액터별 접미사는
 /actors/{uuid} 아래에 있다. 각 GET은 Activities/Actors 등의 도메인 조회를 사용한다.
-Actor uploadMedia POST는 /actors/{uuid}/uploadMedia이며 Actor 문서에는 아직 광고하지 않는다.
+바이너리 업로드(uploadMedia)는 현재 등록하거나 광고하지 않는다.
 
 axismundi/activitystreams는 OP의 미발행 로컬 객체 GET/PATCH와 타입 발견을 제공한다. 본문이 AS2라는 것과
 요청이 ActivityPub이라는 것은 별개이므로 프로토콜 네임스페이스에 두지 않는다.

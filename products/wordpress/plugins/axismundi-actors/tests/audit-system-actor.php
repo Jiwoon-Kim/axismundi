@@ -36,9 +36,6 @@ foreach ( $retirement['ids'] as $retired_id ) {
 if ( function_exists( 'axismundi_op_post_article_generator' ) ) {
 	$assert( $actor->get_uri() === axismundi_op_post_article_generator()['id'], 'Article generator uses the new system identity' );
 }
-if ( function_exists( 'axismundi_activitypub_bridge_legacy_local_actor' ) ) {
-	$assert( null === axismundi_activitypub_bridge_legacy_local_actor( 0 ) && null === axismundi_activitypub_bridge_legacy_local_actor( -1 ), 'Legacy site submissions are not remapped to the new identity' );
-}
 axismundi_actors_seed();
 $assert( $before === (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . axismundi_actors_actors_table() ), 'Activation seed replay creates neither duplicate nor legacy site Actor' );
 $assert( 0 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE identity_id=%d', axismundi_actors_managers_table(), $id ) ), 'No implicit operating principal grant' );

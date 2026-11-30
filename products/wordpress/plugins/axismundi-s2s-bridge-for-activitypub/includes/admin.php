@@ -25,37 +25,6 @@ add_action( 'admin_init', static function (): void {
 	) );
 } );
 
-/** Run the explicit read-only dry scan for this request only. */
-function axismundi_activitypub_bridge_requested_legacy_report() : ?array {
-	if ( ! isset( $_POST['axismundi_activitypub_bridge_legacy_scan'] ) ) {
-		return null;
-	}
-	check_admin_referer( 'axismundi_activitypub_bridge_legacy_scan' );
-	return axismundi_activitypub_bridge_scan_legacy_data();
-}
-
-/** Run the explicit import after an exact typed confirmation. */
-function axismundi_activitypub_bridge_requested_legacy_import() : ?array {
-	if ( ! isset( $_POST['axismundi_activitypub_bridge_legacy_import'] ) ) {
-		return null;
-	}
-	check_admin_referer( 'axismundi_activitypub_bridge_legacy_import' );
-	$confirmation = isset( $_POST['axismundi_activitypub_bridge_legacy_confirmation'] ) ? sanitize_text_field( wp_unslash( $_POST['axismundi_activitypub_bridge_legacy_confirmation'] ) ) : '';
-	if ( 'IMPORT' !== $confirmation ) {
-		return array(
-			'generated_at'     => current_time( 'mysql', true ),
-			'official_version' => defined( 'ACTIVITYPUB_PLUGIN_VERSION' ) ? ACTIVITYPUB_PLUGIN_VERSION : '',
-			'summary'          => array( 'preflight' => array( 'failed' => 1 ) ),
-			'rows'             => array( array( 'source' => 'preflight', 'source_id' => 'confirmation', 'identity' => '', 'status' => 'failed', 'detail' => __( 'Type IMPORT exactly to run the migration.', 'axismundi-s2s-bridge-for-activitypub' ) ) ),
-			'writes'           => 0,
-			'deletes'          => 0,
-			'network_requests' => 0,
-			'complete'         => false,
-		);
-	}
-	return axismundi_activitypub_bridge_import_legacy_data();
-}
-
 /** Requeue one explicitly selected failed transport job. */
 function axismundi_activitypub_bridge_requested_delivery_retry() {
 	if ( ! isset( $_POST['axismundi_activitypub_bridge_retry_delivery'] ) ) {
@@ -124,106 +93,6 @@ function axismundi_activitypub_bridge_report_counts( array $counts ) : string {
 	return empty( $parts ) ? '—' : implode( ', ', $parts );
 }
 
-/** Render the migration dry-run controls and optional ephemeral report. */
-function axismundi_activitypub_bridge_render_legacy_scan( ?array $report, ?array $import_result = null ) : void {
-	?>
-	<h2><?php esc_html_e( 'Legacy ActivityPub migration', 'axismundi-s2s-bridge-for-activitypub' ); ?></h2>
-	<p><?php esc_html_e( 'Scan official ActivityPub storage without changing any row, then explicitly import supported Actor, Object, and Inbox records through Axismundi repositories. Import never deletes official rows or performs network requests. Purge remains disabled.', 'axismundi-s2s-bridge-for-activitypub' ); ?></p>
-	<form method="post">
-		<?php wp_nonce_field( 'axismundi_activitypub_bridge_legacy_scan' ); ?>
-		<?php submit_button( __( 'Run migration dry scan', 'axismundi-s2s-bridge-for-activitypub' ), 'secondary', 'axismundi_activitypub_bridge_legacy_scan', false ); ?>
-	</form>
-	<form method="post" style="margin-top: 1em;">
-		<?php wp_nonce_field( 'axismundi_activitypub_bridge_legacy_import' ); ?>
-		<label for="axismundi-activitypub-bridge-legacy-confirmation"><?php esc_html_e( 'Type IMPORT to import and verify supported rows:', 'axismundi-s2s-bridge-for-activitypub' ); ?></label>
-		<input id="axismundi-activitypub-bridge-legacy-confirmation" name="axismundi_activitypub_bridge_legacy_confirmation" type="text" autocomplete="off" value="">
-		<?php submit_button( __( 'Import and verify', 'axismundi-s2s-bridge-for-activitypub' ), 'primary', 'axismundi_activitypub_bridge_legacy_import', false ); ?>
-	</form>
-	<?php if ( is_array( $import_result ) ) : ?>
-		<h3><?php esc_html_e( 'Import result', 'axismundi-s2s-bridge-for-activitypub' ); ?></h3>
-		<p>
-			<strong><?php echo esc_html( ! empty( $import_result['complete'] ) ? __( 'Complete', 'axismundi-s2s-bridge-for-activitypub' ) : __( 'Incomplete', 'axismundi-s2s-bridge-for-activitypub' ) ); ?></strong>
-			<?php
-			echo esc_html(
-				sprintf(
-					/* translators: 1: writes, 2: deletes, 3: network requests. */
-					__( 'Repository writes: %1$d. Source deletes: %2$d. Network requests: %3$d.', 'axismundi-s2s-bridge-for-activitypub' ),
-					(int) $import_result['writes'],
-					(int) $import_result['deletes'],
-					(int) $import_result['network_requests']
-				)
-			);
-			?>
-		</p>
-		<table class="widefat striped">
-			<thead><tr><th><?php esc_html_e( 'Source', 'axismundi-s2s-bridge-for-activitypub' ); ?></th><th><?php esc_html_e( 'Result', 'axismundi-s2s-bridge-for-activitypub' ); ?></th></tr></thead>
-			<tbody>
-			<?php foreach ( $import_result['summary'] as $source => $counts ) : ?>
-				<tr><td><code><?php echo esc_html( (string) $source ); ?></code></td><td><?php echo esc_html( axismundi_activitypub_bridge_report_counts( (array) $counts ) ); ?></td></tr>
-			<?php endforeach; ?>
-			</tbody>
-		</table>
-		<table class="widefat striped" style="margin-top: 1em;">
-			<thead><tr><th><?php esc_html_e( 'Source row', 'axismundi-s2s-bridge-for-activitypub' ); ?></th><th><?php esc_html_e( 'Canonical identity', 'axismundi-s2s-bridge-for-activitypub' ); ?></th><th><?php esc_html_e( 'Status', 'axismundi-s2s-bridge-for-activitypub' ); ?></th><th><?php esc_html_e( 'Verification', 'axismundi-s2s-bridge-for-activitypub' ); ?></th></tr></thead>
-			<tbody>
-			<?php foreach ( $import_result['rows'] as $row ) : ?>
-				<tr>
-					<td><code><?php echo esc_html( $row['source'] . ':' . $row['source_id'] ); ?></code></td>
-					<td><code><?php echo esc_html( '' !== $row['identity'] ? $row['identity'] : '—' ); ?></code></td>
-					<td><code><?php echo esc_html( $row['status'] ); ?></code></td>
-					<td><?php echo esc_html( $row['detail'] ); ?></td>
-				</tr>
-			<?php endforeach; ?>
-			</tbody>
-		</table>
-	<?php endif; ?>
-	<?php if ( ! is_array( $report ) ) : return; endif; ?>
-	<p><strong><?php esc_html_e( 'Result:', 'axismundi-s2s-bridge-for-activitypub' ); ?></strong>
-		<?php
-		echo esc_html(
-			sprintf(
-				/* translators: 1: official plugin version, 2: UTC scan time. */
-				__( 'ActivityPub %1$s, scanned at %2$s UTC. Writes: 0. Network requests: 0.', 'axismundi-s2s-bridge-for-activitypub' ),
-				(string) $report['official_version'],
-				(string) $report['generated_at']
-			)
-		);
-		?>
-	</p>
-	<?php if ( ! empty( $report['truncated'] ) ) : ?>
-		<div class="notice notice-warning inline"><p><?php esc_html_e( 'The bounded scan limit was reached. Increase the scan limit only after reviewing site size.', 'axismundi-s2s-bridge-for-activitypub' ); ?></p></div>
-	<?php endif; ?>
-	<table class="widefat striped">
-		<thead><tr><th><?php esc_html_e( 'Source', 'axismundi-s2s-bridge-for-activitypub' ); ?></th><th><?php esc_html_e( 'Scanned / available', 'axismundi-s2s-bridge-for-activitypub' ); ?></th><th><?php esc_html_e( 'Import decision', 'axismundi-s2s-bridge-for-activitypub' ); ?></th><th><?php esc_html_e( 'Purge decision', 'axismundi-s2s-bridge-for-activitypub' ); ?></th></tr></thead>
-		<tbody>
-		<?php foreach ( $report['summary'] as $source => $summary ) : ?>
-			<tr>
-				<td><code><?php echo esc_html( (string) $source ); ?></code></td>
-				<td><?php echo esc_html( (int) $summary['scanned'] . ' / ' . (int) $summary['available'] ); ?></td>
-				<td><?php echo esc_html( axismundi_activitypub_bridge_report_counts( (array) $summary['import'] ) ); ?></td>
-				<td><?php echo esc_html( axismundi_activitypub_bridge_report_counts( (array) $summary['purge'] ) ); ?></td>
-			</tr>
-		<?php endforeach; ?>
-		</tbody>
-	</table>
-	<h3><?php esc_html_e( 'Classified sample', 'axismundi-s2s-bridge-for-activitypub' ); ?></h3>
-	<table class="widefat striped">
-		<thead><tr><th><?php esc_html_e( 'Source row', 'axismundi-s2s-bridge-for-activitypub' ); ?></th><th><?php esc_html_e( 'Canonical identity', 'axismundi-s2s-bridge-for-activitypub' ); ?></th><th><?php esc_html_e( 'Import', 'axismundi-s2s-bridge-for-activitypub' ); ?></th><th><?php esc_html_e( 'Purge', 'axismundi-s2s-bridge-for-activitypub' ); ?></th><th><?php esc_html_e( 'Reason', 'axismundi-s2s-bridge-for-activitypub' ); ?></th></tr></thead>
-		<tbody>
-		<?php foreach ( $report['rows'] as $row ) : ?>
-			<tr>
-				<td><code><?php echo esc_html( $row['source'] . ':' . $row['source_id'] ); ?></code></td>
-				<td><code><?php echo esc_html( '' !== $row['identity'] ? $row['identity'] : '—' ); ?></code></td>
-				<td><code><?php echo esc_html( $row['import'] ); ?></code></td>
-				<td><code><?php echo esc_html( $row['purge'] ); ?></code></td>
-				<td><?php echo esc_html( $row['detail'] ); ?></td>
-			</tr>
-		<?php endforeach; ?>
-		</tbody>
-	</table>
-	<?php
-}
-
 /** Every currently public local Actor, without creating identities while reading. */
 function axismundi_activitypub_bridge_public_actors() : array {
 	return array_values( axismundi_actors_list_local_actors( 'public' ) );
@@ -264,8 +133,6 @@ function axismundi_activitypub_bridge_render_admin_page() : void {
 	$offset = isset( $_GET['delivery_offset'] ) && is_string( $_GET['delivery_offset'] ) ? absint( $_GET['delivery_offset'] ) : 0;
 	$queue_url = admin_url( 'tools.php?page=axismundi-activitypub-bridge' );
 	$queue = axismundi_activitypub_bridge_delivery_jobs( 100 );
-	$legacy_report = axismundi_activitypub_bridge_requested_legacy_report();
-	$legacy_import = axismundi_activitypub_bridge_requested_legacy_import();
 	?>
 	<div class="wrap">
 		<h1><?php esc_html_e( 'ActivityPub Bridge', 'axismundi-s2s-bridge-for-activitypub' ); ?></h1>
@@ -287,7 +154,6 @@ function axismundi_activitypub_bridge_render_admin_page() : void {
 			<div class="notice notice-error inline"><p><?php echo esc_html( $cancel_result->get_error_message() ); ?></p></div>
 		<?php endif; ?>
 
-		<?php axismundi_activitypub_bridge_render_legacy_scan( $legacy_report, $legacy_import ); ?>
 
 		<h2><?php esc_html_e( 'Endpoints', 'axismundi-s2s-bridge-for-activitypub' ); ?></h2>
 		<p><strong><?php esc_html_e( 'Shared Inbox', 'axismundi-s2s-bridge-for-activitypub' ); ?>:</strong> <code><?php echo esc_html( axismundi_activitypub_bridge_shared_inbox_url() ); ?></code></p>

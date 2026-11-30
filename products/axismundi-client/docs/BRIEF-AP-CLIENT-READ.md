@@ -18,7 +18,70 @@
 발견      /.well-known/activitypub 확정.  세션 위치는 wp-json/axismundi/activitypub/v1/session 확정
 연결      Connections 의 AP 연결은 NodeInfo · WebFinger 를 쓰지 않는다
 서버      서버 AP API 는 클라이언트 요청 기준으로 다시 짓는다(axismundi/activitypub → axismundi/activitypub/v1).
-          실사용자가 우리뿐이라 이행 기간 없이 옮겨도 된다.  지키는 것은 Actor·객체 id 와 쌓인 데이터(마이그레이션)
+          실사용자가 우리뿐이라 이행 기간 없이 옮겨도 된다.  지키는 것은 기존 Actor id 와 쌓인 데이터(마이그레이션).
+          객체·Activity·컬렉션 id 는 아래 "id 공간"으로 새로 짓는다
+```
+
+### id 공간 — 순수한 골격 먼저, 호환은 나중 층 (소유자, 2026-11-30)
+
+```txt
+깨달음    id 를 프런트 경로(/objects/{uuid} · /activities/{uuid}/)에 두면 그 요청은 묻는 사람을 모른다 — 코어는 앱 비밀번호를
+          REST·XML-RPC 요청에서만 받는다(application_password_is_api_request).  그래서 지금 id 주소는 누구에게나 공개본 하나만
+          내고 bto·bcc 를 무조건 지운다(OP activity-read-route.php:38), 저자용 읽기는 따로 local-objects/{uuid} REST 에 있다.
+          id 자체를 wp-json 아래에 두면 permission_callback 이 묻는 사람(앱 비밀번호 principal, 원격은 서명 Actor)을 알고,
+          같은 id 가 묻는 사람에 따라 다른 본문을 낸다.  플러그인을 끄면 200+홈페이지가 아니라 rest_no_route 404 가 된다
+id 공간   영구, 버전 없음.  모델별로 나눈다 — 라우트가 곧 소유 플러그인(WordPress 의 users · posts 처럼)
+            axismundi/activitypub/actors/{uuid}         Actors
+            axismundi/activitypub/activities/{uuid}     Activities 원장
+            axismundi/activitypub/objects/{uuid}        OP 로컬 객체(C2S 원장)
+            axismundi/activitypub/collections/{uuid}    inbox · outbox · followers · following · liked · featured · folder …
+API 공간  버전 있음, 깨고 옮긴다.  id 를 여기에 넣지 않는다(v2 로 갈 때 v1 의 id 라우트만 영원히 못 지우게 된다)
+            axismundi/activitypub/v1/session
+            axismundi/activitypub/v1/types              지금 axismundi/activitystreams/local-objects/types 를 옮긴다
+            (후속) v1 메서드 엔드포인트 — 쿼리 · 필터 · changes · 배치.  JMAP apiUrl 자리(AS2MAP), id 와 따로
+컬렉션    택소노미 모양: 종류 = taxonomy, collections/{uuid} = term, 멤버십 = term_relationships.
+          다른 점 — outbox(원장 질의)·followers·following(관계 테이블)은 파생, featured·folder 는 저장 멤버십.
+          레지스트리 한 줄 = uuid → (종류, 소유 Actor, 원천 질의|저장).  원장은 그대로 쓰고 레지스트리는 term_taxonomy 자리만.
+          컬렉션 주소는 Actor 의 정체성이 아니라 속성이라 기존 Actor 에도 바꿔 붙이고 Update(Person) 으로 알린다.
+          sharedInbox 는 사이트 단위라 이 모델 밖.
+          inbox 의 GET(컬렉션 읽기)과 POST(연합 배달)는 다른 계약이다 — 같은 URI 에 둘 수 있어도, 원격이 캐시한 배달 주소는
+          Update(Person) 만 믿고 바로 끊지 않는다(운영 designbusan 의 Actor 가 지금 Axismundi inbox 를 광고한다, 2026-11-30 Codex 측정)
+bto·bcc   묻는 사람이 달라도 공개 표현과 배달 사본에는 넣지 않는다(ActivityPub 배달 규칙 — 배달 대상 계산에만 쓰고 지운다).
+          로그인한 수신자라도 다른 숨은 수신자를 보지 않는다 — 보이는 사람은 발신 Actor 를 쓸 수 있는 principal 뿐이고,
+          그것은 공개 AS2 표현이 아니라 발신 메타데이터로 돌려준다(Cache-Control: private, 공유 캐시와 분리)
+types     타입의 정체성은 어휘 IRI(as:Note, 우리 확장은 우리 어휘 ns) — types/{uuid} 같은 id 자원은 만들지 않는다.
+          v1/types 는 "이 서버가 그 타입을 어떻게 다루나"(만들 수 있나 · 받는 속성)를 답하는 API.  키는 짧은 이름 + @context.
+          속성 목록은 OP vocabulary-registry 에서 끌어온다.  세션은 목록을 싣지 않고 가리키기만 한다
+id 발급   처음 받은 id 를 저장한다.  Activity(activity_uri·hash)·로컬 객체(object_uri·hash)는 이미 저장한다(Codex 측정) —
+          바꿀 것은 읽을 때 uuid 로 URI 를 다시 만드는 코드(axismundi_act_local_uuid_from_uri · axismundi_op_requested_activity_uri ·
+          axismundi_op_local_object_route · axismundi_op_activitystreams_local_object, Actor 쪽 route 해석·collection_target_uri)
+기존 것   기존 Actor id 도 새 id 공간으로 옮길 수 있다(소유자, 2026-11-30: 감수할 만함).  Actors 모델이 이미 허용한다 —
+          불변 기준은 uuid 하나이고 로컬 canonical_uri 는 다시 만들 수 있는 값이다(DATA-MODEL.md §2 "domain move", 나중에 Move 와 짝).
+          단 원격에서는 id 가 곧 계정이라, 바꾸면 다른 계정이 되고 팔로워 관계가 끊긴다.
+          **결정: 끊는다**(소유자, 2026-11-30 — "도메인 이전과 같은 결과, 감수한다").  Actor 까지 새 id 공간으로 한 번에 옮기고
+          designbusan 도 Move 없이 배포한다.  Move 는 쓰지 않으므로 아래는 기록으로만 남긴다.
+          **호환 안 되는 업그레이드로 한다**(소유자, 2026-11-30): 로컬 Activity·로컬 객체는 DB 에서 지우고 새 id 공간으로 새로 시작한다 —
+          마이그레이션·별칭을 만들지 않는다.  로컬 Actor 는 행을 남기고 id(canonical_uri)만 새 id 공간으로 다시 만든다 —
+          uuid · 핸들 · 프로필 · 아바타 · 번역 · managed Actor 와 매니저 관계 · acting Actor 선택은 그대로.
+          원격 Actor 와의 관계(팔로워·팔로잉)도 지운다(옛 URI 를 팔로우한 원격에 새 Actor 로 배달하게 되므로).
+          로컬끼리의 관계·컬렉션 멤버십은 Codex 조사(원천 표) 뒤에 정한다.
+          JMAP 계정은 identity_id 에 묶여 있어('a'+identity_id, blob 경로 a{id}/) Actor 행을 남기면 그대로 산다.
+          걸리는 것은 다른 플러그인이 로컬 Actor URI·로컬 Activity URI 를 문자열로 저장한 열 — Calendar RSVP(actor_uri ·
+          initiating/current_response_activity_uri), Contacts linked_actor_uri, Notifications recipient/actor/source_activity_uri ·
+          muted_actor_uri, Forum submission/announce_activity_uri, Media Library relations subject/object_uri.
+          로컬 Actor URI 는 옛→새 대응이 하나로 정해지므로 한 번 고쳐 쓴다(hash 도 다시 계산) — 별칭이 아니라 마이그레이션 한 번.
+          지운 로컬 Activity·객체를 가리키는 열은 그대로 둔다 — 고아 참조가 남아도 된다(소유자: 스테이징도 혼자 쓰고 용량 문제 없음).
+          단 고아는 "가리키는 것이 없음"으로 읽혀야 하고 오류(500)가 나면 안 된다  원격 쪽(원격 Actor·원격 객체 캐시·인스턴스)은 id 가 바뀌지 않으므로 그대로 둔다.
+          원격이 들고 있던 우리 옛 id 를 가리키는 참조(받은 답글의 inReplyTo, 받은 Like 의 object)는 끊긴 채 남는다.
+          지우지 않는 것: WordPress 포스트·미디어(?p= 는 공식 플러그인 소유), 공식 플러그인·Bridge 키저장소(런타임 의존)
+            리디렉트는 답이 아니다 — 받는 쪽이 가져온 문서의 id 와 요청 URI 를 대조하므로 옛 계정이 새 계정으로 이어지지 않는다
+            (사람용 HTML 에는 써도 된다).  팔로워를 데려가려면 옛 URI 가 옛 Actor 문서(movedTo + 키)를 계속 내고,
+            새 Actor 는 alsoKnownAs 에 옛 URI 를 두고, 옛 Actor 가 Move 를 보낸다 — 이건 호환성 계층의 일
+          (로컬 데이터를 지우기로 해서 필요 없어진 안: 원장 스냅숏의 옛 actor URI 를 identity 별칭으로 잇는 것)
+          옛 /objects/{uuid} · /activities/{uuid}/ 는 골격에 넣지 않는다 — 읽기 호환은 아래 호환성 계층에서
+호환 층   나중에 골격 위에 붙인다: 옛 id 읽기 · proxyUrl · WordPress 코어 타입(포스트·CPT·미디어) 조회.
+          포스트·CPT·미디어의 AP id 는 지금처럼 ?p=(공식 ActivityPub 플러그인 소유)이고 wp/v2 를 AP id 로 쓰지 않는다 —
+          wp/v2 는 코어가 소유한 응답이고, rest_base 는 바뀔 수 있는 등록 설정이며, 포스트의 "누가 보나"는 wp/v2 가 이미 푼다
 ```
 
 **바뀌는 기록**: DESIGN-CONNECTION-DISCOVERY.md 의 "AP 는 **기본이 단일 Actor 발견**(WebFinger, 2026-11-29)"은 연결에 대해서는
@@ -108,7 +171,7 @@
           primaryAccounts          primaryAccounts                  capability 별 기본 Actor URI
           username                 username                         로그인한 사람
           state                    state                            JMAP 처럼 정규화한 세션의 해시
-          apiUrl                   (없음)                           AP 에는 배치 API 가 없다 — 제출은 Actor 마다 outbox
+          apiUrl                   (후속)                           v1 메서드 엔드포인트(쿼리·changes·배치, 위 "id 공간").  지금 제출은 Actor 마다 outbox
           uploadUrl·downloadUrl    (없음)                           Actor 문서의 endpoints.uploadMedia 를 따른다 — 세션에 복제하지 않는다
           eventSourceUrl           (후속)                           푸시
 capability 이름은 서버 작업에서 정한다(JMAP 의 urn:ietf:params:jmap:core 자리).  JMAP Account 와 AP Actor 를 짝짓지 않는다(C2S.md §15)
@@ -130,6 +193,7 @@ A 연결      앱 비밀번호로 세션을 열어 쓸 수 있는 Actor 를 받�
 B 내 Actor  세션이 준 Actor 문서와 그 컬렉션(outbox · inbox · followers · following · liked · featured)을 인증해서 읽는다
 C 다른 Actor Actor URI 로 공개 문서와 공개 컬렉션을 익명으로 읽는다(원격 서버 포함)
 하지 않음   C2S 쓰기 · uploadMedia · changes · myRights · proxyUrl · Create(Person) · 컴포저 · NodeInfo/WebFinger(연결)
+            호환성 계층(옛 id 읽기 · proxyUrl · 포스트·CPT·미디어 조회) — 골격 뒤에 붙인다
 ```
 
 ## 요청 목록 — 클라이언트가 보내는 것
@@ -200,7 +264,9 @@ Actor 원장   Actor URI 하나에 레코드 하나.  내가 로그인한 Actor 
 3 v1 컬렉션 — first/next 가 안정적인 불투명 커서.  페이지 중간에 새 항목이 들어와도 next 가 중복·누락 없이 이어진다
   (이 요구가 저장 구조 결정의 입력이다 — 인덱스로 될지, 조회용 테이블이 필요할지, 스키마 교체가 필요할지)
 4 인증 여부에 따라 응답이 다르면 그 규칙을 문서로 — 첫 측정 결과로 채운다
-5 Actor·객체 id 는 바꾸지 않는다.  inbox 처럼 원격 서버가 기억하는 배달 주소의 이전은 일반 API 경로와 따로 정한다
+5 id 는 위 "id 공간"으로 — 새 Actor·객체·Activity·컬렉션은 버전 없는 모델별 경로, 처음 받은 id 를 저장한다.  기존 Actor id 는 유지.
+  inbox 처럼 원격 서버가 기억하는 배달 주소는 Actor 문서 속성이라 바꿔 붙이고 Update(Person) 으로 알린다 —
+  공식 ActivityPub 플러그인이 광고하는 inbox 와 우리 것 중 실제로 나가는 것을 먼저 확인한다
 6 옛 axismundi/activitypub · axismundi/v1/users/me 에는 새 기능을 넣지 않고, v1 이 덮으면 지운다
 ```
 

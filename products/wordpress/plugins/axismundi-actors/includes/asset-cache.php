@@ -498,6 +498,10 @@ function axismundi_actors_fetch_remote_asset( int $identity_id, string $role ) {
 		axismundi_actors_asset_fetch_failed( $identity_id, $role, 'size' );
 		return new WP_Error( 'ax_actors_asset_size', __( 'The remote image was empty or too large.', 'axismundi-actors' ) );
 	}
+	// wp_tempnam() lives in an admin include that cron and front-end requests do not load.
+	if ( ! function_exists( 'wp_tempnam' ) ) {
+		require_once ABSPATH . 'wp-admin/includes/file.php';
+	}
 	$temp = wp_tempnam( 'ax-actor-asset' );
 	if ( ! $temp || false === file_put_contents( $temp, $body ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- bounded temporary image body.
 		axismundi_actors_asset_fetch_failed( $identity_id, $role, 'temp' );

@@ -12,7 +12,6 @@ function axismundi_act_validate_reaction_actor( Axismundi_Actor $actor ) {
 	return $actor->is_local()
 		&& 'Person' === $actor->get_type()
 		&& 'public' === $actor->get_status()
-		&& $actor->is_handle_locked()
 		? true
 		: new WP_Error( 'ax_act_reaction_actor', __( 'An activated public local Person actor is required.', 'axismundi-activities' ) );
 }

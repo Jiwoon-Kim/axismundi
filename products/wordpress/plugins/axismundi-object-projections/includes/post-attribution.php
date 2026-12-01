@@ -123,7 +123,7 @@ function axismundi_op_set_post_attribution( int $post_id, string $uri, int $user
 	}
 	$actor = '' !== $uri ? axismundi_actors_get_by_uri( $uri ) : null;
 	if ( '' !== $uri ) {
-		if ( ! $actor instanceof Axismundi_Actor || ! $actor->is_local() || 'public' !== $actor->get_status() || ! $actor->is_handle_locked() ) {
+		if ( ! $actor instanceof Axismundi_Actor || ! $actor->is_local() || 'public' !== $actor->get_status() ) {
 			return new WP_Error( 'ax_op_attribution_permission', 'You cannot publish as this Account.', array( 'status' => 403 ) );
 		}
 		if ( ! axismundi_actors_can_act_as( $actor, $user_id ) ) {

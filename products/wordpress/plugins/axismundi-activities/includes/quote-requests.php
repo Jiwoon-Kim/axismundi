@@ -38,7 +38,6 @@ function axismundi_act_resolve_quote_request_target( string $object_uri ) {
 		|| ! $author instanceof Axismundi_Actor
 		|| ! $author->is_local()
 		|| 'public' !== $author->get_status()
-		|| ! $author->is_handle_locked()
 		|| ! in_array( $policy, array( '', 'anyone', 'followers', 'me' ), true )
 	) {
 		return $unresolved;

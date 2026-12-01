@@ -38,16 +38,15 @@ const AXISMUNDI_ACTORS_ACTING_META = 'ax_acting_actor_identity';
  * relation, with no site-administrator override: an administrator who has not been
  * appointed may claim the actor first, visibly, rather than silently publishing as it.
  *
- * Publishing needs an address, so an unactivated Person is not yet a choice. Being
- * public is deliberately *not* required: whether a profile is published has no bearing
- * on who authored something.
+ * Only active (public-status) Actors may act. The optional discovery handle does
+ * not determine whether a principal can use an Actor's URI.
  *
  * @param Axismundi_Actor $actor   Candidate identity.
  * @param int             $user_id WP user doing the acting.
  * @return bool
  */
 function axismundi_actors_can_act_as( Axismundi_Actor $actor, int $user_id ) : bool {
-	return $actor->is_handle_locked() && axismundi_actors_can_access_workspace( $actor, $user_id );
+	return 'public' === $actor->get_status() && axismundi_actors_can_access_workspace( $actor, $user_id );
 }
 
 /**

@@ -41,8 +41,7 @@ function axismundi_act_follow_target_available( Axismundi_Actor $subject, Axismu
 	}
 	return ( 'Person' === $target->get_type()
 			|| ( function_exists( 'axismundi_act_local_follow_target_is_group' ) && axismundi_act_local_follow_target_is_group( $target ) ) )
-		&& 'public' === $target->get_status()
-		&& $target->is_handle_locked();
+		&& 'public' === $target->get_status();
 }
 
 /** Render only the acting Person's own directional Block action. */

@@ -36,7 +36,7 @@ function axismundi_act_outbox_authorize( int $user_id, $actor ) {
 		|| ! axismundi_actors_can_act_as( $actor, $user_id ) ) {
 		return new WP_Error( 'ax_c2s_forbidden', 'The principal cannot operate this outbox.', array( 'status' => 403 ) );
 	}
-	return 'public' === $actor->get_status() && $actor->is_handle_locked()
+	return 'public' === $actor->get_status()
 		? true : new WP_Error( 'ax_c2s_actor', 'The local Actor must be activated.', array( 'status' => 403 ) );
 }
 

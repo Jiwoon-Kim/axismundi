@@ -22,7 +22,7 @@ function axismundi_op_quote_authorization_document( array $authorization ) {
 		|| ! function_exists( 'axismundi_act_quote_authorization_uri' )
 		|| ! hash_equals( axismundi_act_quote_authorization_uri( $uuid ), $id )
 		|| ! $actor instanceof Axismundi_Actor || ! $actor->is_local()
-		|| 'public' !== $actor->get_status() || ! $actor->is_handle_locked()
+		|| 'public' !== $actor->get_status()
 		|| '' === $quoting || '' === $quoted || hash_equals( $quoting, $quoted )
 	) {
 		return new WP_Error( 'ax_op_quote_authorization', __( 'The QuoteAuthorization cannot be projected.', 'axismundi-object-projections' ) );

@@ -20,7 +20,6 @@ function axismundi_act_current_local_actor() : ?Axismundi_Actor {
 		&& $actor->is_local()
 		&& 'Person' === $actor->get_type()
 		&& 'public' === $actor->get_status()
-		&& $actor->is_handle_locked()
 		? $actor
 		: null;
 }
@@ -40,7 +39,6 @@ function axismundi_act_local_follow_can_auto_accept( Axismundi_Actor $target ) :
 	return $target->is_local()
 		&& 'Person' === $target->get_type()
 		&& 'public' === $target->get_status()
-		&& $target->is_handle_locked()
 		&& ! axismundi_act_local_follow_requires_approval( $target );
 }
 
@@ -78,7 +76,7 @@ function axismundi_act_validate_local_people( Axismundi_Actor $subject, Axismund
 	if ( $subject->get_uri() === $object->get_uri() ) {
 		return new WP_Error( 'ax_act_self_follow', __( 'An Actor cannot follow itself.', 'axismundi-activities' ) );
 	}
-	if ( 'public' !== $subject->get_status() || 'public' !== $object->get_status() || ! $subject->is_handle_locked() || ! $object->is_handle_locked() ) {
+	if ( 'public' !== $subject->get_status() || 'public' !== $object->get_status() ) {
 		return new WP_Error( 'ax_act_actor_unavailable', __( 'Both Actor profiles must be activated and public.', 'axismundi-activities' ) );
 	}
 	return true;
@@ -86,7 +84,7 @@ function axismundi_act_validate_local_people( Axismundi_Actor $subject, Axismund
 
 /** Validate a local Person acting on one cached remote Actor. */
 function axismundi_act_validate_remote_follow( Axismundi_Actor $subject, Axismundi_Actor $object ) {
-	if ( ! $subject->is_local() || 'Person' !== $subject->get_type() || 'public' !== $subject->get_status() || ! $subject->is_handle_locked() ) {
+	if ( ! $subject->is_local() || 'Person' !== $subject->get_type() || 'public' !== $subject->get_status() ) {
 		return new WP_Error( 'ax_act_actor_unavailable', __( 'An activated public local Person actor is required.', 'axismundi-activities' ) );
 	}
 	if ( $object->is_local() || 'tombstone' === $object->get_status() ) {
@@ -293,7 +291,7 @@ add_action( 'axismundi_act_relation_changed', 'axismundi_act_maybe_auto_accept_i
 /** A Person may manage only its own directional Block through an authorized workspace. */
 function axismundi_act_validate_person_block( Axismundi_Actor $subject, Axismundi_Actor $object ) {
 	if ( ! $subject->is_local() || 'Person' !== $subject->get_type() || 'Person' !== $object->get_type()
-		|| 'public' !== $subject->get_status() || ! $subject->is_handle_locked() || 'tombstone' === $object->get_status()
+		|| 'public' !== $subject->get_status() || 'tombstone' === $object->get_status()
 		|| $subject->get_uri() === $object->get_uri() ) {
 		return new WP_Error( 'ax_act_block_actor', 'Person Block requires an activated local Person and a different known Person.' );
 	}

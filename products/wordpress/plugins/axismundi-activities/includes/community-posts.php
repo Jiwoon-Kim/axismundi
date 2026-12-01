@@ -115,7 +115,7 @@ function axismundi_act_review_community_post( int $user, Axismundi_Actor $modera
 		// Revalidate the immutable submission and current source; review never repairs or refetches it.
 		$eligible = ! empty( $create->get_payload()['object']['inReplyTo'] ) ? axismundi_act_admit_community_reply( $create, $group ) : axismundi_act_admit_community_root( $create, $group );
 		if ( is_wp_error( $eligible ) ) { return $eligible; }
-		if ( ! $group->is_handle_locked() ) { return new WP_Error( 'ax_community_group', 'The Group has no federatable handle.' ); }
+		if ( 'public' !== $group->get_status() ) { return new WP_Error( 'ax_community_group', 'The Group is not public.' ); }
 		return axismundi_act_record_source_activity(
 			array( 'type' => 'Announce', 'actor' => $group->get_uri(), 'object' => $create->get_payload(), 'to' => array( 'https://www.w3.org/ns/activitystreams#Public' ), 'cc' => array( axismundi_op_actor_followers_url( $group ) ) ),
 			'outbound', 'community-post:' . $row['id'], array(), $decide

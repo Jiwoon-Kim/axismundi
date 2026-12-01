@@ -935,7 +935,7 @@ final class Axismundi_Actor {
 		return (bool) $wpdb->get_var( $wpdb->prepare( 'SELECT 1 FROM %i WHERE identity_id = %d LIMIT 1', axismundi_actors_managers_table(), $this->get_identity_id() ) );
 	}
 
-	public function get_display_name() : string {
+	public function get_display_name( bool $allow_fallback = true ) : string {
 		if ( axismundi_actors_is_system_actor( $this ) ) {
 			return (string) get_bloginfo( 'name' );
 		}
@@ -951,6 +951,9 @@ final class Axismundi_Actor {
 		$stored = trim( (string) ( $this->row['display_name'] ?? '' ) );
 		if ( '' !== $stored ) {
 			return $stored;
+		}
+		if ( ! $allow_fallback ) {
+			return '';
 		}
 		// Nobody has named it yet, so the account still answers -- as a fallback, not as a source.
 		$uid = $this->get_local_user_id();

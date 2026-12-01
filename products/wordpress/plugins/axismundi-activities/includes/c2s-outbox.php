@@ -74,7 +74,7 @@ function axismundi_act_submit_outbox( int $user_id, Axismundi_Actor $actor, arra
 		return axismundi_act_submit_featured( $user_id, $actor, $payload, $retry_key );
 	}
 	if ( in_array( $type, axismundi_act_local_create_types(), true ) || in_array( $type, array( 'Create', 'Update', 'Delete' ), true ) ) {
-		return axismundi_act_submit_local_object( $user_id, $actor, $payload, $retry_key );
+		return axismundi_act_submit_local_object( $user_id, $actor, $payload, $retry_key, $replayed );
 	}
 	$reaction_actor = axismundi_act_validate_reaction_actor( $actor );
 	if ( is_wp_error( $reaction_actor ) ) { return new WP_Error( 'ax_c2s_actor', $reaction_actor->get_error_message(), array( 'status' => 403 ) ); }

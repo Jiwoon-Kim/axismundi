@@ -345,25 +345,18 @@ function axismundi_actors_language_fallbacks( Axismundi_Actor $actor, string $re
 }
 
 /**
- * Live fallback for a field when no authored translation resolves.
+ * Actor-owned fallback when no authored translation resolves.
  *
  * @param Axismundi_Actor $actor Actor.
  * @param string          $field name | summary | content.
  * @return string
  */
 function axismundi_actors_live_text_fallback( Axismundi_Actor $actor, string $field ) : string {
-	$user_id = $actor->get_local_user_id();
-	if ( ! $user_id ) {
-		return 'name' === $field ? $actor->get_display_name() : '';
-	}
-	if ( 'name' === $field ) {
-		return $actor->get_display_name();
-	}
-	return 'summary' === $field ? (string) get_the_author_meta( 'description', $user_id ) : '';
+	return 'name' === $field ? $actor->get_display_name( ! $actor->is_local() ) : '';
 }
 
 /**
- * Resolve an authored translation, then fall back to live WordPress data.
+ * Resolve an authored translation, then fall back to Actor profile data.
  *
  * @param Axismundi_Actor $actor     Actor.
  * @param string          $field     name | summary | content.

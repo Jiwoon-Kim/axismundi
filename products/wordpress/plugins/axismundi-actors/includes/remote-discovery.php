@@ -182,10 +182,7 @@ function axismundi_actors_normalize_remote_actor_payload( array $payload, string
 	if ( 'https' !== strtolower( (string) wp_parse_url( $inbox, PHP_URL_SCHEME ) ) || ! wp_http_validate_url( $inbox ) || 'https' !== strtolower( (string) wp_parse_url( $outbox, PHP_URL_SCHEME ) ) || ! wp_http_validate_url( $outbox ) ) {
 		return new WP_Error( 'ax_actors_remote_endpoints', __( 'The remote Actor has invalid inbox or outbox endpoints.', 'axismundi-actors' ) );
 	}
-	$username = sanitize_text_field( (string) ( $payload['preferredUsername'] ?? '' ) );
-	if ( '' === $username ) {
-		return new WP_Error( 'ax_actors_remote_username', __( 'The remote Actor has no preferred username.', 'axismundi-actors' ) );
-	}
+	$username = is_string( $payload['preferredUsername'] ?? null ) ? sanitize_text_field( $payload['preferredUsername'] ) : '';
 	$endpoints = axismundi_actors_extract_endpoints_from_payload( $payload );
 	if ( empty( $endpoints['inbox'] ) || empty( $endpoints['outbox'] ) ) {
 		return new WP_Error( 'ax_actors_remote_endpoints', __( 'The remote Actor has invalid inbox or outbox endpoints.', 'axismundi-actors' ) );

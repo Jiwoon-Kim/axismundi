@@ -7,7 +7,8 @@ function axismundi_act_local_create_types() : array {
 	return array( 'Note', 'Tombstone' );
 }
 
-function axismundi_act_submit_local_object( int $user, Axismundi_Actor $actor, array $input, string $key = '' ) {
+function axismundi_act_submit_local_object( int $user, Axismundi_Actor $actor, array $input, string $key = '', bool &$replayed = false ) {
+	$replayed = false;
 	$permission = axismundi_act_outbox_authorize( $user, $actor );
 	if ( is_wp_error( $permission ) ) { return $permission; }
 	$create_types = axismundi_act_local_create_types();
@@ -93,6 +94,7 @@ function axismundi_act_submit_local_object( int $user, Axismundi_Actor $actor, a
 			$prior = axismundi_act_get_object_lifecycle( $delete_row['object_uri'] );
 			if ( $prior instanceof Axismundi_Activity && 'Delete' === $prior->get_type()
 				&& hash_equals( $prior->get_actor_uri(), $actor->get_uri() ) ) {
+				$replayed = true;
 				return $prior;
 			}
 			return new WP_Error( 'ax_c2s_delete_state', 'Only an active Object may be deleted.', array( 'status' => 409 ) );
@@ -102,7 +104,7 @@ function axismundi_act_submit_local_object( int $user, Axismundi_Actor $actor, a
 	$intent = array( 'type' => $type, 'actor' => $actor->get_uri(), 'object' => $note ?? $input['object'] );
 	$sort = static function ( $value ) use ( &$sort ) { if ( is_array( $value ) ) { if ( ! array_is_list( $value ) ) { ksort( $value ); } $value = array_map( $sort, $value ); } return $value; };
 	$intent_hash = hash( 'sha256', wp_json_encode( $sort( $intent ) ) );
-	$result = axismundi_act_submission_lock( array( 'source_owner' => 'axismundi-activities', 'source_kind' => 'outbox', 'source_ref' => $actor->get_identity_id() ), static function () use ( $user, $actor, $type, $note, $delete_row, $key, $intent_hash ) {
+	$result = axismundi_act_submission_lock( array( 'source_owner' => 'axismundi-activities', 'source_kind' => 'outbox', 'source_ref' => $actor->get_identity_id() ), static function () use ( $user, $actor, $type, $note, $delete_row, $key, $intent_hash, &$replayed ) {
 		global $wpdb;
 		$permission = axismundi_act_outbox_authorize( $user, $actor );
 		if ( is_wp_error( $permission ) ) { return $permission; }
@@ -111,7 +113,11 @@ function axismundi_act_submit_local_object( int $user, Axismundi_Actor $actor, a
 			$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE actor_uri_hash=%s AND (source_event_key=%s OR source_event_key LIKE %s)', axismundi_act_activities_table(), hash( 'sha256', $actor->get_uri() ), $prefix, $wpdb->esc_like( $prefix . ':' ) . '%' ), ARRAY_A );
 			if ( $rows ) {
 				$row = $rows[0];
-				return $row['source_event_key'] === $prefix . ':' . $intent_hash ? axismundi_act_hydrate( $row ) : new WP_Error( 'ax_c2s_retry_conflict', 'Idempotency-Key already identifies different input.', array( 'status' => 409 ) );
+				if ( $row['source_event_key'] !== $prefix . ':' . $intent_hash ) {
+					return new WP_Error( 'ax_c2s_retry_conflict', 'Idempotency-Key already identifies different input.', array( 'status' => 409 ) );
+				}
+				$replayed = true;
+				return axismundi_act_hydrate( $row );
 			}
 		}
 		$source = '' === $prefix ? '' : $prefix . ':' . $intent_hash;

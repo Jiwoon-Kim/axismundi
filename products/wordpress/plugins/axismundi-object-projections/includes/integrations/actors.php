@@ -185,9 +185,12 @@ function axismundi_op_actor_transform( Axismundi_Actor $actor ) : array {
 	}
 	$avatar_id = $actor->get_avatar_attachment_id();
 	$header_id = $actor->get_header_attachment_id();
-	$avatar    = $avatar_id > 0 ? wp_get_attachment_image_url( $avatar_id, 'medium' ) : (string) ( $profile['avatar'] ?? '' );
+	$avatar    = $avatar_id > 0 ? wp_get_attachment_image_url( $avatar_id, 'medium' ) : (
+		! $actor->is_local() || ( function_exists( 'axismundi_actors_is_system_actor' ) && axismundi_actors_is_system_actor( $actor ) )
+			? (string) ( $profile['avatar'] ?? '' ) : ''
+	);
 	$header    = $header_id > 0 ? wp_get_attachment_image_url( $header_id, 'large' ) : '';
-	if ( '' !== $avatar ) {
+	if ( is_string( $avatar ) && '' !== $avatar ) {
 		$object['icon'] = array( 'type' => 'Image', 'url' => esc_url_raw( $avatar ) );
 	}
 	if ( '' !== $header ) {
@@ -247,6 +250,11 @@ function axismundi_op_actor_transform( Axismundi_Actor $actor ) : array {
 	$object['outbox']    = axismundi_op_actor_outbox_url( $actor );
 	$object['followers'] = axismundi_op_actor_followers_url( $actor );
 	$object['following'] = axismundi_op_actor_follow_collection_url( $actor, 'following' );
+	foreach ( array( 'name', 'summary' ) as $field ) {
+		if ( '' === $object[ $field ] ) {
+			unset( $object[ $field ] );
+		}
+	}
 	/**
 	 * Let an Actor domain add public representation fields without owning the Actor document.
 	 *

@@ -1,0 +1,20 @@
+{
+  "@context": {
+    "@vocab": "_:",
+    "xsd": "http://www.w3.org/2001/XMLSchema#",
+    "as": "https://www.w3.org/ns/activitystreams#",
+    "axs": "https://jiwoon-kim.github.io/axismundi/schemas/activitypub/session#",
+    "id": "@id",
+    "type": "@type",
+    "Session": "axs:Session",
+    "capabilities":        { "@id": "axs:capabilities",        "@container": "@index" },
+    "accounts":            { "@id": "axs:accounts",            "@container": "@id" },
+    "primaryAccounts":     { "@id": "axs:primaryAccounts",     "@container": "@index", "@type": "@id" },
+    "accountCapabilities": { "@id": "axs:accountCapabilities", "@container": "@index" },
+    "name":       "as:name",
+    "isPersonal": { "@id": "axs:isPersonal", "@type": "xsd:boolean" },
+    "isReadOnly": { "@id": "axs:isReadOnly", "@type": "xsd:boolean" },
+    "username":   { "@id": "axs:username",   "@type": "xsd:string" },
+    "state":      { "@id": "axs:state",      "@type": "xsd:string" }
+  }
+}

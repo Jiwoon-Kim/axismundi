@@ -11,6 +11,8 @@ schemas/
     <major>.json
   component/
     <major>.json
+  activitypub/session/
+    <major>.jsonld
 ```
 
 발행된 schema는 immutable public URL과 일대일로 대응한다. 기존 GitHub Pages artifact가
@@ -23,6 +25,9 @@ schemas/style/1.json
 
 schemas/component/1.json
   -> https://jiwoon-kim.github.io/axismundi/schemas/component/1.json
+
+schemas/activitypub/session/1.jsonld
+  -> https://jiwoon-kim.github.io/axismundi/schemas/activitypub/session/1.jsonld
 ```
 
 `latest.json`은 나중에 browsing convenience로 발행할 수 있지만 manifest는 numbered URL을

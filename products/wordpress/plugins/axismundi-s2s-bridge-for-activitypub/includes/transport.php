@@ -348,3 +348,31 @@ function axismundi_activitypub_bridge_nodeinfo_protocols( array $protocols ) : a
 	return $protocols;
 }
 add_filter( 'axismundi_actors_nodeinfo_protocols', 'axismundi_activitypub_bridge_nodeinfo_protocols' );
+
+/**
+ * Sign a proxyUrl GET as the Actor the client named.
+ *
+ * Object Projections owns the read and never sees the key. The same pair checks as
+ * delivery apply: no signature while the public half cannot be projected or the pair
+ * no longer matches. An unsigned GET is still a correct read of a public document.
+ *
+ * @param array           $args  wp_safe_remote_get() arguments.
+ * @param Axismundi_Actor $actor Viewing Actor.
+ * @return array
+ */
+function axismundi_activitypub_bridge_proxy_request_args( array $args, $actor ) : array {
+	if ( ! $actor instanceof Axismundi_Actor || ! $actor->is_local() || 'public' !== $actor->get_status() ) {
+		return $args;
+	}
+	$public_key = axismundi_activitypub_bridge_public_key( $actor );
+	$key        = axismundi_activitypub_bridge_private_key( $actor );
+	$private    = '' !== $public_key && '' !== $key ? openssl_pkey_get_private( $key ) : false;
+	$details    = false !== $private ? openssl_pkey_get_details( $private ) : false;
+	if ( ! is_array( $details ) || ! hash_equals( hash( 'sha256', trim( $public_key ) ), hash( 'sha256', trim( (string) $details['key'] ) ) ) ) {
+		return $args;
+	}
+	$args['key_id']      = axismundi_activitypub_bridge_sender( $actor )['key_id'];
+	$args['private_key'] = $key;
+	return $args;
+}
+add_filter( 'axismundi_op_proxy_request_args', 'axismundi_activitypub_bridge_proxy_request_args', 10, 2 );

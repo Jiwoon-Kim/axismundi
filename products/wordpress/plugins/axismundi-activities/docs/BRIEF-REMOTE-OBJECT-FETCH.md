@@ -22,6 +22,10 @@
 대상     Actor · Activity · Object · Collection · CollectionPage 전부
 로컬 id  같은 엔드포인트로 받되 네트워크로 나가지 않고 로컬 읽기 규칙으로 판정한다.
          작성자가 자기 비공개 Activity·Object 를 읽는 길이 이것이다.  id URL 의 공개 GET 은 그대로 둔다
+         자기 호스트의 id 는 전부 로컬이다.  id 공간마다 그 id 에 직접 답하는 읽기 경로를 그대로 탄다 —
+         wp-json 의 actors·activities·objects·collections 는 각자의 저장소, `?p=N` 은 내용 협상과 같은
+         글 투영.  통합 Object 색인(ax_objects)을 거치지 않는다: 색인에 아직 없는 id 를 직접 GET 과 다르게
+         답하면 안 되기 때문이다(2026-12-01 실측: 플러그인 활성화 전에 만든 글이 색인에 없었다)
 ```
 
 **프록시는 문서를 전달하고, 표현은 클라이언트가 책임진다.** 서버는 JSON 인지와 `id` 일치를

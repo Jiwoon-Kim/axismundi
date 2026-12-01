@@ -277,7 +277,12 @@ function axismundi_op_actor_transform( Axismundi_Actor $actor ) : array {
 		: array();
 	$fields    = (array) apply_filters( 'axismundi_op_actor_transport_fields', $transport, $actor );
 	$allowed   = array_intersect_key( $fields, array_flip( array( 'inbox', 'endpoints', 'publicKey' ) ) );
-	return array_merge( $object, $allowed );
+	$document  = array_merge( $object, $allowed );
+	// This plugin answers the proxy, so it advertises it; one endpoint per Actor.
+	if ( $actor->is_local() && 'public' === $actor->get_status() && function_exists( 'axismundi_op_proxy_url' ) ) {
+		$document['endpoints'] = array_merge( (array) ( $document['endpoints'] ?? array() ), array( 'proxyUrl' => axismundi_op_proxy_url( $actor ) ) );
+	}
+	return $document;
 }
 
 /** Public visibility gate for an Actor Outbox. */
@@ -689,7 +694,8 @@ function axismundi_op_actor_collection_reader( Axismundi_Actor $actor, ?Axismund
 	$reader = null;
 	$owner = false;
 	if ( get_current_user_id() && function_exists( 'axismundi_act_outbox_authorize' ) && function_exists( 'axismundi_act_get_public_outbox_page' ) ) {
-		$viewer ??= axismundi_act_current_local_actor();
+		// A proxied read names its Actor; only an unproxied read falls back to the selection.
+		$viewer ??= ( function_exists( 'axismundi_op_proxy_viewer' ) ? axismundi_op_proxy_viewer() : null ) ?? axismundi_act_current_local_actor();
 		$viewer_uri = $viewer && axismundi_actors_can_act_as( $viewer, get_current_user_id() ) ? $viewer->get_uri() : '';
 		$owner = $viewer_uri === $actor->get_uri() && true === axismundi_act_outbox_authorize( get_current_user_id(), $actor );
 		$follow = '' !== $viewer_uri ? axismundi_act_get_relation( 'follow', $viewer_uri, $actor->get_uri() ) : null;

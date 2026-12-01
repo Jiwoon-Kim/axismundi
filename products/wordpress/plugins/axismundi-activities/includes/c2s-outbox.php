@@ -232,8 +232,12 @@ add_action( 'rest_api_init', 'axismundi_act_register_c2s_outbox' );
 function axismundi_act_get_liked_collection_page( string $actor_uri, int $before = PHP_INT_MAX, int $limit = 50 ) {
 	global $wpdb;
 	$actor = axismundi_actors_get_by_uri( $actor_uri );
+	// A proxied read names the Actor it is made as; that Actor may read its own liked.
+	$viewer = function_exists( 'axismundi_op_proxy_viewer' ) ? axismundi_op_proxy_viewer() : null;
+	$owner  = $actor instanceof Axismundi_Actor && $viewer instanceof Axismundi_Actor
+		&& $viewer->get_uri() === $actor->get_uri() && axismundi_actors_can_act_as( $viewer, get_current_user_id() );
 	if ( ! $actor instanceof Axismundi_Actor || ! $actor->is_local()
-		|| 'public' !== axismundi_actors_liked_visibility( $actor ) ) {
+		|| ( 'public' !== axismundi_actors_liked_visibility( $actor ) && ! $owner ) ) {
 		return new WP_Error( 'ax_c2s_liked_private', 'This liked collection is private.', array( 'status' => 403 ) );
 	}
 	$limit = max( 1, min( 50, $limit ) );

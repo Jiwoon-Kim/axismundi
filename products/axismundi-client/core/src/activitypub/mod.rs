@@ -7,9 +7,24 @@ use crate::{
     http::{Client, Credentials},
 };
 
+mod context;
 pub mod pre_fep;
 
 impl Client {
+    /// Read an Actor in the Session's credential scope, never at another origin.
+    pub fn session_actor_document(&self, session_url: &str, actor_id: &str) -> Result<Value, Error> {
+        let session = crate::http::checked_http_url(session_url)?;
+        let actor = crate::http::checked_http_url(actor_id)?;
+        if actor.origin() != session.origin() {
+            return Err(Error::Shape("Actor ID is outside the approved AP Session origin".into()));
+        }
+        let document = self.activitypub_document(actor_id)?;
+        if document["id"].as_str() != Some(actor_id) {
+            return Err(Error::Shape("Actor document ID does not match the requested URI".into()));
+        }
+        Ok(document)
+    }
+
     pub fn activitypub_document(&self, url: &str) -> Result<Value, Error> {
         let (body, _) = self.get_with_accept(
             url,

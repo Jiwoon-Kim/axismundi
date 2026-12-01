@@ -1,0 +1,115 @@
+//! Pinned term tables for known contexts, not a general JSON-LD processor.
+use std::{collections::BTreeMap, sync::LazyLock};
+
+use serde::Deserialize;
+use serde_json::Value;
+
+const AS2: &str = include_str!("context/www.w3.org/ns/activitystreams.jsonld");
+const MANIFEST: &str = include_str!("context/manifest.json");
+
+#[derive(Deserialize)]
+struct Entry {
+    iri: String,
+    aliases: Vec<String>,
+    file: String,
+}
+
+static ENTRIES: LazyLock<Vec<Entry>> =
+    LazyLock::new(|| serde_json::from_str(MANIFEST).expect("embedded context manifest"));
+
+fn embedded(file: &str) -> Option<&'static str> {
+    match file {
+        "www.w3.org/ns/activitystreams.jsonld" => Some(AS2),
+        "schemas/activitypub/session/1.jsonld" => Some(super::pre_fep::session::SESSION_CONTEXT),
+        _ => None,
+    }
+}
+
+pub(crate) fn by_iri(iri: &str) -> Option<&'static str> {
+    ENTRIES
+        .iter()
+        .find(|entry| entry.iri == iri || entry.aliases.iter().any(|alias| alias == iri))
+        .and_then(|entry| embedded(&entry.file))
+}
+
+#[derive(Default)]
+pub(crate) struct Terms(BTreeMap<String, String>);
+
+impl Terms {
+    pub(crate) fn from_context(
+        context: &Value,
+        lookup: impl Fn(&str) -> Option<&'static str>,
+    ) -> Option<Self> {
+        let values = context
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_else(|| std::slice::from_ref(context));
+        if values.is_empty() {
+            return None;
+        }
+        let mut terms = Self::default();
+        for value in values {
+            let source: Value = serde_json::from_str(lookup(value.as_str()?)?).ok()?;
+            let definitions = source.get("@context")?.as_object()?;
+            for (term, definition) in definitions {
+                let Some(reference) = definition
+                    .as_str()
+                    .or_else(|| definition.get("@id").and_then(Value::as_str))
+                else {
+                    continue;
+                };
+                let iri = reference
+                    .split_once(':')
+                    .and_then(|(prefix, suffix)| {
+                        let base = definitions.get(prefix)?.as_str()?;
+                        Some(format!("{base}{suffix}"))
+                    })
+                    .unwrap_or_else(|| reference.to_owned());
+                terms.0.insert(term.clone(), iri);
+            }
+        }
+        Some(terms)
+    }
+
+    pub(crate) fn member<'a>(&self, doc: &'a Value, iri: &str) -> Option<&'a Value> {
+        let mut values = doc.as_object()?.iter().filter_map(|(term, value)| {
+            (self.0.get(term).map(String::as_str).unwrap_or(term) == iri).then_some(value)
+        });
+        let value = values.next()?;
+        // A compact term and its expanded IRI cannot compete for one Session field.
+        values.next().is_none().then_some(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundled_context_bytes_match_the_manifest() {
+        let manifest: Value = serde_json::from_str(MANIFEST).unwrap();
+        for record in manifest.as_array().unwrap() {
+            let bytes = embedded(record["file"].as_str().unwrap())
+                .unwrap()
+                .as_bytes();
+            let digest = ring::digest::digest(&ring::digest::SHA256, bytes);
+            let hex: String = digest
+                .as_ref()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            assert_eq!(record["sha256"], hex);
+            assert_eq!(
+                by_iri(record["iri"].as_str().unwrap()),
+                std::str::from_utf8(bytes).ok()
+            );
+            for alias in record["aliases"].as_array().unwrap() {
+                assert_eq!(
+                    by_iri(alias.as_str().unwrap()),
+                    std::str::from_utf8(bytes).ok()
+                );
+            }
+        }
+        assert!(by_iri("https://www.w3.org/ns/activitystreams/").is_none());
+    }
+}

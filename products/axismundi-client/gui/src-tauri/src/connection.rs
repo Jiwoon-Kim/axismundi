@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use axismundi_client_core::{
     Error,
     activitypub::pre_fep::session::ActingActor,
-    discovery::{AP_SESSION_ROUTE, Discovery, DiscoveryOptions, Probe, discover_selected},
+    discovery::{Discovery, DiscoveryOptions, Probe, discover_selected},
     http::{Client, Credentials},
 };
 use serde::{Deserialize, Serialize};
@@ -76,7 +76,9 @@ pub(crate) struct Active {
     pub(crate) wordpress_types: Mutex<Option<Arc<Vec<axismundi_client_core::wordpress::WpType>>>>,
     pub(crate) wordpress_taxonomies: Mutex<std::collections::BTreeMap<String, Arc<Value>>>,
     actors_url: Option<Url>,
+    ap_session_url: Option<String>,
     actor_ids: Vec<String>,
+    actor_documents: Mutex<std::collections::BTreeMap<String, Value>>,
     outboxes: Mutex<std::collections::BTreeMap<String, String>>,
 }
 
@@ -112,16 +114,14 @@ impl Active {
         {
             return Err("The document does not describe the selected Actor".into());
         }
-        let address = document["outbox"].as_str().ok_or("Actor has no outbox")?;
-        validated_outbox(
-            self.actors_url.as_ref().ok_or("No approved REST root")?,
-            address,
-        )
-        .ok_or("Actor outbox is outside the approved transport")?;
-        self.outboxes
-            .lock()
-            .map_err(|_| "Actor state is unavailable")?
-            .insert(actor_id.into(), address.into());
+        if let Some(address) = self.actors_url.as_ref().and_then(|root| {
+            document["outbox"].as_str().filter(|address| validated_outbox(root, address).is_some())
+        }) {
+            self.outboxes.lock().map_err(|_| "Actor state is unavailable")?
+                .insert(actor_id.into(), address.into());
+        }
+        self.actor_documents.lock().map_err(|_| "Actor state is unavailable")?
+            .insert(actor_id.into(), document.clone());
         Ok(())
     }
     fn actor_document_url(&self, actor_id: &str) -> Option<Url> {
@@ -577,8 +577,19 @@ pub async fn actor_document(
         .actor_document_url(&actor_id)
         .ok_or("Actor is not available on this connection")?;
     let expected = actor_id.clone();
+    if let Some(document) = active.actor_documents.lock()
+        .map_err(|_| "Actor state is unavailable")?.get(&actor_id).cloned()
+    {
+        state.current(connection_id)?;
+        return Ok(document);
+    }
+    let viewer = active.clone();
     let document =
-        tauri::async_runtime::spawn_blocking(move || Client::public_actor_document(url.as_str()))
+        tauri::async_runtime::spawn_blocking(move || {
+            let session = viewer.ap_session_url.as_deref()
+                .ok_or_else(|| Error::Shape("No approved AP Session".into()))?;
+            viewer.client.session_actor_document(session, url.as_str())
+        })
             .await
             .map_err(|_| "Actor request did not complete")?
             .map_err(|error| failure("Actor", &error))?;
@@ -626,7 +637,10 @@ pub async fn object_by_id(
 fn validated_outbox(actors_url: &Url, address: &str) -> Option<Url> {
     let url = credential_url(address)?;
     let prefix = format!("{}/", actors_url.path());
-    let actor_uuid = url.path().strip_prefix(&prefix)?.strip_suffix("/outbox")?;
+    let collection_prefix = format!("{}/collections/", actors_url.path().strip_suffix("/actors")?);
+    let actor_uuid = url.path().strip_prefix(&collection_prefix).or_else(|| {
+        url.path().strip_prefix(&prefix)?.strip_suffix("/outbox")
+    })?;
     (url.origin() == actors_url.origin()
         && url.query().is_none()
         && actor_uuid.len() == 36
@@ -639,8 +653,6 @@ fn validated_outbox(actors_url: &Url, address: &str) -> Option<Url> {
 fn login_plan(discovery: &Discovery) -> (LoginPlan, Vec<String>) {
     let mut plan = LoginPlan::default();
     let mut notices = Vec::new();
-    let activitypub_requested = !matches!(discovery.activitypub, Probe::Skipped)
-        || !matches!(discovery.activitypub_session, Probe::Skipped);
     if let Probe::Found(info) | Probe::LoginRequired(info) = &discovery.jmap {
         plan.jmap = credential_url(&info.session_url).map(|url| url.to_string());
         if plan.jmap.is_none() {
@@ -667,12 +679,6 @@ fn login_plan(discovery: &Discovery) -> (LoginPlan, Vec<String>) {
                         });
                     }
                 }
-                if activitypub_requested && info.ap_session_advertised {
-                    plan.activitypub = index
-                        .join(AP_SESSION_ROUTE.trim_start_matches('/'))
-                        .ok()
-                        .map(|url| url.to_string());
-                }
             } else {
                 // Found through ?rest_route=/ (or another non-path root). Discovery can use it;
                 // signing in cannot yet, because the Actor and outbox routes are derived by path.
@@ -685,13 +691,13 @@ fn login_plan(discovery: &Discovery) -> (LoginPlan, Vec<String>) {
             notices.push("WordPress requires HTTPS outside loopback development.".into());
         }
     }
-    // The Pre-FEP discovery document names the Session directly and wins over the WordPress route.
+    // Only the well-known endpoint can advertise the AP Session.
     if let Probe::Found(info) = &discovery.activitypub_session {
         match credential_url(&info.session_url) {
-            Some(url) if plan.jmap.as_deref().is_none_or(|jmap| same_origin(jmap, url.as_str())) => {
+            Some(url) if plan.addresses().iter().all(|address| same_origin(address, url.as_str())) => {
                 plan.activitypub = Some(url.to_string());
             }
-            Some(_) => notices.push("ActivityPub and JMAP are on different origins. Only JMAP will receive these credentials.".into()),
+            Some(_) => notices.push("ActivityPub is on a different origin and will not receive these credentials.".into()),
             None => notices.push("ActivityPub requires HTTPS outside loopback development.".into()),
         }
     }
@@ -846,9 +852,7 @@ fn connect(
     let wordpress_me = connected.wordpress.as_ref()
         .and_then(|_| plan.wordpress.as_deref())
         .and_then(credential_url);
-    Ok((
-        connected,
-        Active {
+    let active = Active {
             summary: Connected::default(),
             login,
             saved: None,
@@ -860,10 +864,24 @@ fn connect(
             wordpress_types: Mutex::new(None),
             wordpress_taxonomies: Mutex::new(Default::default()),
             actors_url,
+            ap_session_url: plan.activitypub.clone(),
             actor_ids,
+            actor_documents: Mutex::new(Default::default()),
             outboxes: Mutex::new(Default::default()),
-        },
-    ))
+    };
+    if let Some(session) = active.ap_session_url.as_deref() {
+        for id in &active.actor_ids {
+            match active.client.session_actor_document(session, id) {
+                Ok(document) => {
+                    if let Err(error) = active.remember_actor_document(id, &document) {
+                        connected.errors.push(format!("Actor: {error}"));
+                    }
+                }
+                Err(error) => connected.errors.push(failure("Actor", &error)),
+            }
+        }
+    }
+    Ok((connected, active))
 }
 
 pub(crate) fn failure(service: &str, error: &Error) -> String {
@@ -904,7 +922,7 @@ mod tests {
         assert!(result.wordpress.is_some());
         assert!(result.wordpress_document.unwrap()["id"].is_number());
         assert!(result.jmap_document.unwrap()["accounts"].is_object());
-        assert_eq!(result.activitypub_document.unwrap()["type"], "c2s:Session");
+        assert_eq!(result.activitypub_document.unwrap()["type"], "Session");
         let accounts = result.jmap.expect("JMAP Accounts");
         let actors = result.activitypub.expect("ActivityPub Actors");
         // JMAP Accounts and ActivityPub Actors are separate sessions sharing only
@@ -913,12 +931,8 @@ mod tests {
         assert!(!actors.is_empty(), "the fixture login needs an ActivityPub Actor");
         let mut resolved = false;
         for actor in actors {
-            let actor_url = active.actor_document_url(&actor.id).unwrap();
-            let document = Client::public_actor_document(actor_url.as_str()).unwrap();
+            let document = active.actor_documents.lock().unwrap()[&actor.id].clone();
             assert_eq!(document["id"], actor.id);
-            active
-                .remember_actor_document(&actor.id, &document)
-                .unwrap();
             let outbox_url = active.outbox_page_url(&actor.id).unwrap();
             let page = active
                 .client
@@ -982,7 +996,9 @@ mod tests {
             wordpress_types: Mutex::new(None),
             wordpress_taxonomies: Mutex::new(Default::default()),
             actors_url: None,
+            ap_session_url: None,
             actor_ids: vec![],
+            actor_documents: Mutex::new(Default::default()),
             outboxes: Mutex::new(Default::default()),
         })
     }
@@ -1148,7 +1164,9 @@ mod tests {
             wordpress_types: Mutex::new(None),
             wordpress_taxonomies: Mutex::new(Default::default()),
             actors_url: Some(root),
+            ap_session_url: None,
             actor_ids: vec![id.into()],
+            actor_documents: Mutex::new(Default::default()),
             outboxes: Mutex::new(Default::default()),
         };
         assert_eq!(active.actor_document_url(id).unwrap().as_str(), id);
@@ -1188,7 +1206,7 @@ mod tests {
     }
 
     #[test]
-    fn the_well_known_activitypub_session_wins_over_the_wordpress_route() {
+    fn the_well_known_activitypub_session_supplies_the_login_target() {
         let discovery = Discovery {
             input: "blog.test".into(),
             base: "https://blog.test".into(),
@@ -1197,7 +1215,6 @@ mod tests {
                 found_by: "link_header",
                 name: "Blog".into(),
                 namespaces: vec!["wp/v2".into()],
-                ap_session_advertised: true,
                 application_passwords: None,
             }),
             jmap: Probe::Skipped,
@@ -1220,7 +1237,6 @@ mod tests {
                 found_by: "link_header",
                 name: "Blog".into(),
                 namespaces: vec!["wp/v2".into()],
-                ap_session_advertised: true,
                 application_passwords: None,
             }),
             jmap: Probe::Skipped,
@@ -1242,7 +1258,6 @@ mod tests {
                 found_by: "html_link",
                 name: "Blog".into(),
                 namespaces: vec!["wp/v2".into(), "axismundi/activitypub".into()],
-                ap_session_advertised: true,
                 application_passwords: None,
             }),
             jmap: Probe::LoginRequired(Jmap {
@@ -1266,14 +1281,10 @@ mod tests {
             [
                 "https://blog.test/sub/wp-json/wp/v2/users/me",
                 "https://blog.test/session",
-                "https://blog.test/sub/wp-json/axismundi/v1/users/me",
             ]
         );
         assert!(credential_url("http://blog.test/session").is_none());
         assert!(credential_url("http://localhost:8884/session").is_some());
-        if let Probe::Found(info) = &mut discovery.wordpress {
-            info.ap_session_advertised = false;
-        }
         assert!(login_plan(&discovery).0.activitypub.is_none());
     }
 }

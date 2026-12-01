@@ -1,0 +1,22 @@
+[
+  {
+    "iri": "https://www.w3.org/ns/activitystreams",
+    "aliases": [
+      "https://www.w3.org/ns/activitystreams.jsonld",
+      "http://www.w3.org/ns/activitystreams",
+      "http://www.w3.org/ns/activitystreams.jsonld"
+    ],
+    "file": "www.w3.org/ns/activitystreams.jsonld",
+    "source": "https://www.w3.org/ns/activitystreams",
+    "retrieved": "2026-12-01",
+    "sha256": "a27b78b82f4980963127140d0cb74f0e8f21c0e2b8efd0368232bf9823edff5a"
+  },
+  {
+    "iri": "https://jiwoon-kim.github.io/axismundi/schemas/activitypub/session/1.jsonld",
+    "aliases": [],
+    "file": "schemas/activitypub/session/1.jsonld",
+    "source": "https://jiwoon-kim.github.io/axismundi/schemas/activitypub/session/1.jsonld",
+    "retrieved": "2026-12-01",
+    "sha256": "130b492510b9dcea2718b042d783a6d4ba273289d96c9f722b9d6003017076d2"
+  }
+]

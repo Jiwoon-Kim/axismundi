@@ -8,8 +8,6 @@ use url::Url;
 
 use crate::jmap::CORE_CAPABILITY;
 
-pub const AP_SESSION_ROUTE: &str = "/axismundi/v1/users/me";
-
 #[derive(Debug, Serialize)]
 #[serde(tag = "status", content = "detail", rename_all = "snake_case")]
 pub enum Probe<T> {
@@ -45,7 +43,6 @@ pub struct WordPress {
     pub name: String,
     pub namespaces: Vec<String>,
     pub application_passwords: Option<String>,
-    pub ap_session_advertised: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -112,10 +109,6 @@ pub fn discover_selected(input: &str, options: DiscoveryOptions) -> Result<Disco
             Srv::Absent => jmap(&agent, site.join("/.well-known/jmap").expect("HTTP site URL"), &site.origin(), None),
         }
     } else { Probe::Skipped };
-    let activitypub = if options.activitypub { activitypub(
-        &agent,
-        site.join("/.well-known/nodeinfo").expect("HTTP site URL"),
-    ) } else { Probe::Skipped };
     let activitypub_session = if options.activitypub {
         activitypub_session(&agent, site.join("/.well-known/activitypub").expect("HTTP site URL"))
     } else { Probe::Skipped };
@@ -124,7 +117,7 @@ pub fn discover_selected(input: &str, options: DiscoveryOptions) -> Result<Disco
         base: origin,
         wordpress,
         jmap,
-        activitypub,
+        activitypub: Probe::Skipped,
         activitypub_session,
     })
 }
@@ -185,12 +178,6 @@ fn index(agent: &ureq::Agent, url: Url, found_by: &'static str) -> Probe<WordPre
     inspect(agent, url, |target, body| {
         let name = body.get("name")?.as_str()?.to_owned();
         let namespaces = strings(body.get("namespaces")?)?;
-        let ap_session_advertised = body
-            .get("routes")
-            .and_then(|routes| routes.get(AP_SESSION_ROUTE))
-            .and_then(|route| route.get("methods"))
-            .and_then(Value::as_array)
-            .is_some_and(|methods| methods.iter().any(|method| method.as_str() == Some("GET")));
         Some(WordPress {
             index_url: target.to_string(),
             found_by,
@@ -198,7 +185,6 @@ fn index(agent: &ureq::Agent, url: Url, found_by: &'static str) -> Probe<WordPre
             namespaces,
             application_passwords: body["authentication"]["application-passwords"]["endpoints"]
                 ["authorization"].as_str().map(str::to_owned),
-            ap_session_advertised,
         })
     })
 }
@@ -291,60 +277,31 @@ fn jmap(agent: &ureq::Agent, url: Url, site: &url::Origin, srv: Option<String>) 
 /// NON-STANDARD: `/.well-known/activitypub` is the suffix our Pre-FEP proposes, not a registered
 /// one. A `session` on another origin is refused, as the draft requires (MUST).
 fn activitypub_session(agent: &ureq::Agent, url: Url) -> Probe<ActivityPubSession> {
-    inspect(agent, url, |document, body| {
-        let session = resolve(document, body.get("session")?.as_str()?).ok()?;
-        (session.origin() == document.origin()).then(|| ActivityPubSession { session_url: session.to_string() })
-    })
-}
-
-fn activitypub(agent: &ureq::Agent, url: Url) -> Probe<ActivityPub> {
-    let index = inspect(agent, url, |base, body| {
-        let links = body.get("links")?.as_array()?;
-        ["2.1", "2.0"].into_iter().find_map(|version| {
-            let rel = format!("http://nodeinfo.diaspora.software/ns/schema/{version}");
-            links.iter().find_map(|link| {
-                if link.get("rel")?.as_str()? != rel {
-                    return None;
-                }
-                resolve(base, link.get("href")?.as_str()?).ok()
-            })
-        })
-    });
-    let url = match index {
-        Probe::Skipped => return Probe::Skipped,
-        Probe::Found(url) => url,
-        Probe::NotFound(reason) => return Probe::NotFound(reason),
-        Probe::Unconfirmed(reason) => return Probe::Unconfirmed(reason),
-        Probe::LoginRequired(_) => unreachable!("generic JSON probe never authenticates"),
+    let mut response = match agent.get(url.as_str())
+        .header("Accept", "application/json")
+        .header("Cache-Control", "no-cache")
+        .call()
+    {
+        Ok(response) => response,
+        Err(error) => return Probe::Unconfirmed(format!("{url}: {error}")),
     };
-    match inspect(agent, url, |_, body| {
-        let protocols = strings(body.get("protocols")?)?;
-        let software =
-            body.pointer("/software/name")
-                .and_then(Value::as_str)
-                .map(
-                    |name| match body.pointer("/software/version").and_then(Value::as_str) {
-                        Some(version) => format!("{name} {version}"),
-                        None => name.into(),
-                    },
-                );
-        Some(ActivityPub {
-            protocols,
-            software,
-        })
-    }) {
-        Probe::Found(info)
-            if !info
-                .protocols
-                .iter()
-                .any(|protocol| protocol == "activitypub") =>
-        {
-            Probe::NotFound("NodeInfo does not advertise activitypub".into())
-        }
-        Probe::NotFound(reason) => Probe::Unconfirmed(format!("broken NodeInfo link: {reason}")),
-        result => result,
+    let reference = match response.status().as_u16() {
+        200 => json(&mut response)
+            .ok()
+            .and_then(|body| body.get("session")?.as_str().map(str::to_owned)),
+        300..=399 => response.headers().get("location")
+            .and_then(|value| value.to_str().ok()).map(str::to_owned),
+        404 => return Probe::NotFound(format!("{url}: HTTP 404")),
+        status => return Probe::Unconfirmed(format!("{url}: HTTP {status}")),
+    };
+    match reference.as_deref().and_then(|reference| resolve(&url, reference).ok()) {
+        Some(session) if session.origin() == url.origin() => Probe::Found(ActivityPubSession {
+            session_url: session.to_string(),
+        }),
+        _ => Probe::Unconfirmed(format!("{url}: expected a valid same-origin AP Session URL")),
     }
 }
+
 
 fn strings(value: &Value) -> Option<Vec<String>> {
     value
@@ -482,6 +439,7 @@ mod tests {
                     lines.next().unwrap().unwrap(),
                     format!("GET {path} HTTP/1.1")
                 );
+                let mut no_cache = false;
                 for line in lines {
                     let line = line.unwrap();
                     if line.is_empty() {
@@ -490,7 +448,9 @@ mod tests {
                     let header = line.to_ascii_lowercase();
                     assert!(!header.starts_with("authorization:"));
                     assert!(!header.starts_with("cookie:"));
+                    no_cache |= header == "cache-control: no-cache";
                 }
+                if path == "/.well-known/activitypub" { assert!(no_cache); }
                 write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n{headers}\r\n{body}", body.len()).unwrap();
             }
         })
@@ -508,10 +468,7 @@ mod tests {
                 r#"{"name":"Fixture","namespaces":["wp/v2"],"routes":{"/axismundi/v1/users/me":{"methods":["GET"]}}}"#.into()),
             ("/.well-known/jmap".into(), "302 Found".into(), "Location: /jmap-entry\r\n".into(), String::new()),
             ("/jmap-entry".into(), "307 Temporary Redirect".into(), format!("Location: {target}\r\n"), String::new()),
-            ("/.well-known/nodeinfo".into(), "200 OK".into(), String::new(),
-                r#"{"links":[{"rel":"http://nodeinfo.diaspora.software/ns/schema/2.1","href":"/nodeinfo/2.1"}]}"#.into()),
-            ("/nodeinfo/2.1".into(), "200 OK".into(), String::new(),
-                r#"{"protocols":["activitypub"],"software":{"name":"fixture"}}"#.into()),
+            ("/.well-known/activitypub".into(), "404 Not Found".into(), String::new(), String::new()),
         ]);
         let session = serve(
             session,
@@ -527,10 +484,10 @@ mod tests {
             matches!(discovered.jmap, Probe::LoginRequired(Jmap { session_url, origin_changed: true, srv: None }) if session_url == target)
         );
         assert!(
-            matches!(discovered.wordpress, Probe::Found(info) if info.namespaces == ["wp/v2"] && info.ap_session_advertised)
+            matches!(discovered.wordpress, Probe::Found(info) if info.namespaces == ["wp/v2"])
         );
         assert!(
-            matches!(discovered.activitypub, Probe::Found(info) if info.protocols == ["activitypub"])
+            matches!(discovered.activitypub_session, Probe::NotFound(_))
         );
         site.join().unwrap();
         session.join().unwrap();
@@ -563,7 +520,7 @@ mod tests {
         );
         assert!(matches!(result.jmap, Probe::NotFound(reason) if reason.contains("HTTP 404")));
         assert!(
-            matches!(result.activitypub, Probe::Unconfirmed(reason) if !reason.contains("HTTP 404"))
+            matches!(result.activitypub_session, Probe::Unconfirmed(reason) if !reason.contains("HTTP 404"))
         );
         handle.join().unwrap();
     }
@@ -668,9 +625,7 @@ mod tests {
         let listener=TcpListener::bind("127.0.0.1:0").unwrap();
         let address=origin(&listener);
         let session=format!("{address}/wp-json/axismundi/activitypub/session");
-        let nodeinfo=r#"{"links":[]}"#;
         let server=serve(listener,[
-            ("/.well-known/nodeinfo".into(),"200 OK".into(),String::new(),nodeinfo.into()),
             ("/.well-known/activitypub".into(),"200 OK".into(),String::new(),format!(r#"{{"session":"{session}"}}"#)),
         ]);
         let result=discover_selected(&address,DiscoveryOptions{wordpress:false,jmap:false,activitypub:true}).unwrap();
@@ -679,11 +634,26 @@ mod tests {
     }
 
     #[test]
+    fn activitypub_discovery_reports_redirect_without_requesting_session() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = origin(&listener);
+        let server = serve(listener, [(
+            "/.well-known/activitypub".into(), "307 Temporary Redirect".into(),
+            "Location: /wp-json/axismundi/activitypub/v1/session\r\n".into(), String::new(),
+        )]);
+        let result = discover_selected(&address, DiscoveryOptions {
+            wordpress: false, jmap: false, activitypub: true,
+        }).unwrap();
+        assert!(matches!(result.activitypub_session, Probe::Found(info)
+            if info.session_url == format!("{address}/wp-json/axismundi/activitypub/v1/session")));
+        server.join().unwrap();
+    }
+
+    #[test]
     fn activitypub_session_on_another_origin_is_refused() {
         let listener=TcpListener::bind("127.0.0.1:0").unwrap();
         let address=origin(&listener);
         let server=serve(listener,[
-            ("/.well-known/nodeinfo".into(),"200 OK".into(),String::new(),r#"{"links":[]}"#.into()),
             ("/.well-known/activitypub".into(),"200 OK".into(),String::new(),r#"{"session":"https://elsewhere.test/session"}"#.into()),
         ]);
         let result=discover_selected(&address,DiscoveryOptions{wordpress:false,jmap:false,activitypub:true}).unwrap();

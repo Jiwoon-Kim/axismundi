@@ -72,6 +72,8 @@ delivery succeeding or failing changes the queue row rather than the record of w
 
 == Installation ==
 
+ActivityPub federation requires pretty permalinks. Inbox signature verification does not support plain `?rest_route=` URLs.
+
 1. Install and activate the **ActivityPub** plugin, then **Axismundi Actors**, **Axismundi
    Object Projections** and **Axismundi Activities**.
 2. Upload this plugin folder to `/wp-content/plugins/`, or install it through

@@ -3,7 +3,7 @@ Contributors: kimjiwoon
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.1.7
+Stable tag: 0.2.0-dev
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 Tags: activitypub, activitystreams, federation, social
@@ -75,6 +75,8 @@ being something anybody can follow or react to, and the record that somebody onc
 where it is -- deleting an identity does not un-happen what it did.
 
 == Installation ==
+
+ActivityPub federation requires pretty permalinks. Inbox signature verification does not support plain `?rest_route=` URLs.
 
 1. Install and activate **Axismundi Actors** and **Axismundi Object Projections**.
 2. Upload this plugin folder to `/wp-content/plugins/`, or install it through

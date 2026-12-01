@@ -69,6 +69,8 @@ handed to somebody else.
 
 == Installation ==
 
+ActivityPub federation requires pretty permalinks. Inbox signature verification does not support plain `?rest_route=` URLs.
+
 1. Upload the plugin folder to `/wp-content/plugins/`, or install it through
    **Plugins > Add New**.
 2. Activate it through the **Plugins** screen.

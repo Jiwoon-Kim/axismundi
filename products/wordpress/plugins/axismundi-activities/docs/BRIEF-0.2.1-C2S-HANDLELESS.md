@@ -141,3 +141,17 @@ id 공간). 사용자 1 의 Person 은 handle `tester`, 사용자 2(`nohandle`)�
 - `url = id` 저장(`c2s-local-object.php`). proxyUrl 로 본문을 읽을 수 있게 된 뒤 HTML 표현 유무를
   재고 결정한다.
 - 조회 횟수 제한과 그 광고 형식.
+- **감사 정리(소유자 방침 2026-12-02, 미착수)**: 코어 감사(Actors·OP·Activities·Bridge)는 코어와 공식
+  ActivityPub 플러그인만 켠 상태에서 통과해야 한다. 바깥 플러그인 통합 감사는 그 플러그인의 `tests/`
+  로 옮긴다. 2026-12-02 wp-env 전수 실행: 162 중 91 통과·71 실패, 대부분 환경·바깥 의존·계약 변경.
+  - Note 의존(컷오프, 삭제): interaction-block · emoji-reactions-collection · replies-collection ·
+    thread-edges · note-delivery · quote-delivery · inbox-handoff
+  - Calendar·Contacts 의존(JMAP core 재구축, 삭제 또는 이후 이동): context-iris ·
+    accounts-navigation(+http) · jscontact · actor-axis · principal-fixture-cleanup
+  - Dialogs·Media Library 의존(해당 플러그인으로 이동): follow-modal-kses · media-library ·
+    c2s-media-references
+  - 섞인 것(바깥 부분만 분리): object-registry · c2s-outbox-http · repository ·
+    collection-contracts(Forum)
+  - 계약이 바뀐 감사(새 결정에 맞춰 갱신): texts · media(아바타 폴백) · account-ownership ·
+    explicit-local-read · profile-routing 등. 고치기 전에 감사의 단정이 현행 결정과 맞는지부터
+    대조한다(webfinger 를 회귀로 오판했다가 되돌린 사례, a3a7aec).

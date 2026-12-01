@@ -96,9 +96,12 @@ function axismundi_act_get_shared_inbox_page( int $limit = 20, string $cursor = 
 				return array( 'items' => $items, 'has_more' => true, 'next_cursor' => $last );
 			}
 			$payload = axismundi_act_inbox_payload( $activity->get_payload() );
-			// Shared history must not republish obsolete embedded content snapshots.
-			if ( in_array( $payload['type'] ?? '', array( 'Create', 'Update' ), true ) && is_array( $payload['object'] ?? null ) ) {
-				$payload['object'] = axismundi_act_member_uri( $payload['object'] );
+			// A public wrapper does not make what it carries public: an Announce may embed a
+			// private Create, and a Create an outdated snapshot. Every embedded object is a reference.
+			if ( is_array( $payload['object'] ?? null ) ) {
+				$payload['object'] = array_is_list( $payload['object'] )
+					? array_values( array_filter( array_map( 'axismundi_act_member_uri', $payload['object'] ) ) )
+					: axismundi_act_member_uri( $payload['object'] );
 			}
 			$items[] = $payload;
 			$last = 'r' . $scan;

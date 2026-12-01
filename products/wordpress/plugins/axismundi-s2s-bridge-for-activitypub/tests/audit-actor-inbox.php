@@ -126,7 +126,11 @@ try {
 	$page = axismundi_act_get_actor_inbox_page( $group->get_uri(), 1 );
 	$next = axismundi_act_get_actor_inbox_page( $group->get_uri(), 1, $page['next_cursor'] );
 	$assert( $page['has_more'] && $page['items'][0]['id'] !== $next['items'][0]['id'], 'Receipt cursor pages have no duplicate members' );
-	$rest = '/axismundi/activitypub/actors/' . $group->get_uuid() . '/inbox';
+	// Requests go to the advertised address; a signature covers that exact path.
+	$route_of = static fn ( string $url ) : string => '/' . ltrim( substr( (string) wp_parse_url( $url, PHP_URL_PATH ), strlen( (string) wp_parse_url( rest_url(), PHP_URL_PATH ) ) ), '/' );
+	$rest = $route_of( axismundi_activitypub_bridge_actor_inbox_url( $group ) );
+	$shared_route = $route_of( axismundi_activitypub_bridge_shared_inbox_url() );
+	$assert( str_starts_with( $shared_route, '/axismundi/activitypub/collections/' ), 'The advertised sharedInbox is a collection id' );
 	$request = new WP_REST_Request( 'GET', $rest );
 	$request->set_param( 'page', 1 );
 	$response = rest_do_request( $request );
@@ -173,7 +177,7 @@ try {
 	$crypto_request->set_body( $crypto_body . ' ' );
 	$assert( 401 === rest_do_request( $crypto_request )->get_status() && null === axismundi_act_get( $crypto_payload['id'] ), 'Real verifier rejects a body changed after signing' );
 	$crypto_request->set_body( $crypto_body );
-	$crypto_request->set_route( '/axismundi/activitypub/actors/' . $actors[0]->get_uuid() . '/inbox' );
+	$crypto_request->set_route( $route_of( axismundi_activitypub_bridge_actor_inbox_url( $actors[0] ) ) );
 	$assert( 401 === rest_do_request( $crypto_request )->get_status() && null === axismundi_act_get( $crypto_payload['id'] ), 'Real verifier rejects changing the signed recipient URL' );
 	$crypto_request->set_route( $rest );
 	$crypto_response = rest_do_request( $crypto_request );
@@ -187,12 +191,12 @@ try {
 	$new_followers = axismundi_op_actor_followers_url( $actors[0] );
 	$groups = array( $new_followers => false );
 	$assert( 'followers' === axismundi_act_audience_visibility( array( $old_followers ), array(), $new_followers ) && axismundi_op_sent_matches_audience( array( 'to' => array( $old_followers ) ), 'none', $groups ), 'Historical followers addressing keeps its visibility and non-Group Sent classification' );
-	$crypto_request->set_route( '/axismundi/activitypub/inbox' );
+	$crypto_request->set_route( $shared_route );
 	$assert( 401 === rest_do_request( $crypto_request )->get_status(), 'Actor Inbox signature cannot be replayed against shared Inbox URL' );
 	$shared_payload = $payload( 'shared-crypto' );
 	$shared_payload['to'] = array( $actors[0]->get_uri(), $actors[1]->get_uri() );
 	$shared_body = wp_json_encode( $shared_payload );
-	$shared_request = new WP_REST_Request( 'POST', '/axismundi/activitypub/inbox' );
+	$shared_request = new WP_REST_Request( 'POST', $shared_route );
 	$shared_request->set_header( 'Content-Type', 'application/activity+json' );
 	$shared_request->set_body( $shared_body );
 	$assert( 401 === rest_do_request( $shared_request )->get_status() && null === axismundi_act_get( $shared_payload['id'] ), 'Shared Inbox rejects unsigned delivery before recording' );
@@ -207,7 +211,7 @@ try {
 	$assert( 202 === $shared_response->get_status() && $shared_activity instanceof Axismundi_Activity, 'RSA-signed shared delivery enters the same Bridge ledger' );
 	$assert( 2 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE activity_id=%d', axismundi_act_inbox_table(), $shared_activity->get_id() ) ), 'Shared delivery records only its two explicit local recipients' );
 	$assert( 202 === rest_do_request( $shared_request )->get_status() && 2 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE activity_id=%d', axismundi_act_inbox_table(), $shared_activity->get_id() ) ), 'Repeated shared POST creates no duplicate receipts' );
-	foreach ( array( '/axismundi/v1/activitypub/inbox' => 'axismundi/v1/activitypub/inbox', '/axismundi/v1/actors/' . $actors[0]->get_uuid() . '/inbox' => 'axismundi/v1/actors/' . $actors[0]->get_uuid() . '/inbox' ) as $old_route => $old_path ) {
+	foreach ( array( '/axismundi/activitypub/inbox' => 'axismundi/activitypub/inbox', '/axismundi/v1/activitypub/inbox' => 'axismundi/v1/activitypub/inbox', '/axismundi/v1/actors/' . $actors[0]->get_uuid() . '/inbox' => 'axismundi/v1/actors/' . $actors[0]->get_uuid() . '/inbox' ) as $old_route => $old_path ) {
 		$legacy_request = new WP_REST_Request( 'POST', $old_route );
 		$legacy_request->set_header( 'Content-Type', 'application/activity+json' );
 		$legacy_request->set_header( 'Host', Activitypub\get_authority( home_url() ) );
@@ -238,7 +242,7 @@ try {
 	$assert( ! is_wp_error( $follow_snapshot ), 'Accepted local follower exists for shared delivery' );
 	$follower_payload = $payload( 'shared-followers' );
 	$follower_payload['to'] = array( 'https://www.w3.org/ns/activitystreams#Public' );
-	$follower_request = new WP_REST_Request( 'POST', '/axismundi/activitypub/inbox' );
+	$follower_request = new WP_REST_Request( 'POST', $shared_route );
 	$follower_request->set_header( 'Content-Type', 'application/activity+json' );
 	$follower_request->set_body( wp_json_encode( $follower_payload ) );
 	$defer = static fn() : bool => true;
@@ -253,7 +257,7 @@ try {
 	$assert( 202 === $follower_response->get_status() && $follower_activity instanceof Axismundi_Activity && 1 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE activity_id=%d AND actor_identity_id=%d', axismundi_act_inbox_table(), $follower_activity->get_id(), $actors[0]->get_identity_id() ) ), 'Public shared delivery reaches the accepted local follower' );
 	$assert( 1 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE activity_id=%d', axismundi_act_inbox_table(), $follower_activity->get_id() ) ), 'Public shared delivery never becomes a site-wide broadcast' );
 	delete_option( 'axismundi_activitypub_bridge_shared_inbox_public' );
-	$read_shared = new WP_REST_Request( 'GET', '/axismundi/activitypub/inbox' );
+	$read_shared = new WP_REST_Request( 'GET', $shared_route );
 	$read_shared->set_param( 'page', 1 );
 	wp_set_current_user( 0 );
 	$public_page = rest_do_request( $read_shared );
@@ -270,7 +274,8 @@ try {
 	$assert( is_array( $legacy_receipt ) && '' === $legacy_receipt['received_via'], 'Unclassified receipts remain unclassified without backfill' );
 	$public_page = rest_do_request( $read_shared );
 	$public_ids = array_column( $public_page->get_data()['orderedItems'] ?? array(), 'id' );
-	$assert( ! in_array( $legacy_public['id'], $public_ids, true ) && ! in_array( $actor_public['id'], $public_ids, true ), 'Public alone cannot disclose legacy or Actor-only receipts through shared GET' );
+	// Inclusion follows addressing and local membership, not the route a delivery took (2026-12-02).
+	$assert( in_array( $legacy_public['id'], $public_ids, true ) && in_array( $actor_public['id'], $public_ids, true ), 'Public receipts appear in shared GET whatever route delivered them' );
 	$promoted = axismundi_activitypub_bridge_record_inbox( $actor_public, array(), false, null, array( $actors[0]->get_identity_id() => $actors[0], $actors[1]->get_identity_id() => $actors[1] ), 'shared' );
 	$assert( $promoted instanceof Axismundi_Activity && $actor_row->get_id() === $promoted->get_id(), 'A newly observed shared retry reuses the Activity instead of backfilling history' );
 	axismundi_activitypub_bridge_record_inbox( $actor_public, array(), false, $actors[0], null, 'actor' );
@@ -282,7 +287,17 @@ try {
 	$shared_after_stale = axismundi_act_get_shared_inbox_page( 50 );
 	$assert( ! in_array( $shared_payload['id'], array_column( $shared_after_stale['items'], 'id' ), true ), 'Payload audience gate rejects private content even with a stale public candidate flag' );
 	$wpdb->update( axismundi_act_activities_table(), array( 'has_public_audience' => 0 ), array( 'id' => $shared_activity->get_id() ) );
-	$bad_shared = new WP_REST_Request( 'GET', '/axismundi/activitypub/inbox' );
+	$announce = $payload( 'announce-private-create' );
+	$hidden = $payload( 'hidden-create' );
+	$hidden['to'] = array( $actors[0]->get_uri() );
+	$hidden['object'] = array( 'id' => $remote_uri . '/notes/hidden', 'type' => 'Note', 'attributedTo' => $remote_uri, 'to' => array( $actors[0]->get_uri() ), 'content' => 'private body' );
+	$announce['type'] = 'Announce';
+	$announce['to'] = array( 'https://www.w3.org/ns/activitystreams#Public' );
+	$announce['object'] = $hidden;
+	axismundi_act_record_activity( $announce, 'inbound', array( $actors[0]->get_identity_id() ) );
+	$announced = array_values( array_filter( axismundi_act_get_shared_inbox_page( 50 )['items'], static fn ( $item ) : bool => ( $item['id'] ?? '' ) === $announce['id'] ) );
+	$assert( 1 === count( $announced ) && $hidden['id'] === $announced[0]['object'] && false === strpos( wp_json_encode( $announced[0] ), 'private body' ), 'A public Announce shares only a reference to the private Create it carries' );
+	$bad_shared = new WP_REST_Request( 'GET', $shared_route );
 	$bad_shared->set_param( 'cursor', 'bad' );
 	$assert( 400 === rest_do_request( $bad_shared )->get_status(), 'Shared GET rejects malformed cursors' );
 	update_option( 'axismundi_activitypub_bridge_shared_inbox_public', '0' );

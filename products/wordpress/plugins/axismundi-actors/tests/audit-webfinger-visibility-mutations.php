@@ -20,17 +20,14 @@ require_once ABSPATH . 'wp-admin/includes/user.php';
 		foreach ( $probe( $id, 'axismundi_actors_webfinger_descriptor' ) as $label => $ok ) {
 			if ( ! $ok ) { throw new RuntimeException( 'Baseline: ' . $label ); }
 		}
-		// Status is the public-profile gate; the handle lock is WebFinger's own discovery gate
-		// (publication stopped requiring a handle on 2026-11-18, discovery did not).
 		foreach ( array(
-			'status' => array( 'axismundi_actors_is_public_profile', "return 'public' === \$actor->get_status()", 'return true', 1, 'a disabled actor is concealed' ),
-			'lock' => array( 'axismundi_actors_webfinger_descriptor', ' || ! $actor->is_handle_locked()', '', 1, 'an actor with an unlocked handle is concealed' ),
-		) as $mode => [ $target, $anchor, $replacement, $expected_count, $expected ] ) {
-			$sources = array( 'axismundi_actors_is_public_profile' => $source( 'axismundi_actors_is_public_profile' ), 'axismundi_actors_webfinger_descriptor' => $source( 'axismundi_actors_webfinger_descriptor' ) );
-			$sources[ $target ] = str_replace( $anchor, $replacement, $sources[ $target ], $count );
+			'status' => array( "return 'public' === \$actor->get_status()", 'return true', 2, 'a disabled actor is concealed' ),
+			'lock' => array( '&& $actor->is_handle_locked()', '', 1, 'an actor with an unlocked handle is concealed' ),
+		) as $mode => [ $anchor, $replacement, $expected_count, $expected ] ) {
+			$predicate = str_replace( $anchor, $replacement, $source( 'axismundi_actors_is_public_profile' ), $count );
 			if ( $expected_count !== $count ) { throw new RuntimeException( 'MISSED ' . $mode . ': anchor changed' ); }
 			$namespace = 'AxWebfingerMutation' . $mode;
-			eval( 'namespace ' . $namespace . '; use \\Axismundi_Actor; use \\WP_Error; ' . implode( '', $sources ) );
+			eval( 'namespace ' . $namespace . '; use \\Axismundi_Actor; use \\WP_Error; ' . $predicate . $source( 'axismundi_actors_webfinger_descriptor' ) );
 			$results = $probe( $id, $namespace . '\\axismundi_actors_webfinger_descriptor' );
 			if ( false !== ( $results[ $expected ] ?? null ) ) { throw new RuntimeException( 'MISSED ' . $mode ); }
 			foreach ( $results as $label => $ok ) { if ( $label !== $expected && ! $ok ) { throw new RuntimeException( 'Unexpected failure: ' . $label ); } }

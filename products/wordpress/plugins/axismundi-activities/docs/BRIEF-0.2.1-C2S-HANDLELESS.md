@@ -84,6 +84,23 @@ Update(Actor) · 원격 moderators 읽기가 이 함수를 쓴다.
 별개 정책이다. 직접 GET 이든 프록시든 같은 문서가 같은 뷰어에 들어간다. 일반 HTTP 오류 처리에
 넘기기 전에 `410 + Tombstone` 만 따로 확인해 "삭제됨"으로 렌더한다.
 
+### 6. sharedInbox 를 컬렉션 id 공간으로 (2026-12-02 소유자 결정)
+
+- 광고 주소 `endpoints.sharedInbox` = `/wp-json/axismundi/activitypub/collections/{site-uuid}`. UUID 는 옵션
+  `ax_ap_shared_inbox_uuid` 하나로 고정한다. 주인이 없는 사이트 컬렉션이라 `attributedTo` 를 넣지 않고,
+  Actor 별 레지스트리 표(`ax_ap_collections`)에도 넣지 않는다.
+- **POST 는 수신 경로다.** Bridge 가 서명을 검증하고 주소 지정과 팔로우 관계를 풀어 실제 로컬 수신
+  Actor 의 inbox 멤버십을 기록한다. `Public + followers` 를 수신 조건으로 강제하지 않는다(발신 측이
+  배달을 묶는 기준이지 수신 측 기준이 아니다. Mastodon 은 개별 수신자에게도 sharedInbox 를 쓴다고 알려져 있다 — 미실측).
+- **GET 은 사이트 단위 공개 투영이다.** 공개 대상이고 로컬 inbox 멤버십이 하나 이상인 Activity 를
+  Activity 당 한 번. 어느 경로로 들어왔는지(shared·Actor inbox POST·HTTP 없는 로컬 전달)는 포함 여부를
+  정하지 않는다. 임베디드 객체는 URI 로 바꾸고 blind 필드는 어느 깊이에서도 내지 않는다.
+- Actor inbox GET 은 그 Actor 의 멤버십이다. 비공개 로컬→로컬 Activity 는 수신자 inbox 에 나오고
+  sharedInbox GET 에는 나오지 않는다.
+- 옛 `/wp-json/axismundi/activitypub/inbox` 는 POST·GET 모두 같은 처리기로 남긴다(별칭). 리다이렉트하지
+  않는다 — 서명 대상 경로가 바뀐다. 제거 시점은 별도 결정이며, 옛 주소로 오는 POST 가 실측으로
+  끊긴 뒤를 권한다.
+
 ## 검증 — wp-env
 
 `products/wordpress/plugins/axismundi-*` 를 마운트한 wp-env(2026-12-01 새로 만듦, 컷오버 후와 같은

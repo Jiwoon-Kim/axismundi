@@ -264,6 +264,11 @@ add_filter( 'axismundi_act_collection_inbox_permission', static fn ( $result, WP
 	axismundi_activitypub_bridge_verify_actor_inbox( $request ), 10, 2 );
 add_filter( 'axismundi_act_collection_inbox_post', static fn ( $result, WP_REST_Request $request ) =>
 	axismundi_activitypub_bridge_receive_actor_inbox( $request ), 10, 2 );
+// The advertised sharedInbox is collections/{site uuid}; the old /inbox POST route above stays an alias.
+add_filter( 'axismundi_act_collection_shared_inbox_permission', static fn ( $result, WP_REST_Request $request ) =>
+	axismundi_activitypub_bridge_verify_shared_inbox( $request ), 10, 2 );
+add_filter( 'axismundi_act_collection_shared_inbox_post', static fn ( $result, WP_REST_Request $request ) =>
+	axismundi_activitypub_bridge_receive_shared_inbox( $request ), 10, 2 );
 
 /** Explicit, bounded backfill. Missing historical route/follower evidence is reported, never invented. */
 function axismundi_activitypub_bridge_backfill_inbox( int $after = 0, int $limit = 200 ) {

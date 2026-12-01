@@ -68,3 +68,5 @@ function axismundi_op_register_inbox_routes() : void {
 	) );
 }
 add_action( 'rest_api_init', 'axismundi_op_register_inbox_routes' );
+add_filter( 'axismundi_act_collection_shared_inbox_read', static fn ( $result, WP_REST_Request $request ) =>
+	function_exists( 'axismundi_act_get_shared_inbox_page' ) ? axismundi_op_get_shared_inbox( $request ) : $result, 10, 2 );

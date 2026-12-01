@@ -4,6 +4,12 @@ defined( 'ABSPATH' ) || exit;
 
 final class Axismundi_Act_Collections {
 	private const SCHEMA_OPTION = 'ax_act_ap_collections_schema';
+	/**
+	 * The site's shared Inbox is one collection without an owner: GET is a public projection,
+	 * POST is federation intake. It is not attributed to any Actor, so it lives outside the
+	 * per-Actor registry table, under one fixed site UUID.
+	 */
+	private const SHARED_INBOX_OPTION = 'ax_ap_shared_inbox_uuid';
 	private const FIXED_COLLECTIONS = array(
 		'inbox'      => 'axismundi_op_get_actor_inbox',
 		'outbox'     => 'axismundi_op_get_actor_outbox',
@@ -30,7 +36,21 @@ final class Axismundi_Act_Collections {
 		) ENGINE=InnoDB {$collate}";
 	}
 
+	/** The site's shared Inbox UUID, minted once. */
+	public static function shared_inbox_uuid() : string {
+		$uuid = (string) get_option( self::SHARED_INBOX_OPTION, '' );
+		if ( '' === $uuid ) {
+			add_option( self::SHARED_INBOX_OPTION, wp_generate_uuid4() );
+			$uuid = (string) get_option( self::SHARED_INBOX_OPTION, '' );
+		}
+		return $uuid;
+	}
+
 	public static function resolve( string $uuid ) : ?array {
+		$shared = (string) get_option( self::SHARED_INBOX_OPTION, '' );
+		if ( '' !== $shared && hash_equals( $shared, $uuid ) ) {
+			return array( 'actor' => null, 'kind' => 'shared_inbox' );
+		}
 		if ( '1' !== get_option( self::SCHEMA_OPTION ) ) { return null; }
 		global $wpdb;
 		$row = $wpdb->get_row( $wpdb->prepare(
@@ -75,6 +95,10 @@ final class Axismundi_Act_Collections {
 
 	/** Resolve only an advertised fixed slot for an Actor already in the new ID space. */
 	public static function fixed_path( string $path ) : string {
+		if ( '/inbox' === $path ) {
+			// The advertised sharedInbox. The old /inbox route stays registered as an alias.
+			return '/collections/' . self::shared_inbox_uuid();
+		}
 		if ( ! preg_match( '~^/actors/([a-f0-9-]{36})/([a-z_]+)$~D', $path, $match ) ) { return $path; }
 		self::install();
 		if ( '1' !== get_option( self::SCHEMA_OPTION ) ) { return $path; }
@@ -103,6 +127,12 @@ final class Axismundi_Act_Collections {
 		$uuid = strtolower( (string) $request->get_url_params()['uuid'] );
 		$row = self::resolve( $uuid );
 		if ( ! $row ) { return self::missing(); }
+		if ( 'shared_inbox' === $row['kind'] ) {
+			// The provider builds the public projection and its own ids; nothing is per-Actor here.
+			$forward = new WP_REST_Request( 'GET', $request->get_route() );
+			$forward->set_query_params( array_intersect_key( $request->get_query_params(), array_fill_keys( array( 'page', 'cursor' ), true ) ) );
+			return apply_filters( 'axismundi_act_collection_shared_inbox_read', self::missing(), $forward );
+		}
 		$actor = $row['actor'];
 		$kind = $row['kind'];
 		$providers = apply_filters( 'axismundi_act_collection_read_providers', self::FIXED_COLLECTIONS );
@@ -143,6 +173,8 @@ final class Axismundi_Act_Collections {
 				return axismundi_act_outbox_permission( $request );
 			case 'inbox':
 				return apply_filters( 'axismundi_act_collection_inbox_permission', self::missing(), $request );
+			case 'shared_inbox':
+				return apply_filters( 'axismundi_act_collection_shared_inbox_permission', self::missing(), $request );
 			default:
 				return self::missing();
 		}
@@ -155,6 +187,8 @@ final class Axismundi_Act_Collections {
 				return axismundi_act_post_actor_outbox( $request );
 			case 'inbox':
 				return apply_filters( 'axismundi_act_collection_inbox_post', self::missing(), $request );
+			case 'shared_inbox':
+				return apply_filters( 'axismundi_act_collection_shared_inbox_post', self::missing(), $request );
 			default:
 				return self::missing();
 		}

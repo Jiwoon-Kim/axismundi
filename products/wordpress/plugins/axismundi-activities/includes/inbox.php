@@ -58,7 +58,11 @@ function axismundi_act_write_inbox_memberships( int $activity_id, array $actor_i
 	return true;
 }
 
-/** Public shared receipts only, grouped before applying the exclusive receipt cursor. */
+/**
+ * The site's public projection of what reached local Inboxes: Activities addressed to the
+ * public with at least one local membership, once each. How an Activity arrived (shared or
+ * Actor Inbox POST, or local delivery with no HTTP at all) does not decide inclusion.
+ */
 function axismundi_act_get_shared_inbox_page( int $limit = 20, string $cursor = '' ) {
 	global $wpdb;
 	if ( AXISMUNDI_ACT_DB_VERSION !== (string) get_option( AXISMUNDI_ACT_DB_VERSION_OPTION, '' ) ) {
@@ -75,8 +79,8 @@ function axismundi_act_get_shared_inbox_page( int $limit = 20, string $cursor = 
 		$rows = $wpdb->get_results( $wpdb->prepare(
 			"SELECT a.*, s.receipt_id FROM %i a INNER JOIN
 			 (SELECT m.activity_id, MAX(m.id) AS receipt_id FROM %i m
-			  WHERE m.received_via = 'shared' GROUP BY m.activity_id HAVING MAX(m.id) < %d) s
-			 ON a.id = s.activity_id WHERE a.direction = 'inbound' AND a.has_public_audience = 1
+			  GROUP BY m.activity_id HAVING MAX(m.id) < %d) s
+			 ON a.id = s.activity_id WHERE a.has_public_audience = 1
 			 ORDER BY s.receipt_id DESC LIMIT 100",
 			axismundi_act_activities_table(), axismundi_act_inbox_table(), $scan
 		), ARRAY_A );

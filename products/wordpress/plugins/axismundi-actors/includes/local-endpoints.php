@@ -20,13 +20,30 @@
 
 defined( 'ABSPATH' ) || exit;
 
+add_filter( 'axismundi_act_collection_read_providers', static function ( array $providers ) : array {
+	$providers['featured'] = 'axismundi_op_get_actor_featured';
+	$providers['moderators'] = 'axismundi_op_get_actor_moderators';
+	return $providers;
+} );
+
+const AXISMUNDI_AP_ID_NAMESPACE = 'axismundi/activitypub';
+const AXISMUNDI_AP_API_NAMESPACE = 'axismundi/activitypub/v1';
+
+function axismundi_ap_rest_url( string $path ) : string {
+	return rest_url( AXISMUNDI_AP_ID_NAMESPACE . apply_filters( 'axismundi_ap_resource_path', $path ) );
+}
+
+function axismundi_ap_api_url( string $path ) : string {
+	return rest_url( AXISMUNDI_AP_API_NAMESPACE . $path );
+}
+
 /** Compare known local collection references across the namespace move without rewriting stored Activities. */
 function axismundi_actors_collection_target_uri( $uri ) : string {
 	if ( ! is_string( $uri ) ) { return ''; }
 	$prefix = rest_url( 'axismundi/v1/actors/' );
 	if ( ! str_starts_with( $uri, $prefix ) || ! preg_match( '#^([a-f0-9-]{36})/(featured|moderators|followers)$#D', substr( $uri, strlen( $prefix ) ), $match ) ) { return $uri; }
 	$actor = axismundi_actors_get_by_uuid( $match[1] );
-	return $actor && $actor->is_local() ? rest_url( 'axismundi/activitypub/actors/' . $actor->get_uuid() . '/' . $match[2] ) : $uri;
+	return $actor && $actor->is_local() ? axismundi_ap_rest_url( '/actors/' . $actor->get_uuid() . '/' . $match[2] ) : $uri;
 }
 
 /** Register the vocabulary contributed by Actor key descriptors. */

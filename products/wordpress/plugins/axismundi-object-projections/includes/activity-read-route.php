@@ -23,7 +23,7 @@ function axismundi_op_read_activity_jsonld( string $uri ) {
 		return $missing;
 	}
 	$activity = axismundi_act_get( $uri );
-	if ( ! $activity instanceof Axismundi_Activity || 'outbound' !== $activity->get_direction() || ! $activity->is_effective() || null === $activity->get_local_uuid() || axismundi_act_local_uri( $activity->get_local_uuid() ) !== $uri ) {
+	if ( ! $activity instanceof Axismundi_Activity || 'outbound' !== $activity->get_direction() || ! $activity->is_effective() || null === $activity->get_local_uuid() || $activity->get_uri() !== $uri ) {
 		return $missing;
 	}
 	$actor = axismundi_actors_get_by_uri( $activity->get_actor_uri() );
@@ -90,4 +90,3 @@ function axismundi_op_activity_template_redirect() : void {
 	}
 	exit;
 }
-add_action( 'template_redirect', 'axismundi_op_activity_template_redirect', 0 );

@@ -14,10 +14,19 @@ function axismundi_act_c2s_transport_permission( WP_REST_Request $request ) {
 	return true;
 }
 
+function axismundi_act_outbox_route_actor( WP_REST_Request $request ) : ?Axismundi_Actor {
+	$uuid = strtolower( (string) ( $request->get_url_params()['uuid'] ?? '' ) );
+	if ( str_starts_with( $request->get_route(), '/' . AXISMUNDI_AP_ID_NAMESPACE . '/collections/' ) ) {
+		$collection = Axismundi_Act_Collections::resolve( $uuid );
+		return 'outbox' === ( $collection['kind'] ?? '' ) ? $collection['actor'] : null;
+	}
+	return axismundi_actors_get_by_uuid( $uuid );
+}
+
 function axismundi_act_outbox_permission( WP_REST_Request $request ) {
 	$permission = axismundi_act_c2s_transport_permission( $request );
 	if ( true !== $permission ) { return $permission; }
-	$actor = axismundi_actors_get_by_uuid( (string) $request->get_url_params()['uuid'] );
+	$actor = axismundi_act_outbox_route_actor( $request );
 	return axismundi_act_outbox_authorize( get_current_user_id(), $actor );
 }
 
@@ -198,7 +207,7 @@ function axismundi_act_post_actor_outbox( WP_REST_Request $request ) {
 	if ( ! is_array( $payload ) || array_is_list( $payload ) ) {
 		return new WP_Error( 'ax_c2s_document', 'An Activity document is required.', array( 'status' => 400 ) );
 	}
-	$actor = axismundi_actors_get_by_uuid( (string) $request->get_url_params()['uuid'] );
+	$actor = axismundi_act_outbox_route_actor( $request );
 	if ( ! $actor instanceof Axismundi_Actor ) {
 		return new WP_Error( 'ax_c2s_forbidden', 'The outbox Actor is unavailable.', array( 'status' => 403 ) );
 	}
@@ -210,7 +219,7 @@ function axismundi_act_post_actor_outbox( WP_REST_Request $request ) {
 }
 
 function axismundi_act_register_c2s_outbox() : void {
-	foreach ( array( 'axismundi/activitypub', 'axismundi/v1' ) as $namespace ) {
+	foreach ( array( AXISMUNDI_AP_ID_NAMESPACE, 'axismundi/v1' ) as $namespace ) {
 		register_rest_route( $namespace, '/actors/(?P<uuid>[0-9a-f-]{36})/outbox', array(
 			'methods' => WP_REST_Server::CREATABLE, 'callback' => 'axismundi_act_post_actor_outbox',
 			'permission_callback' => 'axismundi_act_outbox_permission',

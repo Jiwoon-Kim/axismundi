@@ -54,7 +54,7 @@ function axismundi_op_local_object_is_deleted( array $row ) : bool {
 }
 
 function axismundi_op_local_object_uri( string $uuid ) : string {
-	return home_url( '/objects/' . strtolower( $uuid ) );
+	return axismundi_ap_rest_url( '/objects/' . strtolower( $uuid ) );
 }
 
 function axismundi_op_get_local_object( string $uri ) : ?array {

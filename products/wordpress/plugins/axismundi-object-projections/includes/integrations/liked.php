@@ -3,7 +3,7 @@
 defined( 'ABSPATH' ) || exit;
 
 function axismundi_op_actor_liked_url( Axismundi_Actor $actor ) : string {
-	return rest_url( 'axismundi/activitypub/actors/' . rawurlencode( $actor->get_uuid() ) . '/liked' );
+	return axismundi_ap_rest_url( '/actors/' . rawurlencode( $actor->get_uuid() ) . '/liked' );
 }
 
 function axismundi_op_get_actor_liked( WP_REST_Request $request ) {

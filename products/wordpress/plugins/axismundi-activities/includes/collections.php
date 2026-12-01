@@ -1,0 +1,186 @@
+<?php
+/** Activities owns collection identity; providers own reading and disclosure. */
+defined( 'ABSPATH' ) || exit;
+
+final class Axismundi_Act_Collections {
+	private const SCHEMA_OPTION = 'ax_act_ap_collections_schema';
+	private const FIXED_COLLECTIONS = array(
+		'inbox'      => 'axismundi_op_get_actor_inbox',
+		'outbox'     => 'axismundi_op_get_actor_outbox',
+		'followers'  => 'axismundi_op_get_actor_followers',
+		'following'  => 'axismundi_op_get_actor_followers',
+		'liked'      => 'axismundi_op_get_actor_liked',
+		'sent'       => 'axismundi_op_get_actor_sent',
+	);
+
+	/** The approved cutover owns installation, seeding and marking this schema ready. */
+	public static function registry_schema() : string {
+		global $wpdb;
+		$table = $wpdb->prefix . 'ax_ap_collections';
+		$collate = $wpdb->get_charset_collate();
+		return "CREATE TABLE {$table} (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			collection_uuid char(36) NOT NULL,
+			actor_identity_id bigint(20) unsigned NOT NULL,
+			kind varchar(24) NOT NULL,
+			fixed_slot varchar(24) DEFAULT NULL,
+			PRIMARY KEY  (id),
+			UNIQUE KEY collection_uuid (collection_uuid),
+			UNIQUE KEY actor_fixed_slot (actor_identity_id,fixed_slot)
+		) ENGINE=InnoDB {$collate}";
+	}
+
+	public static function resolve( string $uuid ) : ?array {
+		if ( '1' !== get_option( self::SCHEMA_OPTION ) ) { return null; }
+		global $wpdb;
+		$row = $wpdb->get_row( $wpdb->prepare(
+			'SELECT actor_identity_id, kind FROM %i WHERE collection_uuid=%s',
+			$wpdb->prefix . 'ax_ap_collections', $uuid
+		), ARRAY_A );
+		if ( ! $row ) { return null; }
+		$actor = axismundi_actors_get_by_identity( (int) $row['actor_identity_id'] );
+		if ( ! $actor || ! $actor->is_local()
+			|| axismundi_ap_rest_url( '/actors/' . $actor->get_uuid() ) !== $actor->get_uri() ) {
+			return null;
+		}
+		return array( 'actor' => $actor, 'kind' => $row['kind'] );
+	}
+
+	public static function install() : void {
+		if ( '1' === get_option( self::SCHEMA_OPTION ) ) { return; }
+		global $wpdb;
+		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+		dbDelta( self::registry_schema() );
+		$table = $wpdb->prefix . 'ax_ap_collections';
+		if ( $table === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
+			update_option( self::SCHEMA_OPTION, '1', false );
+		}
+	}
+
+	/** Provision fixed collection IDs without changing any advertised URL. */
+	public static function seed_fixed( Axismundi_Actor $actor ) : bool {
+		if ( ! $actor->is_local() || in_array( $actor->get_status(), array( 'disabled', 'tombstone' ), true ) ) { return true; }
+		global $wpdb;
+		$kinds = array_keys( apply_filters( 'axismundi_act_collection_read_providers', self::FIXED_COLLECTIONS ) );
+		foreach ( $kinds as $kind ) {
+			if ( ! is_string( $kind ) || ! preg_match( '/^[a-z_]{1,24}$/D', $kind ) || 'folder' === $kind ) { continue; }
+			if ( false === $wpdb->query( $wpdb->prepare(
+				'INSERT INTO %i (collection_uuid,actor_identity_id,kind,fixed_slot)
+				 VALUES (%s,%d,%s,%s) ON DUPLICATE KEY UPDATE id=id',
+				$wpdb->prefix . 'ax_ap_collections', wp_generate_uuid4(), $actor->get_identity_id(), $kind, $kind
+			) ) ) { return false; }
+		}
+		return true;
+	}
+
+	/** Resolve only an advertised fixed slot for an Actor already in the new ID space. */
+	public static function fixed_path( string $path ) : string {
+		if ( ! preg_match( '~^/actors/([a-f0-9-]{36})/([a-z_]+)$~D', $path, $match ) ) { return $path; }
+		self::install();
+		if ( '1' !== get_option( self::SCHEMA_OPTION ) ) { return $path; }
+		global $wpdb;
+		$uuid = $wpdb->get_var( $wpdb->prepare(
+			"SELECT c.collection_uuid FROM %i c JOIN %i a ON a.identity_id=c.actor_identity_id
+			 WHERE a.uuid=%s AND a.origin='local' AND BINARY a.canonical_uri=BINARY %s AND c.fixed_slot=%s",
+			$wpdb->prefix . 'ax_ap_collections', axismundi_actors_actors_table(), $match[1],
+			rest_url( AXISMUNDI_AP_ID_NAMESPACE . '/actors/' . $match[1] ), $match[2]
+		) );
+		if ( ! $uuid ) {
+			$actor = axismundi_actors_get_by_uuid( $match[1] );
+			$providers = apply_filters( 'axismundi_act_collection_read_providers', self::FIXED_COLLECTIONS );
+			if ( ! $actor || ! $actor->is_local() || ! isset( $providers[ $match[2] ] )
+				|| $actor->get_uri() !== rest_url( AXISMUNDI_AP_ID_NAMESPACE . '/actors/' . $match[1] )
+				|| ! self::seed_fixed( $actor ) ) { return $path; }
+			$uuid = $wpdb->get_var( $wpdb->prepare(
+				'SELECT collection_uuid FROM %i WHERE actor_identity_id=%d AND fixed_slot=%s',
+				$wpdb->prefix . 'ax_ap_collections', $actor->get_identity_id(), $match[2]
+			) );
+		}
+		return is_string( $uuid ) && '' !== $uuid ? '/collections/' . $uuid : $path;
+	}
+
+	public static function read( WP_REST_Request $request ) {
+		$uuid = strtolower( (string) $request->get_url_params()['uuid'] );
+		$row = self::resolve( $uuid );
+		if ( ! $row ) { return self::missing(); }
+		$actor = $row['actor'];
+		$kind = $row['kind'];
+		$providers = apply_filters( 'axismundi_act_collection_read_providers', self::FIXED_COLLECTIONS );
+		$callback = $providers[ $kind ] ?? null;
+		if ( ! is_callable( $callback ) ) { return self::missing(); }
+		$forward = new WP_REST_Request( 'GET', $request->get_route() );
+		$forward->set_query_params( array_intersect_key( $request->get_query_params(), array_fill_keys(
+			array( 'page', 'cursor', 'type', 'activity_type', 'object_type', 'audience', 'in_reply_to' ), true
+		) ) );
+		$forward->set_url_params( array( 'uuid' => $actor->get_uuid(), 'collection' => $kind ) );
+		// Providers keep authority over the membership and its disclosure policy.
+		$result = $callback( $forward );
+		if ( is_wp_error( $result ) ) { return $result; }
+		$response = rest_ensure_response( $result );
+		if ( $response->is_error() ) { return $response; }
+		$data = $response->get_data();
+		if ( ! is_array( $data ) ) { return self::missing(); }
+		$root = axismundi_ap_rest_url( '/collections/' . $uuid );
+		foreach ( array( 'id', 'partOf', 'first', 'next', 'prev', 'last' ) as $member ) {
+			if ( ! is_string( $data[ $member ] ?? null ) ) { continue; }
+			$query = array();
+			wp_parse_str( (string) wp_parse_url( $data[ $member ], PHP_URL_QUERY ), $query );
+			unset( $query['rest_route'] );
+			$data[ $member ] = $query ? add_query_arg( $query, $root ) : $root;
+		}
+		$response->set_data( $data );
+		$response->header( 'Cache-Control', 'private, no-store' );
+		$response->set_headers( array_filter( $response->get_headers(), static fn ( string $name ): bool =>
+			0 !== strcasecmp( 'Link', $name ), ARRAY_FILTER_USE_KEY ) );
+		if ( ! empty( $data['next'] ) ) { $response->link_header( 'next', $data['next'] ); }
+		return $response;
+	}
+
+	public static function post_permission( WP_REST_Request $request ) {
+		$collection = self::resolve( strtolower( (string) ( $request->get_url_params()['uuid'] ?? '' ) ) );
+		switch ( $collection['kind'] ?? '' ) {
+			case 'outbox':
+				return axismundi_act_outbox_permission( $request );
+			case 'inbox':
+				return apply_filters( 'axismundi_act_collection_inbox_permission', self::missing(), $request );
+			default:
+				return self::missing();
+		}
+	}
+
+	public static function post( WP_REST_Request $request ) {
+		$collection = self::resolve( strtolower( (string) ( $request->get_url_params()['uuid'] ?? '' ) ) );
+		switch ( $collection['kind'] ?? '' ) {
+			case 'outbox':
+				return axismundi_act_post_actor_outbox( $request );
+			case 'inbox':
+				return apply_filters( 'axismundi_act_collection_inbox_post', self::missing(), $request );
+			default:
+				return self::missing();
+		}
+	}
+
+	private static function missing() : WP_Error {
+		return new WP_Error( 'ax_ap_resource_not_found', 'ActivityPub collection not found.', array( 'status' => 404 ) );
+	}
+}
+
+add_filter( 'axismundi_ap_resource_path', array( Axismundi_Act_Collections::class, 'fixed_path' ) );
+
+add_action( 'rest_api_init', static function () : void {
+	register_rest_route( AXISMUNDI_AP_ID_NAMESPACE, '/collections/(?P<uuid>[a-f0-9-]{36})', array( array(
+		'methods' => WP_REST_Server::READABLE,
+		'permission_callback' => '__return_true',
+		'callback' => array( Axismundi_Act_Collections::class, 'read' ),
+		'args' => array(
+			'uuid' => array( 'type' => 'string', 'format' => 'uuid', 'required' => true ),
+			'page' => array( 'type' => 'integer', 'minimum' => 1 ),
+			'cursor' => array( 'type' => 'string', 'default' => '' ),
+		),
+	), array(
+		'methods' => WP_REST_Server::CREATABLE,
+		'callback' => array( Axismundi_Act_Collections::class, 'post' ),
+		'permission_callback' => array( Axismundi_Act_Collections::class, 'post_permission' ),
+		'args' => array( 'uuid' => array( 'type' => 'string', 'format' => 'uuid', 'required' => true ) ),
+	) ) );
+} );

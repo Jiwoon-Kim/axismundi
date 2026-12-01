@@ -95,6 +95,9 @@ function axismundi_op_current_source() {
 	if ( function_exists( 'axismundi_actors_profile_actor' ) ) {
 		$actor = axismundi_actors_profile_actor();
 		if ( $actor instanceof Axismundi_Actor ) {
+			if ( $actor->is_local() && '' !== (string) get_query_var( 'ax_actor' ) ) {
+				return new WP_Error( 'ax_op_not_found', 'Actor identity not found.', array( 'status' => 404 ) );
+			}
 			$source = $actor;
 		}
 	}

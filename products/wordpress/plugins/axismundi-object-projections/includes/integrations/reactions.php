@@ -36,17 +36,17 @@ final class Axismundi_OP_Object_Shares {
 
 /** Stable representation URI for an Object's likes collection. */
 function axismundi_op_object_likes_url( string $object_uri ) : string {
-	return add_query_arg( 'object', $object_uri, rest_url( 'axismundi/activitypub/objects/likes' ) );
+	return add_query_arg( 'object', $object_uri, axismundi_ap_rest_url( '/objects/likes' ) );
 }
 
 /** Stable representation URI for an Object's FEP-c0e0 emoji reaction collection. */
 function axismundi_op_object_emoji_reactions_url( string $object_uri ) : string {
-	return add_query_arg( 'object', $object_uri, rest_url( 'axismundi/activitypub/objects/emoji-reactions' ) );
+	return add_query_arg( 'object', $object_uri, axismundi_ap_rest_url( '/objects/emoji-reactions' ) );
 }
 
 /** Stable representation URI for an Object's shares collection. */
 function axismundi_op_object_shares_url( string $object_uri ) : string {
-	return add_query_arg( 'object', $object_uri, rest_url( 'axismundi/activitypub/objects/shares' ) );
+	return add_query_arg( 'object', $object_uri, axismundi_ap_rest_url( '/objects/shares' ) );
 }
 
 /** Attach the likes collection URI to a projected local object. */

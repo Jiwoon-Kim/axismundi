@@ -3,11 +3,11 @@
 defined( 'ABSPATH' ) || exit;
 
 function axismundi_op_actor_inbox_url( Axismundi_Actor $actor ) : string {
-	return rest_url( 'axismundi/activitypub/actors/' . rawurlencode( $actor->get_uuid() ) . '/inbox' );
+	return axismundi_ap_rest_url( '/actors/' . rawurlencode( $actor->get_uuid() ) . '/inbox' );
 }
 
 function axismundi_op_shared_inbox_url() : string {
-	return rest_url( 'axismundi/activitypub/inbox' );
+	return axismundi_ap_rest_url( '/inbox' );
 }
 
 /** Assemble receipt pages through the same contract and response helpers as other Actor collections. */

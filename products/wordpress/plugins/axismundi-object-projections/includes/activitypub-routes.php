@@ -4,7 +4,7 @@ defined( 'ABSPATH' ) || exit;
 
 /** Retain validated GET/HEAD aliases without ever redirecting a signed POST. */
 function axismundi_op_register_activitypub_read_route( string $route, array $args, ?string $legacy = null ) : void {
-	register_rest_route( 'axismundi/activitypub', $route, $args );
+	register_rest_route( AXISMUNDI_AP_ID_NAMESPACE, $route, $args );
 	$args['callback'] = 'axismundi_op_redirect_activitypub_read';
 	register_rest_route( 'axismundi/v1', $legacy ?? ( '/inbox' === $route ? '/activitypub/inbox' : $route ), $args );
 }
@@ -15,7 +15,7 @@ function axismundi_op_redirect_activitypub_read( WP_REST_Request $request ) {
 	if ( '/activitypub/inbox' === $path ) { $path = '/inbox'; }
 	$query = $request->get_query_params();
 	unset( $query['rest_route'] );
-	$url = rest_url( 'axismundi/activitypub' . $path );
+	$url = axismundi_ap_rest_url( $path );
 	if ( $query ) { $url = add_query_arg( $query, $url ); }
 	return new WP_REST_Response( null, 302, array( 'Location' => $url, 'Cache-Control' => 'no-store' ) );
 }

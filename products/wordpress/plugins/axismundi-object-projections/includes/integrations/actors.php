@@ -26,7 +26,7 @@ final class Axismundi_OP_Actor_Followers {
 
 /** Stable public Outbox URI owned by the representation layer. */
 function axismundi_op_actor_outbox_url( Axismundi_Actor $actor ) : string {
-	return rest_url( 'axismundi/activitypub/actors/' . rawurlencode( $actor->get_uuid() ) . '/outbox' );
+	return axismundi_ap_rest_url( '/actors/' . rawurlencode( $actor->get_uuid() ) . '/outbox' );
 }
 
 /**
@@ -91,7 +91,7 @@ function axismundi_op_actor_followers_url( Axismundi_Actor $actor ) : string {
 /** Stable Followers/Following URI owned by the representation layer. */
 function axismundi_op_actor_follow_collection_url( Axismundi_Actor $actor, string $collection, int $page = 0 ) : string {
 	$collection = 'following' === $collection ? 'following' : 'followers';
-	$url = rest_url( 'axismundi/activitypub/actors/' . rawurlencode( $actor->get_uuid() ) . '/' . $collection );
+	$url = axismundi_ap_rest_url( '/actors/' . rawurlencode( $actor->get_uuid() ) . '/' . $collection );
 	return $page > 0 ? add_query_arg( 'page', $page, $url ) : $url;
 }
 
@@ -529,7 +529,7 @@ function axismundi_op_get_actor_sent( WP_REST_Request $request ) {
 	$type = (string) $request['object_type'];
 	$audience = (string) $request['audience'];
 	$reply = (string) $request['in_reply_to'];
-	$root = add_query_arg( array_filter( array( 'object_type' => rawurlencode( $type ), 'audience' => rawurlencode( $audience ), 'in_reply_to' => rawurlencode( $reply ) ) ), rest_url( 'axismundi/activitypub/actors/' . $actor->get_uuid() . '/sent' ) );
+	$root = add_query_arg( array_filter( array( 'object_type' => rawurlencode( $type ), 'audience' => rawurlencode( $audience ), 'in_reply_to' => rawurlencode( $reply ) ) ), axismundi_ap_rest_url( '/actors/' . $actor->get_uuid() . '/sent' ) );
 	$first = add_query_arg( 'page', '1', $root );
 	$out = array( '@context' => 'https://www.w3.org/ns/activitystreams', 'id' => $root, 'type' => 'OrderedCollection', 'attributedTo' => $actor->get_uri(), 'first' => $first );
 	if ( ! $request['page'] && '' === $cursor ) {

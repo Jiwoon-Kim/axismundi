@@ -7,7 +7,7 @@ final class Axismundi_OP_Actor_Featured {
 }
 
 function axismundi_op_actor_featured_url( Axismundi_Actor $actor ) : string {
-	return rest_url( 'axismundi/activitypub/actors/' . rawurlencode( $actor->get_uuid() ) . '/featured' );
+	return axismundi_ap_rest_url( '/actors/' . rawurlencode( $actor->get_uuid() ) . '/featured' );
 }
 add_filter( 'axismundi_actors_featured_uri', static fn( string $uri, Axismundi_Actor $actor ) : string => axismundi_op_actor_featured_url( $actor ), 10, 2 );
 

@@ -119,7 +119,13 @@ function axismundi_activitypub_bridge_actor_inbox_available() : bool {
 /** One route target, never a WordPress-user id or current acting-Actor fallback. */
 function axismundi_activitypub_bridge_inbox_route_actor( WP_REST_Request $request ) : ?Axismundi_Actor {
 	// Body/query parameters must not override the recipient in the signed URL.
-	$actor = axismundi_actors_get_by_uuid( strtolower( (string) ( $request->get_url_params()['uuid'] ?? '' ) ) );
+	$uuid = strtolower( (string) ( $request->get_url_params()['uuid'] ?? '' ) );
+	if ( str_starts_with( $request->get_route(), '/' . AXISMUNDI_AP_ID_NAMESPACE . '/collections/' ) ) {
+		$collection = class_exists( 'Axismundi_Act_Collections' ) ? Axismundi_Act_Collections::resolve( $uuid ) : null;
+		$actor = 'inbox' === ( $collection['kind'] ?? '' ) ? $collection['actor'] : null;
+	} else {
+		$actor = axismundi_actors_get_by_uuid( $uuid );
+	}
 	return $actor instanceof Axismundi_Actor && $actor->is_local() && 'public' === $actor->get_status() ? $actor : null;
 }
 
@@ -238,7 +244,7 @@ function axismundi_activitypub_bridge_register_actor_inbox() : void {
 	}
 	// The permission callback still requires id for every non-featured Activity.
 	$post_args['id']['required'] = false;
-	foreach ( array( 'axismundi/activitypub' => '/inbox', 'axismundi/v1' => '/activitypub/inbox' ) as $namespace => $shared_route ) {
+	foreach ( array( AXISMUNDI_AP_ID_NAMESPACE => '/inbox', 'axismundi/v1' => '/activitypub/inbox' ) as $namespace => $shared_route ) {
 		register_rest_route( $namespace, $shared_route, array(
 			array( 'methods' => WP_REST_Server::CREATABLE,
 				'callback' => 'axismundi_activitypub_bridge_receive_shared_inbox',
@@ -253,6 +259,11 @@ function axismundi_activitypub_bridge_register_actor_inbox() : void {
 	}
 }
 add_action( 'rest_api_init', 'axismundi_activitypub_bridge_register_actor_inbox', 100 );
+
+add_filter( 'axismundi_act_collection_inbox_permission', static fn ( $result, WP_REST_Request $request ) =>
+	axismundi_activitypub_bridge_verify_actor_inbox( $request ), 10, 2 );
+add_filter( 'axismundi_act_collection_inbox_post', static fn ( $result, WP_REST_Request $request ) =>
+	axismundi_activitypub_bridge_receive_actor_inbox( $request ), 10, 2 );
 
 /** Explicit, bounded backfill. Missing historical route/follower evidence is reported, never invented. */
 function axismundi_activitypub_bridge_backfill_inbox( int $after = 0, int $limit = 200 ) {

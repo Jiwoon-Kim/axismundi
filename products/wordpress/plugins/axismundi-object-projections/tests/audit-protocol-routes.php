@@ -13,6 +13,29 @@ $uuid = '00000000-0000-4000-8000-000000000001';
 try {
 	wp_set_current_user( 0 );
 	$routes = rest_get_server()->get_routes();
+	$collection_route = $routes['/axismundi/activitypub/collections/(?P<uuid>[a-f0-9-]{36})'] ?? array();
+	$collection_handlers = array_column( $collection_route, 'callback' );
+	$assert( in_array( array( Axismundi_Act_Collections::class, 'read' ), $collection_handlers, true ),
+		'Activities owns collection UUID reads' );
+	$assert( in_array( array( Axismundi_Act_Collections::class, 'post' ), $collection_handlers, true )
+		&& false !== has_filter( 'axismundi_act_collection_inbox_permission' )
+		&& false !== has_filter( 'axismundi_act_collection_inbox_post' ),
+		'Activities dispatches collection submissions and Bridge provides inbox handling' );
+	$post = new WP_REST_Request( 'POST', '/axismundi/activitypub/collections/' . $uuid );
+	$post->set_header( 'Content-Type', 'application/activity+json' );
+	$post->set_body( '{"id":"https://example.test/follow","type":"Follow","actor":"https://example.test/actor","object":"https://example.test/target"}' );
+	$response = rest_do_request( $post );
+	$assert( 404 === $response->get_status() && 'ax_ap_resource_not_found' === ( $response->get_data()['code'] ?? '' ),
+		'An unassigned collection cannot receive inbox submissions' );
+	$assert( isset( $routes['/axismundi/activitypub/v1/types'] )
+		&& ! isset( $routes['/axismundi/activitystreams/local-objects/types'] ), 'Local types has moved to the versioned API' );
+	$assert( 401 === rest_do_request( new WP_REST_Request( 'GET', '/axismundi/activitypub/v1/types' ) )->get_status(),
+		'Moving local types does not remove authentication' );
+	foreach ( array( 'actors', 'activities', 'objects', 'collections' ) as $resource ) {
+		$response = rest_do_request( new WP_REST_Request( 'GET', '/axismundi/activitypub/' . $resource . '/' . $uuid ) );
+		$assert( 404 === $response->get_status() && 'ax_ap_resource_not_found' === ( $response->get_data()['code'] ?? '' ),
+			'Versionless resource route does not synthesize a document for an unassigned ID: ' . $resource );
+	}
 	foreach ( array( 'inbox', 'outbox', 'followers', 'following', 'liked', 'featured', 'sent', 'moderators' ) as $collection ) {
 		$path = '/actors/' . $uuid . '/' . $collection;
 		$query = array( 'page' => 1 );

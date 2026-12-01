@@ -79,7 +79,7 @@ function axismundi_actors_has_community_submission_profile( Axismundi_Actor $gro
 }
 
 function axismundi_actors_moderators_uri( Axismundi_Actor $group ) : string {
-	if ( $group->is_local() ) { return rest_url( 'axismundi/activitypub/actors/' . $group->get_uuid() . '/moderators' ); }
+	if ( $group->is_local() ) { return axismundi_ap_rest_url( '/actors/' . $group->get_uuid() . '/moderators' ); }
 	$payload = axismundi_actors_get_remote_payload( $group->get_identity_id() );
 	$reference = $payload['attributedTo'] ?? null;
 	// A typed Actor array remains attribution evidence, not a moderator collection.

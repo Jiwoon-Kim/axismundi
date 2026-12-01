@@ -28,7 +28,7 @@ function axismundi_op_object_replies_url( string $object_uri, int $page = 0 ) : 
 	if ( $page > 0 ) {
 		$args['page'] = $page;
 	}
-	return add_query_arg( $args, rest_url( 'axismundi/activitypub/objects/replies' ) );
+	return add_query_arg( $args, axismundi_ap_rest_url( '/objects/replies' ) );
 }
 
 /** Attach a replies collection only to an active locally authoritative Object. */

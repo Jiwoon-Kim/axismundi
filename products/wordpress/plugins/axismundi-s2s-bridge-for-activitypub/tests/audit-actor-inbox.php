@@ -168,7 +168,7 @@ try {
 	), axismundi_activitypub_bridge_actor_inbox_url( $group ) );
 	$crypto_request = new WP_REST_Request( 'POST', $rest );
 	$crypto_request->set_header( 'Content-Type', 'application/activity+json' );
-	$crypto_request->set_header( 'Host', wp_parse_url( home_url(), PHP_URL_HOST ) );
+	$crypto_request->set_header( 'Host', Activitypub\get_authority( home_url() ) );
 	foreach ( $signed['headers'] as $name => $value ) { $crypto_request->set_header( $name, $value ); }
 	$crypto_request->set_body( $crypto_body . ' ' );
 	$assert( 401 === rest_do_request( $crypto_request )->get_status() && null === axismundi_act_get( $crypto_payload['id'] ), 'Real verifier rejects a body changed after signing' );
@@ -200,7 +200,7 @@ try {
 		'method' => 'POST', 'body' => $shared_body, 'key_id' => $key_id, 'private_key' => $private,
 		'headers' => array( 'Date' => gmdate( 'D, d M Y H:i:s' ) . ' GMT' ),
 	), axismundi_activitypub_bridge_shared_inbox_url() );
-	$shared_request->set_header( 'Host', wp_parse_url( home_url(), PHP_URL_HOST ) );
+	$shared_request->set_header( 'Host', Activitypub\get_authority( home_url() ) );
 	foreach ( $shared_signed['headers'] as $name => $value ) { $shared_request->set_header( $name, $value ); }
 	$shared_response = rest_do_request( $shared_request );
 	$shared_activity = axismundi_act_get( $shared_payload['id'] );
@@ -210,7 +210,7 @@ try {
 	foreach ( array( '/axismundi/v1/activitypub/inbox' => 'axismundi/v1/activitypub/inbox', '/axismundi/v1/actors/' . $actors[0]->get_uuid() . '/inbox' => 'axismundi/v1/actors/' . $actors[0]->get_uuid() . '/inbox' ) as $old_route => $old_path ) {
 		$legacy_request = new WP_REST_Request( 'POST', $old_route );
 		$legacy_request->set_header( 'Content-Type', 'application/activity+json' );
-		$legacy_request->set_header( 'Host', wp_parse_url( home_url(), PHP_URL_HOST ) );
+		$legacy_request->set_header( 'Host', Activitypub\get_authority( home_url() ) );
 		$legacy_request->set_body( $shared_body );
 		foreach ( $shared_signed['headers'] as $name => $value ) { $legacy_request->set_header( $name, $value ); }
 		$assert( 401 === rest_do_request( $legacy_request )->get_status(), 'Canonical shared signature cannot be replayed at legacy target: ' . $old_route );

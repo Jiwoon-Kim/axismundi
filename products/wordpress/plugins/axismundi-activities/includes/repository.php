@@ -469,22 +469,15 @@ function axismundi_act_audience( array $payload ) : array {
 
 /** Canonical local Activity URI. */
 function axismundi_act_local_uri( string $uuid ) : string {
-	return home_url( '/activities/' . rawurlencode( $uuid ) . '/' );
+	return axismundi_ap_rest_url( '/activities/' . strtolower( $uuid ) );
 }
 
-/** UUID encoded by this site's canonical local Activity path, or null. */
+/** UUID encoded by this site's canonical local Activity URL, or null. */
 function axismundi_act_local_uuid_from_uri( string $uri ) : ?string {
-	$home = wp_parse_url( home_url( '/' ) );
-	$part = wp_parse_url( $uri );
-	if ( ! is_array( $home ) || ! is_array( $part )
-		|| strtolower( (string) ( $home['scheme'] ?? '' ) ) !== strtolower( (string) ( $part['scheme'] ?? '' ) )
-		|| strtolower( (string) ( $home['host'] ?? '' ) ) !== strtolower( (string) ( $part['host'] ?? '' ) )
-		|| (int) ( $home['port'] ?? 0 ) !== (int) ( $part['port'] ?? 0 )
-	) {
+	if ( ! preg_match( '~/activities/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$~D', $uri, $match ) ) {
 		return null;
 	}
-	$path = (string) ( $part['path'] ?? '' );
-	return preg_match( '#/activities/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})/?$#i', $path, $match ) ? strtolower( $match[1] ) : null;
+	return axismundi_act_local_uri( $match[1] ) === $uri ? $match[1] : null;
 }
 
 /** Hydrate one database row. */

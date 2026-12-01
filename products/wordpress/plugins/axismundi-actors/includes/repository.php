@@ -1065,7 +1065,7 @@ function axismundi_actors_create_local( array $args ) {
 	}
 
 	$uuid   = wp_generate_uuid4();
-	$uri    = home_url( '/actors/' . $uuid );
+	$uri    = axismundi_ap_rest_url( '/actors/' . $uuid );
 	$hash   = hash( 'sha256', $uri );
 	$now    = current_time( 'mysql', true );
 	/*

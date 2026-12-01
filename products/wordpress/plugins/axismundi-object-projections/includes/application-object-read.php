@@ -166,7 +166,7 @@ function axismundi_op_application_collection_response( string $resource, array $
 	$document = array(
 		'@context'     => 'https://www.w3.org/ns/activitystreams',
 		'type'         => 'OrderedCollection',
-		'url'          => rest_url( 'axismundi/activitypub/' . $resource ),
+		'url'          => axismundi_ap_rest_url( '/' . $resource ),
 		'orderedItems' => $items,
 	);
 	if ( null !== $next ) { $document['next'] = $next; }
@@ -236,7 +236,7 @@ function axismundi_op_application_object_collection( WP_REST_Request $request ) 
 	$next = null;
 	if ( $examined < count( $ids ) ) {
 		$filters = array_intersect_key( $query, array_flip( array( 'type', 'attributedTo', 'actor' ) ) );
-		$next = add_query_arg( array_map( 'rawurlencode', $filters + array( 'cursor' => (string) $last ) ), rest_url( 'axismundi/activitypub/objects' ) );
+		$next = add_query_arg( array_map( 'rawurlencode', $filters + array( 'cursor' => (string) $last ) ), axismundi_ap_rest_url( '/objects' ) );
 	}
 	return axismundi_op_application_collection_response( 'objects', $items, $next );
 }
@@ -289,13 +289,13 @@ function axismundi_op_application_actor_collection( WP_REST_Request $request ) {
 		$items[] = $document;
 	}
 	$next = count( $ids ) > 20 ? add_query_arg( array_map( 'rawurlencode', array_intersect_key( $query, array_flip( array( 'type', 'origin' ) ) )
-		+ array( 'cursor' => (string) $ids[19] ) ), rest_url( 'axismundi/activitypub/actors' ) ) : null;
+		+ array( 'cursor' => (string) $ids[19] ) ), axismundi_ap_rest_url( '/actors' ) ) : null;
 	return axismundi_op_application_collection_response( 'actors', $items, $next );
 }
 
 /** A separate application surface; the public AP and registry read routes stay unchanged. */
 add_action( 'rest_api_init', static function () : void {
-	register_rest_route( 'axismundi/activitypub', '/actors', array(
+	register_rest_route( AXISMUNDI_AP_ID_NAMESPACE, '/actors', array(
 		'methods' => WP_REST_Server::READABLE,
 		'permission_callback' => '__return_true',
 		'callback' => static function ( WP_REST_Request $request ) {
@@ -316,7 +316,7 @@ add_action( 'rest_api_init', static function () : void {
 			} );
 		},
 	) );
-	register_rest_route( 'axismundi/activitypub', '/objects', array(
+	register_rest_route( AXISMUNDI_AP_ID_NAMESPACE, '/objects', array(
 		'methods' => WP_REST_Server::READABLE,
 		'permission_callback' => '__return_true',
 		'callback' => static function ( WP_REST_Request $request ) {

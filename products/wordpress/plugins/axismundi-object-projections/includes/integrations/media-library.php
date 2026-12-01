@@ -321,7 +321,7 @@ function axismundi_op_media_attachment_descriptor( WP_Post $attachment ) : ?arra
 
 /** Stable reverse-usage collection URI for one Attachment. */
 function axismundi_op_media_used_in_url( WP_Post $attachment ) : string {
-	return rest_url( 'axismundi/activitypub/media/' . (int) $attachment->ID . '/used-in' );
+	return axismundi_ap_rest_url( '/media/' . (int) $attachment->ID . '/used-in' );
 }
 
 /** Public embedded descriptors indexed for one local subject Post. */

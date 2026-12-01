@@ -3,7 +3,7 @@
  * Plugin Name:       Axismundi Object Projections
  * Plugin URI:        https://github.com/Jiwoon-Kim/axismundi/tree/main/products/wordpress/plugins/axismundi-object-projections
  * Description:       Projects WordPress objects, Actors, and collections into ActivityStreams JSON-LD through a transformer registry and a single renderer. Requires Axismundi Actors. It owns representation and public read routes, not Activity state, Inbox writes, signatures, or delivery.
- * Version:           0.1.9
+ * Version:           0.2.0-dev
  * Requires at least: 6.7
  * Requires PHP:      8.1
  * Requires Plugins:  axismundi-actors
@@ -27,7 +27,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-const AXISMUNDI_OP_VERSION = '0.1.9';
+const AXISMUNDI_OP_VERSION = '0.2.0-dev';
 
 require_once __DIR__ . '/includes/hashtags.php';
 require_once __DIR__ . '/includes/tag-references.php';
@@ -68,6 +68,7 @@ require_once __DIR__ . '/includes/post-article.php';
 require_once __DIR__ . '/includes/quote-authorizations.php';
 require_once __DIR__ . '/includes/lifecycle.php';
 require_once __DIR__ . '/includes/activitypub-routes.php';
+require_once __DIR__ . '/includes/versionless-resources.php';
 require_once __DIR__ . '/includes/integrations/actors.php';
 require_once __DIR__ . '/includes/integrations/inbox.php';
 require_once __DIR__ . '/includes/integrations/featured.php';
@@ -82,7 +83,6 @@ require_once __DIR__ . '/includes/activity-read-route.php';
 require_once __DIR__ . '/includes/local-media.php';
 require_once __DIR__ . '/includes/local-objects.php';
 require_once __DIR__ . '/includes/activitystreams-api.php';
-require_once __DIR__ . '/includes/local-object-route.php';
 if ( is_admin() ) {
 	require_once __DIR__ . '/includes/admin.php';
 	require_once __DIR__ . '/includes/admin-publishing-filters.php';

@@ -1,0 +1,59 @@
+<?php
+/** Versionless resource routes. Existing identities are never inferred or rewritten here. */
+defined( 'ABSPATH' ) || exit;
+
+final class Axismundi_OP_Staged_AP_Resources {
+	public static function missing() : WP_Error {
+		return new WP_Error( 'ax_ap_resource_not_found', 'ActivityPub resource not found.', array( 'status' => 404 ) );
+	}
+
+	public static function response( $document, int $status = 200 ) {
+		return is_wp_error( $document ) ? $document : new WP_REST_Response( $document, $status, array(
+			'Content-Type'  => 'application/activity+json',
+			'Cache-Control' => 'private, no-store',
+		) );
+	}
+
+	public static function read( WP_REST_Request $request ) {
+		$params = $request->get_url_params();
+		$uuid   = strtolower( $params['uuid'] );
+		$kind   = $params['resource'];
+		$uri    = axismundi_ap_rest_url( '/' . $kind . '/' . $uuid );
+		switch ( $kind ) {
+			case 'actors':
+				$actor = axismundi_actors_get_by_uuid( $uuid );
+				if ( ! $actor || ! $actor->is_local() || $uri !== $actor->get_uri() || ! axismundi_op_actor_visible( $actor ) ) { return self::missing(); }
+				return self::response( axismundi_op_application_actor_document( $actor ) );
+			case 'activities':
+				$activity = function_exists( 'axismundi_act_get' ) ? axismundi_act_get( $uri ) : null;
+				if ( ! $activity || $uuid !== $activity->get_local_uuid() ) { return self::missing(); }
+				return self::response( axismundi_op_read_activity_jsonld( $uri ) );
+			case 'objects':
+				$row = axismundi_op_get_local_object( $uri );
+				if ( ! $row || $uuid !== $row['local_uuid'] || empty( $row['publicly_readable'] ) ) { return self::missing(); }
+				$status = axismundi_op_local_object_is_deleted( $row ) ? 410 : 200;
+				return self::response( axismundi_op_transform_object( new Axismundi_OP_Local_Source( $row ) ), $status );
+		}
+		return self::missing();
+	}
+}
+
+add_action( 'rest_api_init', static function () : void {
+	register_rest_route( AXISMUNDI_AP_ID_NAMESPACE,
+		'/(?P<resource>actors|activities|objects)/(?P<uuid>[0-9a-f-]{36})', array(
+			'methods'             => WP_REST_Server::READABLE,
+			'permission_callback' => '__return_true',
+			'callback'            => array( Axismundi_OP_Staged_AP_Resources::class, 'read' ),
+			'args'                => array(
+				'uuid'   => array( 'type' => 'string', 'format' => 'uuid', 'required' => true ),
+				'page'   => array( 'type' => 'integer', 'minimum' => 1 ),
+				'cursor' => array( 'type' => 'string', 'default' => '' ),
+				'type' => array( 'type' => 'string' ),
+				'activity_type' => array( 'type' => 'string' ),
+				'object_type' => array( 'type' => 'string' ),
+				'audience' => array( 'type' => 'string' ),
+				'in_reply_to' => array( 'type' => 'string' ),
+			),
+		)
+	);
+} );

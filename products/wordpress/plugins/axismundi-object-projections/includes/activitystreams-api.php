@@ -145,7 +145,7 @@ function axismundi_op_activitystreams_local_object( WP_REST_Request $request ) {
 }
 
 function axismundi_op_register_activitystreams_routes() : void {
-	register_rest_route( 'axismundi/activitystreams', '/local-objects/types', array(
+	register_rest_route( AXISMUNDI_AP_API_NAMESPACE, '/types', array(
 		'methods' => WP_REST_Server::READABLE, 'callback' => 'axismundi_op_activitystreams_types',
 		'permission_callback' => 'axismundi_op_activitystreams_permission',
 	) );

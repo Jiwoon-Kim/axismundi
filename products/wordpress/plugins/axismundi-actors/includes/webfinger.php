@@ -108,7 +108,9 @@ function axismundi_actors_webfinger_descriptor( string $resource ) {
 		return $parsed;
 	}
 	$actor = axismundi_actors_get_by_handle( $parsed['handle'] );
-	if ( ! $actor || ! axismundi_actors_is_public_profile( $actor ) ) {
+	// Publication no longer needs a handle; discovery still does. An Actor is public by
+	// status alone, but only a locked handle is an address WebFinger may answer for.
+	if ( ! $actor || ! axismundi_actors_is_public_profile( $actor ) || ! $actor->is_handle_locked() ) {
 		return new WP_Error( 'ax_actors_webfinger_not_found', __( 'No such local WebFinger resource.', 'axismundi-actors' ) );
 	}
 	if ( ! axismundi_actors_record_local_acct_address( $actor->get_identity_id(), $parsed['acct'] ) ) {
@@ -141,7 +143,7 @@ function axismundi_actors_sync_local_acct_address( int $identity_id ) : void {
 		return;
 	}
 	$actor = axismundi_actors_get_by_identity( $identity_id );
-	if ( ! $actor || ! axismundi_actors_is_public_profile( $actor ) ) {
+	if ( ! $actor || ! axismundi_actors_is_public_profile( $actor ) || ! $actor->is_handle_locked() ) {
 		return;
 	}
 	$handle = $actor->get_preferred_username();

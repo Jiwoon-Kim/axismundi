@@ -120,8 +120,12 @@ id 발급   처음 받은 id 를 저장한다.  Activity(activity_uri·hash)·�
           2 에서도 뜻이 같은 용어(Session · accounts …)는 같은 IRI 를 쓴다.  뜻이 바뀌는 용어는 기존 IRI 의 뜻을 바꾸지 않고 새로 정의한다.
           1.jsonld 를 발행하기 전에 위 응답 예시를 JSON-LD 처리기로 확장해, accounts 의 키가 Actor 노드 id 로,
           primaryAccounts 의 값이 Actor 참조로 풀리는지 확인한다
-          그래서 클라이언트는 JSON-LD 를 받을 수 있기만 하면 된다 — @context 를 받아 오거나(dereference) 검증하지 않고,
-          필요한 멤버만 읽고, 모르는 멤버는 버리지 않고 그대로 둔다(연결 상세의 JSON 탭에서 원문으로 보인다)
+          클라이언트는 아는 컨텍스트를 앱에 박아 두고 용어를 IRI 로 읽는다(소유자, 2026-12-01) — 이름이 아니라 IRI 에 의존해야
+          2.jsonld 로 바뀌어도 안정적이다.  박아 둘 것: AS2(https://www.w3.org/ns/activitystreams)와 세션 1.jsonld(Pages 주소,
+          빌드 때 저장소 schemas/ 파일을 그대로 넣어 사본이 어긋나지 않게).  자리: core — AS2 는 core/src/activitypub/context.rs(+출처·날짜·SHA-256
+          을 적은 사본), 세션은 core/src/activitypub/pre_fep/session.rs 에서 include_str!(우리 제안이라 NON-STANDARD 인 pre_fep 아래).  응답의 @context 가 박아 둔 URL 이면 그 표로 IRI 를
+          구하고, 모르는 @context 는 네트워크로 받지 않는다 — "모르는 버전"으로 표시하고 원문 보존.  범용 JSON-LD 처리기는 넣지 않는다
+          (서명 검증·정규화가 필요해지면 이 박아 둔 컨텍스트를 정적 로더로 붙인다).  모르는 멤버는 버리지 않는다(JSON 탭에서 원문)
 ```
 
 컨텍스트 1 초안 (`schemas/activitypub/session/1.jsonld`):
@@ -321,13 +325,33 @@ moderators  저장까지 Activities 로 옮길지(featured 는 Add/Remove 의 �
             광고한 주소가 실제로 응답하는지
 ```
 
+## 후속: 어휘와 RDF 층 (소유자 2026-12-01)
+
+```txt
+층을 나눠 넣는다 — 아래층 데이터가 위층 입력이 되게 짜서, 나중에 다시 만들 게 없도록.
+①  컨텍스트  지금.  core/src/activitypub/context/ — manifest(IRI → 파일 · 원본 URL · 받은 날짜 · SHA-256, IRI 정확 일치,
+              별칭은 명시 등록), 파일 경로는 IRI 그대로(www.w3.org/ns/activitystreams.jsonld).  세션 1.jsonld 는 schemas/ 를 include_str!
+②  어휘     다음.  AS2 OWL 원본을 출처·SHA-256 과 함께 고정하고, 생성기가 표만 뽑아 커밋(타입 → 상위 타입, 속성 정의역·치역·functional).
+              생성기에 --check.  서버 OP 어휘 레지스트리(vocabulary-registry.php)와 같은 원천에서 뽑아 어긋나지 않게 — 쓰기 전에 그쪽부터 확인
+              두 겹이다(2026-12-01): 기본 = 정적 AS2 어휘(OP data/activitystreams-vocabulary.json 을 include_str!, 사본 없음) /
+              서버별 = 그 연결의 v1/types(플러그인들이 런타임에 레지스트리에 등록한 결과).  정적 파일을 "전체 어휘"로 착각하지 않는다
+              — 박아 둔 건 기준선이고 진실은 서버가 그 연결에서 알려 주는 것.  OP 파일에는 functional 표시가 없다(필요하면 보탬)
+              세션 컨텍스트를 다시 짜면 2.jsonld 로 낸다(번호 붙은 URL 불변).  클라이언트는 1·2 둘 다 박아 두고 IRI 로 읽는다
+지원 판단  (나중, 소유자 2026-12-01) 클라이언트가 아는 컨텍스트·FEP·플랫폼 확장(각자 IRI 로 등록)과, 서버가 세션 capabilities
+          (키 = IRI)·v1/types 로 광고하는 것의 교집합만 쓴다.  우리 서버는 광고로, 원격 서버는 받은 문서의 @context·용어를 관찰해서
+          — 같은 IRI 레지스트리, 원천만 다름.  교집합 밖이라도 데이터는 버리지 않고 화면만 줄인다(업데이트하면 다시 보여 줄 수 있게)
+③  RDF      FEP 개발 · AS2 블록 에디터 · 객체 서명 검증(FEP-8b32, RDFC 정규화)을 시작할 때.  core 의 선택 기능(cargo feature)으로
+              JSON-LD 확장·압축 · RDF 파싱 · 정규화.  문서 로더는 ① 의 박아 둔 컨텍스트만, 네트워크 금지.
+              읽기 경로(매번 도는 화면)는 ①·② 만 써서 가볍게.  에디터가 GUI 쪽이면 ③ 을 JS 로 할지 core 로 할지는 그때 — ①·② 데이터는 공유
+```
+
 ## 클라이언트 작업 순서
 
 ```txt
 1 Rust   발견(요청 1) — 두 모양 · 같은 오리진 · 리다이렉트 비추적.  지금 connection.rs 의 WordPress 인덱스 경로(②)는 ① 이 서버에 생기면 지운다
 2 Rust   세션(요청 2) → 연결의 actors(accounts 의 키).  기존 다중 Actor 연결 구조, JMAP Session 파서·기본 계정 고르기의 틀을 그대로 쓴다
 3 Rust   Actor · 컬렉션 · 객체 GET(요청 3~5), viewer 를 인자로 — 경로는 받은 URL 만, 조립 금지
-4 GUI    /social: 내 Actor 선택(앱 바 계정 팝오버, 지금 구조) → 프로필 · outbox · inbox · followers · following 탭 · 페이지 넘기기
+4 GUI    /activitypub: 내 Actor 선택(앱 바 계정 팝오버, 지금 구조) → 프로필 · outbox · inbox · followers · following 탭 · 페이지 넘기기
          타입별 화면 고르기는 WordPress 와 같은 생각(Note · Article · Question …), 행 계약은 PostRow 처럼 AS2 행 하나
 5 GUI    Actor URI 를 붙여 넣어 익명으로 보기(C)
 ```

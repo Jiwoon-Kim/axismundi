@@ -4,7 +4,7 @@ Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.1
 Requires Plugins: activitypub, axismundi-actors, axismundi-object-projections, axismundi-activities
-Stable tag: 0.2.0-dev
+Stable tag: 0.2.0
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 Tags: activitypub, federation, compatibility, adapter
@@ -123,6 +123,9 @@ check, and this plugin only handles what that plugin has already verified.
 == Changelog ==
 
 = 0.2.0 =
+* Verify signed POSTs to the new collection inboxes with the original request.
+* Add a delivery pause for key and id changes; paused jobs keep their attempt number and manual retry is refused.
+* Requires pretty permalinks.
 * Retire the one-time official ActivityPub importer; old relationships and Inbox records are not replayed under new Actor IDs.
 
 = 0.1.6 =

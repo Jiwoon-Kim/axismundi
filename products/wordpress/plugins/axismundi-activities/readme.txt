@@ -3,7 +3,7 @@ Contributors: kimjiwoon
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.2.0-dev
+Stable tag: 0.2.0
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 Tags: activitypub, activitystreams, federation, social
@@ -111,6 +111,12 @@ it is worth naming because a visitor rather than an administrator sets it off:
 Nothing else here reaches outside this site.
 
 == Changelog ==
+
+= 0.2.0 =
+* Incompatible upgrade: local ids move to axismundi/activitypub/{actors,activities,objects,collections}/{uuid}. Remote servers see the new ids as new Actors; earlier follows and federated copies do not carry over.
+* Serve the AP Session at axismundi/activitypub/v1/session as JSON-LD with JMAP Session names, discovered by a 307 from /.well-known/activitypub.
+* Own the collection registry and routes at collections/{uuid}, including a signed inbox POST and the C2S outbox POST.
+* Requires pretty permalinks.
 
 = 0.1.7 =
 * Accept several attributedTo Actors and address a Group from the C2S composer.

@@ -3,7 +3,7 @@ Contributors: kimjiwoon
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.2.0-dev
+Stable tag: 0.2.0
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 Tags: activitypub, activitystreams, jsonld, federation
@@ -146,6 +146,12 @@ nothing to its author. Each server contacted is somebody else's, run under its o
 service and privacy policy.
 
 == Changelog ==
+
+= 0.2.0 =
+* Incompatible upgrade: local ids move to axismundi/activitypub/{actors,activities,objects,collections}/{uuid}. Remote servers see the new ids as new Actors; earlier follows and federated copies do not carry over.
+* Serve local objects at objects/{uuid} inside the REST API and drop the front-end AP object routes.
+* Move the local-object types endpoint to axismundi/activitypub/v1/types.
+* Requires pretty permalinks.
 
 = 0.1.9 =
 * Author a Tombstone for a deleted local Object and serve deletion from stored state; edit an unpublished local Object without recording an Activity.

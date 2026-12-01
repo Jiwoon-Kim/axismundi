@@ -3,7 +3,7 @@ Contributors: kimjiwoon
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.2.0-dev
+Stable tag: 0.2.0
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 Tags: activitypub, identity, actor, federation
@@ -118,6 +118,12 @@ not done here. Where another plugin performs that federation, it discloses it it
 section covers only what this plugin's own code requests.
 
 == Changelog ==
+
+= 0.2.0 =
+* Incompatible upgrade: local ids move to axismundi/activitypub/{actors,activities,objects,collections}/{uuid}. Remote servers see the new ids as new Actors; earlier follows and federated copies do not carry over.
+* Local Actor documents advertise new ids, publicKey ids and collection URLs; a collection is advertised only where the Actor supports it.
+* Register featured and moderators as collection providers for the Activities collection registry.
+* Requires pretty permalinks: under plain permalinks inbox signatures cannot be verified.
 
 = 0.1.10 =
 * Retire the legacy actor_scope column once Account access relations are installed; access to an Actor is answered by those relations.

@@ -310,9 +310,17 @@ function axismundi_activitypub_bridge_delivery_should_retry( $response, int $cod
 /** Requeue one terminal delivery without changing its immutable Activity payload. */
 function axismundi_activitypub_bridge_retry_failed_delivery( int $id ) {
 	global $wpdb;
+	if ( '1' === (string) get_option( 'axismundi_activitypub_bridge_delivery_paused', '0' ) ) {
+		return new WP_Error( 'ax_bridge_delivery_paused', __( 'Delivery is paused for maintenance.', 'axismundi-s2s-bridge-for-activitypub' ) );
+	}
 	$job = axismundi_activitypub_bridge_get_delivery( $id );
 	if ( ! is_object( $job ) || 'failed' !== (string) $job->status ) {
 		return new WP_Error( 'ax_bridge_delivery_retry_state', __( 'Only a failed delivery can be retried.', 'axismundi-s2s-bridge-for-activitypub' ) );
+	}
+	$actor = axismundi_actors_get_by_uri( (string) $job->actor_uri );
+	if ( ! $actor || ! $actor->is_local()
+		|| axismundi_ap_rest_url( '/actors/' . $actor->get_uuid() ) !== $job->actor_uri ) {
+		return new WP_Error( 'ax_bridge_delivery_retired_id', __( 'Delivery history for a retired Actor ID cannot be retried.', 'axismundi-s2s-bridge-for-activitypub' ) );
 	}
 	$inboxes = json_decode( (string) $job->inboxes_json, true );
 	if ( ! is_array( $inboxes ) || empty( $inboxes ) ) {
@@ -344,6 +352,29 @@ function axismundi_activitypub_bridge_retry_failed_delivery( int $id ) {
 		return is_wp_error( $scheduled ) ? $scheduled : new WP_Error( 'ax_bridge_delivery_retry_schedule', __( 'The retry worker could not be scheduled.', 'axismundi-s2s-bridge-for-activitypub' ) );
 	}
 	return true;
+}
+
+/** Caller owns the cutover transaction; run before rewriting local Actor IDs. */
+function axismundi_activitypub_bridge_close_cutover_deliveries() {
+	global $wpdb;
+	if ( '1' !== (string) get_option( 'axismundi_activitypub_bridge_delivery_paused', '0' ) ) {
+		return new WP_Error( 'ax_bridge_cutover_state', 'Delivery must be paused before the Actor ID cutover.' );
+	}
+	$deliveries = axismundi_activitypub_bridge_delivery_table();
+	$actors = axismundi_actors_actors_table();
+	$claimed = $wpdb->get_var( $wpdb->prepare(
+		'SELECT COUNT(*) FROM %i WHERE lock_token IS NOT NULL', $deliveries
+	) );
+	if ( null === $claimed || '0' !== (string) $claimed ) {
+		return new WP_Error( 'ax_bridge_cutover_claims', 'Delivery claims must drain before the Actor ID cutover.' );
+	}
+	$closed = $wpdb->query( $wpdb->prepare(
+		"UPDATE %i d JOIN %i a ON a.canonical_uri_hash=d.actor_uri_hash AND BINARY a.canonical_uri=BINARY d.actor_uri
+		 SET d.status='canceled', d.last_error=%s, d.updated_at=%s
+		 WHERE a.origin='local' AND d.status IN ('queued','retrying') AND d.undo_status <> 'canceled' AND d.lock_token IS NULL",
+		$deliveries, $actors, 'Actor ID retired during cutover.', current_time( 'mysql', true )
+	) );
+	return false === $closed ? new WP_Error( 'ax_bridge_cutover_close', 'Could not close old Actor deliveries.' ) : $closed;
 }
 
 /** Cancel transport only, atomically excluding a worker claim or unconfirmed send. */
@@ -588,6 +619,10 @@ function axismundi_activitypub_bridge_continue_delivery( int $id, string $token,
 /** Process one Bridge-owned transport job. */
 function axismundi_activitypub_bridge_process_delivery( int $id, int $attempt = 1 ) : void {
 	global $wpdb;
+	if ( '1' === (string) get_option( 'axismundi_activitypub_bridge_delivery_paused', '0' ) ) {
+		wp_schedule_single_event( time() + MINUTE_IN_SECONDS, AXISMUNDI_ACTIVITYPUB_BRIDGE_DELIVERY_HOOK, array( $id, $attempt ) );
+		return;
+	}
 	$token = wp_generate_uuid4();
 	if ( ! axismundi_activitypub_bridge_claim_delivery( $id, $token ) ) {
 		return;

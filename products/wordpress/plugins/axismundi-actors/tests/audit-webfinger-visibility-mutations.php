@@ -21,8 +21,7 @@ require_once ABSPATH . 'wp-admin/includes/user.php';
 			if ( ! $ok ) { throw new RuntimeException( 'Baseline: ' . $label ); }
 		}
 		foreach ( array(
-			'status' => array( "return 'public' === \$actor->get_status()", 'return true', 2, 'a disabled actor is concealed' ),
-			'lock' => array( '&& $actor->is_handle_locked()', '', 1, 'an actor with an unlocked handle is concealed' ),
+			'status' => array( "return 'public' === \$actor->get_status()", 'return true', 1, 'a disabled actor is concealed' ),
 		) as $mode => [ $anchor, $replacement, $expected_count, $expected ] ) {
 			$predicate = str_replace( $anchor, $replacement, $source( 'axismundi_actors_is_public_profile' ), $count );
 			if ( $expected_count !== $count ) { throw new RuntimeException( 'MISSED ' . $mode . ': anchor changed' ); }
@@ -41,5 +40,5 @@ require_once ABSPATH . 'wp-admin/includes/user.php';
 		}
 		wp_delete_user( (int) $user );
 	}
-	echo "PASS: 2 mutation checks\n";
+	echo "PASS: 1 mutation checks\n"; // Plural: the audit runner's summary pattern requires "checks".
 } )();

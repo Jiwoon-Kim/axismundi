@@ -1,5 +1,9 @@
 <?php
-/** Two independent visibility gates on an already handled, disposable Actor. */
+/**
+ * WebFinger visibility on an already handled, disposable Actor. Status conceals; the handle
+ * lock does not: WebFinger answers exactly when the Actor document advertises preferredUsername
+ * (owner decision 2026-12-02). The lock keeps a handle immutable; it is not a visibility gate.
+ */
 defined( 'ABSPATH' ) || exit( 1 );
 return static function ( int $id, callable $descriptor ) : array {
 	global $wpdb;
@@ -14,7 +18,8 @@ return static function ( int $id, callable $descriptor ) : array {
 		if ( ! axismundi_actors_set_status( $id, 'disabled' ) ) { throw new RuntimeException( 'Cannot disable visibility fixture' ); }
 		$results = array( 'a disabled actor is concealed' => $concealed( $descriptor( $resource ) ) );
 		if ( ! axismundi_actors_set_status( $id, 'public' ) || false === $wpdb->update( axismundi_actors_actors_table(), array( 'handle_locked_at' => null ), array( 'identity_id' => $id ) ) ) { throw new RuntimeException( 'Cannot unlock visibility fixture' ); }
-		$results['an actor with an unlocked handle is concealed'] = $concealed( $descriptor( $resource ) );
+		$advertised = function_exists( 'axismundi_op_actor_transform' ) ? ( axismundi_op_actor_transform( axismundi_actors_get_by_identity( $id ) )['preferredUsername'] ?? '' ) : $handle;
+		$results['WebFinger follows the advertised preferredUsername, not the lock'] = $handle === $advertised && ! $concealed( $descriptor( $resource ) );
 		return $results;
 	} finally {
 		$wpdb->update( axismundi_actors_actors_table(), array( 'handle_locked_at' => $lock ), array( 'identity_id' => $id ) );

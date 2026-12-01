@@ -144,6 +144,47 @@ Contacts의 기존 purge, WP 삭제 hook 순서·재할당·멀티사이트 동�
 8. 검증된 수신 사실의 Actor별 멤버십 저장, sharedInbox fan-out, 중복·재시도·부분 실패 처리.
 9. Inbox GET의 권한·페이지 처리·비공개 데이터 보호 및 검증 엔진 재사용 가능 범위.
 
+### 소유자 결정 (2026-12-01) — Gate 2·5 일부
+
+Stalwart의 Account와 비슷한 구조로 본다. User와 Actor는 느슨하게 결합한다.
+
+- **모든 User는 개인 Actor를 최소 하나 가진다.** 불변식은 개수(≥1)이지 특정 Actor가 아니다.
+  처음 만든 Actor도 다른 개인 Actor가 생긴 뒤에는 제거할 수 있다. 막는 것은 마지막 하나의 제거뿐이다.
+  기본 Actor는 바인딩이 아니라 선호값과 폴백이다(Gate 3의 "SQL 첫 행 금지"와 같은 방향).
+- **기본 생성 Actor는 필수 속성만 가진다.** `id`·`type`·`inbox`·`outbox`와 운영에 필요한
+  컬렉션·키(`followers`·`following`·`liked`·`publicKey`·`endpoints`)뿐이다. `name`·`icon`·`summary`·
+  `preferredUsername`은 없다. WP User의 표시 이름이나 Gravatar에서 파생하지 않는다
+  ([AVATAR-IDENTITY-BOUNDARY.md](AVATAR-IDENTITY-BOUNDARY.md)와 같은 경계를 프로필 전체로 넓힌 것).
+- **`preferredUsername`이 생기면** 그때 WebFinger에 광고되고, `url`로 `https://{domain}/@{handle}`을
+  가질 수 있다. handle이 없으면 WebFinger 응답도 `url`도 없다.
+
+2026-12-01 wp-env 실측(새로 만든 Actor, handle 등록 후): `name`=WP 표시 이름, `icon`=Gravatar URL,
+`summary`=`""`. 위 결정과 AVATAR-IDENTITY-BOUNDARY.md 둘 다와 어긋난다.
+
+- **handle 없는 Actor도 C2S로 발행한다.** Actor `id`가 wp-json 경로에 있고 outbox가
+  `collections/{uuid}`에 있으면 C2S는 성립한다. handle은 발견(WebFinger·`/@handle`)에만 관여한다.
+
+  지금 코드는 handle 잠금을 "활성화됨"의 대리 조건으로 쓴다. `axismundi_actors_can_act_as()`가
+  `is_handle_locked()`를 요구하므로(`includes/acting-actor.php`) handle 없는 Actor는 Session accounts에도,
+  outbox 권한에도, 기본 acting Actor에도 들지 않는다(2026-12-01 wp-env 실측: 403 `ax_c2s_forbidden`).
+  `is_handle_locked()` 호출은 테스트 제외 19개 파일 29곳이다. 각각을 발견용(유지)과 활성화 게이트
+  (상태 검사로 교체)로 나눠야 한다.
+- **수신 쪽도 같은 모델이다.** Axismundi는 ActivityPub을 뼈대로 설계했으므로 C2S·S2S 모두
+  handle 없는 Actor를 받는다. 다른 구현이 그런 Actor를 받아 주는지는 그 구현의 사정이며
+  우리 모델의 제약으로 삼지 않는다.
+
+  지금은 우리 수신 경로도 거절한다. `axismundi_actors_normalize_remote_actor_payload()`가
+  `preferredUsername`이 없으면 `ax_actors_remote_username`을 낸다(`includes/remote-discovery.php`).
+  URI 조회(`axismundi_actors_discover_remote_actor_uri`), 수신 Update(Actor)
+  (`axismundi_actors_apply_remote_actor_update`), 원격 moderators 읽기가 이 함수를 쓴다.
+  handle은 표시·발견용 선택 값으로 저장하도록 바꾼다.
+
+아직 미결:
+
+- 기존 User 백필 시점과 생성 훅(`user_register`). Session/목록 GET에서 만들지 않는 규칙은 유지한다.
+- 첫 Actor가 예약한 `transport_user_id`와 그것을 돌려주는 `get_for_user()` 호출처의 이관.
+  이관 전에는 첫 Actor 제거가 호출처를 깨뜨린다.
+
 ## Actor Inbox Ownership
 
 목표 결정: Inbox/Outbox는 같은 Actor/Account에 귀속되는 논리적 컬렉션이다.

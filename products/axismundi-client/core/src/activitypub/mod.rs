@@ -8,6 +8,8 @@ use crate::{
 };
 
 mod context;
+mod proxy;
+pub use proxy::ProxyDocument;
 pub mod pre_fep;
 
 impl Client {

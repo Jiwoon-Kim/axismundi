@@ -599,6 +599,27 @@ pub async fn actor_document(
 }
 
 #[tauri::command]
+pub async fn proxy_document(
+    connection_id: u32,
+    actor_id: String,
+    object_id: String,
+    state: tauri::State<'_, Connection>,
+) -> Result<axismundi_client_core::activitypub::ProxyDocument, String> {
+    let active = state.current(connection_id)?;
+    let actor = actor_document(connection_id, actor_id, state.clone()).await?;
+    state.current(connection_id)?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let session = active.ap_session_url.as_deref()
+            .ok_or_else(|| Error::Shape("No approved AP Session".into()))?;
+        active.client.proxy_document(session, &actor, &object_id)
+    })
+    .await
+    .map_err(|_| "Proxy request did not complete")?;
+    state.current(connection_id)?;
+    result.map_err(|error| failure("ActivityPub proxy", &error))
+}
+
+#[tauri::command]
 pub async fn outbox_page(
     connection_id: u32,
     actor_id: String,

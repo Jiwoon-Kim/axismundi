@@ -70,6 +70,7 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             connection::restore_connection,
             connection::forget_connection,
             connection::actor_document,
+            connection::proxy_document,
             connection::outbox_page,
             connection::object_by_id,
             mail::mail_sync,

@@ -42,6 +42,7 @@
   @if (actor.error(); as error) { <p class="error" role="alert">{{ readStatus(error) }}</p> }
   @if (actorView(); as profile) {
     <nav aria-label="Actor collections" class="actions">
+      <button matButton (click)="openActorDocument()">Actor document</button>
       @for (entry of profile.collections; track entry[0]) {
         <button matButton (click)="chooseCollection(entry[1])">{{ entry[0] }}</button>
       } @empty { <p>No supported collections advertised.</p> }

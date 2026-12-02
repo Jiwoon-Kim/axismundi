@@ -115,6 +115,14 @@ export class ActivitypubPageComponent {
       this.history.set([id]);
     }
   }
+  protected openActorDocument(): void {
+    const actor = this.actorView();
+    if (!actor) return;
+    this.local.set(false);
+    this.showDrafts.set(false);
+    this.history.set([actor.id]);
+    this.raw.set(true);
+  }
   protected open(id: string): void {
     this.history.update(history => history.at(-1) === id ? history : [...history, id]);
   }

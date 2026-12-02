@@ -32,23 +32,40 @@ export class ActivitypubPageComponent {
   });
   protected readonly history = linkedSignal({source: this.target, computation: (): string[] => []});
   protected readonly local = signal(false);
+  protected readonly showDrafts = signal(false);
+  protected readonly draftKey = signal<string | null>(null);
+  protected readonly editing = signal<{key?: string; raw: string} | null>(null);
+  protected readonly saving = signal(false);
+  protected readonly saveError = signal("");
+  protected readonly drafts = resource({
+    params: () => this.showDrafts() ? true : undefined,
+    loader: () => invoke<{key: string; id: string}[]>("list_ap_drafts"),
+  });
+  protected readonly draft = resource({
+    params: () => this.showDrafts() && this.draftKey() ? this.draftKey()! : undefined,
+    loader: async ({params: key}) => ({key, result: await invoke<CollectionResource>("read_ap_draft", {key})}),
+  });
   protected readonly fixture = resource({
-    params: () => this.local() ? true : undefined,
+    params: () => !this.showDrafts() && this.local() ? true : undefined,
     loader: () => invoke<CollectionResource>("local_collection_fixture"),
   });
   protected readonly raw = linkedSignal({
-    source: () => [this.local(), this.history()],
+    source: () => [this.local(), this.history(), this.showDrafts(), this.draftKey()],
     computation: () => false,
   });
   protected readonly document = resource({
     params: () => {
       const target = this.target();
       const objectId = this.history().at(-1);
-      return !this.local() && target && objectId ? {...target, objectId} : undefined;
+      return !this.showDrafts() && !this.local() && target && objectId ? {...target, objectId} : undefined;
     },
     loader: async ({params}) => ({params, result: await invoke<CollectionResource>("collection_resource", params)}),
   });
   protected readonly currentDocument = computed(() => {
+    if (this.showDrafts()) {
+      const draft = this.draft.hasValue() ? this.draft.value() : undefined;
+      return draft?.key === this.draftKey() ? draft?.result : undefined;
+    }
     if (this.local()) return this.fixture.hasValue() ? this.fixture.value() : undefined;
     const value = this.document.hasValue() ? this.document.value() : undefined;
     const target = this.target();
@@ -58,9 +75,43 @@ export class ActivitypubPageComponent {
   });
 
   protected readonly readStatus = readStatus;
+  protected openFixture(): void {
+    this.showDrafts.set(false);
+    this.local.set(true);
+  }
+  protected startDraft(): void {
+    this.saveError.set("");
+    this.editing.set({raw: '{\n  "@context": "https://www.w3.org/ns/activitystreams",\n  "type": "Note",\n  "content": ""\n}'});
+  }
+  protected editDraft(): void {
+    const raw = this.currentDocument()?.raw;
+    const key = this.draftKey();
+    if (raw && key) {
+      this.saveError.set("");
+      this.editing.set({key, raw});
+    }
+  }
+  protected async saveDraft(): Promise<void> {
+    const editor = this.editing();
+    if (!editor || this.saving()) return;
+    this.saving.set(true);
+    this.saveError.set("");
+    try {
+      const row = await invoke<{key: string}>("save_ap_draft", editor);
+      this.drafts.reload();
+      if (this.draftKey() === row.key) this.draft.reload();
+      else this.draftKey.set(row.key);
+      this.editing.set(null);
+    } catch (error) {
+      this.saveError.set(readStatus(error));
+    } finally {
+      this.saving.set(false);
+    }
+  }
   protected chooseCollection(id: string): void {
     if (this.actorView()?.collections.some(([, address]) => address === id)) {
       this.local.set(false);
+      this.showDrafts.set(false);
       this.history.set([id]);
     }
   }
@@ -68,6 +119,10 @@ export class ActivitypubPageComponent {
     this.history.update(history => history.at(-1) === id ? history : [...history, id]);
   }
   protected back(): void {
+    if (this.showDrafts()) {
+      this.draftKey.set(null);
+      return;
+    }
     if (this.local()) {
       this.local.set(false);
       return;

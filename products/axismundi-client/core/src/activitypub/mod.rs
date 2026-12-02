@@ -8,6 +8,7 @@ use crate::{
 };
 
 mod context;
+pub mod drafts;
 mod proxy;
 mod view;
 pub use proxy::ProxyDocument;

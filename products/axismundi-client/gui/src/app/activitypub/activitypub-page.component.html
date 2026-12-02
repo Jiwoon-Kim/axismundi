@@ -1,11 +1,40 @@
 <h1>ActivityPub</h1>
-<button matButton (click)="local.set(true)" [attr.aria-pressed]="local()">Local fixture</button>
+<button matButton (click)="openFixture()" [disabled]="!!editing()" [attr.aria-pressed]="local() && !showDrafts()">Local fixture</button>
+<button matButton (click)="showDrafts.set(!showDrafts())" [disabled]="!!editing()" [attr.aria-pressed]="showDrafts()">Drafts</button>
+@if (showDrafts()) {
+  <section aria-label="Local drafts">
+    @if (drafts.isLoading() || draft.isLoading()) {
+      <mat-progress-bar mode="indeterminate" aria-label="Loading local drafts" />
+    }
+    @if (drafts.error(); as error) { <p role="alert">{{ readStatus(error) }}</p> }
+    @if (draft.error(); as error) { <p role="alert">{{ readStatus(error) }}</p> }
+    @if (editing(); as editor) {
+      <label for="draft-json">JSON-LD</label>
+      <textarea id="draft-json" [value]="editor.raw" [disabled]="saving()"
+        (input)="editing.set({key: editor.key, raw: $any($event.target).value})"></textarea>
+      <div class="actions">
+        <button matButton (click)="saveDraft()" [disabled]="saving()">Save draft</button>
+        <button matButton (click)="editing.set(null); saveError.set('')" [disabled]="saving()">Cancel</button>
+      </div>
+      @if (saveError()) { <p role="alert">{{ saveError() }}</p> }
+    } @else {
+      <button matButton (click)="startDraft()">New draft</button>
+      @if (drafts.hasValue()) {
+        <ul>
+          @for (row of drafts.value(); track row.key) {
+            <li><button matButton class="resource-link" (click)="draftKey.set(row.key)">{{ row.id }}</button></li>
+          } @empty { <li>No drafts.</li> }
+        </ul>
+      }
+    }
+  </section>
+}
 @if (fixture.isLoading()) {
   <mat-progress-bar mode="indeterminate" aria-label="Loading local fixture" />
 }
-@if (!actorId()) {
+@if (!showDrafts() && !actorId()) {
   <p role="status">No Actor can submit with this login.</p>
-} @else {
+} @else if (!showDrafts()) {
   <p class="actor">{{ actorId() }}</p>
   @if (actor.isLoading() || document.isLoading()) {
     <mat-progress-bar mode="indeterminate" aria-label="Loading ActivityPub resource" />
@@ -19,17 +48,18 @@
     </nav>
   }
 }
-  @if (local() || history().length) {
+  @if (showDrafts() ? draftKey() && !editing() : local() || history().length) {
     <div class="actions">
       <button matButton (click)="back()">Back</button>
       @if (currentDocument()) {
         <button matButton (click)="raw.set(!raw())" [attr.aria-pressed]="raw()">Raw</button>
+        @if (showDrafts()) { <button matButton (click)="editDraft()">Edit draft</button> }
       }
     </div>
   }
   @if (document.error(); as error) { <p class="error" role="alert">{{ readStatus(error) }}</p> }
   @if (fixture.error(); as error) { <p class="error" role="alert">{{ readStatus(error) }}</p> }
-  @if (currentDocument(); as result) {
+  @if (!editing() && currentDocument(); as result) {
     @let view = result.view;
     <h2>{{ result.tombstone ? "Deleted" : (view.name || view.id) }}</h2>
     @if (raw()) {
@@ -39,17 +69,20 @@
       @if (view.content) { <p class="content">{{ view.content }}</p> }
       <ul>
         @for (id of view.items; track $index) {
-          <li><button matButton class="resource-link" (click)="open(id)">{{ id }}</button></li>
+          <li>
+            @if (showDrafts()) { {{ id }} }
+            @else { <button matButton class="resource-link" (click)="open(id)">{{ id }}</button> }
+          </li>
         }
       </ul>
       @if (!view.items.length && !view.first && !view.next && !view.object && !view.content && !view.name && !view.media.length && !view.summary) {
         <p role="status">No items or supported properties.</p>
       }
       @for (url of view.media; track $index) { <p>{{ url }}</p> }
-      <div class="actions">
+      @if (!showDrafts()) { <div class="actions">
         @if (view.first; as id) { <button matButton (click)="open(id)">First page</button> }
         @if (view.next; as id) { <button matButton (click)="open(id)">Next page</button> }
         @if (view.object; as id) { <button matButton (click)="open(id)">Open object</button> }
-      </div>
+      </div> }
     }
   }

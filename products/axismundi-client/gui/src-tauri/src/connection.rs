@@ -664,6 +664,37 @@ pub fn local_collection_fixture() -> Result<CollectionResource, String> {
     Ok(CollectionResource::document(&document, id.into(), raw.into(), false))
 }
 
+async fn with_drafts<R: tauri::Runtime, T: Send + 'static>(
+    app: tauri::AppHandle<R>,
+    action: impl FnOnce(axismundi_client_core::activitypub::drafts::DraftStore) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let dir = data_dir(&app).ok_or("Local draft storage is unavailable.")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        std::fs::create_dir_all(&dir).map_err(|_| "Local draft storage is unavailable.")?;
+        action(axismundi_client_core::activitypub::drafts::DraftStore::open(&dir.join("activitypub-drafts.sqlite"))?)
+    }).await.map_err(|_| "Draft operation did not complete.")?
+}
+
+#[tauri::command]
+pub async fn list_ap_drafts<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<Vec<axismundi_client_core::activitypub::drafts::DraftRow>, String> {
+    with_drafts(app, |store| store.list()).await
+}
+
+#[tauri::command]
+pub async fn save_ap_draft<R: tauri::Runtime>(app: tauri::AppHandle<R>, key: Option<String>, raw: String) -> Result<axismundi_client_core::activitypub::drafts::DraftRow, String> {
+    let key = key.map(|key| key.parse::<i64>().map_err(|_| "Invalid draft key.")).transpose()?;
+    with_drafts(app, move |store| store.save(key, raw)).await
+}
+
+#[tauri::command]
+pub async fn read_ap_draft<R: tauri::Runtime>(app: tauri::AppHandle<R>, key: String) -> Result<CollectionResource, String> {
+    let key = key.parse::<i64>().map_err(|_| "Invalid draft key.")?;
+    with_drafts(app, move |store| {
+        let draft = store.read(key)?;
+        Ok(CollectionResource::document(&draft.document, draft.id, draft.raw, false))
+    }).await
+}
+
 #[tauri::command]
 pub async fn outbox_page(
     connection_id: u32,

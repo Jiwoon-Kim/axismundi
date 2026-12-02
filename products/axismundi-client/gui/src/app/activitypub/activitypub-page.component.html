@@ -1,39 +1,50 @@
 <h1>ActivityPub</h1>
-@if (!connection.actorId()) {
+@if (!actorId()) {
   <p role="status">No Actor can submit with this login.</p>
 } @else {
-  <p class="actor">{{ connection.actorId() }}</p>
-  <div class="progress">
-    @if (actor.isLoading() || object.isLoading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading ActivityPub documents" /> }
-  </div>
-  @if (actor.error(); as error) { <p class="error" role="alert">{{ error.cause ?? error.message }}</p> }
-  @if (actor.hasValue()) {
-    <mat-accordion multi>
-      <mat-expansion-panel>
-        <mat-expansion-panel-header><mat-panel-title>Actor document</mat-panel-title></mat-expansion-panel-header>
-        <pre>{{ actor.value().document | json }}</pre>
-      </mat-expansion-panel>
-      <mat-expansion-panel>
-        <mat-expansion-panel-header><mat-panel-title>Outbox · First page</mat-panel-title></mat-expansion-panel-header>
-        <pre>{{ actor.value().outbox | json }}</pre>
-      </mat-expansion-panel>
-    </mat-accordion>
-    @if (objectIds().length) {
-      <mat-form-field class="document-select" appearance="outline" subscriptSizing="dynamic">
-        <mat-label>Outbox object</mat-label>
-        <mat-select [value]="objectId()" [disabled]="object.isLoading()" (selectionChange)="objectId.set($event.value)">
-          @for (id of objectIds(); track id) { <mat-option [value]="id">{{ id }}</mat-option> }
-        </mat-select>
-      </mat-form-field>
-    } @else {
-      <p>No Object links on this page.</p>
-    }
-    @if (object.error(); as error) { <p class="error" role="alert">{{ error.cause ?? error.message }}</p> }
-    @if (object.hasValue()) {
-      <mat-expansion-panel expanded>
-        <mat-expansion-panel-header><mat-panel-title>Object document</mat-panel-title></mat-expansion-panel-header>
-        <pre>{{ object.value() | json }}</pre>
-      </mat-expansion-panel>
+  <p class="actor">{{ actorId() }}</p>
+  @if (actor.isLoading() || document.isLoading()) {
+    <mat-progress-bar mode="indeterminate" aria-label="Loading ActivityPub resource" />
+  }
+  @if (actor.error(); as error) { <p class="error" role="alert">{{ readStatus(error) }}</p> }
+  @if (actorView(); as profile) {
+    <nav aria-label="Actor collections" class="actions">
+      @for (entry of profile.collections; track entry[0]) {
+        <button matButton (click)="chooseCollection(entry[1])">{{ entry[0] }}</button>
+      } @empty { <p>No supported collections advertised.</p> }
+    </nav>
+  }
+  @if (history().length) {
+    <div class="actions">
+      <button matButton (click)="back()">Back</button>
+      @if (currentDocument()) {
+        <button matButton (click)="raw.set(!raw())" [attr.aria-pressed]="raw()">Raw</button>
+      }
+    </div>
+  }
+  @if (document.error(); as error) { <p class="error" role="alert">{{ readStatus(error) }}</p> }
+  @if (currentDocument(); as result) {
+    @let view = result.view;
+    <h2>{{ result.tombstone ? "Deleted" : (view.name || view.id) }}</h2>
+    @if (raw()) {
+      <pre>{{ result.raw }}</pre>
+    } @else if (!result.tombstone) {
+      @if (view.summary) { <p>{{ view.summary }}</p> }
+      @if (view.content) { <p class="content">{{ view.content }}</p> }
+      <ul>
+        @for (id of view.items; track $index) {
+          <li><button matButton class="resource-link" (click)="open(id)">{{ id }}</button></li>
+        }
+      </ul>
+      @if (!view.items.length && !view.first && !view.next && !view.object && !view.content && !view.name && !view.media.length && !view.summary) {
+        <p role="status">No items or supported properties.</p>
+      }
+      @for (url of view.media; track $index) { <p>{{ url }}</p> }
+      <div class="actions">
+        @if (view.first; as id) { <button matButton (click)="open(id)">First page</button> }
+        @if (view.next; as id) { <button matButton (click)="open(id)">Next page</button> }
+        @if (view.object; as id) { <button matButton (click)="open(id)">Open object</button> }
+      </div>
     }
   }
 }

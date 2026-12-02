@@ -1,58 +1,63 @@
 import { Component, computed, inject, linkedSignal, resource } from "@angular/core";
-import { JsonPipe } from "@angular/common";
-import { MatFormField, MatLabel } from "@angular/material/form-field";
+import { MatButton } from "@angular/material/button";
 import { MatProgressBar } from "@angular/material/progress-bar";
-import { MatSelect, MatOption } from "@angular/material/select";
-import { MatAccordion, MatExpansionPanel, MatExpansionPanelHeader, MatExpansionPanelTitle } from "@angular/material/expansion";
 import { invoke } from "@tauri-apps/api/core";
 import { ConnectionService } from "../connection.service";
+import { type CollectionResource, readStatus } from "./collection-resource";
 
-type Outbox = {orderedItems?: {object?: string | {id?: string}}[]};
-
-/** Reads the Actor selected in the app bar: its document, first outbox page and one object. */
 @Component({
   selector: "app-activitypub-page",
-  imports: [JsonPipe, MatAccordion, MatExpansionPanel, MatExpansionPanelHeader, MatExpansionPanelTitle,
-    MatFormField, MatLabel, MatOption, MatProgressBar, MatSelect],
+  imports: [MatButton, MatProgressBar],
   templateUrl: "./activitypub-page.component.html",
   styleUrl: "./activitypub-page.component.css",
 })
 export class ActivitypubPageComponent {
-  protected readonly connection = inject(ConnectionService);
-
+  private readonly connection = inject(ConnectionService);
   private readonly target = computed(() => {
     const connectionId = this.connection.connected()?.id;
     const actorId = this.connection.actorId();
     return connectionId === undefined || !actorId ? undefined : {connectionId, actorId};
   });
 
+  protected readonly actorId = computed(() => this.target()?.actorId);
   protected readonly actor = resource({
     params: () => this.target(),
-    loader: async ({params}) => ({
-      document: await invoke<object>("actor_document", params),
-      outbox: await invoke<Outbox>("outbox_page", params),
-    }),
+    loader: async ({params}) => ({params, result: await invoke<CollectionResource>("collection_resource", params)}),
   });
-
-  protected readonly objectIds = computed(() => {
-    const items = this.actor.hasValue() ? this.actor.value().outbox.orderedItems : undefined;
-    if (!Array.isArray(items)) return [];
-    return [...new Set(items.flatMap(item => {
-      const object = item?.object;
-      const id = typeof object === "string" ? object : object?.id;
-      return typeof id === "string" && id ? [id] : [];
-    }))];
+  protected readonly actorView = computed(() => {
+    const value = this.actor.hasValue() ? this.actor.value() : undefined;
+    const target = this.target();
+    return target && value?.params.connectionId === target.connectionId
+      && value.params.actorId === target.actorId ? value.result.view : undefined;
   });
-
-  /** Cleared whenever the Actor changes. */
-  protected readonly objectId = linkedSignal<unknown, string>({source: this.target, computation: () => ""});
-
-  protected readonly object = resource({
+  protected readonly history = linkedSignal({source: this.target, computation: (): string[] => []});
+  protected readonly raw = linkedSignal({source: this.history, computation: () => false});
+  protected readonly document = resource({
     params: () => {
       const target = this.target();
-      const objectId = this.objectId();
+      const objectId = this.history().at(-1);
       return target && objectId ? {...target, objectId} : undefined;
     },
-    loader: ({params}) => invoke<object>("object_by_id", params),
+    loader: async ({params}) => ({params, result: await invoke<CollectionResource>("collection_resource", params)}),
   });
+  protected readonly currentDocument = computed(() => {
+    const value = this.document.hasValue() ? this.document.value() : undefined;
+    const target = this.target();
+    return target && value?.params.connectionId === target.connectionId
+      && value.params.actorId === target.actorId && value.params.objectId === this.history().at(-1)
+      ? value.result : undefined;
+  });
+
+  protected readonly readStatus = readStatus;
+  protected chooseCollection(id: string): void {
+    if (this.actorView()?.collections.some(([, address]) => address === id)) {
+      this.history.set([id]);
+    }
+  }
+  protected open(id: string): void {
+    this.history.update(history => history.at(-1) === id ? history : [...history, id]);
+  }
+  protected back(): void {
+    this.history.update(history => history.slice(0, -1));
+  }
 }

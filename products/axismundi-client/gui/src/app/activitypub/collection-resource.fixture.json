@@ -1,0 +1,16 @@
+{
+  "view": {
+    "id": "https://example.test/page",
+    "name": null,
+    "summary": null,
+    "content": null,
+    "collections": [],
+    "first": null,
+    "next": "https://example.test/next",
+    "items": ["https://example.test/item"],
+    "object": null,
+    "media": []
+  },
+  "raw": "{\"@context\":\"https://www.w3.org/ns/activitystreams\",\"id\":\"https://example.test/page\",\"type\":\"OrderedCollectionPage\",\"orderedItems\":[{\"id\":\"https://example.test/item\",\"type\":\"Create\"}],\"next\":\"https://example.test/next\",\"publicKey\":{\"owner\":\"ignored\"}}",
+  "tombstone": false
+}

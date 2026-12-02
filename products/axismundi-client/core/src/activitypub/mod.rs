@@ -9,7 +9,9 @@ use crate::{
 
 mod context;
 mod proxy;
+mod view;
 pub use proxy::ProxyDocument;
+pub use view::ResourceView;
 pub mod pre_fep;
 
 impl Client {

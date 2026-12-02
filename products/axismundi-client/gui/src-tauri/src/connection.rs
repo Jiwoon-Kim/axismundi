@@ -620,6 +620,37 @@ pub async fn proxy_document(
 }
 
 #[tauri::command]
+pub async fn collection_resource(
+    connection_id: u32,
+    actor_id: String,
+    object_id: Option<String>,
+    state: tauri::State<'_, Connection>,
+) -> Result<CollectionResource, String> {
+    use axismundi_client_core::activitypub::ResourceView;
+    if let Some(id) = object_id {
+        let response = proxy_document(connection_id, actor_id, id.clone(), state).await?;
+        return Ok(CollectionResource {
+            view: ResourceView::from_document(&response.document, id),
+            raw: Some(response.raw),
+            tombstone: response.tombstone,
+        });
+    }
+    let document = actor_document(connection_id, actor_id.clone(), state).await?;
+    Ok(CollectionResource {
+        view: ResourceView::from_document(&document, actor_id),
+        raw: None,
+        tombstone: false,
+    })
+}
+
+#[derive(Serialize)]
+pub struct CollectionResource {
+    view: axismundi_client_core::activitypub::ResourceView,
+    raw: Option<String>,
+    tombstone: bool,
+}
+
+#[tauri::command]
 pub async fn outbox_page(
     connection_id: u32,
     actor_id: String,
@@ -921,6 +952,20 @@ mod tests {
     use super::*;
     use crate::saved::Secrets;
     use axismundi_client_core::discovery::{Jmap, WordPress, discover};
+
+    #[test]
+    fn collection_resource_matches_gui_fixture() {
+        use axismundi_client_core::activitypub::ResourceView;
+        let raw = r#"{"@context":"https://www.w3.org/ns/activitystreams","id":"https://example.test/page","type":"OrderedCollectionPage","orderedItems":[{"id":"https://example.test/item","type":"Create"}],"next":"https://example.test/next","publicKey":{"owner":"ignored"}}"#;
+        let doc = serde_json::from_str(raw).unwrap();
+        let response = CollectionResource {
+            view: ResourceView::from_document(&doc, "https://example.test/page".into()),
+            raw: Some(raw.into()),
+            tombstone: false,
+        };
+        let fixture = include_str!("../../src/app/activitypub/collection-resource.fixture.json");
+        assert_eq!(serde_json::to_value(response).unwrap(), serde_json::from_str::<Value>(fixture).unwrap());
+    }
 
     #[test]
     #[ignore = "requires a local Axismundi instance and a temporary Application Password"]

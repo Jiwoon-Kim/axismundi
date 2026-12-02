@@ -8,9 +8,10 @@
 
 h1 { font: var(--mat-sys-headline-small); margin: 0 0 12px; }
 .actor { color: var(--mat-sys-on-surface-variant); margin: 0 0 12px; }
-.progress { block-size: 4px; margin-block-end: 12px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
 .error { color: var(--mat-sys-error); }
-.document-select { display: block; margin-block: 12px; }
+.resource-link { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+.content { white-space: pre-wrap; }
 pre {
   margin: 0;
   max-block-size: 24rem;

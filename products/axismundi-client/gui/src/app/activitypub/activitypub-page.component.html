@@ -68,6 +68,18 @@
     } @else if (!result.tombstone) {
       @if (view.summary) { <p>{{ view.summary }}</p> }
       @if (view.content) { <p class="content">{{ view.content }}</p> }
+      @if (view.images.length) {
+        <div class="actions">
+          @if (imagePermission() === "blocked") {
+            <button matButton (click)="imagePermission.set('allowed')">Show remote images</button>
+          } @else {
+            <button matButton (click)="imagePermission.set('blocked')">Hide images</button>
+          }
+        </div>
+        @if (imageMarkup(); as html) {
+          <app-safe-html-frame [html]="html" [allowRemote]="true" [resolveResource]="resolveImage" [openLink]="noImageLink" />
+        }
+      }
       <ul>
         @for (id of view.items; track $index) {
           <li>

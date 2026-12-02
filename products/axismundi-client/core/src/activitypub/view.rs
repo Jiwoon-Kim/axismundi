@@ -15,6 +15,26 @@ pub struct ResourceView {
     pub items: Vec<String>,
     pub object: Option<String>,
     pub media: Vec<String>,
+    pub images: Vec<RemoteImage>,
+}
+
+#[derive(Serialize)]
+pub struct RemoteImage {
+    pub url: String,
+}
+
+fn has_type(value: &Value, kind: &str) -> bool {
+    let values = value
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_else(|| std::slice::from_ref(value));
+    values.iter().any(|value| {
+        value.as_str().is_some_and(|name| {
+            name == kind
+                || name.strip_prefix("as:") == Some(kind)
+                || name.strip_prefix("https://www.w3.org/ns/activitystreams#") == Some(kind)
+        })
+    })
 }
 
 fn reference(value: &Value) -> Option<String> {
@@ -100,6 +120,46 @@ impl ResourceView {
         };
         let text = |key| member(key).and_then(Value::as_str).map(str::to_owned);
         let link = |key| member(key).and_then(reference);
+        let types = terms
+            .as_ref()
+            .and_then(|terms| terms.member(document, "@type"));
+        let actor = types.is_some_and(|types| {
+            ["Person", "Group", "Organization", "Application", "Service"]
+                .iter()
+                .any(|kind| has_type(types, kind))
+        });
+        let note = types.is_some_and(|types| has_type(types, "Note"));
+        let candidate = if actor {
+            member("icon")
+        } else if note {
+            member("attachment")
+        } else {
+            None
+        };
+        let mut images = std::collections::BTreeSet::new();
+        if let Some(value) = candidate {
+            let entries = value
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_else(|| std::slice::from_ref(value));
+            for entry in entries {
+                if entry.get("@context").is_some() || (!actor && !has_type(&entry["type"], "Image"))
+                {
+                    continue;
+                }
+                for url in entry.get("url").map(references).unwrap_or_else(|| {
+                    if actor && entry.is_string() {
+                        references(entry)
+                    } else {
+                        Vec::new()
+                    }
+                }) {
+                    if url::Url::parse(&url).is_ok_and(|parsed| parsed.scheme() == "https") {
+                        images.insert(url);
+                    }
+                }
+            }
+        }
         let media = ["icon", "image", "attachment", "url"]
             .into_iter()
             .filter_map(member)
@@ -134,6 +194,7 @@ impl ResourceView {
                 .unwrap_or_default(),
             object: link("object"),
             media,
+            images: images.into_iter().map(|url| RemoteImage { url }).collect(),
         }
     }
 }
@@ -142,6 +203,31 @@ impl ResourceView {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn image_projection_limits_roles_and_ignores_unregistered_sensitive_fields() {
+        let note = json!({
+            "@context":"https://www.w3.org/ns/activitystreams", "type":"Note",
+            "attachment":[
+                {"type":"Image","url":"https://example.test/image","sensitive":true},
+                {"type":"Image","url":"http://localhost/image"},
+                {"type":"Video","url":"https://example.test/movie"}
+            ],
+            "image":{"type":"Image","url":"https://example.test/banner"}
+        });
+        let view = ResourceView::from_document(&note, "urn:test:note".into());
+        assert_eq!(view.images.len(), 1);
+        assert_eq!(view.images[0].url, "https://example.test/image");
+        assert_eq!(
+            serde_json::to_value(&view.images).unwrap(),
+            json!([{"url":"https://example.test/image"}])
+        );
+        let actor = json!({"@context":"https://www.w3.org/ns/activitystreams","type":"Person",
+            "sensitive":true,"icon":{"type":"Image","url":"https://example.test/avatar"}});
+        let view = ResourceView::from_document(&actor, "urn:test:actor".into());
+        assert_eq!(view.images.len(), 1);
+        assert_eq!(view.images[0].url, "https://example.test/avatar");
+    }
 
     #[test]
     fn actor_collections_include_the_ldp_inbox() {

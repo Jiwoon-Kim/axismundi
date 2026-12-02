@@ -3,11 +3,12 @@ import { MatButton } from "@angular/material/button";
 import { MatProgressBar } from "@angular/material/progress-bar";
 import { invoke } from "@tauri-apps/api/core";
 import { ConnectionService } from "../connection.service";
-import { type CollectionResource, readStatus } from "./collection-resource";
+import { SafeHtmlFrameComponent } from "../safe-html-frame.component";
+import { type CollectionResource, type ImagePermission, permittedImageMarkup, readStatus } from "./collection-resource";
 
 @Component({
   selector: "app-activitypub-page",
-  imports: [MatButton, MatProgressBar],
+  imports: [MatButton, MatProgressBar, SafeHtmlFrameComponent],
   templateUrl: "./activitypub-page.component.html",
   styleUrl: "./activitypub-page.component.css",
 })
@@ -73,6 +74,15 @@ export class ActivitypubPageComponent {
       && value.params.actorId === target.actorId && value.params.objectId === this.history().at(-1)
       ? value.result : undefined;
   });
+
+  protected readonly imagePermission = linkedSignal({
+    source: () => [this.currentDocument(), this.target()],
+    computation: (): ImagePermission => "blocked",
+  });
+  protected readonly imageMarkup = computed(() =>
+    permittedImageMarkup(this.currentDocument()?.view.images ?? [], this.imagePermission()));
+  protected readonly resolveImage = (url: string) => url.startsWith("https://") ? url : null;
+  protected readonly noImageLink = () => {};
 
   protected readonly readStatus = readStatus;
   protected openFixture(): void {

@@ -1007,6 +1007,10 @@ mod tests {
         assert_eq!(result["view"]["id"], note["id"]);
         assert_eq!(result["view"]["name"], "Local Note");
         assert_eq!(result["view"]["media"], serde_json::json!(["https://example.test/fixture-image.png"]));
+        assert_eq!(
+            result["view"]["images"],
+            serde_json::json!([{"url": "https://example.test/fixture-image.png"}])
+        );
         assert!(result["view"].get("https://example.test/ns#fixtureMarker").is_none());
     }
 

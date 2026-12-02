@@ -10,7 +10,15 @@ export type CollectionResource = {
   };
 };
 
-export type ImagePermission = "blocked" | "allowed";
+export type ImagePermission = "site" | "blocked" | "allowed";
+
+export function automaticallyAllowedImages(
+  images: CollectionResource["view"]["images"], documentId: string, site: URL | null,
+  isSiteImage: (url: string, site: URL) => boolean,
+): CollectionResource["view"]["images"] {
+  if (!site || URL.parse(documentId)?.origin !== site.origin) return [];
+  return images.filter(({url}) => isSiteImage(url, site));
+}
 
 export function permittedImageMarkup(images: CollectionResource["view"]["images"], permission: ImagePermission): string {
   if (permission === "blocked") return "";

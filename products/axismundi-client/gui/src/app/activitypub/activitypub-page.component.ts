@@ -4,7 +4,8 @@ import { MatProgressBar } from "@angular/material/progress-bar";
 import { invoke } from "@tauri-apps/api/core";
 import { ConnectionService } from "../connection.service";
 import { SafeHtmlFrameComponent } from "../safe-html-frame.component";
-import { type CollectionResource, type ImagePermission, permittedImageMarkup, readStatus } from "./collection-resource";
+import { decideImage, siteOrigin } from "../wordpress/wordpress-images";
+import { type CollectionResource, type ImagePermission, automaticallyAllowedImages, permittedImageMarkup, readStatus } from "./collection-resource";
 
 @Component({
   selector: "app-activitypub-page",
@@ -77,10 +78,25 @@ export class ActivitypubPageComponent {
 
   protected readonly imagePermission = linkedSignal({
     source: () => [this.currentDocument(), this.target()],
-    computation: (): ImagePermission => "blocked",
+    computation: (): ImagePermission => "site",
+  });
+  protected readonly automaticImages = computed(() => {
+    const view = this.currentDocument()?.view;
+    const connection = this.connection.connected();
+    return view && !this.local() && !this.showDrafts() && connection?.activitypub?.length
+      ? automaticallyAllowedImages(view.images, view.id, siteOrigin(connection.server), (url, site) => {
+          const decision = decideImage(url, site, false, false);
+          return decision.action === "load" && !decision.external;
+        }) : [];
   });
   protected readonly imageMarkup = computed(() =>
-    permittedImageMarkup(this.currentDocument()?.view.images ?? [], this.imagePermission()));
+    permittedImageMarkup(this.imagePermission() === "site" ? this.automaticImages()
+      : (this.currentDocument()?.view.images ?? []), this.imagePermission()));
+  protected readonly hasHiddenImages = computed(() => {
+    const count = this.currentDocument()?.view.images.length ?? 0;
+    return this.imagePermission() === "blocked" ? count > 0
+      : this.imagePermission() === "site" && count > this.automaticImages().length;
+  });
   protected readonly resolveImage = (url: string) => url.startsWith("https://") ? url : null;
   protected readonly noImageLink = () => {};
 

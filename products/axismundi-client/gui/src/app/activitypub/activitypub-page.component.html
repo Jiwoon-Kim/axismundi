@@ -70,9 +70,10 @@
       @if (view.content) { <p class="content">{{ view.content }}</p> }
       @if (view.images.length) {
         <div class="actions">
-          @if (imagePermission() === "blocked") {
+          @if (hasHiddenImages()) {
             <button matButton (click)="imagePermission.set('allowed')">Show remote images</button>
-          } @else {
+          }
+          @if (imageMarkup()) {
             <button matButton (click)="imagePermission.set('blocked')">Hide images</button>
           }
         </div>

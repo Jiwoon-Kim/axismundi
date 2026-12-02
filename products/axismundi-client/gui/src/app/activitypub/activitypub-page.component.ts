@@ -1,4 +1,4 @@
-import { Component, computed, inject, linkedSignal, resource } from "@angular/core";
+import { Component, computed, inject, linkedSignal, resource, signal } from "@angular/core";
 import { MatButton } from "@angular/material/button";
 import { MatProgressBar } from "@angular/material/progress-bar";
 import { invoke } from "@tauri-apps/api/core";
@@ -31,16 +31,25 @@ export class ActivitypubPageComponent {
       && value.params.actorId === target.actorId ? value.result.view : undefined;
   });
   protected readonly history = linkedSignal({source: this.target, computation: (): string[] => []});
-  protected readonly raw = linkedSignal({source: this.history, computation: () => false});
+  protected readonly local = signal(false);
+  protected readonly fixture = resource({
+    params: () => this.local() ? true : undefined,
+    loader: () => invoke<CollectionResource>("local_collection_fixture"),
+  });
+  protected readonly raw = linkedSignal({
+    source: () => [this.local(), this.history()],
+    computation: () => false,
+  });
   protected readonly document = resource({
     params: () => {
       const target = this.target();
       const objectId = this.history().at(-1);
-      return target && objectId ? {...target, objectId} : undefined;
+      return !this.local() && target && objectId ? {...target, objectId} : undefined;
     },
     loader: async ({params}) => ({params, result: await invoke<CollectionResource>("collection_resource", params)}),
   });
   protected readonly currentDocument = computed(() => {
+    if (this.local()) return this.fixture.hasValue() ? this.fixture.value() : undefined;
     const value = this.document.hasValue() ? this.document.value() : undefined;
     const target = this.target();
     return target && value?.params.connectionId === target.connectionId
@@ -51,6 +60,7 @@ export class ActivitypubPageComponent {
   protected readonly readStatus = readStatus;
   protected chooseCollection(id: string): void {
     if (this.actorView()?.collections.some(([, address]) => address === id)) {
+      this.local.set(false);
       this.history.set([id]);
     }
   }
@@ -58,6 +68,10 @@ export class ActivitypubPageComponent {
     this.history.update(history => history.at(-1) === id ? history : [...history, id]);
   }
   protected back(): void {
+    if (this.local()) {
+      this.local.set(false);
+      return;
+    }
     this.history.update(history => history.slice(0, -1));
   }
 }

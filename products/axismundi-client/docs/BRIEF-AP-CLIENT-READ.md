@@ -384,6 +384,20 @@ Activity 스트림     빠르게 쌓이는 추가 전용(sharedInbox·웹소켓�
 Draft              전용 테이블(편집·리비전, urn:uuid, 불변 내부 PK) — 어떤 타입이든 될 수 있는 원본
 ```
 
+### sharedInbox 를 공개 검색의 첫 표면으로 (소유자, 2026-12-02 — 미구현)
+
+- sharedInbox GET = `Public` 으로 **주소 지정된** 리소스의 로컬 투영. 항목이 Activity 로 한정되는 건
+  명세가 아니라 지금의 투영 정책이다. 주소 지정 없는 Actor 는 익명 GET 이 돼도 항목이 아니다.
+  Public 으로 주소 지정된 Object 는 그 객체 자체의 주소 지정과 멤버십 근거가 있으면 독립 항목이 될 수
+  있다. 공개 Create·Announce 안에 들어 있었다는 이유로 자동 승격하지 않는다.
+- `Add(target=sharedInbox)` 같은 외부 편집은 받지 않는다(AP 7.8 의 수신자 재량).
+- 필터는 멤버십을 좁힐 뿐 넓히지 않는다. 첫 단계는 `GET collections/{uuid}?type=…`(서버 순서 유지,
+  first·next 가 필터를 유지). 관련도 정렬·복합 조건이 필요해지면 JMAP 처럼 나눈다:
+  `query` 는 id 와 커서만, 원하는 속성은 `get(ids, properties)`(기존 `objects?ids=&actor=` 에
+  properties 추가), 발췌(searchSnippets)는 요청할 때만. properties 는 클라이언트가 아는 컨텍스트의 용어만.
+- 속성이 잘린 결과를 같은 id 의 원본 문서로 캐시하지 않는다. 본문은 열 때 proxyUrl 로 원문을 받는다.
+- 주소 지정 없는 Actor 디렉터리·수신한 적 없는 원격 데이터 검색은 필요해질 때 별도 범위로.
+
 ## 클라이언트 작업 순서
 
 ```txt

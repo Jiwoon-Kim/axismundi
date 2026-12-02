@@ -1,0 +1,12 @@
+{
+  "@context": "https://www.w3.org/ns/activitystreams",
+  "id": "urn:uuid:613acfd7-3c12-46b8-a5c1-db10e055745f",
+  "type": "Note",
+  "name": "Local Note",
+  "content": "A Note from a local JSON-LD fixture.",
+  "attachment": {
+    "type": "Image",
+    "url": "https://example.test/fixture-image.png"
+  },
+  "https://example.test/ns#fixtureMarker": "raw only"
+}

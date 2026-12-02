@@ -90,7 +90,14 @@ impl ResourceView {
             }))
         .then(|| Terms::from_context(&Value::String(AS2.into()), by_iri))
         .flatten();
-        let member = |key: &str| terms.as_ref()?.member(document, &format!("{AS2}#{key}"));
+        let member = |key: &str| {
+            let iri = if key == "inbox" {
+                "http://www.w3.org/ns/ldp#inbox".into()
+            } else {
+                format!("{AS2}#{key}")
+            };
+            terms.as_ref()?.member(document, &iri)
+        };
         let text = |key| member(key).and_then(Value::as_str).map(str::to_owned);
         let link = |key| member(key).and_then(reference);
         let media = ["icon", "image", "attachment", "url"]
@@ -128,5 +135,28 @@ impl ResourceView {
             object: link("object"),
             media,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn actor_collections_include_the_ldp_inbox() {
+        let actor = json!({
+            "@context": "https://www.w3.org/ns/activitystreams",
+            "inbox": "https://example.test/inbox",
+            "outbox": "https://example.test/outbox"
+        });
+        let view = ResourceView::from_document(&actor, "https://example.test/actor".into());
+        assert_eq!(
+            view.collections,
+            vec![
+                ("inbox", "https://example.test/inbox".into()),
+                ("outbox", "https://example.test/outbox".into()),
+            ]
+        );
     }
 }

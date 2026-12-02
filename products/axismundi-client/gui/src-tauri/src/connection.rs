@@ -629,11 +629,7 @@ pub async fn collection_resource(
     use axismundi_client_core::activitypub::ResourceView;
     if let Some(id) = object_id {
         let response = proxy_document(connection_id, actor_id, id.clone(), state).await?;
-        return Ok(CollectionResource {
-            view: ResourceView::from_document(&response.document, id),
-            raw: Some(response.raw),
-            tombstone: response.tombstone,
-        });
+        return Ok(CollectionResource::document(&response.document, id, response.raw, response.tombstone));
     }
     let document = actor_document(connection_id, actor_id.clone(), state).await?;
     Ok(CollectionResource {
@@ -648,6 +644,24 @@ pub struct CollectionResource {
     view: axismundi_client_core::activitypub::ResourceView,
     raw: Option<String>,
     tombstone: bool,
+}
+
+impl CollectionResource {
+    fn document(document: &Value, id: String, raw: String, tombstone: bool) -> Self {
+        Self {
+            view: axismundi_client_core::activitypub::ResourceView::from_document(document, id),
+            raw: Some(raw),
+            tombstone,
+        }
+    }
+}
+
+#[tauri::command]
+pub fn local_collection_fixture() -> Result<CollectionResource, String> {
+    let raw = include_str!("../fixtures/activitypub-note.jsonld");
+    let document: Value = serde_json::from_str(raw).map_err(|_| "Invalid local fixture")?;
+    let id = document["id"].as_str().ok_or("Local fixture has no ID")?;
+    Ok(CollectionResource::document(&document, id.into(), raw.into(), false))
 }
 
 #[tauri::command]
@@ -952,6 +966,18 @@ mod tests {
     use super::*;
     use crate::saved::Secrets;
     use axismundi_client_core::discovery::{Jmap, WordPress, discover};
+
+    #[test]
+    fn local_fixture_uses_the_same_projection_and_preserves_raw() {
+        let result = serde_json::to_value(local_collection_fixture().unwrap()).unwrap();
+        let raw = include_str!("../fixtures/activitypub-note.jsonld");
+        let note: Value = serde_json::from_str(raw).unwrap();
+        assert_eq!(result["raw"], raw);
+        assert_eq!(result["view"]["id"], note["id"]);
+        assert_eq!(result["view"]["name"], "Local Note");
+        assert_eq!(result["view"]["media"], serde_json::json!(["https://example.test/fixture-image.png"]));
+        assert!(result["view"].get("https://example.test/ns#fixtureMarker").is_none());
+    }
 
     #[test]
     fn collection_resource_matches_gui_fixture() {

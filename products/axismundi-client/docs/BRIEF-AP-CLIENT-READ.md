@@ -422,6 +422,7 @@ Draft              전용 테이블(편집·리비전, urn:uuid, 불변 내부 P
 4d Rust+GUI  AS2 소비자 적합성 (아래 절) — Note 작성 슬라이스보다 먼저.  작성기도 같은 규칙으로 쓴다
 4e Rust+GUI  미디어 참조 읽기(역할·Link 힌트 보존, 고르기는 표시 슬롯) + 4d 후속 1~4
 4f Rust      Draft 봉투(media_type · 내부 id 분리) — 4e 와 독립, 순서 무관
+4g Rust      TLS 하이브리드 PQ 키 교환(rustls → aws-lc-rs) — Composer 뒤, 화면 작업과 독립 (아래 절)
 ```
 
 ### 4d — AS2 소비자 적합성 (소유자, 2026-12-04)
@@ -593,6 +594,44 @@ JSON 값이 원본이고 Visual·Tree·JSON 은 같은 Draft 의 투영, 모르�
   작성     강제하지 않고 유도한다: "@" 입력 시 자동완성이 "@handle"(리모트는 "@handle@host", 핸들 없으면
           "@표시이름")과 Mention tag 를 함께 넣는다.  사용자가 name 을 바꾸거나 "@" 없이 써도 막지 않고,
           "본문에서 링크되지 않고 칩으로만 보인다" 는 툴팁으로 알린다
+```
+
+### 4g — TLS 하이브리드 PQ 키 교환 (소유자, 2026-12-05)
+
+왜: 지금 저장해 두고 나중에 해독하는 공격이 실제로 닿는 곳은 서명이 아니라 TLS 키 교환이다. 서버는 이미
+준비돼 있다 — 2026-12-05 실측, `openssl s_client -groups X25519MLKEM768` 로 designbusan.ai.kr:443 에 붙으면
+`Negotiated TLS1.3 group: X25519MLKEM768`. 빈틈은 클라이언트가 제안하지 않는 것이다.
+
+지금(의존성 기준 추정, 실측 아님):
+
+```txt
+core/Cargo.toml   rustls 0.23 default-features=false, features=["ring", …]  →  ML-KEM 없음
+                  ureq 3.5.2(platform-verifier) — 어느 provider 를 타는지 확인할 것
+                  tungstenite 0.28 "__rustls-tls"
+core/src/jmap/websocket.rs:199   rustls::crypto::ring::default_provider() 를 명시
+WebView 요청(WebView2 = Chromium)은 이 작업 범위 밖
+```
+
+할 일:
+
+```txt
+1  rustls provider 를 aws-lc-rs 로 — 코어 안의 TLS 경로를 하나도 빠짐없이: ureq(JMAP · WordPress REST · AP 읽기 ·
+   이미지 로더), tungstenite(JMAP push), websocket.rs 의 명시 provider.  provider 를 한 곳에서 만들어 쓴다
+   (경로마다 따로 고르면 하나가 ring 으로 남는다).  기본 키 교환 그룹 목록에 X25519MLKEM768 이 먼저 오게
+2  고전 그룹으로 떨어지는 것은 허용 — 상대 서버가 PQ 를 모르면 X25519 로 붙어야 한다(강제 아님)
+3  ring 직접 의존(drafts.rs 난수 등)은 TLS 가 아니므로 이 작업에서 옮기지 않아도 된다.  남기면 남긴 이유를 보고
+4  빌드: aws-lc-rs 는 Windows 에서 CMake/NASM 이 필요할 수 있다 — 필요 도구와 빌드 시간 변화를 보고.
+   막히면 우회하지 말고 멈춰서 보고
+```
+
+완료 기준:
+
+```txt
+- 실측: 클라이언트 코어가 designbusan.ai.kr 에 붙을 때 협상된 그룹이 X25519MLKEM768
+  (rustls 의 협상 결과를 테스트·로그로 확인 — 추정 말고 값으로)
+- 같은 코어가 PQ 를 모르는 서버(X25519 만 제시)에도 붙는다
+- JMAP(Stalwart) · WordPress REST · AP 읽기 · push 가 회귀 없음
+- 인증서 검증은 그대로 platform-verifier — provider 교체가 검증기를 바꾸지 않음을 확인
 ```
 
 ## 검증

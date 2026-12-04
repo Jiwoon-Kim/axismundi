@@ -582,6 +582,17 @@ JSON 값이 원본이고 Visual·Tree·JSON 은 같은 Draft 의 투영, 모르�
           새 문서를 받는 자리(Create.object): 임베드 문서를 그대로 검증, Link 를 새 Note 로 읽거나 id 가 있다고
           참조로 줄이지 않는다.  서버가 지금 actor 를 문자열로만 받는 것(c2s-outbox.php:85·122,
           c2s-local-object.php:18)은 Note 왕복 다음에 고친다
+멘션      (소유자, 2026-12-05) Mention 은 Link 를 확장한 타입이고 name 은 참조의 라벨이지 Actor 의 이름이 아니다
+          (Core §4.2, Vocabulary Mention · name — 평문 MUST, nameMap 가능).  신원은 href 로만 판단한다.
+          tag 의 Mention 은 배송이 아니다 — 배송하려면 to/cc 에 따로 넣는다(Composer 가 따로 보여 준다).
+  저장     content 는 쓴 그대로.  받은 문서든 우리 문서든 저장 단계에서 링크를 박지 않는다
+  렌더     텍스트 노드 안의 토큰 중 "@"로 시작하고 어떤 Mention name 과 정확히 같은 것만 링크(경계 확인).
+          "@" 없는 name 은 본문에서 찾지 않는다("Joe Joe Joe" 문제) — 본문 밖 멘션 칩으로.
+          이미 <a> 안인 텍스트는 건드리지 않는다.  같은 name 의 Mention 이 둘 이상이면 본문 링크 없이 칩으로 구분.
+          링크 대상은 href(proxy 로 읽기)
+  작성     강제하지 않고 유도한다: "@" 입력 시 자동완성이 "@handle"(리모트는 "@handle@host", 핸들 없으면
+          "@표시이름")과 Mention tag 를 함께 넣는다.  사용자가 name 을 바꾸거나 "@" 없이 써도 막지 않고,
+          "본문에서 링크되지 않고 칩으로만 보인다" 는 툴팁으로 알린다
 ```
 
 ## 검증

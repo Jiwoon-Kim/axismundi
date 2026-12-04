@@ -284,6 +284,8 @@ Actor 원장   Actor URI 하나에 레코드 하나.  내가 로그인한 Actor 
   first·totalItems 가 없어 클라이언트는 "No items" 로만 보이고, 빈 문자열 url 은 IRI 가 아니다(AS2 위반).
   같은 라우트를 지금 소스(wp-env)로 열면 keys = @context·attributedTo·first·id·type, url 없음 — 스테이징 배포 버전과
   소스의 차이로 보인다.  0.2.1 배포 뒤 다시 측정하고, 그래도 나오면 url 을 내는 곳을 찾는다.  빈 값은 생략(§2: 빈 값 ≡ 없음)
+  → 해결(2026-12-05, OP·Activities 0.2.1-dev.1 스테이징 배포): url 사라짐(OP cefb005).  first 가 없는 것은
+    이 Actor 의 outbound Activity 가 0건이라서다 — actors.php 가 items 가 비면 first 를 생략하는 의도된 동작
 ```
 
 URL 을 만드는 곳이 흩어져 있다(2026-11-30 측정): OP 의 `activitypub-routes.php` 헬퍼 말고도 Actors·OP·Activities 의 약 15곳이

@@ -149,6 +149,60 @@ Idempotency 재생 비교(`axismundi_act_outbox_same_intent`)가 "같은 IRI 를
 - 클라이언트 Composer 로 actor 를 임베드한 Note 를 실제로 제출해 왕복
 ```
 
+### 8. Actors 원격 조회의 서명 GET — WebFinger 는 제외 (소유자 2026-12-05)
+
+왜: 스테이징 관리 화면 Remote Actors 의 새로고침(`mastodon.social/users/thaumiel999`)이 "unexpected status".
+스테이징 서버에서 같은 요청을 재현한 결과(2026-12-05):
+
+```txt
+WebFinger  acct:thaumiel999@mastodon.social          → 200 application/jrd+json  (서명 없음)
+Actor      https://mastodon.social/users/thaumiel999 → 401 {"error":"Request not signed"}  (다른 사용자도 401)
+```
+
+mastodon.social 은 서명 없는 AS2 GET 을 막는다. `axismundi_actors_remote_get_json()`(`remote-discovery.php`)은
+서명 없는 `wp_safe_remote_get` 하나이고 서명을 끼울 자리가 없다.
+
+경계 — 무엇에 서명하고 무엇에 안 하나:
+
+```txt
+서명 안 함   WebFinger(RFC 7033) · host-meta · NodeInfo
+             공개 발견 프로토콜이다(WebFinger 는 CORS 가 MUST).  AP 에 묶지 않는다는 결정과 같은 선 —
+             서명은 AP transport(Bridge)의 몫이고, 발견에 서명하면 "누가 찾았는지"만 상대에게 알린다
+서명 함      AS2 문서 GET — Actor 문서, featured·moderators 컬렉션과 그 항목
+```
+
+호출부(2026-12-05 기준): 서명 대상 = `remote-discovery.php:361`(Actor 문서), `featured.php:143·163`,
+`moderators.php:187·204`.  제외 = `remote-discovery.php:62·407`(WebFinger), `instances.php:27·50`(NodeInfo).
+
+방법 — proxyUrl 을 거치지 않고 proxyUrl 이 쓰는 서명 장치를 같이 쓴다:
+
+- proxyUrl 은 클라이언트용 C2S 엔드포인트다(principal 인증 → `can_act_as`). 서버가 자기 REST 를 다시 부르지 않는다.
+- OP 의 `axismundi_op_proxy_request_args` 와 같은 모양의 필터를 Actors 쪽에 하나 둔다 — `($args, ?Axismundi_Actor $signer, $url)`.
+  Bridge 가 기존 `axismundi_activitypub_bridge_proxy_request_args`(`transport.php:363`) 로 여기에도 건다.
+  Actors 는 개인키를 읽지 않는다(OP 와 같은 원칙). Bridge 가 없으면 서명 없이 나가고 지금처럼 실패를 보인다.
+- 필터는 AS2 GET 에만 적용한다. 원격 GET 함수가 "이 요청은 발견이다 / AS2 문서다" 를 호출부에서 명시받게 하고,
+  media type 으로 추측하지 않는다(WebFinger 도 `application/json` 을 받는다).
+
+서명 명의 — 추측하지 않는다(BRIEF-REMOTE-OBJECT-FETCH 의 원칙, site Actor 추측 금지):
+
+```txt
+관리 화면 새로고침·조회   그 관리자의 acting Actor(axismundi_actors_acting_actor) 중 can_act_as 가 참인 것
+                          없으면 서명 없이 — 401 을 그대로 보이고 "서명할 Actor 가 없음"을 알 수 있게
+cron·백그라운드 동기화    명시된 명의가 없으면 서명하지 않는다(지금 동작 유지).  필요하면 별도 결정으로
+```
+
+- 서명해서 받은 200 은 **그 Actor 에 대한 결과**다. Actor 캐시는 공개 표현이라는 전제를 깨지 않도록, 서명 조회로
+  받은 문서를 캐시에 쓸 때 출처(서명 명의)를 남기거나 공개 캐시와 구분할지 구현자가 판단해 보고한다.
+- 에러 메시지는 상태 코드를 구분해서 보인다(401/403 은 "원격이 서명을 요구함"으로) — 지금의 "unexpected status" 는 원인을 숨긴다.
+
+완료 기준:
+
+```txt
+- wp-env 감사: AS2 GET 에는 필터가 불리고 WebFinger·NodeInfo 에는 불리지 않는다(필터 호출 기록으로)
+- 서명 명의가 없을 때 서명 헤더 없음, 있을 때 Bridge 가 key_id 를 채운다
+- 스테이징 실측(소유자 승인 후 배포): 같은 새로고침이 mastodon.social Actor 를 200 으로 갱신
+```
+
 ## 검증 — wp-env
 
 `products/wordpress/plugins/axismundi-*` 를 마운트한 wp-env(2026-12-01 새로 만듦, 컷오버 후와 같은

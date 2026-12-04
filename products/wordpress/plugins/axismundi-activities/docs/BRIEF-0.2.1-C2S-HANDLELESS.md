@@ -236,6 +236,17 @@ Undo    https://misskey.io/follows/a3so37xb4zl80o1w/ae47ijm50oyg0w9h/undo  ← f
 받아들이는 결과(추론으로 메우지 않는다): 버린 Accept 의 의미는 반영되지 않는다. 위 사례에서 우리 → Mastodon
 Follow 는 계속 pending 이고, Mastodon 쪽은 수락했다고 안다. 이 불일치는 상대 버그의 결과로 둔다.
 
+**id 로 다시 조회해 복구하지 않는다(소유자 2026-12-05).** 재사용되는 id 는 역참조로도 내용을 증명하지 못한다:
+
+```txt
+Mastodon  …/users/thaumiel999#accepts/follows/   fragment id — GET 은 # 뒤를 보내지 않아 Actor 문서가 온다.
+                                                   Accept 의 object 가 우리 Actor 의 Follow 인지 나오지 않는다
+Misskey   follows/{팔로워}/{대상}                   쌍마다 재사용 — 무엇이 오든 지금의 Follow 인지 7월의 것인지 가를 수 없다
+```
+
+그러니 "충돌하면 id 를 fetch 해서 검증 후 반영" 같은 대체 경로를 만들지 않는다. 증명되지 않는 것을 우리 Actor 의
+relation 전이로 쓰지 않는다.
+
 완료 기준(wp-env):
 
 ```txt

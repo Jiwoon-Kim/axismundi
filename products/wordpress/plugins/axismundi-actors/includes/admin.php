@@ -1182,14 +1182,21 @@ function axismundi_actors_handle_activate() : void {
 }
 add_action( 'admin_post_axismundi_actors_activate', 'axismundi_actors_handle_activate' );
 
-/** Fetch/cache a remote Actor and its instance, then show the cached record. */
+function axismundi_actors_remote_admin_signer() : ?Axismundi_Actor {
+	$user = get_current_user_id();
+	$signer = $user > 0 && ! wp_doing_cron() ? axismundi_actors_acting_actor( $user ) : null;
+	return $signer && axismundi_actors_can_act_as( $signer, $user ) ? $signer : null;
+}
+
+/** Fetch and cache a remote Actor using the authorized acting Actor, when available. */
 function axismundi_actors_handle_discover_remote() : void {
 	if ( ! current_user_can( 'manage_options' ) ) {
 		wp_die( esc_html__( 'You cannot fetch remote Actors.', 'axismundi-actors' ), '', array( 'response' => 403 ) );
 	}
 	check_admin_referer( 'ax_actors_discover_remote' );
 	$input  = isset( $_POST['remote_actor'] ) ? sanitize_text_field( wp_unslash( $_POST['remote_actor'] ) ) : '';
-	$result = '' !== $input ? axismundi_actors_discover_remote_input( $input ) : new WP_Error( 'ax_actors_remote_input', __( 'Enter a remote Actor address.', 'axismundi-actors' ) );
+	$signer = axismundi_actors_remote_admin_signer();
+	$result = '' !== $input ? axismundi_actors_discover_remote_input( $input, $signer ) : new WP_Error( 'ax_actors_remote_input', __( 'Enter a remote Actor address.', 'axismundi-actors' ) );
 	$back   = axismundi_actors_remote_admin_url();
 	if ( is_wp_error( $result ) ) {
 		wp_safe_redirect( add_query_arg( 'ax_actor_error', rawurlencode( $result->get_error_message() ), $back ) );

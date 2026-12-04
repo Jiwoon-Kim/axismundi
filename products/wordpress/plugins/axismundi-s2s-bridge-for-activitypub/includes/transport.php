@@ -373,6 +373,8 @@ function axismundi_activitypub_bridge_proxy_request_args( array $args, $actor ) 
 	}
 	$args['key_id']      = axismundi_activitypub_bridge_sender( $actor )['key_id'];
 	$args['private_key'] = $key;
+	$args['headers']['Date'] ??= gmdate( 'D, d M Y H:i:s T' );
 	return $args;
 }
 add_filter( 'axismundi_op_proxy_request_args', 'axismundi_activitypub_bridge_proxy_request_args', 10, 2 );
+add_filter( 'axismundi_actors_remote_actor_request_args', 'axismundi_activitypub_bridge_proxy_request_args', 10, 2 );

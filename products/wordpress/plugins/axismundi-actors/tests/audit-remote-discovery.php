@@ -16,6 +16,12 @@ global $wpdb;
 $ax_remote_results = array();
 $ax_remote_ids     = array();
 $ax_remote_name    = 'Remote Alice';
+$ax_remote_requests = array();
+$ax_remote_signing = array();
+$ax_remote_hook = static function ( array $args, ?Axismundi_Actor $signer, string $url ) use ( &$ax_remote_signing ) : array {
+	$ax_remote_signing[] = array( $url, $signer ? $signer->get_uri() : null, $args['key_id'] ?? null );
+	return $args;
+};
 
 /** @param array $results Accumulator. @param string $label Contract. @param bool $condition Holds. */
 function ax_remote_assert( array &$results, string $label, bool $condition ) : void {
@@ -35,7 +41,15 @@ function ax_remote_response( string $type, string $body, int $code = 200 ) : arr
 	);
 }
 
-$ax_remote_http = static function ( $preempt, array $args, string $url ) use ( &$ax_remote_name ) {
+$ax_remote_http = static function ( $preempt, array $args, string $url ) use ( &$ax_remote_name, &$ax_remote_requests ) {
+	$headers = array_change_key_case( (array) $args['headers'], CASE_LOWER );
+	$ax_remote_requests[$url] = array( $args['key_id'] ?? null, isset( $headers['signature'] ) || isset( $headers['signature-input'] ), ! empty( $headers['date'] ) );
+	if ( in_array( $url, array( 'https://example.com/featured-audit', 'https://example.com/moderators-audit' ), true ) ) {
+		return ax_remote_response( 'application/activity+json', wp_json_encode( array( 'id' => $url, 'type' => 'OrderedCollection', 'orderedItems' => array() ) ) );
+	}
+	if ( 'https://example.com/actor-denied' === $url ) {
+		return ax_remote_response( 'application/activity+json', '{}', 401 );
+	}
 	if ( str_starts_with( $url, 'https://example.com/.well-known/webfinger' ) ) {
 		parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $query );
 		$acct = (string) ( $query['resource'] ?? '' );
@@ -112,6 +126,7 @@ $ax_remote_http = static function ( $preempt, array $args, string $url ) use ( &
 
 try {
 	add_filter( 'pre_http_request', $ax_remote_http, 10, 3 );
+	add_filter( 'axismundi_actors_remote_actor_request_args', $ax_remote_hook, 20, 3 );
 
 	$unsafe_local = axismundi_actors_normalize_remote_acct( 'alice@127.0.0.1' );
 	$unsafe_http  = axismundi_actors_remote_get_json( 'http://example.com/actor', array( 'application/json' ) );
@@ -120,6 +135,8 @@ try {
 	ax_remote_assert( $ax_remote_results, 'remote follow reads a verified WebFinger subscribe template without creating an Actor snapshot', is_string( $template ) && 'https://example.com/authorize_interaction?uri={uri}' === $template && null === axismundi_actors_get_by_uri( 'https://example.com/users/alice' ) );
 
 	$actor = axismundi_actors_discover_remote_actor( '@remote_alice@example.com' );
+	$actor_url = 'https://example.com/users/alice';
+	ax_remote_assert( $ax_remote_results, 'unsigned discovery invokes the signing hook only for the Actor, without producing a signature', array( array( $actor_url, null, null ) ) === $ax_remote_signing && array( null, false ) === array_slice( $ax_remote_requests[$actor_url] ?? array(), 0, 2 ) );
 	ax_remote_assert( $ax_remote_results, 'WebFinger discovers and persists one remote Person', $actor instanceof Axismundi_Actor && ! $actor->is_local() && null === $actor->get_scope() && 'Person' === $actor->get_type() && 'https://example.com/users/alice' === $actor->get_uri() );
 	if ( $actor instanceof Axismundi_Actor ) {
 		$ax_remote_ids[] = $actor->get_identity_id();
@@ -155,6 +172,28 @@ try {
 	$ax_remote_name = 'Remote Alice Updated';
 	$refreshed      = axismundi_actors_discover_remote_actor( 'acct:remote_alice@example.com' );
 	ax_remote_assert( $ax_remote_results, 'rediscovery refreshes the same identity instead of duplicating it', $refreshed instanceof Axismundi_Actor && $first_id === $refreshed->get_identity_id() && 'Remote Alice Updated' === $refreshed->get_display_name() );
+	if ( function_exists( 'axismundi_activitypub_bridge_proxy_request_args' ) ) {
+		require_once dirname( __DIR__ ) . '/includes/admin.php';
+		$user = get_current_user_id();
+		$admin = (int) ( get_users( array( 'role' => 'administrator', 'fields' => 'ID', 'number' => 1 ) )[0] ?? 0 );
+		wp_set_current_user( $admin );
+		try {
+			$signer = axismundi_actors_remote_admin_signer();
+			$ax_remote_signing = array();
+			$signed = $signer ? axismundi_actors_discover_remote_actor( 'acct:remote_alice@example.com', $signer ) : null;
+			$key_id = $signer ? $signer->get_uri() . '#main-key' : '';
+			ax_remote_assert( $ax_remote_results, 'Bridge signs only the Actor GET with the selected acting Actor key and a Date header', $signer && array( array( $actor_url, $signer->get_uri(), $key_id ) ) === $ax_remote_signing && array( $key_id, true, true ) === ( $ax_remote_requests[$actor_url] ?? null ) );
+			ax_remote_assert( $ax_remote_results, 'signed Actor documents refresh the existing shared cache identity', $signed instanceof Axismundi_Actor && $first_id === $signed->get_identity_id() );
+		} finally {
+			wp_set_current_user( $user );
+		}
+	}
+	$ax_remote_signing = array();
+	$featured = axismundi_actors_fetch_featured_snapshot( $actor, 'https://example.com/featured-audit' );
+	$moderators = axismundi_actors_fetch_moderators_snapshot( 'https://example.com/moderators-audit' );
+	ax_remote_assert( $ax_remote_results, 'featured and moderators never call the Actor signing hook', array() === $featured && array() === $moderators && array() === $ax_remote_signing );
+	$denied = axismundi_actors_discover_remote_actor_uri( 'https://example.com/actor-denied' );
+	ax_remote_assert( $ax_remote_results, 'unsigned Actor authorization failures preserve the status and explain the missing signature', is_wp_error( $denied ) && 'ax_actors_remote_authorization' === $denied->get_error_code() && 401 === ( $denied->get_error_data()['status'] ?? null ) );
 	$from_profile = axismundi_actors_discover_remote_input( 'https://example.com/@remote_alice' );
 	$from_id      = axismundi_actors_discover_remote_input( 'https://example.com/users/alice' );
 	ax_remote_assert( $ax_remote_results, 'admin input accepts /@handle profile aliases through WebFinger and exact canonical Actor URLs', $from_profile instanceof Axismundi_Actor && $from_id instanceof Axismundi_Actor && $first_id === $from_profile->get_identity_id() && $first_id === $from_id->get_identity_id() );

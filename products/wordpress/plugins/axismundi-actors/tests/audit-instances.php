@@ -17,6 +17,11 @@ require_once dirname( __DIR__ ) . '/includes/instances.php';
 global $wpdb;
 $ax_inst_results = array();
 $ax_inst_software = 'mastodon';
+$ax_inst_signing_calls = 0;
+add_filter( 'axismundi_actors_remote_actor_request_args', static function ( array $args ) use ( &$ax_inst_signing_calls ) : array {
+	++$ax_inst_signing_calls;
+	return $args;
+} );
 
 /**
  * @param array  $results Accumulator.
@@ -78,6 +83,7 @@ try {
 
 	// Discovery caches software/version/policy, preferring schema 2.1.
 	$row = axismundi_actors_discover_remote_instance( 'example.com' );
+	ax_inst_assert( $ax_inst_results, 'neither NodeInfo discovery nor its document invokes Actor signing', 0 === $ax_inst_signing_calls );
 	ax_inst_assert( $ax_inst_results, 'NodeInfo discovery caches software, version, schema, and registration policy', is_array( $row ) && 'mastodon' === $row['software_name'] && '4.3.0' === $row['software_version'] && '2.1' === $row['nodeinfo_schema'] && '1' === (string) $row['open_registrations'] && 'ok' === $row['fetch_status'] && 'A test node.' === $row['description'] );
 
 	// One row per host: rediscovery updates in place.

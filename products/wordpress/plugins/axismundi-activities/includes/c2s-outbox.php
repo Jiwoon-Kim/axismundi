@@ -40,6 +40,17 @@ function axismundi_act_outbox_authorize( int $user_id, $actor ) {
 		? true : new WP_Error( 'ax_c2s_actor', 'The local Actor must be activated.', array( 'status' => 403 ) );
 }
 
+/** Read one C2S reference without inspecting embedded metadata or lists. */
+function axismundi_act_c2s_reference_iri( $value ) : string {
+	if ( is_array( $value ) && ! array_is_list( $value ) ) {
+		// A Link's own id names the Link, not its target (AS2 Core 4.2), so href comes first for Links.
+		$value = in_array( $value['type'] ?? null, array( 'Link', 'https://www.w3.org/ns/activitystreams#Link' ), true ) || ! array_key_exists( 'id', $value )
+			? ( $value['href'] ?? null ) : $value['id'];
+	}
+	// Preserve the supplied identity. Validation must not silently turn it into a different IRI.
+	return is_string( $value ) && '' !== axismundi_act_uri( $value ) ? $value : '';
+}
+
 /** Compare request intent, not server-generated identity or timestamps. */
 function axismundi_act_outbox_same_intent( array $stored, array $submitted ) : bool {
 	unset( $stored['id'], $submitted['id'] );
@@ -82,10 +93,12 @@ function axismundi_act_submit_outbox( int $user_id, Axismundi_Actor $actor, arra
 		return new WP_Error( 'ax_c2s_not_implemented', 'This Activity type is not supported by this outbox.', array( 'status' => 422 ) );
 	}
 	$type = axismundi_act_type( $type );
-	if ( ! is_string( $payload['actor'] ?? null ) || ! hash_equals( $actor->get_uri(), $payload['actor'] ) ) {
+	$actor_iri = axismundi_act_c2s_reference_iri( $payload['actor'] ?? null );
+	if ( ! hash_equals( $actor->get_uri(), $actor_iri ) ) {
 		return new WP_Error( 'ax_c2s_actor_mismatch', 'The submitted actor must match the outbox Actor.', array( 'status' => 403 ) );
 	}
-	if ( ! is_string( $payload['object'] ?? null ) || '' === axismundi_act_uri( $payload['object'] ) || isset( $payload['content'] ) ) {
+	$object_iri = axismundi_act_c2s_reference_iri( $payload['object'] ?? null );
+	if ( '' === $object_iri || isset( $payload['content'] ) ) {
 		return new WP_Error( 'ax_c2s_object', 'This slice requires a URI object and a plain Like or Undo.', array( 'status' => 400 ) );
 	}
 	if ( '' !== $retry_key && ! preg_match( '/^[\x21-\x7e]{1,128}$/D', $retry_key ) ) {
@@ -93,6 +106,8 @@ function axismundi_act_submit_outbox( int $user_id, Axismundi_Actor $actor, arra
 	}
 	unset( $payload['id'] ); // AP C2S never adopts a client-supplied Activity identity.
 	$payload['type'] = $type;
+	$payload['actor'] = $actor_iri;
+	$payload['object'] = $object_iri;
 	return axismundi_act_submission_lock( array( 'source_owner' => 'axismundi-activities', 'source_kind' => 'outbox', 'source_ref' => $actor->get_identity_id() ), static function () use ( $user_id, $actor, $payload, $type, $retry_key ) {
 		global $wpdb;
 		$allowed = axismundi_act_outbox_authorize( $user_id, $actor );
@@ -119,7 +134,7 @@ function axismundi_act_submit_outbox( int $user_id, Axismundi_Actor $actor, arra
 
 /** Publish an existing source without letting the request change its identity or audience. */
 function axismundi_act_submit_referenced_create( int $user_id, Axismundi_Actor $actor, array $payload, bool &$replayed ) {
-	if ( ! is_string( $payload['actor'] ?? null ) || ! hash_equals( $actor->get_uri(), $payload['actor'] ) ) {
+	if ( ! hash_equals( $actor->get_uri(), axismundi_act_c2s_reference_iri( $payload['actor'] ?? null ) ) ) {
 		return new WP_Error( 'ax_c2s_actor_mismatch', 'The submitted actor must match the outbox Actor.', array( 'status' => 403 ) );
 	}
 	foreach ( array( 'to', 'cc', 'bto', 'bcc', 'audience' ) as $field ) {

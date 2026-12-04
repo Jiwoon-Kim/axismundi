@@ -15,7 +15,7 @@ function axismundi_act_submit_local_object( int $user, Axismundi_Actor $actor, a
 	$bare = in_array( $input['type'] ?? '', $create_types, true );
 	$type = $bare ? 'Create' : ( $input['type'] ?? '' );
 	if ( ! in_array( $type, array( 'Create', 'Update', 'Delete' ), true ) ) { return new WP_Error( 'ax_c2s_object_type', 'Unsupported Object command.', array( 'status' => 422 ) ); }
-	if ( ! $bare && ( $input['actor'] ?? '' ) !== $actor->get_uri() ) { return new WP_Error( 'ax_c2s_actor_mismatch', 'Actor must match the outbox.', array( 'status' => 403 ) ); }
+	if ( ! $bare && ! hash_equals( $actor->get_uri(), axismundi_act_c2s_reference_iri( $input['actor'] ?? null ) ) ) { return new WP_Error( 'ax_c2s_actor_mismatch', 'Actor must match the outbox.', array( 'status' => 403 ) ); }
 	if ( '' !== $key && ! preg_match( '/^[\x21-\x7e]{1,128}$/D', $key ) ) { return new WP_Error( 'ax_c2s_retry_key', 'Invalid Idempotency-Key.', array( 'status' => 400 ) ); }
 	// The option survives deactivating Object Projections, so it does not say the store's
 	// functions are loaded. Measured 2026-11-14: option '1', every axismundi_op_local_*

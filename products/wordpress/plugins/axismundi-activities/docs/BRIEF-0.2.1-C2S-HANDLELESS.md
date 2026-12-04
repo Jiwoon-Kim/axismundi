@@ -101,6 +101,54 @@ Update(Actor) · 원격 moderators 읽기가 이 함수를 쓴다.
   않는다 — 서명 대상 경로가 바뀐다. 제거 시점은 별도 결정이며, 옛 주소로 오는 POST 가 실측으로
   끊긴 뒤를 권한다.
 
+### 7. 참조 자리의 임베드 해석 (소유자 교정 2026-12-05, 0.2.1-dev.1 배포 전)
+
+C2S 로 `actor`·`object`·`target` 을 임베드 객체로 보내는 것은 허용된다(AS2 Core 예제 2). 서버는 **거부하지
+않고 해석한다** — 참조 자리에서 IRI 하나를 꺼내 판정에 쓰고, 나머지 속성은 저장할 때 버려도 된다.
+클라이언트 Composer 는 참조를 기본으로 보내지만 임베드를 막지 않으므로, 서버가 이걸 이해하는지 확인한 뒤
+한 번만 배포한다.
+
+참조 자리에서 IRI 를 꺼내는 규칙(헬퍼 하나로, 자리마다 따로 쓰지 않는다):
+
+```txt
+문자열          → 그 값
+객체 + id       → id          (Object 임베드)
+객체 + href     → href        (Link — Link 와 Object 는 서로소, §4.2)
+그 밖(배열·빈 값·둘 다 없음) → 지금과 같은 오류
+```
+
+- **권위는 꺼낸 IRI 뿐이다.** 임베드된 Actor 의 `inbox`·`publicKey`·`name` 등은 권한 근거로 쓰지 않는다.
+- `actor` 는 꺼낸 IRI 를 outbox Actor 와 `hash_equals` 로 대조 — 다르면 지금처럼 403.
+- **새 문서 자리는 축소하지 않는다.** `Create.object` 가 임베드 객체면 새로 만들 문서이므로 그대로 검증한다
+  (지금 `axismundi_act_submit_local_object` 경로). 디스패처(`c2s-outbox.php` 의 `is_string( $payload['object'] )`
+  분기)가 "참조형 Create" 와 "새 문서 Create" 를 가르는 기준은 바꾸지 않는다.
+
+손볼 곳(2026-12-05 코드 기준):
+
+```txt
+includes/c2s-outbox.php     Like/Undo 경로   actor 문자열 강제(:85), object 문자열 강제(:88) — Like.object, Undo.object(임베드 Like 의 id)
+includes/c2s-outbox.php     axismundi_act_submit_referenced_create   actor 문자열 강제(:122)
+includes/c2s-local-object.php  axismundi_act_submit_local_object     actor 비교(:18) — Create·Update·Delete 의 actor
+```
+
+같은 패턴이 `featured.php`·`moderators.php`(Add/Remove 의 `target`·`object`)에도 있다. 이번 범위에 넣을지는
+구현자가 판단해 보고한다 — 넣지 않으면 이유를 적는다.
+
+저장되는 Activity 는 지금과 같은 모양(참조 IRI)이어야 한다 — 임베드로 보냈다고 원장 payload 에 임베드가 남지 않는다.
+Idempotency 재생 비교(`axismundi_act_outbox_same_intent`)가 "같은 IRI 를 문자열로 / 임베드로" 보낸 두 요청을
+같은 의도로 보는지 확인하고 결과를 보고한다.
+
+완료 기준(wp-env):
+
+```txt
+- actor 를 {"id": outbox Actor, "type":"Person", "inbox": 엉뚱한 값} 으로 보낸 Create(Note) → 201, 원장 actor = IRI
+- 같은 모양에 다른 Actor id → 403
+- Like.object 를 {"id": 대상, "type":"Note"} 로 → 201 · Link {"type":"Link","href": 대상} 로 → 201
+- Undo.object 를 임베드 Like({"id": 그 Like}) 로 → 201
+- 문자열 IRI 로 보내던 기존 요청 전부 회귀 없음, 관련 감사 통과
+- 클라이언트 Composer 로 actor 를 임베드한 Note 를 실제로 제출해 왕복
+```
+
 ## 검증 — wp-env
 
 `products/wordpress/plugins/axismundi-*` 를 마운트한 wp-env(2026-12-01 새로 만듦, 컷오버 후와 같은

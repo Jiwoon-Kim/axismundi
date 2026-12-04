@@ -28,6 +28,12 @@
           </ul>
         }
       }
+      <div class="modes" role="group" aria-label="Replace To and Cc">
+        <button matButton [disabled]="locked() || !!busy()" (click)="applyRecipients('public')">Public</button>
+        <button matButton [disabled]="locked() || !!busy() || !followers()" (click)="applyRecipients('followers')">Followers</button>
+        <button matButton [disabled]="locked() || !!busy() || hasOtherAddressing()" (click)="applyRecipients('none')">No recipients</button>
+      </div>
+      @if (hasOtherAddressing()) { <p>Other addressing is set. Review audience, bto and bcc in JSON.</p> }
       @for (recipient of recipients(); track recipient.property) {
         <div class="recipient">
           <label [for]="'ap-' + recipient.property">{{ recipient.property === 'to' ? 'To' : 'Cc' }}</label>

@@ -22,6 +22,7 @@ export type CollectionResource = {
     mediaRefs: MediaRef[];
     preferredUsername: string | null;
     mentions: Mention[];
+    followers: string | null;
     isActor: boolean;
   };
 };

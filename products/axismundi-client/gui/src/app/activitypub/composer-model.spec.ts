@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { editMember, insertMention, isHtmlBody, mentionParts, parseDocument } from "./composer-model.ts";
+import { editMember, insertMention, isHtmlBody, mentionParts, parseDocument, publicAudience, setRecipients } from "./composer-model.ts";
+
+test("recipient presets change only the actual To and Cc properties", () => {
+  const raw = '{"type":"Note","to":"https://example.test/old","cc":["https://example.test/cc"],"audience":"https://example.test/a"}';
+  for (const recipient of [publicAudience, "https://example.test/followers", null]) {
+    const value = parseDocument(setRecipients(raw, recipient));
+    assert.deepEqual(value, {type: "Note", audience: "https://example.test/a", ...(recipient ? {to: [recipient]} : {})});
+  }
+});
 
 test("HTML Notes, including the default media type, are not plain text", () => {
   assert.equal(isHtmlBody({type: "Note", content: "<p>Hello</p>"}), true);

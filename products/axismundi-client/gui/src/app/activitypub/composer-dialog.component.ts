@@ -6,7 +6,7 @@ import { MAT_DIALOG_DATA, MatDialogActions, MatDialogContent, MatDialogRef, MatD
 import { invoke } from "@tauri-apps/api/core";
 import { ActivitypubBodyComponent } from "./activitypub-body.component";
 import { displayImages, readStatus, type CollectionResource, type Mention } from "./collection-resource";
-import { appendMember, editMember, insertMention, isHtmlBody, parseDocument, treeRows } from "./composer-model";
+import { appendMember, editMember, insertMention, isHtmlBody, parseDocument, publicAudience, setRecipients, treeRows } from "./composer-model";
 
 type Target = {connectionId: number; actorId: string};
 export type ComposerInput = {target?: Target; actorIds: string[]; key?: string; raw?: string};
@@ -55,6 +55,15 @@ export class ComposerDialogComponent {
   protected readonly targetMatches = computed(() => !!this.data.target &&
     (!this.status()?.actorId || this.status()?.actorId === this.data.target.actorId));
   protected readonly recipients = computed(() => (["to", "cc"] as const).map(property => ({property, value: this.document()?.[property]})));
+  protected readonly hasOtherAddressing = computed(() => ["audience", "bto", "bcc"].some(key => {
+    const value = this.document()?.[key];
+    return value != null && (!Array.isArray(value) || value.length > 0);
+  }));
+  protected readonly recipientActor = resource({
+    params: () => this.data.target,
+    loader: ({params}) => invoke<CollectionResource>("collection_resource", params),
+  });
+  protected readonly followers = computed(() => this.recipientActor.hasValue() ? this.recipientActor.value().view.followers : null);
   protected readonly preview = resource({
     params: () => this.mode() === "preview" && this.document() ? this.model().raw : undefined,
     loader: ({params: raw}) => invoke<CollectionResource>("preview_ap_draft", {raw, locales: navigator.languages}),
@@ -148,6 +157,13 @@ export class ComposerDialogComponent {
     this.model.update(({raw}) => ({raw: appendMember(raw, property, value)}));
     this.error.set("");
     input.value = "";
+  }
+
+  protected applyRecipients(preset: "public" | "followers" | "none"): void {
+    if (!this.document() || this.locked() || this.busy()) return;
+    const recipient = preset === "public" ? publicAudience : preset === "followers" ? this.followers() : null;
+    if (preset === "followers" && !recipient) return;
+    this.model.update(({raw}) => ({raw: setRecipients(raw, recipient)}));
   }
 
   private async persist(): Promise<string> {

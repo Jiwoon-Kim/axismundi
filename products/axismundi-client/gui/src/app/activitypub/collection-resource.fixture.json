@@ -18,6 +18,7 @@
     "mediaRefs": [],
     "preferredUsername": null,
     "mentions": [],
+    "followers": null,
     "isActor": false
   },
   "raw": "{\"@context\":\"https://www.w3.org/ns/activitystreams\",\"id\":\"https://example.test/page\",\"type\":\"OrderedCollectionPage\",\"orderedItems\":[{\"id\":\"https://example.test/item\",\"type\":\"Create\"}],\"next\":\"https://example.test/next\",\"publicKey\":{\"owner\":\"ignored\"}}",

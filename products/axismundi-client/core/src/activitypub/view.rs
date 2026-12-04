@@ -29,6 +29,7 @@ pub struct ResourceView {
     #[serde(rename = "preferredUsername")]
     pub preferred_username: Option<String>,
     pub mentions: Vec<Mention>,
+    pub followers: Option<String>,
     #[serde(rename = "isActor")]
     pub is_actor: bool,
 }
@@ -324,6 +325,7 @@ impl ResourceView {
             "rel",
             "inbox",
             "outbox",
+            "followers",
             "liked",
             "first",
             "next",
@@ -430,6 +432,7 @@ impl ResourceView {
                 .filter_map(|kind| link(kind).map(|address| (kind, address)))
                 .collect(),
             first: link("first"),
+            followers: link("followers"),
             next: link("next"),
             items: member("orderedItems")
                 .or_else(|| member("items"))

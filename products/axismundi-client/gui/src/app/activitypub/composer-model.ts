@@ -26,6 +26,12 @@ export function editMember(raw: string, name: string, value: unknown): string {
   return applyEdits(raw, modify(raw, [name], value, {formattingOptions}));
 }
 
+export const publicAudience = "https://www.w3.org/ns/activitystreams#Public";
+
+export function setRecipients(raw: string, recipient: string | null): string {
+  return editMember(editMember(raw, "cc", undefined), "to", recipient ? [recipient] : undefined);
+}
+
 export function appendMember(raw: string, name: string, value: unknown): string {
   const root = parseTree(raw);
   const node = root && findNodeAtLocation(root, [name]);

@@ -419,7 +419,88 @@ Draft              전용 테이블(편집·리비전, urn:uuid, 불변 내부 P
              뷰어를 쓸 수 있는지를 Draft 시스템 전에 검증
 4c           Draft 는 그다음: 로컬 저장 · 다시 열기부터
              Blob 저장소는 이 순서에 없다 — 미디어는 참조만 보이고 바이트는 아직 가져오지 않는다
+4d Rust+GUI  AS2 소비자 적합성 (아래 절) — Note 작성 슬라이스보다 먼저.  작성기도 같은 규칙으로 쓴다
 ```
+
+### 4d — AS2 소비자 적합성 (소유자, 2026-12-04)
+
+근거는 원문 대조(AS2 Core 2·2.1·2.2·2.3·4.2·4.7·4.7.1·4.7.2, Vocabulary `mediaType`·`rel`, 부록 F)와
+`core/src/activitypub/view.rs` 코드 읽기. 결함 1·2 는 코드로 확인했고 테스트로는 아직 재현하지 않았다 —
+**고치기 전에 실패하는 테스트부터** 쓴다.
+
+**결함 (지금 문서를 못 읽는다)**
+
+```txt
+1  @context 배열의 객체 항목에 "@language" 가 있으면 safe=false → terms=None → 아무것도 안 보인다.
+   4.7.1 은 @language 로 기본 언어를 정하는 것을 MAY 로 허용(예제 24 가 그 모양).
+   고칠 것: @language 는 받아 기본 언어로 기록.  @vocab · @base · 그 밖의 @키 는 지금처럼 거부
+2  @context 가 없으면 Null → safe=false.  2.1: 참조가 없어도 normative context 가 적용된다고 가정 MUST.
+   고칠 것: 없으면 AS2 로 간주.  (별칭 http://…/activitystreams 는 manifest 에 이미 있다.
+   normative 용어 재정의 거부(protected)는 2.1 MUST NOT 과 맞으니 유지)
+```
+
+**core 가 새로 아는 것**
+
+```txt
+자연어 값   name/summary/content 와 nameMap/summaryMap/contentMap 를 둘 다 읽는다.
+            Map 키는 well-formed BCP47 MUST, 값은 문자열 MUST — 어긋난 항목은 버린다.  "und" = 언어 모름.
+            원문에 스칼라·Map·@language 사이 우선순위 규칙이 없다 → 우리 정책(조정 가능):
+            보는 사람 locale 과 가장 잘 맞는 Map 항목 → 스칼라(언어 = @language 있으면 그것, 없으면 모름) → und.
+            뷰 모델은 값마다 (text, lang|null) 로 넘긴다.
+            값 객체 `"content": {"@value": "…", "@language": "ko"}` 도 받는다(소유자, 2026-12-04).
+            JSON-LD 로는 contentMap 과 같은 트리플이지만, AS2 context 로 컴팩션하면 contentMap 이 나오므로
+            2.1 MUST(컴팩션 결과와 일치) 기준으론 발행자 쪽 비표준 — NON-STANDARD 로 주석, 읽기만 관대하게,
+            작성기는 내보내지 않는다.  @value 가 문자열이 아니거나 @type 이 같이 있으면 버린다
+mediaType   Object 위 = content 의 형식, 없으면 text/html.  Link 위 = 가리키는 대상의 형식, 기본값 없음.
+            content 는 (본문, mediaType) 쌍으로 넘긴다.  text/html 아닌 것을 HTML 로 렌더하지 않는다
+            (text/plain → 텍스트, 그 밖 → Raw 만).  Link 의 image/* 는 이미지 판별 근거로 쓸 수 있다
+rel         Link 의 rel 은 토큰 배열(Functional 아님).  공백·탭·LF·FF·CR·쉼표가 든 토큰은 무효로 버린다
+            (HTML5 와 RFC 5988 교집합 — 확장 rel URI 라도 쉼표가 있으면 무효).  비교는 ASCII 대소문자 무시.
+            지금 reference() 는 rel·mediaType 을 안 보고 href 를 집는다 — Link 고르기에 rel·mediaType 을 쓴다
+날짜        AS2 date-time 전용 파서: RFC 3339 date-time 이되 초 생략 가능, "T"·"Z" 대문자 MUST.
+            일반 RFC 3339 파서는 초 생략을 거부하고 소문자 t/z 를 받으므로 그대로 쓰지 않는다.
+            무효 값은 Raw 에만, 화면에 시각으로 안 보인다.  오프셋은 시간대가 아니다 — 작성자 시간대로
+            추정해 표시하지 않고 보는 사람 시간대로 바꿔 보인다
+IRI         id 는 원문 문자열 그대로 비교·저장 키(2.2 MUST NOT map).  역참조할 때만 RFC 3987 §3.1 로
+            URI 변환 — url crate 정규화가 §3.1 과 같은지 측정해서 보고.  상대 IRI 는 base 로 풀지 않고
+            버린다(SHOULD NOT, 지금 동작 유지)
+직렬화      빈 배열 ≡ null ≡ 부재(2 MUST).  읽을 때 셋을 같게 다룬다.  UTF-8 MUST
+```
+
+**작성기도 같은 규칙** — 빈 to/cc 는 `[]` 대신 생략, 날짜는 대문자 `Z`, mediaType 은 text/html 이면 생략,
+언어를 알면 contentMap 또는 @language 로 표시(4.8 SHOULD).
+
+**GUI — iframe 을 쓰지 않는다 (소유자, 2026-12-04)**
+
+메일 HTML 본문(`BRIEF-MAIL-HTML.md`)은 srcdoc iframe 으로 격리하지만 ActivityPub 본문은 iframe 에 넣지 않는다.
+정화한 조각을 앱 DOM 에 바로 넣는다.  격리가 없으므로 허용 목록이 격리를 대신한다:
+
+```txt
+정화       DOMPurify(렌더러와 같은 파서), 허용 목록은 좁게 — 문단·줄바꿈·링크·강조·목록·인용·코드 정도.
+           style · class · id · 이벤트 속성 · script · iframe · form 제거.  lang · dir 속성은 남긴다
+           (한 content 안에 다른 언어 구간이 섞일 수 있다).
+           링크는 http(s) 만, 클릭은 가로채 시스템 브라우저로.  지금 {{ }} 이스케이프 출력을 이것으로 바꾼다
+본문 img   허용한다(소유자, 2026-12-04 — Article 등이 쓰고 Note 도 못 쓸 이유 없다).  정화 단계에서 src 를
+           비우고 alt 가 있는 자리표시로 바꾼다 — 정화는 비활성 문서(DOMParser)에서만, 살아 있는 DOM 에 먼저 넣어
+           원격 요청이 나가게 하지 않는다.  srcset · style 제거
+이미지 로더  인라인 img 와 attachment/icon 이미지는 같은 로더 하나(Codex 제안, 2026-12-04 채택).
+           이유: iframe 을 빼면 지금의 인증 격리(<iframe credentialless> 안에서 Authorization·Cookie 미전송 — 메일에서
+           실측)가 앱 DOM 의 <img src> 에는 보장되지 않는다.  crossorigin="anonymous" 는 ACAO 없는 CDN 이미지를
+           깨뜨린다(BRIEF-MAIL-HTML 2026-11-25 실측) — 대안이 아니다.
+           Rust 명령 하나: 문서별 허용 정책(원격 기본 차단·문서별 허용, 자기 사이트 decideImage 만 자동)을 통과한
+           https URL 만, 앱 비밀번호·쿠키 없이, 리다이렉트·크기·래스터 타입 상한(SVG 제외 — 메일 cid 경로와 같은 상한)
+           으로 받아 바이트를 넘긴다.  범용 인증 fetch 가 아니다(gui/AGENTS.md).  GUI 는 임시 blob: URL 로 표시하고
+           문서를 닫으면 revoke.  영속 캐시 없음(바이트 원장은 Blob 순서 때).
+           지금 attachment/icon 을 그리는 safe-html-frame 경로는 이 로더로 옮긴다.  메일 렌더러(iframe+문서 CSP)는 그대로
+양방향     자연어 값을 담는 요소마다 dir="auto"(4.7.2 MUST — Unicode bidi 로 렌더), 언어를 알면 lang.
+           lang 은 문서나 카드 전체가 아니라 속성 단위로 — name·summary·content 가 서로 다른 언어일 수 있다
+미리보기   Draft 미리보기도 같은 정화 경로 — "보낼 것 = 보이는 것"
+```
+
+**완료 기준** — 결함 1·2 회귀 테스트(고치기 전 실패 확인) · Map/und/무효 BCP47 · mediaType 분기 ·
+rel 무효 토큰 · 날짜 경계(초 생략 통과, 소문자 t/z 거부, 오프셋 유지) · 빈 배열≡부재 · 정화 후 금지 요소 0
+을 각각 테스트로.  이미지 로더: 허용 전 웹뷰·Rust 어느 쪽에서도 요청 0(CDP Network + 로더 로그), 허용 후 요청에
+Authorization·Cookie 없음(테스트 서버로 헤더 확인), SVG·상한 초과 거부, 문서 닫으면 blob: revoke.  wp-env 실창에서 한국어 본문과 아랍어/히브리어 섞인 본문 하나씩 보고 스크린샷.
 
 ## 검증
 

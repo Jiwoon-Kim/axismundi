@@ -137,31 +137,22 @@ function axismundi_op_clean_language_map( $map, bool $html ) : array {
  * Resolve the HTML representation URL from a string or Link-valued `url`.
  *
  * An ordered FEP-1311 `url[]` deliberately lists media Links before the human page, so the
- * first href is a media file. Match on `mediaType` first; only fall back to the first href
- * when nothing declares itself as HTML, which keeps `url`-derived required members present.
+ * first href is a media file. Match on `mediaType` first, then accept a value that declares
+ * no type. Never return a Link that declares a non-HTML type, nor the object's own `id`
+ * (a JSON address some writers copy into `url`): the result is advertised as text/html.
  */
 function axismundi_op_object_html_url( array $object ) : string {
-	$url = $object['url'] ?? '';
-	if ( is_string( $url ) ) {
-		return $url;
-	}
-	if ( isset( $url['href'] ) && is_string( $url['href'] ) ) {
-		return $url['href'];
-	}
-	$links = is_array( $url ) ? $url : array();
-	foreach ( $links as $link ) {
-		if ( is_array( $link ) && 'text/html' === ( $link['mediaType'] ?? '' ) && isset( $link['href'] ) && is_string( $link['href'] ) ) {
-			return $link['href'];
-		}
-	}
-	foreach ( $links as $link ) {
-		if ( is_string( $link ) && '' !== $link ) {
-			return $link;
-		}
-	}
-	foreach ( $links as $link ) {
-		if ( is_array( $link ) && isset( $link['href'] ) && is_string( $link['href'] ) ) {
-			return $link['href'];
+	$id    = (string) ( $object['id'] ?? '' );
+	$url   = $object['url'] ?? '';
+	$links = is_string( $url ) || isset( $url['href'] ) ? array( $url ) : ( is_array( $url ) ? $url : array() );
+	$href  = static fn ( $link ) : string => is_string( $link ) ? $link : ( is_array( $link ) && is_string( $link['href'] ?? null ) ? $link['href'] : '' );
+	$type  = static fn ( $link ) : string => is_array( $link ) ? (string) ( $link['mediaType'] ?? '' ) : '';
+	foreach ( array( 'text/html', '' ) as $wanted ) {
+		foreach ( $links as $link ) {
+			$candidate = $href( $link );
+			if ( '' !== $candidate && $candidate !== $id && $wanted === $type( $link ) ) {
+				return $candidate;
+			}
 		}
 	}
 	return '';

@@ -161,7 +161,12 @@ P7 url 결함    (a) C2S Note 의 url = id 저장 중단, (b) object_html_url() 
   요구하던 것이 그 복사의 원인이라 함께 풀었다(원격 payload 조건은 그대로). (c) 컬렉션 `url` 정리 완료 —
   자기 HTML 표현이 있는 followers·following 루트만 `/@handle/followers` 류를 `url` 로 두고(프로필
   주소가 있을 때), 모든 페이지·outbox·replies·likes·shares·emoji reactions 에서는 뺐다.
-  (b) `object_html_url()` 은 호출처 검토 뒤.
+  (b) `object_html_url()` 완료 — 남은 호출처는 router 의 `Link: rel="alternate"; type="text/html"`
+  하나뿐이었다. text/html Link → 타입 없는 값 순으로 고르고, HTML 이 아닌 mediaType 의 Link 와
+  그 객체의 `id` 는 돌려주지 않는다(첫 href 폴백 제거).
+- Activity 실측(2026-12-04): 로컬 발신은 id = wp-json activities/{uuid}, Activity 자체 `url` 없음
+  (wp-env 67 · 스테이징 3).  원격 수신 794 중 4 건은 Activity `url == id`, 6 건은 object `url == id` —
+  받은 원문은 보존하고, 이런 `url` 을 HTML 주소로 믿지 않는다.
 
 ## 5. 미결 — 지금 정하지 않는다
 

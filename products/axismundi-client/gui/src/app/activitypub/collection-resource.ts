@@ -20,8 +20,13 @@ export type CollectionResource = {
     first: string | null; next: string | null; items: string[];
     object: string | null; media: string[];
     mediaRefs: MediaRef[];
+    preferredUsername: string | null;
+    mentions: Mention[];
+    isActor: boolean;
   };
 };
+
+export type Mention = {href: string; name: string};
 
 export type ImagePermission = "site" | "blocked" | "allowed";
 

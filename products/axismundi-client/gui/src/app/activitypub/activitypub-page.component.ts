@@ -1,5 +1,7 @@
 import { Component, computed, inject, linkedSignal, resource, signal } from "@angular/core";
 import { MatButton } from "@angular/material/button";
+import { MatDialog } from "@angular/material/dialog";
+import { ComposerDialogComponent, type ComposerInput } from "./composer-dialog.component";
 import { DatePipe } from "@angular/common";
 import { MatProgressBar } from "@angular/material/progress-bar";
 import { invoke } from "@tauri-apps/api/core";
@@ -16,6 +18,7 @@ import { type CollectionResource, type ImagePermission, automaticallyAllowedImag
 })
 export class ActivitypubPageComponent {
   private readonly connection = inject(ConnectionService);
+  private readonly dialogs = inject(MatDialog);
   private readonly target = computed(() => {
     const connectionId = this.connection.connected()?.id;
     const actorId = this.connection.actorId();
@@ -37,12 +40,9 @@ export class ActivitypubPageComponent {
   protected readonly local = signal(false);
   protected readonly showDrafts = signal(false);
   protected readonly draftKey = signal<string | null>(null);
-  protected readonly editing = signal<{key?: string; raw: string} | null>(null);
-  protected readonly saving = signal(false);
-  protected readonly saveError = signal("");
   protected readonly drafts = resource({
     params: () => this.showDrafts() ? true : undefined,
-    loader: () => invoke<{key: string; id: string}[]>("list_ap_drafts"),
+    loader: () => invoke<{key: string; draftId: string}[]>("list_ap_drafts"),
   });
   protected readonly draft = resource({
     params: () => this.showDrafts() && this.draftKey() ? this.draftKey()! : undefined,
@@ -111,33 +111,26 @@ export class ActivitypubPageComponent {
     this.local.set(true);
   }
   protected startDraft(): void {
-    this.saveError.set("");
-    this.editing.set({raw: '{\n  "@context": "https://www.w3.org/ns/activitystreams",\n  "type": "Note",\n  "content": ""\n}'});
+    this.openComposer();
   }
+
   protected editDraft(): void {
     const raw = this.currentDocument()?.raw;
     const key = this.draftKey();
-    if (raw && key) {
-      this.saveError.set("");
-      this.editing.set({key, raw});
-    }
+    if (raw != null && key) this.openComposer(key, raw);
   }
-  protected async saveDraft(): Promise<void> {
-    const editor = this.editing();
-    if (!editor || this.saving()) return;
-    this.saving.set(true);
-    this.saveError.set("");
-    try {
-      const row = await invoke<{key: string}>("save_ap_draft", editor);
-      this.drafts.reload();
-      if (this.draftKey() === row.key) this.draft.reload();
-      else this.draftKey.set(row.key);
-      this.editing.set(null);
-    } catch (error) {
-      this.saveError.set(readStatus(error));
-    } finally {
-      this.saving.set(false);
-    }
+
+  private openComposer(key?: string, raw?: string): void {
+    const data: ComposerInput = {
+      key, raw, target: this.target(), actorIds: this.connection.connected()?.activitypub?.map(actor => actor.id) ?? [],
+    };
+    this.dialogs.open(ComposerDialogComponent, {data, width: "42rem", maxWidth: "calc(100vw - 2rem)", disableClose: true})
+      .afterClosed().subscribe((savedKey?: string) => {
+        if (!savedKey) return;
+        this.drafts.reload();
+        if (this.draftKey() === savedKey) this.draft.reload();
+        this.draftKey.set(savedKey);
+      });
   }
   protected chooseCollection(id: string): void {
     if (this.actorView()?.collections.some(([, address]) => address === id)) {
@@ -156,6 +149,12 @@ export class ActivitypubPageComponent {
   }
   protected open(id: string): void {
     this.history.update(history => history.at(-1) === id ? history : [...history, id]);
+  }
+  protected openMention(id: string): void {
+    if (!this.target()) return;
+    this.showDrafts.set(false);
+    this.local.set(false);
+    this.open(id);
   }
   protected back(): void {
     if (this.showDrafts()) {

@@ -709,6 +709,53 @@ pub async fn read_ap_image(url: String, follow_redirects: Option<bool>) -> Resul
 }
 
 #[tauri::command]
+pub fn preview_ap_draft(raw: String, locales: Vec<String>) -> Result<CollectionResource, String> {
+    if raw.len() > 1024 * 1024 { return Err("Draft exceeds 1 MiB.".into()); }
+    let doc: Value = serde_json::from_str(&raw).map_err(|_| "Invalid JSON.")?;
+    let id = doc["id"].as_str().unwrap_or_default().to_owned();
+    Ok(CollectionResource::document(&doc, id, raw, false, &locales.iter().map(String::as_str).collect::<Vec<_>>()))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftSubmission {
+    actor_id: Option<String>,
+    outcome: axismundi_client_core::activitypub::submission::Submission,
+}
+
+#[tauri::command]
+pub async fn ap_draft_submission<R: tauri::Runtime>(app: tauri::AppHandle<R>, key: String) -> Result<DraftSubmission, String> {
+    let key = key.parse::<i64>().map_err(|_| "Invalid draft key.")?;
+    with_drafts(app, move |store| {
+        let draft = store.read(key)?;
+        Ok(DraftSubmission { actor_id: draft.actor_id, outcome: draft.submission })
+    }).await
+}
+
+#[tauri::command]
+pub async fn submit_ap_draft<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>, connection_id: u32, actor_id: String, key: String,
+    state: tauri::State<'_, Connection>,
+) -> Result<axismundi_client_core::activitypub::submission::Submission, String> {
+    use axismundi_client_core::activitypub::submission::Submission;
+    let key = key.parse::<i64>().map_err(|_| "Invalid draft key.")?;
+    let active = state.current(connection_id)?;
+    let actor = actor_document(connection_id, actor_id.clone(), state.clone()).await?;
+    let outbox = active.actors_url.as_ref()
+        .and_then(|root| validated_outbox(root, actor["outbox"].as_str()?))
+        .ok_or("The Actor does not advertise an approved outbox.")?;
+    let session = active.ap_session_url.clone().ok_or("No approved AP Session.")?;
+    state.current(connection_id)?;
+    with_drafts(app, move |mut store| {
+        let (idempotency_key, raw) = store.begin_submission(key, &actor_id)?;
+        let result = active.client.submit_note(&session, outbox.as_str(), &idempotency_key, &raw)
+            .unwrap_or(Submission::Unknown);
+        store.finish_submission(key, &result)?;
+        Ok(result)
+    }).await
+}
+
+#[tauri::command]
 pub async fn outbox_page(
     connection_id: u32,
     actor_id: String,

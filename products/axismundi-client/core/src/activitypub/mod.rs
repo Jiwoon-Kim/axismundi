@@ -11,6 +11,7 @@ mod context;
 mod images;
 pub use images::read_public_image;
 pub mod drafts;
+pub mod submission;
 mod proxy;
 mod view;
 pub use proxy::ProxyDocument;

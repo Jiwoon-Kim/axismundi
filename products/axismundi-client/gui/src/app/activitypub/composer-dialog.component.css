@@ -1,0 +1,10 @@
+.actor, pre, dt, dd { overflow-wrap: anywhere; }
+.modes { display: flex; flex-wrap: wrap; gap: .25rem; margin-block-end: .75rem; }
+textarea { box-sizing: border-box; display: block; inline-size: 100%; min-block-size: 9rem; resize: vertical; font: inherit; }
+.source, pre, .tree { font-family: monospace; }
+pre { white-space: pre-wrap; }
+.recipient { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-block-start: .5rem; }
+.recipient input { flex: 1 1 12rem; min-inline-size: 0; }
+.recipient pre { flex-basis: 100%; margin: 0; }
+.suggestions { list-style: none; padding: 0; }
+dd { margin-inline-start: 1rem; margin-block-end: .5rem; }

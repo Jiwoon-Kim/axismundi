@@ -1,0 +1,86 @@
+<h2 mat-dialog-title>Note draft</h2>
+<mat-dialog-content>
+  @if (data.target; as target) { <p class="actor">Posting as {{ target.actorId }}</p> }
+  <nav aria-label="Draft views" class="modes">
+    <button matButton [attr.aria-pressed]="mode() === 'write'" [disabled]="!document()" (click)="mode.set('write')">Write</button>
+    <button matButton [attr.aria-pressed]="mode() === 'json'" (click)="mode.set('json')">JSON</button>
+    <button matButton [attr.aria-pressed]="mode() === 'tree'" (click)="mode.set('tree')">Tree</button>
+    <button matButton [attr.aria-pressed]="mode() === 'preview'" [disabled]="!document()" (click)="mode.set('preview')">Preview</button>
+  </nav>
+  @switch (mode()) {
+    @case ('write') {
+      @if (canEditBody()) {
+        <label for="ap-note-body">Body</label>
+        <textarea id="ap-note-body" #editor dir="auto" [value]="body()" [readOnly]="locked() || !!busy()"
+          (input)="updateBody(editor)" (click)="findMention(editor)" (keyup)="findMention(editor)"></textarea>
+        @if (mentionUri(); as uri) {
+          <button matButton [disabled]="locked() || !!busy() || !data.target" (click)="resolveMention(uri)">Look up Actor</button>
+        }
+        @if (options().length && !locked()) {
+          <ul class="suggestions" aria-label="Mention suggestions">
+            @for (option of options(); track option.href) {
+              <li><button matButton (click)="chooseMention(option, editor)">{{ option.name }}</button></li>
+            }
+          </ul>
+        }
+      }
+      @for (recipient of recipients(); track recipient.property) {
+        <div class="recipient">
+          <label [for]="'ap-' + recipient.property">{{ recipient.property === 'to' ? 'To' : 'Cc' }}</label>
+          <input [id]="'ap-' + recipient.property" #address type="url" [disabled]="locked() || !!busy()">
+          <button matButton [disabled]="locked() || !!busy()" (click)="addRecipient(recipient.property, address)">Add</button>
+          @if (recipient.value != null) { <pre>{{ recipient.value | json }}</pre> }
+        </div>
+      }
+    }
+    @case ('json') {
+      <label for="ap-draft-json">JSON-LD</label>
+      <textarea id="ap-draft-json" class="source" spellcheck="false" [formField]="fields.raw" [readOnly]="locked() || !!busy()"></textarea>
+      @if (!document()) { <p role="status">Invalid JSON object</p> }
+    }
+    @case ('tree') {
+      @if (!document()) { <p role="status">Invalid JSON object</p> }
+      <dl class="tree">
+        @for (row of rows(); track row.path) {
+          <dt>{{ row.path }}</dt><dd>{{ row.value }}</dd>
+        }
+      </dl>
+    }
+    @case ('preview') {
+      @if (preview.isLoading()) { <p role="status">Loading preview</p> }
+      @if (preview.error(); as issue) { <p role="alert">{{ readStatus(issue) }}</p> }
+      @if (preview.hasValue()) {
+        @let view = preview.value().view;
+        <app-activitypub-body [text]="view.content" [mediaType]="view.contentMediaType" [language]="view.contentLang"
+          [images]="displayImages(view.mediaRefs)" [mentions]="view.mentions" (mentionOpen)="read($event)"
+          [allowImage]="blockImage" [policyKey]="false"/>
+      }
+    }
+  }
+  @if (outcome(); as status) {
+    <p role="status">
+      @switch (status.state) {
+        @case ('draft') { {{ key() ? 'Saved draft' : 'Draft' }} }
+        @case ('submitting') { Submitting }
+        @case ('accepted') { Accepted }
+        @case ('unknown') { Submission outcome unknown }
+        @case ('failed') { Submission rejected (HTTP {{ status.status }}) }
+      }
+    </p>
+    @if (status.state === 'unknown' && targetMatches()) {
+      <button matButton [disabled]="reading()" (click)="checkOutbox()">Check outbox</button>
+    }
+    @if (status.state === 'accepted' && status.location; as location) {
+      <p class="actor">{{ location }}</p>
+      <button matButton [disabled]="!targetMatches() || reading()" (click)="read(location)">Read accepted activity</button>
+    }
+  }
+  @if (error()) { <p role="alert">{{ error() }}</p> }
+  @if (readError()) { <p role="alert">{{ readError() }}</p> }
+  @if (readback(); as result) { <pre aria-label="Proxy response">{{ result.raw }}</pre> }
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button matButton [disabled]="!!busy()" (click)="dialog.close(key())">Close</button>
+  <button matButton [disabled]="!!busy() || locked()" (click)="save()">Save draft</button>
+  <button matButton="filled" [disabled]="!!busy() || locked() || !targetMatches() || !canPublish()" (click)="submit()">Publish</button>
+</mat-dialog-actions>

@@ -1,6 +1,7 @@
 <h1>ActivityPub</h1>
-<button matButton (click)="openFixture()" [disabled]="!!editing()" [attr.aria-pressed]="local() && !showDrafts()">Local fixture</button>
-<button matButton (click)="showDrafts.set(!showDrafts())" [disabled]="!!editing()" [attr.aria-pressed]="showDrafts()">Drafts</button>
+<button matButton="filled" (click)="startDraft()">Compose</button>
+<button matButton (click)="openFixture()" [attr.aria-pressed]="local() && !showDrafts()">Local fixture</button>
+<button matButton (click)="showDrafts.set(!showDrafts())" [attr.aria-pressed]="showDrafts()">Drafts</button>
 @if (showDrafts()) {
   <section aria-label="Local drafts">
     @if (drafts.isLoading() || draft.isLoading()) {
@@ -8,25 +9,14 @@
     }
     @if (drafts.error(); as error) { <p role="alert">{{ readStatus(error) }}</p> }
     @if (draft.error(); as error) { <p role="alert">{{ readStatus(error) }}</p> }
-    @if (editing(); as editor) {
-      <label for="draft-json">JSON-LD</label>
-      <textarea id="draft-json" [value]="editor.raw" [disabled]="saving()"
-        (input)="editing.set({key: editor.key, raw: $any($event.target).value})"></textarea>
-      <div class="actions">
-        <button matButton (click)="saveDraft()" [disabled]="saving()">Save draft</button>
-        <button matButton (click)="editing.set(null); saveError.set('')" [disabled]="saving()">Cancel</button>
-      </div>
-      @if (saveError()) { <p role="alert">{{ saveError() }}</p> }
-    } @else {
       <button matButton (click)="startDraft()">New draft</button>
       @if (drafts.hasValue()) {
         <ul>
           @for (row of drafts.value(); track row.key) {
-            <li><button matButton class="resource-link" (click)="draftKey.set(row.key)">{{ row.id }}</button></li>
+            <li><button matButton class="resource-link" (click)="draftKey.set(row.key)">{{ row.draftId }}</button></li>
           } @empty { <li>No drafts.</li> }
         </ul>
       }
-    }
   </section>
 }
 @if (fixture.isLoading()) {
@@ -49,7 +39,7 @@
     </nav>
   }
 }
-  @if (showDrafts() ? draftKey() && !editing() : local() || history().length) {
+  @if (showDrafts() ? draftKey() : local() || history().length) {
     <div class="actions">
       <button matButton (click)="back()">Back</button>
       @if (currentDocument()) {
@@ -60,7 +50,7 @@
   }
   @if (document.error(); as error) { <p class="error" role="alert">{{ readStatus(error) }}</p> }
   @if (fixture.error(); as error) { <p class="error" role="alert">{{ readStatus(error) }}</p> }
-  @if (!editing() && currentDocument(); as result) {
+  @if (currentDocument(); as result) {
     @let view = result.view;
     <h2 dir="auto" [attr.lang]="view.nameLang">{{ result.tombstone ? "Deleted" : (view.name || view.id || "Untitled draft") }}</h2>
     @if (raw()) {
@@ -80,7 +70,8 @@
       }
       <app-activitypub-body [text]="view.content" [mediaType]="view.contentMediaType"
         [language]="view.contentLang" [images]="displayImages()" [allowImage]="allowImage"
-        [followRedirects]="imagePermission() === 'allowed'"
+        [followRedirects]="imagePermission() === 'allowed'" [mentions]="view.mentions"
+        (mentionOpen)="openMention($event)"
         [policyKey]="imagePermission()" />
       <ul>
         @for (id of view.items; track $index) {

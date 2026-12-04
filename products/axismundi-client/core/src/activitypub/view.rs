@@ -26,6 +26,17 @@ pub struct ResourceView {
     pub media: Vec<String>,
     #[serde(rename = "mediaRefs")]
     pub media_refs: Vec<MediaRef>,
+    #[serde(rename = "preferredUsername")]
+    pub preferred_username: Option<String>,
+    pub mentions: Vec<Mention>,
+    #[serde(rename = "isActor")]
+    pub is_actor: bool,
+}
+
+#[derive(Serialize)]
+pub struct Mention {
+    pub href: String,
+    pub name: String,
 }
 
 #[derive(Serialize)]
@@ -322,6 +333,8 @@ impl ResourceView {
             "icon",
             "image",
             "attachment",
+            "tag",
+            "preferredUsername",
             "preview",
             "url",
             "as",
@@ -433,6 +446,37 @@ impl ResourceView {
             object: link("object"),
             media,
             media_refs,
+            is_actor: terms
+                .as_ref()
+                .and_then(|terms| terms.member(document, "@type"))
+                .is_some_and(|types| {
+                    ["Person", "Group", "Organization", "Application", "Service"]
+                        .iter()
+                        .any(|kind| has_type(types, kind))
+                }),
+            preferred_username: member("preferredUsername")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            mentions: member("tag")
+                .into_iter()
+                .flat_map(values)
+                .filter_map(|tag| {
+                    if tag.get("@context").is_some() || !has_type(&tag["type"], "Mention") {
+                        return None;
+                    }
+                    let href = reference(&Value::String(tag["href"].as_str()?.into()))?;
+                    let (name, _) = natural_text(
+                        tag.get("name"),
+                        tag.get("nameMap"),
+                        language.as_deref(),
+                        locales,
+                    );
+                    Some(Mention {
+                        href,
+                        name: name.unwrap_or_default(),
+                    })
+                })
+                .collect(),
         }
     }
 }

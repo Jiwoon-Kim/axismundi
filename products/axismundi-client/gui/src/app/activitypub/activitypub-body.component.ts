@@ -1,8 +1,11 @@
-import { Component, ElementRef, effect, input, viewChild } from "@angular/core";
+import { Component, ElementRef, effect, input, output, viewChild } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import DOMPurify from "dompurify";
-import type { DisplayImage } from "./collection-resource";
+import type { DisplayImage, Mention } from "./collection-resource";
+import { mentionParts } from "./composer-model";
+import { MatTooltip } from "@angular/material/tooltip";
+import { MatButton } from "@angular/material/button";
 
 function httpUrl(value: string | null): URL | null {
   const url = value ? URL.parse(value) : null;
@@ -26,7 +29,17 @@ export function sanitizeActivitypubHtml(html: string): DocumentFragment {
 
 @Component({
   selector: "app-activitypub-body",
-  template: '<div #body class="content" [class.plain]="mediaType() === \'text/plain\'" dir="auto" [attr.lang]="language()" (click)="open($event)" (auxclick)="open($event)"></div>',
+  imports: [MatTooltip, MatButton],
+  template: `<div #body class="content" [class.plain]="mediaType() === 'text/plain'" dir="auto"
+    [attr.lang]="language()" (click)="open($event)" (auxclick)="open($event)"></div>
+    @if (mentions().length) {
+      <nav aria-label="Mentions">
+        @for (mention of mentions(); track $index) {
+          <button matButton [matTooltip]="mention.name.startsWith('@') ? mention.href : 'Not auto-linked in the body: ' + mention.href"
+            (click)="mentionOpen.emit(mention.href)">{{ mention.name || mention.href }}</button>
+        }
+      </nav>
+    }`,
   styles: ":host { display: block; } .content { overflow-wrap: anywhere; } .plain { white-space: pre-wrap; }",
 })
 export class ActivitypubBodyComponent {
@@ -34,6 +47,8 @@ export class ActivitypubBodyComponent {
   readonly mediaType = input<string | null>(null);
   readonly language = input<string | null>(null);
   readonly images = input<readonly DisplayImage[]>([]);
+  readonly mentions = input<readonly Mention[]>([]);
+  readonly mentionOpen = output<string>();
   readonly followRedirects = input(false);
   readonly allowImage = input.required<(url: string) => boolean>();
   readonly policyKey = input.required<unknown>();
@@ -50,6 +65,27 @@ export class ActivitypubBodyComponent {
       const text = this.text() ?? "";
       const contents = mime === "text/html" ? sanitizeActivitypubHtml(text) : document.createDocumentFragment();
       if (mime === "text/plain") contents.append(document.createTextNode(text));
+      const mentions = this.mentions();
+      if (mentions.length) {
+        const walker = document.createTreeWalker(contents, NodeFilter.SHOW_TEXT);
+        const nodes: Text[] = [];
+        while (walker.nextNode()) {
+          const node = walker.currentNode as Text;
+          if (!node.parentElement?.closest("a, code, pre")) nodes.push(node);
+        }
+        for (const node of nodes) {
+          const parts = mentionParts(node.data, mentions);
+          if (!parts.some(part => part.href)) continue;
+          node.replaceWith(...parts.map(part => {
+            if (!part.href) return document.createTextNode(part.text);
+            const link = document.createElement("a");
+            link.href = part.href;
+            link.dataset["apMention"] = part.href;
+            link.textContent = part.text;
+            return link;
+          }));
+        }
+      }
       const blobUrls = new Set<string>();
       const pending = new Map<string, Promise<ArrayBuffer>>();
       let disposed = false;
@@ -96,7 +132,7 @@ export class ActivitypubBodyComponent {
       const header = document.createDocumentFragment();
       for (const {url, alt, role} of this.images()) {
         const row = document.createElement("p");
-        row.append(placeholder(url, alt || "ActivityPub image", role === "icon"));
+        row.append(placeholder(url, alt, role === "icon"));
         (role === "attachment" ? contents : header).append(row);
       }
       target.replaceChildren(header, contents);
@@ -107,6 +143,11 @@ export class ActivitypubBodyComponent {
     const anchor = (event.target as Element | null)?.closest("a[href]");
     if (!anchor) return;
     event.preventDefault();
+    const mention = (anchor as HTMLAnchorElement).dataset["apMention"];
+    if (mention) {
+      this.mentionOpen.emit(mention);
+      return;
+    }
     const url = httpUrl(anchor.getAttribute("href"));
     if (url) void openUrl(url.href).catch(() => {});
   }

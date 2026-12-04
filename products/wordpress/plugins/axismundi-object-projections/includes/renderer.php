@@ -206,9 +206,12 @@ function axismundi_op_finalize_object( array $object, string $expected_id, bool 
 		}
 	}
 	$attributable = ! $local_source && ! in_array( (string) ( $object['type'] ?? '' ), $actor_types, true );
+	// A local C2S Object has no separate (HTML) representation, so `url` is not required of it;
+	// requiring it made the C2S writer copy the JSON id into `url` (removed 2026-12-04).
+	// Remote payloads keep the Phase 1 members until that contract is revisited separately.
 	$required     = $attributable
 		? array( 'id', 'type', 'attributedTo', 'url' )
-		: ( $is_actor ? array( 'id', 'type' ) : array( 'id', 'type', 'url' ) );
+		: array( 'id', 'type' );
 	foreach ( $required as $member ) {
 		if ( ! isset( $object[ $member ] ) || '' === $object[ $member ] ) {
 			return new WP_Error( 'ax_op_invalid_object', __( 'The projected value is missing a required member.', 'axismundi-object-projections' ) );

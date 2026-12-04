@@ -44,7 +44,9 @@ add_action( 'axismundi_op_register_transformers', function () {
 
 ## What the renderer guarantees
 
-- Required members `id`, `type`, `attributedTo`, `url` are present and non-empty.
+- Required members are present and non-empty: `id`, `type`, `attributedTo`, `url` for a
+  remote payload; `id`, `type` for an Actor and for a local source (a local Object may be
+  unattributed, and a C2S Object has no HTML representation for `url` — 2026-12-04).
 - The emitted `id` equals the declared object/collection URI.
 - `name` is reduced to plain text; `content` / `summary` pass the dedicated FEP-b2b8
   positive allowlist. Embedded preview HTML uses the same sanitizer.

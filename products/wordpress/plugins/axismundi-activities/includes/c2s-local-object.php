@@ -170,7 +170,8 @@ function axismundi_act_submit_local_object( int $user, Axismundi_Actor $actor, a
 		$activity = array( 'type' => $type, 'actor' => $actor->get_uri(), 'object' => $uri );
 		if ( 'Create' === $type ) {
 			$document['id'] = $uri;
-			$document['url'] = $uri;
+			// No `url`: it names another representation (HTML), and a C2S Object has none. Copying
+			// the id here stored a JSON address as `url` and spread into collections that read it.
 			$document['published'] = gmdate( 'c' );
 			foreach ( array( 'to', 'cc', 'bto', 'bcc', 'audience' ) as $field ) { if ( isset( $document[ $field ] ) ) { $activity[ $field ] = $document[ $field ]; } }
 			// Group forwarding must preserve a creation snapshot, including after local deletion.

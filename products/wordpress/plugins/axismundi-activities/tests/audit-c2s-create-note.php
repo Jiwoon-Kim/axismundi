@@ -56,7 +56,9 @@ try {
 	$assert( axismundi_op_rebuild_object_publication_projection() && 1 === (int) ( axismundi_op_get_object_listing_projection( $uri )['federated'] ?? 0 ), 'Publication projection rebuild repairs a stale bit from the ledger' );
 	printf( "Publication projection rebuild: %.2f ms\n", ( hrtime( true ) - $start ) / 1e6 );
 	$assert( is_array( $row ) && $uri !== $created->get_uri() && str_contains( $uri, '/objects/' ), 'Object and Create have independent server identities' );
-	$assert( $row['document']['id'] === $row['document']['url'] && ! str_contains( $row['document_json'], '<script' ) && count( $row['document']['contentMap'] ) === 2, 'Sanitized current document preserves language maps and unified URL' );
+	// The server stores no `url`: it would name an HTML representation a C2S Object does not have
+	// (2026-12-04; it used to copy the JSON id there).
+	$assert( ! array_key_exists( 'url', $row['document'] ) && ! str_contains( $row['document_json'], '<script' ) && count( $row['document']['contentMap'] ) === 2, 'Sanitized current document preserves language maps and stores no url' );
 	$assert( $actor->get_uri() === axismundi_act_get_object_attribution( $uri ) && is_array( axismundi_op_get_object_by_uri( $uri ) ), 'Registry and stored attribution agree with committed Create' );
 	$assert( ! empty( axismundi_op_mentions_for_object( $uri ) ), 'Mention projection participates' );
 	$document = axismundi_op_transform_object( new Axismundi_OP_Local_Source( $row ) );

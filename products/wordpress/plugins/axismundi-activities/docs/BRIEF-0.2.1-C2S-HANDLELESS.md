@@ -168,11 +168,18 @@ mastodon.social 은 서명 없는 AS2 GET 을 막는다. `axismundi_actors_remot
 서명 안 함   WebFinger(RFC 7033) · host-meta · NodeInfo
              공개 발견 프로토콜이다(WebFinger 는 CORS 가 MUST).  AP 에 묶지 않는다는 결정과 같은 선 —
              서명은 AP transport(Bridge)의 몫이고, 발견에 서명하면 "누가 찾았는지"만 상대에게 알린다
-서명 함      AS2 문서 GET — Actor 문서, featured·moderators 컬렉션과 그 항목
+서명 함      Actor 문서 GET 하나
+이번에 안 함 featured·moderators 컬렉션과 그 항목 — Actor 가 가리키는 별개의 Collection·Object 다(아래)
 ```
 
-호출부(2026-12-05 기준): 서명 대상 = `remote-discovery.php:361`(Actor 문서), `featured.php:143·163`,
-`moderators.php:187·204`.  제외 = `remote-discovery.php:62·407`(WebFinger), `instances.php:27·50`(NodeInfo).
+호출부(2026-12-05 기준): 서명 대상 = `remote-discovery.php:361`(Actor 문서) 하나.
+제외 = `remote-discovery.php:62·407`(WebFinger), `instances.php:27·50`(NodeInfo).
+범위 밖 = `featured.php:143·163`, `moderators.php:187·204` — 지금처럼 서명 없이 둔다.
+
+**Actor 와 컬렉션은 다른 객체다(소유자 교정 2026-12-05).** featured·moderators 는 Actor 문서 안에 있지 않고
+Actor 가 IRI 로 가리키는 Collection 이며, 그 항목은 Object(고정 글) 또는 Actor 다. 같은 원격 GET 함수를 쓴다는
+이유로 Actor 의 규칙을 붙이지 않는다. 이들의 서명 조회는 Object 조회 규칙(BRIEF-REMOTE-OBJECT-FETCH — 명시한
+Actor 명의, 결과는 그 Actor 에 대한 것)을 따를 별도 작업이다.
 
 방법 — proxyUrl 을 거치지 않고 proxyUrl 이 쓰는 서명 장치를 같이 쓴다:
 
@@ -193,17 +200,15 @@ cron·백그라운드 동기화    명시된 명의가 없으면 서명하지 �
 
 - **캐시는 나누지 않는다(소유자 2026-12-05).** Actor 문서는 서명해서 받아도 공개 표현이다 — AUTHORIZED_FETCH 의
   서명은 접근 허용 여부를 정할 뿐 요청자별로 다른 문서를 주는 장치가 아니고, Actor 문서는 키 검증을 위해 누구나
-  읽어야 하는 문서다(공식 플러그인도 서명 조회한 Actor 를 사이트 공용 캐시에 둔다). Actor 문서·moderators 항목(Actor)은
-  서명 여부와 무관하게 같은 캐시에 쓴다. "A 의 서명으로 받은 200 은 A 에 대한 결과"(BRIEF-REMOTE-OBJECT-FETCH)는
-  **Object** 의 규칙이다.
-- 예외: featured 항목은 Object(고정 글)다. 서명 명의가 팔로워일 때만 비공개 글을 내주는 서버가 있으면 공용 캐시가
-  그걸 다른 사용자에게 노출한다 — featured 항목은 공개 대상(`as:Public`)인 것만 캐시한다.
+  읽어야 하는 문서다(공식 플러그인도 서명 조회한 Actor 를 사이트 공용 캐시에 둔다). 그래서 Actor 문서는 서명 여부와
+  무관하게 같은 캐시에 쓴다. "A 의 서명으로 받은 200 은 A 에 대한 결과"(BRIEF-REMOTE-OBJECT-FETCH)는
+  **Object** 의 규칙이고, 이번 범위에 Object 는 없다.
 - 에러 메시지는 상태 코드를 구분해서 보인다(401/403 은 "원격이 서명을 요구함"으로) — 지금의 "unexpected status" 는 원인을 숨긴다.
 
 완료 기준:
 
 ```txt
-- wp-env 감사: AS2 GET 에는 필터가 불리고 WebFinger·NodeInfo 에는 불리지 않는다(필터 호출 기록으로)
+- wp-env 감사: Actor 문서 GET 에는 필터가 불리고 WebFinger·NodeInfo·featured·moderators 에는 불리지 않는다(필터 호출 기록으로)
 - 서명 명의가 없을 때 서명 헤더 없음, 있을 때 Bridge 가 key_id 를 채운다
 - 스테이징 실측(소유자 승인 후 배포): 같은 새로고침이 mastodon.social Actor 를 200 으로 갱신
 ```

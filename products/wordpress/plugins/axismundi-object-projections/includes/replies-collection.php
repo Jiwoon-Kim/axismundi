@@ -188,7 +188,6 @@ function axismundi_op_object_replies_transform( Axismundi_OP_Object_Replies $sou
 			'id'           => $root,
 			'type'         => 'OrderedCollection',
 			'attributedTo' => $object['attributedTo'] ?? '',
-			'url'          => axismundi_op_object_html_url( $object ),
 			'first'        => axismundi_op_object_replies_url( $source->get_object_uri(), 1 ),
 		), array() );
 	}
@@ -197,7 +196,6 @@ function axismundi_op_object_replies_transform( Axismundi_OP_Object_Replies $sou
 		'id'           => axismundi_op_object_replies_url( $source->get_object_uri(), $source->get_page() ),
 		'type'         => 'OrderedCollectionPage',
 		'attributedTo' => $object['attributedTo'] ?? '',
-		'url'          => axismundi_op_object_html_url( $object ),
 		'partOf'       => $root,
 	);
 	$payload = axismundi_op_assemble_collection( 'replies', $payload, array( 'items' => $page['uris'] ) );

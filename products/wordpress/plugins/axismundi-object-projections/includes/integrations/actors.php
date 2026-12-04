@@ -337,7 +337,6 @@ function axismundi_op_actor_outbox_transform( Axismundi_OP_Actor_Outbox $source 
 			'id'           => axismundi_op_actor_outbox_page_url( $actor, $source->get_cursor(), $type ),
 			'type'         => 'OrderedCollectionPage',
 			'attributedTo' => $actor->get_uri(),
-			'url'          => $actor->get_profile_url(),
 			'partOf'       => $root,
 		);
 		$out = axismundi_op_assemble_collection( 'ap-outbox', $out, array( 'items' => $page['items'] ) );
@@ -354,7 +353,6 @@ function axismundi_op_actor_outbox_transform( Axismundi_OP_Actor_Outbox $source 
 		'id'           => $root,
 		'type'         => 'OrderedCollection',
 		'attributedTo' => $actor->get_uri(),
-		'url'          => $actor->get_profile_url(),
 	);
 	if ( ! empty( $page['items'] ) ) {
 		$out['first'] = axismundi_op_actor_outbox_page_url( $actor, '', $type );
@@ -413,7 +411,6 @@ function axismundi_op_actor_followers_transform( Axismundi_OP_Actor_Followers $s
 			'id'           => axismundi_op_actor_follow_collection_url( $actor, $kind, $page ),
 			'type'         => 'OrderedCollectionPage',
 			'attributedTo' => $actor->get_uri(),
-			'url'          => $actor->get_profile_url(),
 			'partOf'       => $url,
 		);
 		$out = axismundi_op_assemble_collection( 'ap-' . $kind, $out, array( 'total' => $data['total'], 'items' => $public ? $data['items'] : array() ), 'public', 'private' !== $policy );
@@ -430,8 +427,12 @@ function axismundi_op_actor_followers_transform( Axismundi_OP_Actor_Followers $s
 		'id'           => $url,
 		'type'         => 'OrderedCollection',
 		'attributedTo' => $actor->get_uri(),
-		'url'          => $actor->get_profile_url(),
 	);
+	// url only where this collection has its own HTML: the human Followers/Following list.
+	// Pages carry none (an HTML page need not hold the same members); outbox has none.
+	if ( '' !== $actor->get_profile_url() && function_exists( 'axismundi_actors_follow_collection_url' ) ) {
+		$out['url'] = axismundi_actors_follow_collection_url( $actor, $kind );
+	}
 	if ( null === axismundi_op_collection_contract( 'ap-' . $kind ) ) {
 		return $out;
 	}

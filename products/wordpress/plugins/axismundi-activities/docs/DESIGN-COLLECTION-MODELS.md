@@ -158,8 +158,10 @@ P7 url 결함    (a) C2S Note 의 url = id 저장 중단, (b) object_html_url() 
 - 질의 필터는 페이지 id 에 반영된다(AS2 Collections 예제의 `?page=1` 처럼). 필터가 다르면
   다른 페이지 리소스다.
 - P7 진행: (a) C2S Note 의 `url = id` 저장 제거 — OP 렌더러가 로컬 소스에도 `url` 을 필수로
-  요구하던 것이 그 복사의 원인이라 함께 풀었다(원격 payload 조건은 그대로). (c) 컬렉션 `url` 정리는
-  별도 커밋, (b) `object_html_url()` 은 호출처 검토 뒤.
+  요구하던 것이 그 복사의 원인이라 함께 풀었다(원격 payload 조건은 그대로). (c) 컬렉션 `url` 정리 완료 —
+  자기 HTML 표현이 있는 followers·following 루트만 `/@handle/followers` 류를 `url` 로 두고(프로필
+  주소가 있을 때), 모든 페이지·outbox·replies·likes·shares·emoji reactions 에서는 뺐다.
+  (b) `object_html_url()` 은 호출처 검토 뒤.
 
 ## 5. 미결 — 지금 정하지 않는다
 

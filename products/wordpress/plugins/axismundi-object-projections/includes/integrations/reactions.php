@@ -117,7 +117,6 @@ function axismundi_op_object_likes_transform( Axismundi_OP_Object_Likes $source 
 		'id'           => axismundi_op_object_likes_url( $source->get_object_uri() ),
 		'type'         => 'OrderedCollection',
 		'attributedTo' => $object['attributedTo'] ?? '',
-		'url'          => axismundi_op_object_html_url( $object ),
 	), array( 'total' => axismundi_op_read_collection_contract( 'ap-likes', $source->get_object_uri() ) ), 'public', true );
 }
 
@@ -150,7 +149,6 @@ function axismundi_op_object_emoji_reactions_transform( Axismundi_OP_Object_Emoj
 		'id'           => axismundi_op_object_emoji_reactions_url( $source->get_object_uri() ),
 		'type'         => 'OrderedCollection',
 		'attributedTo' => $object['attributedTo'] ?? '',
-		'url'          => axismundi_op_object_html_url( $object ),
 		// The ledger's true count, not the size of this bounded page.
 		'totalItems'   => axismundi_act_get_reaction_activity_count( $source->get_object_uri() ),
 		'orderedItems' => $items,
@@ -168,7 +166,6 @@ function axismundi_op_object_shares_transform( Axismundi_OP_Object_Shares $sourc
 		// Kept aligned with Axismundi's existing likes collection; Mastodon uses Collection.
 		'type'         => 'OrderedCollection',
 		'attributedTo' => $object['attributedTo'] ?? '',
-		'url'          => axismundi_op_object_html_url( $object ),
 	), array( 'total' => axismundi_op_read_collection_contract( 'ap-shares', $source->get_object_uri() ) ), 'public', true );
 }
 

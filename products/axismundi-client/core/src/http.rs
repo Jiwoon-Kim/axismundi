@@ -1,13 +1,23 @@
 //! HTTP shared by every protocol: credentials, TLS trust, the agent, and the redirect policy that
 //! keeps an Authorization header on its own origin.
 use std::fmt;
+use std::sync::{Arc, OnceLock};
 
 use serde_json::Value;
 
 use crate::Error;
 
+pub(crate) fn tls_crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    static PROVIDER: OnceLock<Arc<rustls::crypto::CryptoProvider>> = OnceLock::new();
+    PROVIDER
+        .get_or_init(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+        .clone()
+}
+
 pub(crate) fn platform_tls() -> ureq::tls::TlsConfig {
     ureq::tls::TlsConfig::builder()
+        .provider(ureq::tls::TlsProvider::Rustls)
+        .unversioned_rustls_crypto_provider(tls_crypto_provider())
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
         .build()
 }
@@ -195,6 +205,10 @@ mod tests {
         let client=Client::new(Credentials{user:"u".into(),secret:"test-only".into()});
         let tls=client.agent.config().tls_config();
         assert!(matches!(tls.root_certs(),ureq::tls::RootCerts::PlatformVerifier));
+        assert!(Arc::ptr_eq(tls.unversioned_rustls_crypto_provider().as_ref().unwrap(), &tls_crypto_provider()));
+        let provider = tls_crypto_provider();
+        assert_eq!(provider.kx_groups[0].name(), rustls::NamedGroup::X25519MLKEM768);
+        assert!(provider.kx_groups.iter().any(|group| group.name() == rustls::NamedGroup::X25519));
         assert!(!tls.disable_verification());
         assert!(!platform_tls().disable_verification());
     }

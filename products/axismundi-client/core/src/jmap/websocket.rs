@@ -192,17 +192,60 @@ fn connect(host: &str, port: u16) -> Result<TcpStream, Error> {
     ))
 }
 
-/// The same trust the HTTP client uses: the platform's roots and verifier, ring as the provider,
-/// verification never disabled.
+/// Use the same crypto provider and platform certificate trust as HTTP.
 fn platform_tls() -> Result<rustls::ClientConfig, Error> {
     use rustls_platform_verifier::BuilderVerifierExt;
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = crate::http::tls_crypto_provider();
     Ok(rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|e| Error::Transport(e.to_string()))?
         .with_platform_verifier()
         .map_err(|e| Error::Transport(e.to_string()))?
         .with_no_client_auth())
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "connects to staging without credentials; requires internet access"]
+fn staging_negotiates_hybrid_tls() {
+    let host = "designbusan.ai.kr";
+    let group = negotiated_group(host, 443, platform_tls().unwrap());
+    assert_eq!(group, Some(rustls::NamedGroup::X25519MLKEM768));
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a local TLS server restricted to X25519 and its DER certificate"]
+fn classical_tls_server_negotiates_x25519() {
+    let cert = std::fs::read(std::env::var_os("AX_TLS_TEST_CERT").unwrap()).unwrap();
+    let port = std::env::var("AX_TLS_TEST_PORT").unwrap().parse().unwrap();
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(rustls::pki_types::CertificateDer::from(cert)).unwrap();
+    let config = rustls::ClientConfig::builder_with_provider(crate::http::tls_crypto_provider())
+        .with_safe_default_protocol_versions().unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let group = negotiated_group("localhost", port, config);
+    assert_eq!(group, Some(rustls::NamedGroup::X25519));
+}
+
+#[cfg(test)]
+fn negotiated_group(host: &str, port: u16, config: rustls::ClientConfig) -> Option<rustls::NamedGroup> {
+    use std::net::TcpStream;
+    let mut socket = TcpStream::connect((host, port)).unwrap();
+    let timeout = Some(std::time::Duration::from_secs(15));
+    socket.set_read_timeout(timeout).unwrap();
+    socket.set_write_timeout(timeout).unwrap();
+    let mut session = rustls::ClientConnection::new(
+        Arc::new(config),
+        rustls::pki_types::ServerName::try_from(host.to_owned()).unwrap(),
+    ).unwrap();
+    while session.is_handshaking() {
+        session.complete_io(&mut socket).unwrap();
+    }
+    let group = session.negotiated_key_exchange_group().map(|group| group.name());
+    println!("{host}:{port}: negotiated {group:?}");
+    group
 }
 
 fn state_change(message: &Value) -> Result<Event, Error> {

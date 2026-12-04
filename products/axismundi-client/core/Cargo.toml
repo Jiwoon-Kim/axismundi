@@ -10,7 +10,7 @@ publish.workspace = true
 base64 = "0.23.1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-ureq = { version = "3.5.2", features = ["platform-verifier"] }
+ureq = { version = "3.5.2", default-features = false, features = ["gzip", "platform-verifier", "rustls-no-provider"] }
 url = "2"
 language-tags = "0.3"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
@@ -19,7 +19,7 @@ rusqlite = { version = "0.38", features = ["bundled"] }
 ring = "0.17"
 scraper = "0.24"
 tungstenite = { version = "0.28", default-features = false, features = ["handshake", "__rustls-tls"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "logging", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["prefer-post-quantum", "std", "logging", "tls12"] }
 rustls-platform-verifier = "0.7"
 hickory-resolver = "0.26"
 tokio = { version = "1", default-features = false, features = ["rt"] }

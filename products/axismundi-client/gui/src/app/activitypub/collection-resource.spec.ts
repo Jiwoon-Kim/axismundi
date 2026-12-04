@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { type CollectionResource, automaticallyAllowedImages, permittedImageMarkup, readStatus } from "./collection-resource.ts";
+import { type CollectionResource, automaticallyAllowedImages, imageRequestAllowed, readStatus } from "./collection-resource.ts";
 import { decideImage } from "../wordpress/wordpress-images.ts";
 
 test("Rust's collection projection retains server links and keeps extensions in raw", () => {
@@ -21,12 +21,12 @@ test("denied and missing resources are distinct from other failures", () => {
   assert.equal(readStatus("ActivityPub proxy: HTTP 502."), "ActivityPub proxy: HTTP 502.");
 });
 
-test("remote images require consent and their URLs are escaped", () => {
-  const images = [
-    {url: 'https://example.test/icon?a=1&b="2"'},
-  ];
-  assert.equal(permittedImageMarkup(images, "blocked"), "");
-  assert.match(permittedImageMarkup(images, "allowed"), /a=1&amp;b=&quot;2&quot;/);
+test("image requests require HTTPS and per-document consent", () => {
+  assert.equal(imageRequestAllowed("https://example.test/image", "blocked", () => true), false);
+  assert.equal(imageRequestAllowed("https://example.test/image", "site", () => false), false);
+  assert.equal(imageRequestAllowed("https://example.test/image", "allowed", () => false), true);
+  assert.equal(imageRequestAllowed("https://admin:secret@example.test/image", "allowed", () => true), false);
+  assert.equal(imageRequestAllowed("http://localhost/image", "allowed", () => true), false);
 });
 
 test("only same-origin documents may autoload site and matching Photon images", () => {

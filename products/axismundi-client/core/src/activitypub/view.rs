@@ -9,6 +9,15 @@ pub struct ResourceView {
     pub name: Option<String>,
     pub summary: Option<String>,
     pub content: Option<String>,
+    #[serde(rename = "nameLang")]
+    pub name_lang: Option<String>,
+    #[serde(rename = "summaryLang")]
+    pub summary_lang: Option<String>,
+    #[serde(rename = "contentLang")]
+    pub content_lang: Option<String>,
+    #[serde(rename = "contentMediaType")]
+    pub content_media_type: Option<String>,
+    pub published: Option<String>,
     pub collections: Vec<(&'static str, String)>,
     pub first: Option<String>,
     pub next: Option<String>,
@@ -40,13 +49,75 @@ fn has_type(value: &Value, kind: &str) -> bool {
 fn reference(value: &Value) -> Option<String> {
     let id = value
         .as_str()
-        .or_else(|| value.get("id")?.as_str())
-        .or_else(|| value.get("href")?.as_str())?;
+        .or_else(|| value.get("href")?.as_str())
+        .or_else(|| value.get("id")?.as_str())?;
     let url = url::Url::parse(id).ok()?;
     (matches!(url.scheme(), "http" | "https")
         && url.username().is_empty()
         && url.password().is_none())
     .then(|| id.to_owned())
+}
+
+fn link_relations(value: &Value) -> impl Iterator<Item = String> + '_ {
+    value
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_else(|| std::slice::from_ref(value))
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|token| {
+            !token.is_empty()
+                && !token.bytes().any(|b| b.is_ascii_whitespace() || b == b',')
+                && (token
+                    .bytes()
+                    .next()
+                    .is_some_and(|b| b.is_ascii_alphabetic())
+                    && token
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+                    || url::Url::parse(token).is_ok())
+        })
+        .map(str::to_ascii_lowercase)
+}
+
+fn document_reference(value: &Value) -> Option<String> {
+    let candidates = value
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_else(|| std::slice::from_ref(value));
+    candidates
+        .iter()
+        .filter(|value| {
+            value.get("@context").is_none()
+                && value
+                    .get("mediaType")
+                    .and_then(Value::as_str)
+                    .is_none_or(|mime| {
+                        matches!(
+                            mime.split(';')
+                                .next()
+                                .unwrap_or("")
+                                .trim()
+                                .to_ascii_lowercase()
+                                .as_str(),
+                            "application/activity+json"
+                                | "application/ld+json"
+                                | "application/json"
+                        )
+                    })
+        })
+        .filter_map(|value| {
+            Some((
+                link_relations(&value["rel"]).any(|r| r == "self"),
+                reference(value)?,
+            ))
+        })
+        .fold(None, |best, candidate| match best {
+            None | Some((false, _)) if candidate.0 => Some(candidate),
+            None => Some(candidate),
+            previous => previous,
+        })
+        .map(|(_, id)| id)
 }
 
 fn references(value: &Value) -> Vec<String> {
@@ -59,22 +130,107 @@ fn references(value: &Value) -> Vec<String> {
         .collect()
 }
 
+fn language_tag(value: &str) -> Option<String> {
+    value
+        .parse::<language_tags::LanguageTag>()
+        .ok()
+        .map(|_| value.to_owned())
+}
+
+fn natural_text(
+    scalar: Option<&Value>,
+    map: Option<&Value>,
+    default: Option<&str>,
+    locale: Option<&str>,
+) -> (Option<String>, Option<String>) {
+    let entries: Vec<_> = map
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(tag, value)| Some((language_tag(tag)?, value.as_str()?)))
+        .collect();
+    let mut requested = locale.unwrap_or_default();
+    while !requested.is_empty() {
+        if let Some((tag, value)) = entries.iter().find(|(tag, _)| {
+            tag.eq_ignore_ascii_case(requested)
+                || tag
+                    .get(..requested.len())
+                    .is_some_and(|part| part.eq_ignore_ascii_case(requested))
+                    && tag.as_bytes().get(requested.len()) == Some(&b'-')
+        }) {
+            return (Some((*value).into()), Some(tag.clone()));
+        }
+        requested = requested.rsplit_once('-').map_or("", |(parent, _)| parent);
+    }
+    if let Some(value) = scalar {
+        if let Some(text) = value.as_str() {
+            return (Some(text.into()), default.map(str::to_owned));
+        }
+        // NON-STANDARD AS2 compact representation; accepted only on reads.
+        if value.get("@type").is_none()
+            && let Some(text) = value.get("@value").and_then(Value::as_str)
+            && let Some(tag) = value
+                .get("@language")
+                .and_then(Value::as_str)
+                .and_then(language_tag)
+        {
+            return (Some(text.into()), Some(tag));
+        }
+    }
+    entries
+        .iter()
+        .find(|(tag, _)| tag.eq_ignore_ascii_case("und"))
+        .or_else(|| entries.first())
+        .map_or((None, None), |(tag, value)| {
+            (Some((*value).into()), Some(tag.clone()))
+        })
+}
+
+fn as2_date_time(value: &str) -> Option<String> {
+    let bytes = value.as_bytes();
+    if bytes.get(10) != Some(&b'T') || value.contains(['t', 'z', ' ']) {
+        return None;
+    }
+    // RFC 3339 parser requires seconds even when the AS2 form omits them.
+    let normalized = if matches!(bytes.get(16), Some(b'Z' | b'+' | b'-')) {
+        format!("{}:00{}", value.get(..16)?, value.get(16..)?)
+    } else {
+        value.to_owned()
+    };
+    chrono::DateTime::parse_from_rfc3339(&normalized).ok()?;
+    Some(normalized)
+}
+
 impl ResourceView {
     pub fn from_document(document: &Value, id: String) -> Self {
+        Self::from_document_for_locale(document, id, None)
+    }
+
+    pub fn from_document_for_locale(document: &Value, id: String, locale: Option<&str>) -> Self {
         const AS2: &str = "https://www.w3.org/ns/activitystreams";
         let context = &document["@context"];
-        let entries = context
-            .as_array()
-            .map(Vec::as_slice)
-            .unwrap_or_else(|| std::slice::from_ref(context));
+        let entries = if context.is_null() {
+            &[]
+        } else {
+            context
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_else(|| std::slice::from_ref(context))
+        };
         // The server's known extension contexts remain opaque. Never resolve their members.
         let protected = [
             "id",
             "href",
             "type",
             "name",
+            "nameMap",
             "summary",
+            "summaryMap",
             "content",
+            "contentMap",
+            "mediaType",
+            "published",
+            "rel",
             "inbox",
             "outbox",
             "liked",
@@ -97,19 +253,18 @@ impl ResourceView {
                         "https://w3id.org/security/v1" | "https://purl.archive.org/miscellany/1"
                     )
             }
-            Value::Object(map) => map
-                .keys()
-                .all(|key| !key.starts_with('@') && !protected.contains(&key.as_str())),
+            Value::Object(map) => map.iter().all(|(key, value)| {
+                if key == "@language" {
+                    value.is_null() || value.is_string()
+                } else {
+                    !key.starts_with('@') && !protected.contains(&key.as_str())
+                }
+            }),
             _ => false,
         });
-        let terms = (safe
-            && entries.iter().any(|entry| {
-                entry
-                    .as_str()
-                    .is_some_and(|iri| by_iri(iri).is_some() && by_iri(iri) == by_iri(AS2))
-            }))
-        .then(|| Terms::from_context(&Value::String(AS2.into()), by_iri))
-        .flatten();
+        let terms = safe
+            .then(|| Terms::from_context(&Value::String(AS2.into()), by_iri))
+            .flatten();
         let member = |key: &str| {
             let iri = if key == "inbox" {
                 "http://www.w3.org/ns/ldp#inbox".into()
@@ -118,8 +273,32 @@ impl ResourceView {
             };
             terms.as_ref()?.member(document, &iri)
         };
-        let text = |key| member(key).and_then(Value::as_str).map(str::to_owned);
-        let link = |key| member(key).and_then(reference);
+        let language = entries
+            .iter()
+            .filter_map(|entry| entry.get("@language"))
+            .next_back()
+            .and_then(Value::as_str)
+            .and_then(language_tag);
+        let text = |key: &str| {
+            let (scalar, map) = terms.as_ref().map_or((None, None), |terms| {
+                terms.language_members(document, &format!("{AS2}#{key}"))
+            });
+            natural_text(scalar, map, language.as_deref(), locale)
+        };
+        let (name, name_lang) = text("name");
+        let (summary, summary_lang) = text("summary");
+        let (content, content_lang) = text("content");
+        let content_media_type = content.as_ref().map(|_| {
+            member("mediaType")
+                .and_then(Value::as_str)
+                .unwrap_or("text/html")
+                .split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase()
+        });
+        let link = |key| member(key).and_then(document_reference);
         let types = terms
             .as_ref()
             .and_then(|terms| terms.member(document, "@type"));
@@ -143,12 +322,17 @@ impl ResourceView {
                 .map(Vec::as_slice)
                 .unwrap_or_else(|| std::slice::from_ref(value));
             for entry in entries {
-                if entry.get("@context").is_some() || (!actor && !has_type(&entry["type"], "Image"))
+                let image_link = entry.get("href").is_some()
+                    && entry["mediaType"]
+                        .as_str()
+                        .is_some_and(|mime| mime.to_ascii_lowercase().starts_with("image/"));
+                if entry.get("@context").is_some()
+                    || (!actor && !image_link && !has_type(&entry["type"], "Image"))
                 {
                     continue;
                 }
                 for url in entry.get("url").map(references).unwrap_or_else(|| {
-                    if actor && entry.is_string() {
+                    if image_link || actor && entry.is_string() {
                         references(entry)
                     } else {
                         Vec::new()
@@ -179,9 +363,16 @@ impl ResourceView {
             .collect();
         Self {
             id,
-            name: text("name"),
-            summary: text("summary"),
-            content: text("content"),
+            name,
+            name_lang,
+            summary,
+            summary_lang,
+            content,
+            content_lang,
+            content_media_type,
+            published: member("published")
+                .and_then(Value::as_str)
+                .and_then(as2_date_time),
             collections: ["inbox", "outbox", "liked"]
                 .into_iter()
                 .filter_map(|kind| link(kind).map(|address| (kind, address)))
@@ -190,7 +381,15 @@ impl ResourceView {
             next: link("next"),
             items: member("orderedItems")
                 .or_else(|| member("items"))
-                .map(references)
+                .map(|value| {
+                    value
+                        .as_array()
+                        .map(Vec::as_slice)
+                        .unwrap_or_else(|| std::slice::from_ref(value))
+                        .iter()
+                        .filter_map(document_reference)
+                        .collect()
+                })
                 .unwrap_or_default(),
             object: link("object"),
             media,
@@ -203,6 +402,94 @@ impl ResourceView {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn as2_context_conformance_default_language() {
+        let note = json!({"@context":["https://www.w3.org/ns/activitystreams",{"@language":"ko"}],
+            "type":"Note","content":"hello"});
+        assert_eq!(
+            ResourceView::from_document(&note, "urn:test:note".into())
+                .content
+                .as_deref(),
+            Some("hello")
+        );
+        assert_eq!(
+            ResourceView::from_document(&note, "urn:test:note".into())
+                .content_lang
+                .as_deref(),
+            Some("ko")
+        );
+    }
+
+    #[test]
+    fn as2_context_conformance_missing_context() {
+        let note = json!({"type":"Note","content":"hello"});
+        assert_eq!(
+            ResourceView::from_document(&note, "urn:test:note".into())
+                .content
+                .as_deref(),
+            Some("hello")
+        );
+    }
+
+    #[test]
+    fn natural_language_media_and_empty_arrays() {
+        let document = json!({
+            "content":"fallback", "contentMap":{"ko":"hello","und":"unknown","bad_tag":"wrong","fr":2},
+            "name":{"@value":"Arabic","@language":"ar"}, "summary":{"@value":"ignored","@type":"xsd:string"},
+            "mediaType":"text/plain; charset=utf-8", "items": [],
+        });
+        let view = ResourceView::from_document_for_locale(
+            &document,
+            "urn:test:note".into(),
+            Some("ko-KR"),
+        );
+        assert_eq!(view.content.as_deref(), Some("hello"));
+        assert_eq!(view.content_lang.as_deref(), Some("ko"));
+        assert_eq!(view.content_media_type.as_deref(), Some("text/plain"));
+        assert_eq!(view.name_lang.as_deref(), Some("ar"));
+        assert_eq!(view.summary, None);
+        let absent = ResourceView::from_document(
+            &json!({"contentMap":{"und":"unknown","bad_tag":"wrong"}}),
+            "urn:test:note".into(),
+        );
+        assert_eq!(absent.content.as_deref(), Some("unknown"));
+        assert_eq!(absent.content_lang.as_deref(), Some("und"));
+        assert_eq!(absent.content_media_type.as_deref(), Some("text/html"));
+        assert_eq!(view.items, absent.items);
+    }
+
+    #[test]
+    fn dates_link_relations_and_iri_identity() {
+        assert_eq!(
+            as2_date_time("2026-12-04T09:03+09:00").as_deref(),
+            Some("2026-12-04T09:03:00+09:00")
+        );
+        for invalid in [
+            "2026-12-04t09:03:00Z",
+            "2026-12-04T09:03:00z",
+            "2026-02-30T09:03:00Z",
+        ] {
+            assert_eq!(as2_date_time(invalid), None);
+        }
+        assert_eq!(
+            link_relations(&json!([
+                "SELF",
+                "bad rel",
+                "https://example.test/a,b",
+                "next"
+            ]))
+            .collect::<Vec<_>>(),
+            ["self", "next"]
+        );
+        let iri = "https://EXAMPLE.test:443/a/../한글";
+        assert_eq!(reference(&json!(iri)).as_deref(), Some(iri));
+        assert_eq!(
+            url::Url::parse(iri).unwrap().as_str(),
+            "https://example.test/%ED%95%9C%EA%B8%80"
+        );
+        assert_eq!(reference(&json!("relative/page")), None);
+    }
 
     #[test]
     fn image_projection_limits_roles_and_ignores_unregistered_sensitive_fields() {

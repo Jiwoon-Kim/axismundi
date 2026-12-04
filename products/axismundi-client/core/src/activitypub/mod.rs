@@ -8,6 +8,8 @@ use crate::{
 };
 
 mod context;
+mod images;
+pub use images::read_public_image;
 pub mod drafts;
 mod proxy;
 mod view;

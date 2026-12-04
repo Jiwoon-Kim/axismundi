@@ -33,7 +33,7 @@ pub(crate) fn by_iri(iri: &str) -> Option<&'static str> {
 }
 
 #[derive(Default)]
-pub(crate) struct Terms(BTreeMap<String, String>);
+pub(crate) struct Terms(BTreeMap<String, String>, std::collections::BTreeSet<String>);
 
 impl Terms {
     pub(crate) fn from_context(
@@ -66,6 +66,11 @@ impl Terms {
                     })
                     .unwrap_or_else(|| reference.to_owned());
                 terms.0.insert(term.clone(), iri);
+                if definition.get("@container").and_then(Value::as_str) == Some("@language") {
+                    terms.1.insert(term.clone());
+                } else {
+                    terms.1.remove(term);
+                }
             }
         }
         Some(terms)
@@ -78,6 +83,23 @@ impl Terms {
         let value = values.next()?;
         // A compact term and its expanded IRI cannot compete for one Session field.
         values.next().is_none().then_some(value)
+    }
+
+    pub(crate) fn language_members<'a>(
+        &self,
+        doc: &'a Value,
+        iri: &str,
+    ) -> (Option<&'a Value>, Option<&'a Value>) {
+        let unique = |language_map| {
+            let mut values = doc.as_object()?.iter().filter_map(|(term, value)| {
+                (self.0.get(term).map(String::as_str).unwrap_or(term) == iri
+                    && self.1.contains(term) == language_map)
+                    .then_some(value)
+            });
+            let first = values.next()?;
+            values.next().is_none().then_some(first)
+        };
+        (unique(false), unique(true))
     }
 }
 

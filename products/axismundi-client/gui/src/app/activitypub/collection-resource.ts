@@ -3,6 +3,8 @@ export type CollectionResource = {
   tombstone: boolean;
   view: {
     id: string; name: string | null; summary: string | null; content: string | null;
+    nameLang: string | null; summaryLang: string | null; contentLang: string | null;
+    contentMediaType: string | null; published: string | null;
     collections: ["inbox" | "outbox" | "liked", string][];
     first: string | null; next: string | null; items: string[];
     object: string | null; media: string[];
@@ -20,11 +22,10 @@ export function automaticallyAllowedImages(
   return images.filter(({url}) => isSiteImage(url, site));
 }
 
-export function permittedImageMarkup(images: CollectionResource["view"]["images"], permission: ImagePermission): string {
-  if (permission === "blocked") return "";
-  return images
-    .map(({url}) => `<p><img src="${url.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;")}" alt="ActivityPub image"></p>`)
-    .join("");
+export function imageRequestAllowed(url: string, permission: ImagePermission, ownImage: () => boolean): boolean {
+  const address = URL.parse(url);
+  if (address?.protocol !== "https:" || address.username || address.password || address.hash) return false;
+  return permission === "allowed" || (permission === "site" && ownImage());
 }
 
 export function readStatus(error: unknown): string {

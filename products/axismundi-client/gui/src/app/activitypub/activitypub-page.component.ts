@@ -1,15 +1,16 @@
 import { Component, computed, inject, linkedSignal, resource, signal } from "@angular/core";
 import { MatButton } from "@angular/material/button";
+import { DatePipe } from "@angular/common";
 import { MatProgressBar } from "@angular/material/progress-bar";
 import { invoke } from "@tauri-apps/api/core";
 import { ConnectionService } from "../connection.service";
-import { SafeHtmlFrameComponent } from "../safe-html-frame.component";
+import { ActivitypubBodyComponent } from "./activitypub-body.component";
 import { decideImage, siteOrigin } from "../wordpress/wordpress-images";
-import { type CollectionResource, type ImagePermission, automaticallyAllowedImages, permittedImageMarkup, readStatus } from "./collection-resource";
+import { type CollectionResource, type ImagePermission, automaticallyAllowedImages, imageRequestAllowed, readStatus } from "./collection-resource";
 
 @Component({
   selector: "app-activitypub-page",
-  imports: [MatButton, MatProgressBar, SafeHtmlFrameComponent],
+  imports: [MatButton, MatProgressBar, ActivitypubBodyComponent, DatePipe],
   templateUrl: "./activitypub-page.component.html",
   styleUrl: "./activitypub-page.component.css",
 })
@@ -24,7 +25,7 @@ export class ActivitypubPageComponent {
   protected readonly actorId = computed(() => this.target()?.actorId);
   protected readonly actor = resource({
     params: () => this.target(),
-    loader: async ({params}) => ({params, result: await invoke<CollectionResource>("collection_resource", params)}),
+    loader: async ({params}) => ({params, result: await invoke<CollectionResource>("collection_resource", {...params, locale: navigator.language})}),
   });
   protected readonly actorView = computed(() => {
     const value = this.actor.hasValue() ? this.actor.value() : undefined;
@@ -45,11 +46,11 @@ export class ActivitypubPageComponent {
   });
   protected readonly draft = resource({
     params: () => this.showDrafts() && this.draftKey() ? this.draftKey()! : undefined,
-    loader: async ({params: key}) => ({key, result: await invoke<CollectionResource>("read_ap_draft", {key})}),
+    loader: async ({params: key}) => ({key, result: await invoke<CollectionResource>("read_ap_draft", {key, locale: navigator.language})}),
   });
   protected readonly fixture = resource({
     params: () => !this.showDrafts() && this.local() ? true : undefined,
-    loader: () => invoke<CollectionResource>("local_collection_fixture"),
+    loader: () => invoke<CollectionResource>("local_collection_fixture", {locale: navigator.language}),
   });
   protected readonly raw = linkedSignal({
     source: () => [this.local(), this.history(), this.showDrafts(), this.draftKey()],
@@ -61,7 +62,7 @@ export class ActivitypubPageComponent {
       const objectId = this.history().at(-1);
       return !this.showDrafts() && !this.local() && target && objectId ? {...target, objectId} : undefined;
     },
-    loader: async ({params}) => ({params, result: await invoke<CollectionResource>("collection_resource", params)}),
+    loader: async ({params}) => ({params, result: await invoke<CollectionResource>("collection_resource", {...params, locale: navigator.language})}),
   });
   protected readonly currentDocument = computed(() => {
     if (this.showDrafts()) {
@@ -80,25 +81,28 @@ export class ActivitypubPageComponent {
     source: () => [this.currentDocument(), this.target()],
     computation: (): ImagePermission => "site",
   });
-  protected readonly automaticImages = computed(() => {
-    const view = this.currentDocument()?.view;
+  private readonly imageSite = computed(() => {
     const connection = this.connection.connected();
-    return view && !this.local() && !this.showDrafts() && connection?.activitypub?.length
-      ? automaticallyAllowedImages(view.images, view.id, siteOrigin(connection.server), (url, site) => {
+    return !this.local() && !this.showDrafts() && connection?.activitypub?.length
+      ? siteOrigin(connection.server) : null;
+  });
+  protected readonly allowImage = (url: string) => {
+    const view = this.currentDocument()?.view;
+    return !!view && imageRequestAllowed(url, this.imagePermission(), () =>
+      automaticallyAllowedImages([{url}], view.id, this.imageSite(), (url, site) => {
           const decision = decideImage(url, site, false, false);
           return decision.action === "load" && !decision.external;
-        }) : [];
-  });
-  protected readonly imageMarkup = computed(() =>
-    permittedImageMarkup(this.imagePermission() === "site" ? this.automaticImages()
-      : (this.currentDocument()?.view.images ?? []), this.imagePermission()));
+        }).length > 0);
+  };
   protected readonly hasHiddenImages = computed(() => {
-    const count = this.currentDocument()?.view.images.length ?? 0;
-    return this.imagePermission() === "blocked" ? count > 0
-      : this.imagePermission() === "site" && count > this.automaticImages().length;
+    const view = this.currentDocument()?.view;
+    return this.imagePermission() !== "allowed" && !!view
+      && (view.images.some(({url}) => !this.allowImage(url)) || this.htmlMayHaveImages());
   });
-  protected readonly resolveImage = (url: string) => url.startsWith("https://") ? url : null;
-  protected readonly noImageLink = () => {};
+  protected readonly htmlMayHaveImages = computed(() => {
+    const view = this.currentDocument()?.view;
+    return view?.contentMediaType === "text/html" && /<img\b/i.test(view.content ?? "");
+  });
 
   protected readonly readStatus = readStatus;
   protected openFixture(): void {

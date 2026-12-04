@@ -76,6 +76,7 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             connection::list_ap_drafts,
             connection::save_ap_draft,
             connection::read_ap_draft,
+            connection::read_ap_image,
             connection::outbox_page,
             connection::object_by_id,
             mail::mail_sync,

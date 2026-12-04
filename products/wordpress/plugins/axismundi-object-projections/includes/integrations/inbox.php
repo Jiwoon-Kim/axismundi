@@ -12,8 +12,9 @@ function axismundi_op_shared_inbox_url() : string {
 
 /** Assemble receipt pages through the same contract and response helpers as other Actor collections. */
 function axismundi_op_inbox_collection_response( string $contract, string $url, WP_REST_Request $request, array $page, bool $shared ) {
+	// No `url`: an Inbox has no separate (HTML) representation, and a page's parent is `partOf`.
+	// Copying the root here made every page's `url` point at a different resource.
 	$data = array( 'id' => $url, 'type' => 'OrderedCollection' );
-	if ( ! $shared ) { $data['url'] = $url; }
 	$is_page = $request['page'] || ( $shared && $request['cursor'] );
 	if ( $is_page ) {
 		$data['id'] = add_query_arg( array_filter( array( 'page' => 1, 'cursor' => (string) $request['cursor'] ) ), $url );

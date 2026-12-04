@@ -213,6 +213,37 @@ cron·백그라운드 동기화    명시된 명의가 없으면 서명하지 �
 - 스테이징 실측(소유자 승인 후 배포): 같은 새로고침이 mastodon.social Actor 를 200 으로 갱신
 ```
 
+### 9. 이미 아는 id 의 다른 내용 — 거절하지 말고 받았다고만 답한다 (소유자 2026-12-05)
+
+실측(스테이징 inbox 진단 `axismundi_activitypub_bridge_inbox_diagnostics`, 2026-12-04 17:53–18:19 UTC):
+
+```txt
+Accept  https://mastodon.social/users/thaumiel999#accepts/follows/        ← 끝 번호가 비어 있다
+        6회 재시도, 매번 ax_act_identity_conflict.  같은 id 가 2026-07-19 행 125(옛 Follow 의 Accept)로 이미 있음
+Undo    https://misskey.io/follows/a3so37xb4zl80o1w/ae47ijm50oyg0w9h/undo  ← follows/{팔로워}/{대상} 이라 쌍마다 재사용
+        6회 재시도, 매번 ax_act_identity_conflict.  행 126(2026-07-19)과 충돌
+```
+
+결정: **id 는 고유해야 한다. 재사용은 상대 구현의 잘못이고, 우리는 그걸 받아 주려고 원장을 바꾸지 않는다.**
+
+- 원장 규칙(`repository.php:1494` — 같은 URI 는 같은 불변 payload)은 그대로 둔다. 원격 id 를 별도 행·합성 키로 남기지 않는다.
+- 바꾸는 것은 **응답**이다. 지금은 `ax_act_identity_conflict` 가 inbox 에서 `ax_bridge_inbox_store` **503** 으로 나간다
+  (`actor-inbox.php:223`) — "일시적 장애"라 상대가 계속 재시도한다. 이미 아는 id 면 **2xx 로 "받았다"** 고 답하고
+  원장에는 아무것도 쓰지 않는다. 같은 payload 의 재전송(이미 지금 성공 경로)과 같은 바깥 결과다.
+- 진단 기록에는 지금처럼 `ax_act_identity_conflict` 로 남긴다 — 무엇을 버렸는지 알 수 있게.
+- Actor inbox·sharedInbox·옛 별칭 경로 모두 같은 규칙. 다른 저장 실패(진짜 DB 오류)는 503 그대로.
+
+받아들이는 결과(추론으로 메우지 않는다): 버린 Accept 의 의미는 반영되지 않는다. 위 사례에서 우리 → Mastodon
+Follow 는 계속 pending 이고, Mastodon 쪽은 수락했다고 안다. 이 불일치는 상대 버그의 결과로 둔다.
+
+완료 기준(wp-env):
+
+```txt
+- 같은 id · 다른 payload 의 inbound Activity → 2xx, 원장 행 수 변화 없음, 진단에 identity_conflict
+- 같은 id · 같은 payload → 지금과 같은 성공
+- 원장 쓰기 실패를 강제로 일으키면 → 여전히 503
+```
+
 ## 검증 — wp-env
 
 `products/wordpress/plugins/axismundi-*` 를 마운트한 wp-env(2026-12-01 새로 만듦, 컷오버 후와 같은

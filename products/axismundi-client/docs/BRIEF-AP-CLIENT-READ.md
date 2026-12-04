@@ -279,6 +279,11 @@ Actor 원장   Actor URI 하나에 레코드 하나.  내가 로그인한 Actor 
   inbox 처럼 원격 서버가 기억하는 배달 주소는 Actor 문서 속성이라 바꿔 붙이고 Update(Person) 으로 알린다 —
   공식 ActivityPub 플러그인이 광고하는 inbox 와 우리 것 중 실제로 나가는 것을 먼저 확인한다
 6 옛 axismundi/activitypub · axismundi/v1/users/me 에는 새 기능을 넣지 않고, v1 이 덮으면 지운다
+7 스테이징 outbox 모양 (2026-12-05 측정, 원인 미확인) — designbusan Actor 27267683-… 의 outbox
+  collections/ee65b170-… 가 익명·인증 모두 {"type":"OrderedCollection","attributedTo":…,"url":""} 로 온다.
+  first·totalItems 가 없어 클라이언트는 "No items" 로만 보이고, 빈 문자열 url 은 IRI 가 아니다(AS2 위반).
+  같은 라우트를 지금 소스(wp-env)로 열면 keys = @context·attributedTo·first·id·type, url 없음 — 스테이징 배포 버전과
+  소스의 차이로 보인다.  0.2.1 배포 뒤 다시 측정하고, 그래도 나오면 url 을 내는 곳을 찾는다.  빈 값은 생략(§2: 빈 값 ≡ 없음)
 ```
 
 URL 을 만드는 곳이 흩어져 있다(2026-11-30 측정): OP 의 `activitypub-routes.php` 헬퍼 말고도 Actors·OP·Activities 의 약 15곳이

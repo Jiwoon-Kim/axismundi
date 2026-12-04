@@ -6,7 +6,7 @@ import { MAT_DIALOG_DATA, MatDialogActions, MatDialogContent, MatDialogRef, MatD
 import { invoke } from "@tauri-apps/api/core";
 import { ActivitypubBodyComponent } from "./activitypub-body.component";
 import { displayImages, readStatus, type CollectionResource, type Mention } from "./collection-resource";
-import { appendMember, editMember, insertMention, parseDocument, treeRows } from "./composer-model";
+import { appendMember, editMember, insertMention, isHtmlBody, parseDocument, treeRows } from "./composer-model";
 
 type Target = {connectionId: number; actorId: string};
 export type ComposerInput = {target?: Target; actorIds: string[]; key?: string; raw?: string};
@@ -37,8 +37,9 @@ export class ComposerDialogComponent {
   });
   protected readonly canEditBody = computed(() => {
     const doc = this.document();
-    return doc?.["type"] === "Note" && (!Object.hasOwn(doc, "content") || typeof doc["content"] === "string");
+    return doc?.["type"] === "Note" && !this.htmlBody() && (!Object.hasOwn(doc, "content") || typeof doc["content"] === "string");
   });
+  protected readonly htmlBody = computed(() => isHtmlBody(this.document()));
   protected readonly canPublish = computed(() => {
     const doc = this.document();
     return doc?.["type"] === "Note" || doc?.["type"] === "Create" &&
@@ -100,6 +101,7 @@ export class ComposerDialogComponent {
   }
 
   protected updateBody(input: HTMLTextAreaElement): void {
+    if (!this.canEditBody() || this.locked() || this.busy()) return;
     this.model.update(({raw}) => ({raw: editMember(raw, "content", input.value)}));
     this.findMention(input);
   }
@@ -112,7 +114,7 @@ export class ComposerDialogComponent {
 
   protected chooseMention(mention: Mention, input: HTMLTextAreaElement): void {
     const cursor = this.mentionSearch();
-    if (!cursor || this.locked() || this.busy()) return;
+    if (!cursor || !this.canEditBody() || this.locked() || this.busy()) return;
     this.model.update(({raw}) => ({raw: insertMention(raw, this.body(), cursor.start, cursor.end, mention)}));
     this.mentionSearch.set(null);
     input.value = this.body();

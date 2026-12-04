@@ -56,15 +56,23 @@ impl Client {
                     .headers()
                     .get("Location")
                     .and_then(|value| value.to_str().ok())
-                    .and_then(|value| {
-                        let address = checked_http_url(value).ok()?;
-                        (address.origin() == session.origin()).then(|| value.to_owned())
-                    }),
+                    .and_then(|value| accepted_location(&endpoint, value)),
             },
             400..=499 if !matches!(status, 408 | 409 | 425 | 429) => Submission::Failed { status },
             _ => Submission::Unknown,
         })
     }
+}
+
+fn accepted_location(outbox: &url::Url, value: &str) -> Option<String> {
+    if value.trim().is_empty() { return None; }
+    let resolved = match url::Url::parse(value) {
+        Ok(_) => value.to_owned(),
+        Err(url::ParseError::RelativeUrlWithoutBase) => outbox.join(value).ok()?.to_string(),
+        Err(_) => return None,
+    };
+    let address = checked_http_url(&resolved).ok()?;
+    (address.origin() == outbox.origin()).then_some(resolved)
 }
 
 #[cfg(test)]
@@ -131,3 +139,12 @@ mod tests {
         server.join().unwrap();
     }
 }
+    #[test]
+    fn location_uses_outbox_as_base_and_keeps_the_origin_boundary() {
+        let outbox = checked_http_url("https://example.test/ap/actor/outbox").unwrap();
+        assert_eq!(accepted_location(&outbox, "../activities/1").as_deref(), Some("https://example.test/ap/activities/1"));
+        assert_eq!(accepted_location(&outbox, "https://EXAMPLE.test:443/ap/1").as_deref(), Some("https://EXAMPLE.test:443/ap/1"));
+        for bad in ["//other.test/ap/1", "http://example.test/ap/1", "https://user@example.test/ap/1", "#fragment", ""] {
+            assert_eq!(accepted_location(&outbox, bad), None);
+        }
+    }

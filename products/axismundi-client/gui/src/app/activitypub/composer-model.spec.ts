@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { editMember, insertMention, mentionParts, parseDocument } from "./composer-model.ts";
+import { editMember, insertMention, isHtmlBody, mentionParts, parseDocument } from "./composer-model.ts";
+
+test("HTML Notes, including the default media type, are not plain text", () => {
+  assert.equal(isHtmlBody({type: "Note", content: "<p>Hello</p>"}), true);
+  assert.equal(isHtmlBody({type: "Note", mediaType: "Text/HTML; charset=utf-8"}), true);
+  assert.equal(isHtmlBody({type: "Note", mediaType: "text/plain"}), false);
+});
 
 test("structured edits preserve unknown JSON source and do not change audience", () => {
   const raw = '{"type":"Note","content":"Hi @jo","to":{"id":"https://example.test/a"},"custom":9007199254740993123}';

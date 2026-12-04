@@ -1,6 +1,12 @@
 import type { Mention } from "./collection-resource";
 import { applyEdits, findNodeAtLocation, modify, parseTree } from "jsonc-parser";
 
+export function isHtmlBody(doc: Record<string, unknown> | null): boolean {
+  if (doc?.["type"] !== "Note") return false;
+  const mediaType = doc["mediaType"];
+  return mediaType == null || typeof mediaType === "string" && mediaType.split(";", 1)[0].trim().toLowerCase() === "text/html";
+}
+
 export function parseDocument(raw: string): Record<string, unknown> | null {
   try {
     const value: unknown = JSON.parse(raw);

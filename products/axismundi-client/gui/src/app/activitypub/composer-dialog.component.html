@@ -9,7 +9,11 @@
   </nav>
   @switch (mode()) {
     @case ('write') {
-      @if (canEditBody()) {
+      @if (htmlBody()) {
+        <p>HTML body</p>
+        <pre>{{ body() }}</pre>
+        <button matButton (click)="mode.set('json')">Edit in JSON</button>
+      } @else if (canEditBody()) {
         <label for="ap-note-body">Body</label>
         <textarea id="ap-note-body" #editor dir="auto" [value]="body()" [readOnly]="locked() || !!busy()"
           (input)="updateBody(editor)" (click)="findMention(editor)" (keyup)="findMention(editor)"></textarea>

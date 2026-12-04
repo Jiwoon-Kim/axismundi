@@ -62,13 +62,13 @@
   @if (fixture.error(); as error) { <p class="error" role="alert">{{ readStatus(error) }}</p> }
   @if (!editing() && currentDocument(); as result) {
     @let view = result.view;
-    <h2 dir="auto" [attr.lang]="view.nameLang">{{ result.tombstone ? "Deleted" : (view.name || view.id) }}</h2>
+    <h2 dir="auto" [attr.lang]="view.nameLang">{{ result.tombstone ? "Deleted" : (view.name || view.id || "Untitled draft") }}</h2>
     @if (raw()) {
       <pre>{{ result.raw }}</pre>
     } @else if (!result.tombstone) {
       @if (view.summary) { <p dir="auto" [attr.lang]="view.summaryLang">{{ view.summary }}</p> }
       @if (view.published) { <time [attr.datetime]="view.published">{{ view.published | date:'medium' }}</time> }
-      @if (view.images.length || htmlMayHaveImages()) {
+      @if (displayImages().length || htmlMayHaveImages()) {
         <div class="actions">
           @if (hasHiddenImages()) {
             <button matButton (click)="imagePermission.set('allowed')">Show remote images</button>
@@ -79,7 +79,8 @@
         </div>
       }
       <app-activitypub-body [text]="view.content" [mediaType]="view.contentMediaType"
-        [language]="view.contentLang" [images]="view.images" [allowImage]="allowImage"
+        [language]="view.contentLang" [images]="displayImages()" [allowImage]="allowImage"
+        [followRedirects]="imagePermission() === 'allowed'"
         [policyKey]="imagePermission()" />
       <ul>
         @for (id of view.items; track $index) {

@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ConnectionService } from "../connection.service";
 import { ActivitypubBodyComponent } from "./activitypub-body.component";
 import { decideImage, siteOrigin } from "../wordpress/wordpress-images";
-import { type CollectionResource, type ImagePermission, automaticallyAllowedImages, imageRequestAllowed, readStatus } from "./collection-resource";
+import { type CollectionResource, type ImagePermission, automaticallyAllowedImages, displayImages, imageRequestAllowed, readStatus } from "./collection-resource";
 
 @Component({
   selector: "app-activitypub-page",
@@ -25,7 +25,7 @@ export class ActivitypubPageComponent {
   protected readonly actorId = computed(() => this.target()?.actorId);
   protected readonly actor = resource({
     params: () => this.target(),
-    loader: async ({params}) => ({params, result: await invoke<CollectionResource>("collection_resource", {...params, locale: navigator.language})}),
+    loader: async ({params}) => ({params, result: await invoke<CollectionResource>("collection_resource", {...params, locales: navigator.languages})}),
   });
   protected readonly actorView = computed(() => {
     const value = this.actor.hasValue() ? this.actor.value() : undefined;
@@ -46,11 +46,11 @@ export class ActivitypubPageComponent {
   });
   protected readonly draft = resource({
     params: () => this.showDrafts() && this.draftKey() ? this.draftKey()! : undefined,
-    loader: async ({params: key}) => ({key, result: await invoke<CollectionResource>("read_ap_draft", {key, locale: navigator.language})}),
+    loader: async ({params: key}) => ({key, result: await invoke<CollectionResource>("read_ap_draft", {key, locales: navigator.languages})}),
   });
   protected readonly fixture = resource({
     params: () => !this.showDrafts() && this.local() ? true : undefined,
-    loader: () => invoke<CollectionResource>("local_collection_fixture", {locale: navigator.language}),
+    loader: () => invoke<CollectionResource>("local_collection_fixture", {locales: navigator.languages}),
   });
   protected readonly raw = linkedSignal({
     source: () => [this.local(), this.history(), this.showDrafts(), this.draftKey()],
@@ -62,7 +62,7 @@ export class ActivitypubPageComponent {
       const objectId = this.history().at(-1);
       return !this.showDrafts() && !this.local() && target && objectId ? {...target, objectId} : undefined;
     },
-    loader: async ({params}) => ({params, result: await invoke<CollectionResource>("collection_resource", {...params, locale: navigator.language})}),
+    loader: async ({params}) => ({params, result: await invoke<CollectionResource>("collection_resource", {...params, locales: navigator.languages})}),
   });
   protected readonly currentDocument = computed(() => {
     if (this.showDrafts()) {
@@ -97,12 +97,13 @@ export class ActivitypubPageComponent {
   protected readonly hasHiddenImages = computed(() => {
     const view = this.currentDocument()?.view;
     return this.imagePermission() !== "allowed" && !!view
-      && (view.images.some(({url}) => !this.allowImage(url)) || this.htmlMayHaveImages());
+      && (this.displayImages().some(({url}) => !this.allowImage(url)) || this.htmlMayHaveImages());
   });
   protected readonly htmlMayHaveImages = computed(() => {
     const view = this.currentDocument()?.view;
     return view?.contentMediaType === "text/html" && /<img\b/i.test(view.content ?? "");
   });
+  protected readonly displayImages = computed(() => displayImages(this.currentDocument()?.view.mediaRefs ?? []));
 
   protected readonly readStatus = readStatus;
   protected openFixture(): void {

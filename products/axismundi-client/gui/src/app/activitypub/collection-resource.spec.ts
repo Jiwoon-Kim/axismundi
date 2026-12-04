@@ -1,8 +1,20 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { type CollectionResource, automaticallyAllowedImages, imageRequestAllowed, readStatus } from "./collection-resource.ts";
+import { type CollectionResource, type MediaCandidate, automaticallyAllowedImages, displayImages, imageRequestAllowed, readStatus } from "./collection-resource.ts";
 import { decideImage } from "../wordpress/wordpress-images.ts";
+
+test("media slots select one raster candidate independently of source order", () => {
+  const candidate = (name: string, width: number, mediaType: string | null = null): MediaCandidate =>
+    ({href: "https://example.test/" + name, width, mediaType, height: null, rel: [], name, hreflang: null});
+  const candidates = [candidate("z", 64), candidate("a", 64), candidate("unsupported", 64, "image/svg+xml"), candidate("large", 640, "image/png")];
+  const select = (values: MediaCandidate[]) => displayImages([
+    {role: "icon", form: "object", candidates: values},
+    {role: "image", form: "object", candidates: values},
+  ]);
+  assert.deepEqual(select(candidates), select([...candidates].reverse()));
+  assert.deepEqual(select(candidates).map(({role, alt}) => [role, alt]), [["icon", "a"], ["image", "large"]]);
+});
 
 test("Rust's collection projection retains server links and keeps extensions in raw", () => {
   const resource: CollectionResource = JSON.parse(readFileSync(

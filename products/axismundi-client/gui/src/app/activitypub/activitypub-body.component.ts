@@ -2,6 +2,7 @@ import { Component, ElementRef, effect, input, viewChild } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import DOMPurify from "dompurify";
+import type { DisplayImage } from "./collection-resource";
 
 function httpUrl(value: string | null): URL | null {
   const url = value ? URL.parse(value) : null;
@@ -25,14 +26,15 @@ export function sanitizeActivitypubHtml(html: string): DocumentFragment {
 
 @Component({
   selector: "app-activitypub-body",
-  template: '<div #body class="content" dir="auto" [attr.lang]="language()" (click)="open($event)" (auxclick)="open($event)"></div>',
-  styles: ":host { display: block; } .content { overflow-wrap: anywhere; white-space: pre-wrap; }",
+  template: '<div #body class="content" [class.plain]="mediaType() === \'text/plain\'" dir="auto" [attr.lang]="language()" (click)="open($event)" (auxclick)="open($event)"></div>',
+  styles: ":host { display: block; } .content { overflow-wrap: anywhere; } .plain { white-space: pre-wrap; }",
 })
 export class ActivitypubBodyComponent {
   readonly text = input<string | null>(null);
   readonly mediaType = input<string | null>(null);
   readonly language = input<string | null>(null);
-  readonly images = input<readonly {url: string}[]>([]);
+  readonly images = input<readonly DisplayImage[]>([]);
+  readonly followRedirects = input(false);
   readonly allowImage = input.required<(url: string) => boolean>();
   readonly policyKey = input.required<unknown>();
   private readonly body = viewChild<ElementRef<HTMLDivElement>>("body");
@@ -43,6 +45,7 @@ export class ActivitypubBodyComponent {
       const target = this.body()?.nativeElement;
       if (!target) return;
       const allowed = this.allowImage();
+      const followRedirects = this.followRedirects();
       const mime = this.mediaType();
       const text = this.text() ?? "";
       const contents = mime === "text/html" ? sanitizeActivitypubHtml(text) : document.createDocumentFragment();
@@ -55,14 +58,14 @@ export class ActivitypubBodyComponent {
         target.replaceChildren();
         for (const url of blobUrls) URL.revokeObjectURL(url);
       });
-      const placeholder = (src: string | null, alt: string): HTMLSpanElement => {
+      const placeholder = (src: string | null, alt: string, avatar = false): HTMLSpanElement => {
         const label = document.createElement("span");
         label.textContent = alt || "Image not loaded";
         const url = httpUrl(src);
         if (!url || url.protocol !== "https:" || !allowed(url.href)) return label;
         let request = pending.get(url.href);
         if (!request) {
-          request = invoke<ArrayBuffer>("read_ap_image", {url: url.href});
+          request = invoke<ArrayBuffer>("read_ap_image", {url: url.href, followRedirects});
           pending.set(url.href, request);
         }
         void request.then(bytes => {
@@ -70,6 +73,11 @@ export class ActivitypubBodyComponent {
           const img = document.createElement("img");
           img.alt = alt;
           img.style.maxInlineSize = "100%";
+          if (avatar) {
+            img.style.inlineSize = "64px";
+            img.style.blockSize = "64px";
+            img.style.objectFit = "cover";
+          }
           const objectUrl = URL.createObjectURL(new Blob([bytes]));
           blobUrls.add(objectUrl);
           img.src = objectUrl;
@@ -85,12 +93,13 @@ export class ActivitypubBodyComponent {
       for (const img of contents.querySelectorAll("img")) {
         img.replaceWith(placeholder(img.getAttribute("src"), img.getAttribute("alt") ?? ""));
       }
-      for (const {url} of this.images()) {
+      const header = document.createDocumentFragment();
+      for (const {url, alt, role} of this.images()) {
         const row = document.createElement("p");
-        row.append(placeholder(url, "ActivityPub image"));
-        contents.append(row);
+        row.append(placeholder(url, alt || "ActivityPub image", role === "icon"));
+        (role === "attachment" ? contents : header).append(row);
       }
-      target.replaceChildren(contents);
+      target.replaceChildren(header, contents);
     });
   }
 

@@ -6,14 +6,18 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::Value;
 
+const AS2_MEDIA_TYPE: &str = "application/activity+json";
+
 #[derive(Serialize)]
 pub struct DraftRow {
     pub key: String,
     pub id: String,
+    #[serde(rename = "mediaType")]
+    pub media_type: String,
 }
 
 pub struct Draft {
-    pub id: String,
+    pub media_type: String,
     pub raw: String,
     pub document: Value,
 }
@@ -22,30 +26,47 @@ pub struct DraftStore(Connection);
 
 impl DraftStore {
     pub fn open(path: &Path) -> Result<Self, String> {
-        let db = Connection::open(path).map_err(storage_error)?;
+        let mut db = Connection::open(path).map_err(storage_error)?;
         db.busy_timeout(Duration::from_secs(3))
             .map_err(storage_error)?;
-        db.execute_batch(
-            "CREATE TABLE IF NOT EXISTS ap_drafts (
+        let schema = db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(storage_error)?;
+        schema
+            .execute_batch(
+                "CREATE TABLE IF NOT EXISTS ap_drafts (
             local_id INTEGER PRIMARY KEY AUTOINCREMENT,
             resource_uri TEXT NOT NULL UNIQUE,
-            document_json TEXT NOT NULL
+            document_json TEXT NOT NULL,
+            media_type TEXT NOT NULL DEFAULT 'application/activity+json'
         )",
-        )
-        .map_err(storage_error)?;
+            )
+            .map_err(storage_error)?;
+        let has_media_type: bool = schema.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('ap_drafts') WHERE name='media_type')",
+            [], |row| row.get(0),
+        ).map_err(storage_error)?;
+        if !has_media_type {
+            schema.execute_batch("ALTER TABLE ap_drafts ADD COLUMN media_type TEXT NOT NULL DEFAULT 'application/activity+json'")
+                .map_err(storage_error)?;
+        }
+        schema.commit().map_err(storage_error)?;
         Ok(Self(db))
     }
 
     pub fn list(&self) -> Result<Vec<DraftRow>, String> {
         let mut statement = self
             .0
-            .prepare("SELECT local_id, resource_uri FROM ap_drafts ORDER BY local_id DESC")
+            .prepare(
+                "SELECT local_id, resource_uri, media_type FROM ap_drafts ORDER BY local_id DESC",
+            )
             .map_err(storage_error)?;
         let rows = statement
             .query_map([], |row| {
                 Ok(DraftRow {
                     key: row.get::<_, i64>(0)?.to_string(),
                     id: row.get(1)?,
+                    media_type: row.get(2)?,
                 })
             })
             .map_err(storage_error)?;
@@ -53,10 +74,10 @@ impl DraftStore {
     }
 
     pub fn read(&self, key: i64) -> Result<Draft, String> {
-        let (id, raw): (String, String) = self
+        let (media_type, raw): (String, String) = self
             .0
             .query_row(
-                "SELECT resource_uri, document_json FROM ap_drafts WHERE local_id=?1",
+                "SELECT media_type, document_json FROM ap_drafts WHERE local_id=?1",
                 [key],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
@@ -64,16 +85,26 @@ impl DraftStore {
             .map_err(storage_error)?
             .ok_or("Draft no longer exists.")?;
         let document = parse(&raw)?;
-        Ok(Draft { id, raw, document })
+        Ok(Draft {
+            media_type,
+            raw,
+            document,
+        })
     }
 
     pub fn save(&self, key: Option<i64>, raw: String) -> Result<DraftRow, String> {
-        let document = parse(&raw)?;
+        parse(&raw)?;
         if let Some(key) = key {
-            let current = self.read(key)?;
-            if document["id"].as_str() != Some(current.id.as_str()) {
-                return Err("The draft ID cannot be changed.".into());
-            }
+            let (id, media_type): (String, String) = self
+                .0
+                .query_row(
+                    "SELECT resource_uri, media_type FROM ap_drafts WHERE local_id=?1",
+                    [key],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(storage_error)?
+                .ok_or("Draft no longer exists.")?;
             self.0
                 .execute(
                     "UPDATE ap_drafts SET document_json=?1 WHERE local_id=?2",
@@ -82,11 +113,9 @@ impl DraftStore {
                 .map_err(storage_error)?;
             return Ok(DraftRow {
                 key: key.to_string(),
-                id: current.id,
+                id,
+                media_type,
             });
-        }
-        if document.get("id").is_some() {
-            return Err("Omit the ID when creating a draft; a local ID will be assigned.".into());
         }
         let mut bytes = [0u8; 16];
         SystemRandom::new()
@@ -103,25 +132,16 @@ impl DraftStore {
             &hex[16..20],
             &hex[20..]
         );
-        // Insert only the assigned member; preserve the rest of the editor's original bytes.
-        let opening = raw.find('{').ok_or("Draft must be a JSON object.")?;
-        let raw = format!(
-            "{}\"id\":\"{id}\",{}",
-            &raw[..=opening],
-            &raw[opening + 1..]
-        );
-        if raw.len() > 1024 * 1024 {
-            return Err("Draft exceeds 1 MiB.".into());
-        }
         self.0
             .execute(
-                "INSERT INTO ap_drafts(resource_uri, document_json) VALUES (?1, ?2)",
-                params![id, raw],
+                "INSERT INTO ap_drafts(resource_uri, document_json, media_type) VALUES (?1, ?2, ?3)",
+                params![id, raw, AS2_MEDIA_TYPE],
             )
             .map_err(storage_error)?;
         Ok(DraftRow {
             key: self.0.last_insert_rowid().to_string(),
             id,
+            media_type: AS2_MEDIA_TYPE.into(),
         })
     }
 }
@@ -158,19 +178,21 @@ mod tests {
         assert_ne!(first.key, first.id);
         let key = first.key.parse().unwrap();
         let store = DraftStore::open(&path).unwrap();
+        let initial = store.read(key).unwrap();
+        assert_eq!(initial.media_type, AS2_MEDIA_TYPE);
+        assert_eq!(initial.raw, "{ \"type\": [\"Create\", \"Example\"] }");
+        assert!(initial.document.get("id").is_none());
         let raw = format!(
             "{{\n  \"id\": \"{}\", \"type\": \"Collection\", \"extension\": true\n}}\n",
-            first.id
+            "https://example.test/imported"
         );
-        assert!(
-            store
-                .save(Some(key), r#"{"id":"wrong","type":"Note"}"#.into())
-                .is_err()
-        );
+        let imported = store.save(None, raw.clone()).unwrap();
+        assert_ne!(imported.id, "https://example.test/imported");
+        assert_eq!(store.read(imported.key.parse().unwrap()).unwrap().raw, raw);
         let edited = store.save(Some(key), raw.clone()).unwrap();
         assert_eq!(edited.key, first.key);
         assert_eq!(edited.id, first.id);
-        assert_eq!(store.list().unwrap()[0].id, first.id);
+        assert!(store.list().unwrap().iter().any(|row| row.id == first.id));
         assert_eq!(store.read(key).unwrap().raw, raw);
         drop(store);
         std::fs::remove_file(path).unwrap();

@@ -24,12 +24,86 @@ pub struct ResourceView {
     pub items: Vec<String>,
     pub object: Option<String>,
     pub media: Vec<String>,
-    pub images: Vec<RemoteImage>,
+    #[serde(rename = "mediaRefs")]
+    pub media_refs: Vec<MediaRef>,
 }
 
 #[derive(Serialize)]
-pub struct RemoteImage {
-    pub url: String,
+pub struct MediaRef {
+    pub role: &'static str,
+    pub form: &'static str,
+    pub candidates: Vec<MediaCandidate>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaCandidate {
+    pub href: String,
+    pub media_type: Option<String>,
+    pub width: Option<u64>,
+    pub height: Option<u64>,
+    pub rel: Vec<String>,
+    pub name: Option<String>,
+    pub hreflang: Option<String>,
+}
+
+fn values(value: &Value) -> &[Value] {
+    value
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_else(|| std::slice::from_ref(value))
+}
+
+fn media_candidate(value: &Value) -> Option<MediaCandidate> {
+    if value.get("@context").is_some() || (!value.is_string() && !has_type(&value["type"], "Link"))
+    {
+        return None;
+    }
+    let href = reference(&Value::String(
+        value.as_str().or_else(|| value["href"].as_str())?.into(),
+    ))?;
+    let text = |key: &str| value[key].as_str().map(str::to_owned);
+    Some(MediaCandidate {
+        href,
+        media_type: text("mediaType"),
+        width: value["width"].as_u64(),
+        height: value["height"].as_u64(),
+        rel: link_relations(&value["rel"]).collect(),
+        name: text("name"),
+        hreflang: text("hreflang"),
+    })
+}
+
+fn media_ref(role: &'static str, value: &Value) -> Option<MediaRef> {
+    let form = if value.is_string() {
+        "iri"
+    } else if has_type(&value["type"], "Link") {
+        "link"
+    } else {
+        "object"
+    };
+    if value.get("@context").is_some() {
+        return None;
+    }
+    let candidates = if form == "object" {
+        values(&value["url"])
+            .iter()
+            .filter_map(media_candidate)
+            .map(|mut candidate| {
+                if candidate.media_type.is_none() {
+                    candidate.media_type = value["mediaType"].as_str().map(str::to_owned);
+                }
+                candidate
+            })
+            .collect()
+    } else {
+        vec![media_candidate(value)?]
+    };
+    (!candidates.is_empty()).then_some(MediaRef {
+        role,
+        form,
+        candidates,
+    })
 }
 
 fn has_type(value: &Value, kind: &str) -> bool {
@@ -141,26 +215,28 @@ fn natural_text(
     scalar: Option<&Value>,
     map: Option<&Value>,
     default: Option<&str>,
-    locale: Option<&str>,
+    locales: &[&str],
 ) -> (Option<String>, Option<String>) {
-    let entries: Vec<_> = map
+    let mut entries: Vec<_> = map
         .and_then(Value::as_object)
         .into_iter()
         .flatten()
         .filter_map(|(tag, value)| Some((language_tag(tag)?, value.as_str()?)))
         .collect();
-    let mut requested = locale.unwrap_or_default();
-    while !requested.is_empty() {
-        if let Some((tag, value)) = entries.iter().find(|(tag, _)| {
-            tag.eq_ignore_ascii_case(requested)
-                || tag
-                    .get(..requested.len())
-                    .is_some_and(|part| part.eq_ignore_ascii_case(requested))
-                    && tag.as_bytes().get(requested.len()) == Some(&b'-')
-        }) {
-            return (Some((*value).into()), Some(tag.clone()));
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    for mut requested in locales.iter().copied() {
+        while !requested.is_empty() {
+            if let Some((tag, value)) = entries.iter().find(|(tag, _)| {
+                tag.eq_ignore_ascii_case(requested)
+                    || tag
+                        .get(..requested.len())
+                        .is_some_and(|part| part.eq_ignore_ascii_case(requested))
+                        && tag.as_bytes().get(requested.len()) == Some(&b'-')
+            }) {
+                return (Some((*value).into()), Some(tag.clone()));
+            }
+            requested = requested.rsplit_once('-').map_or("", |(parent, _)| parent);
         }
-        requested = requested.rsplit_once('-').map_or("", |(parent, _)| parent);
     }
     if let Some(value) = scalar {
         if let Some(text) = value.as_str() {
@@ -207,6 +283,10 @@ impl ResourceView {
     }
 
     pub fn from_document_for_locale(document: &Value, id: String, locale: Option<&str>) -> Self {
+        Self::from_document_for_locales(document, id, &locale.into_iter().collect::<Vec<_>>())
+    }
+
+    pub fn from_document_for_locales(document: &Value, id: String, locales: &[&str]) -> Self {
         const AS2: &str = "https://www.w3.org/ns/activitystreams";
         let context = &document["@context"];
         let entries = if context.is_null() {
@@ -242,17 +322,12 @@ impl ResourceView {
             "icon",
             "image",
             "attachment",
+            "preview",
             "url",
             "as",
         ];
         let safe = entries.iter().all(|entry| match entry {
-            Value::String(iri) => {
-                by_iri(iri) == by_iri(AS2)
-                    || matches!(
-                        iri.as_str(),
-                        "https://w3id.org/security/v1" | "https://purl.archive.org/miscellany/1"
-                    )
-            }
+            Value::String(iri) => url::Url::parse(iri).is_ok(),
             Value::Object(map) => map.iter().all(|(key, value)| {
                 if key == "@language" {
                     value.is_null() || value.is_string()
@@ -283,7 +358,7 @@ impl ResourceView {
             let (scalar, map) = terms.as_ref().map_or((None, None), |terms| {
                 terms.language_members(document, &format!("{AS2}#{key}"))
             });
-            natural_text(scalar, map, language.as_deref(), locale)
+            natural_text(scalar, map, language.as_deref(), locales)
         };
         let (name, name_lang) = text("name");
         let (summary, summary_lang) = text("summary");
@@ -299,51 +374,15 @@ impl ResourceView {
                 .to_ascii_lowercase()
         });
         let link = |key| member(key).and_then(document_reference);
-        let types = terms
-            .as_ref()
-            .and_then(|terms| terms.member(document, "@type"));
-        let actor = types.is_some_and(|types| {
-            ["Person", "Group", "Organization", "Application", "Service"]
-                .iter()
-                .any(|kind| has_type(types, kind))
-        });
-        let note = types.is_some_and(|types| has_type(types, "Note"));
-        let candidate = if actor {
-            member("icon")
-        } else if note {
-            member("attachment")
-        } else {
-            None
-        };
-        let mut images = std::collections::BTreeSet::new();
-        if let Some(value) = candidate {
-            let entries = value
-                .as_array()
-                .map(Vec::as_slice)
-                .unwrap_or_else(|| std::slice::from_ref(value));
-            for entry in entries {
-                let image_link = entry.get("href").is_some()
-                    && entry["mediaType"]
-                        .as_str()
-                        .is_some_and(|mime| mime.to_ascii_lowercase().starts_with("image/"));
-                if entry.get("@context").is_some()
-                    || (!actor && !image_link && !has_type(&entry["type"], "Image"))
-                {
-                    continue;
-                }
-                for url in entry.get("url").map(references).unwrap_or_else(|| {
-                    if image_link || actor && entry.is_string() {
-                        references(entry)
-                    } else {
-                        Vec::new()
-                    }
-                }) {
-                    if url::Url::parse(&url).is_ok_and(|parsed| parsed.scheme() == "https") {
-                        images.insert(url);
-                    }
-                }
-            }
-        }
+        let media_refs = ["icon", "image", "attachment", "preview"]
+            .into_iter()
+            .filter_map(|role| Some((role, member(role)?)))
+            .flat_map(|(role, value)| {
+                values(value)
+                    .iter()
+                    .filter_map(move |value| media_ref(role, value))
+            })
+            .collect();
         let media = ["icon", "image", "attachment", "url"]
             .into_iter()
             .filter_map(member)
@@ -393,7 +432,7 @@ impl ResourceView {
                 .unwrap_or_default(),
             object: link("object"),
             media,
-            images: images.into_iter().map(|url| RemoteImage { url }).collect(),
+            media_refs,
         }
     }
 }
@@ -418,6 +457,30 @@ mod tests {
                 .content_lang
                 .as_deref(),
             Some("ko")
+        );
+    }
+
+    #[test]
+    fn as2_context_conformance_unknown_context() {
+        let note = json!({"@context":["https://www.w3.org/ns/activitystreams","https://example.test/extension"],
+            "type":"Note", "content":"hello", "sensitive":true});
+        assert_eq!(
+            ResourceView::from_document(&note, "urn:test".into())
+                .content
+                .as_deref(),
+            Some("hello")
+        );
+    }
+
+    #[test]
+    fn language_fallback_checks_all_preferences() {
+        let note =
+            json!({"type":"Note", "summaryMap":{"ar":"Arabic","en":"English","und":"Unknown"}});
+        assert_eq!(
+            ResourceView::from_document_for_locales(&note, "urn:test".into(), &["ko", "en"])
+                .summary
+                .as_deref(),
+            Some("English")
         );
     }
 
@@ -492,28 +555,37 @@ mod tests {
     }
 
     #[test]
-    fn image_projection_limits_roles_and_ignores_unregistered_sensitive_fields() {
+    fn image_projection_preserves_roles_and_candidate_groups() {
         let note = json!({
             "@context":"https://www.w3.org/ns/activitystreams", "type":"Note",
             "attachment":[
-                {"type":"Image","url":"https://example.test/image","sensitive":true},
+                {"type":"Image","url":[
+                    {"type":"Link","href":"https://example.test/image","width":640,"rel":"thumbnail","name":"Example"},
+                    "https://example.test/full"
+                ],"sensitive":true},
                 {"type":"Image","url":"http://localhost/image"},
                 {"type":"Video","url":"https://example.test/movie"}
             ],
             "image":{"type":"Image","url":"https://example.test/banner"}
         });
         let view = ResourceView::from_document(&note, "urn:test:note".into());
-        assert_eq!(view.images.len(), 1);
-        assert_eq!(view.images[0].url, "https://example.test/image");
-        assert_eq!(
-            serde_json::to_value(&view.images).unwrap(),
-            json!([{"url":"https://example.test/image"}])
-        );
+        assert_eq!(view.media_refs.len(), 4);
+        assert_eq!(view.media_refs[0].role, "image");
+        assert_eq!(view.media_refs[1].role, "attachment");
+        assert_eq!(view.media_refs[1].candidates.len(), 2);
+        let candidate = &view.media_refs[1].candidates[0];
+        assert_eq!(candidate.width, Some(640));
+        assert_eq!(candidate.rel, ["thumbnail"]);
+        assert_eq!(candidate.name.as_deref(), Some("Example"));
         let actor = json!({"@context":"https://www.w3.org/ns/activitystreams","type":"Person",
-            "sensitive":true,"icon":{"type":"Image","url":"https://example.test/avatar"}});
+            "sensitive":true,"icon":{"type":"Link","href":"https://example.test/avatar"}});
         let view = ResourceView::from_document(&actor, "urn:test:actor".into());
-        assert_eq!(view.images.len(), 1);
-        assert_eq!(view.images[0].url, "https://example.test/avatar");
+        assert_eq!(view.media_refs[0].role, "icon");
+        assert_eq!(
+            view.media_refs[0].candidates[0].href,
+            "https://example.test/avatar"
+        );
+        assert!(view.media_refs[0].candidates[0].media_type.is_none());
     }
 
     #[test]

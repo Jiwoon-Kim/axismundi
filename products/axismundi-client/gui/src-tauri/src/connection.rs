@@ -624,17 +624,17 @@ pub async fn collection_resource(
     connection_id: u32,
     actor_id: String,
     object_id: Option<String>,
-    locale: Option<String>,
+    locales: Option<Vec<String>>,
     state: tauri::State<'_, Connection>,
 ) -> Result<CollectionResource, String> {
     use axismundi_client_core::activitypub::ResourceView;
     if let Some(id) = object_id {
         let response = proxy_document(connection_id, actor_id, id.clone(), state).await?;
-        return Ok(CollectionResource::document(&response.document, id, response.raw, response.tombstone, locale.as_deref()));
+        return Ok(CollectionResource::document(&response.document, id, response.raw, response.tombstone, &locales.iter().flatten().map(String::as_str).collect::<Vec<_>>()));
     }
     let document = actor_document(connection_id, actor_id.clone(), state).await?;
     Ok(CollectionResource {
-        view: ResourceView::from_document_for_locale(&document, actor_id, locale.as_deref()),
+        view: ResourceView::from_document_for_locales(&document, actor_id, &locales.iter().flatten().map(String::as_str).collect::<Vec<_>>()),
         raw: None,
         tombstone: false,
     })
@@ -648,9 +648,9 @@ pub struct CollectionResource {
 }
 
 impl CollectionResource {
-    fn document(document: &Value, id: String, raw: String, tombstone: bool, locale: Option<&str>) -> Self {
+    fn document(document: &Value, id: String, raw: String, tombstone: bool, locales: &[&str]) -> Self {
         Self {
-            view: axismundi_client_core::activitypub::ResourceView::from_document_for_locale(document, id, locale),
+            view: axismundi_client_core::activitypub::ResourceView::from_document_for_locales(document, id, locales),
             raw: Some(raw),
             tombstone,
         }
@@ -658,11 +658,11 @@ impl CollectionResource {
 }
 
 #[tauri::command]
-pub fn local_collection_fixture(locale: Option<String>) -> Result<CollectionResource, String> {
+pub fn local_collection_fixture(locales: Option<Vec<String>>) -> Result<CollectionResource, String> {
     let raw = include_str!("../fixtures/activitypub-note.jsonld");
     let document: Value = serde_json::from_str(raw).map_err(|_| "Invalid local fixture")?;
     let id = document["id"].as_str().ok_or("Local fixture has no ID")?;
-    Ok(CollectionResource::document(&document, id.into(), raw.into(), false, locale.as_deref()))
+    Ok(CollectionResource::document(&document, id.into(), raw.into(), false, &locales.iter().flatten().map(String::as_str).collect::<Vec<_>>()))
 }
 
 async fn with_drafts<R: tauri::Runtime, T: Send + 'static>(
@@ -688,18 +688,22 @@ pub async fn save_ap_draft<R: tauri::Runtime>(app: tauri::AppHandle<R>, key: Opt
 }
 
 #[tauri::command]
-pub async fn read_ap_draft<R: tauri::Runtime>(app: tauri::AppHandle<R>, key: String, locale: Option<String>) -> Result<CollectionResource, String> {
+pub async fn read_ap_draft<R: tauri::Runtime>(app: tauri::AppHandle<R>, key: String, locales: Option<Vec<String>>) -> Result<CollectionResource, String> {
     let key = key.parse::<i64>().map_err(|_| "Invalid draft key.")?;
     with_drafts(app, move |store| {
         let draft = store.read(key)?;
-        Ok(CollectionResource::document(&draft.document, draft.id, draft.raw, false, locale.as_deref()))
+        if draft.media_type != "application/activity+json" {
+            return Err("Unsupported draft document format.".into());
+        }
+        let id = draft.document["id"].as_str().unwrap_or_default().to_owned();
+        Ok(CollectionResource::document(&draft.document, id, draft.raw, false, &locales.iter().flatten().map(String::as_str).collect::<Vec<_>>()))
     }).await
 }
 
 #[tauri::command]
-pub async fn read_ap_image(url: String) -> Result<tauri::ipc::Response, String> {
+pub async fn read_ap_image(url: String, follow_redirects: Option<bool>) -> Result<tauri::ipc::Response, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        axismundi_client_core::activitypub::read_public_image(&url)
+        axismundi_client_core::activitypub::read_public_image(&url, follow_redirects.unwrap_or(false))
             .map(tauri::ipc::Response::new).map_err(|error| failure("Image", &error))
     }).await.map_err(|_| "Image request did not complete.")?
 }
@@ -1016,10 +1020,8 @@ mod tests {
         assert_eq!(result["view"]["id"], note["id"]);
         assert_eq!(result["view"]["name"], "Local Note");
         assert_eq!(result["view"]["media"], serde_json::json!(["https://example.test/fixture-image.png"]));
-        assert_eq!(
-            result["view"]["images"],
-            serde_json::json!([{"url": "https://example.test/fixture-image.png"}])
-        );
+        assert_eq!(result["view"]["mediaRefs"][0]["role"], "attachment");
+        assert_eq!(result["view"]["mediaRefs"][0]["candidates"][0]["href"], "https://example.test/fixture-image.png");
         assert!(result["view"].get("https://example.test/ns#fixtureMarker").is_none());
     }
 

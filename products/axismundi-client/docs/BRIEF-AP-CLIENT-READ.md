@@ -420,6 +420,8 @@ Draft              전용 테이블(편집·리비전, urn:uuid, 불변 내부 P
 4c           Draft 는 그다음: 로컬 저장 · 다시 열기부터
              Blob 저장소는 이 순서에 없다 — 미디어는 참조만 보이고 바이트는 아직 가져오지 않는다
 4d Rust+GUI  AS2 소비자 적합성 (아래 절) — Note 작성 슬라이스보다 먼저.  작성기도 같은 규칙으로 쓴다
+4e Rust+GUI  미디어 참조 읽기(역할·Link 힌트 보존, 고르기는 표시 슬롯) + 4d 후속 1~4
+4f Rust      Draft 봉투(media_type · 내부 id 분리) — 4e 와 독립, 순서 무관
 ```
 
 ### 4d — AS2 소비자 적합성 (소유자, 2026-12-04)
@@ -437,6 +439,10 @@ Draft              전용 테이블(편집·리비전, urn:uuid, 불변 내부 P
 2  @context 가 없으면 Null → safe=false.  2.1: 참조가 없어도 normative context 가 적용된다고 가정 MUST.
    고칠 것: 없으면 AS2 로 간주.  (별칭 http://…/activitystreams 는 manifest 에 이미 있다.
    normative 용어 재정의 거부(protected)는 2.1 MUST NOT 과 맞으니 유지)
+3  (2026-12-05 추가) 모르는 문자열 context IRI 가 하나라도 있으면 safe=false → 문서 전체를 버린다.
+   Core §5: 모르는 확장을 만나도 처리를 멈추면 안 되고(MUST NOT) 그 속성이 없는 것처럼 계속 처리해야 한다(MUST).
+   2.1 이 normative context 재정의를 금지(MUST NOT)하므로 AS2 용어 해석은 유지된다고 보고, 모르는 context 의
+   용어만 불투명하게 Raw 에 남긴다.  object 항목의 protected 재정의 거부는 그대로(그건 2.1 위반 문서)
 ```
 
 **core 가 새로 아는 것**
@@ -501,6 +507,82 @@ IRI         id 는 원문 문자열 그대로 비교·저장 키(2.2 MUST NOT ma
 rel 무효 토큰 · 날짜 경계(초 생략 통과, 소문자 t/z 거부, 오프셋 유지) · 빈 배열≡부재 · 정화 후 금지 요소 0
 을 각각 테스트로.  이미지 로더: 허용 전 웹뷰·Rust 어느 쪽에서도 요청 0(CDP Network + 로더 로그), 허용 후 요청에
 Authorization·Cookie 없음(테스트 서버로 헤더 확인), SVG·상한 초과 거부, 문서 닫으면 blob: revoke.  wp-env 실창에서 한국어 본문과 아랍어/히브리어 섞인 본문 하나씩 보고 스크린샷.
+
+**검수 (Opus, 2026-12-05)** — 테스트 core 141 · Tauri 34 · GUI 161 통과.  실창(CDP)에서 혼합 언어 Draft 로:
+본문 `lang="ko" dir="auto"`, 본문 안 `<span lang="he">` 보존, 아랍어 summary 오른쪽 정렬, 허용 전 img 0 ·
+허용 후 blob: 2장(naturalWidth 64), 화면 이탈 후 두 blob: 모두 revoke.  테스트 Draft 는 DB 에서 지웠다.
+남은 것 → 4d 후속(아래).
+
+### 4d 후속 — 검수에서 나온 것
+
+```txt
+1  리다이렉트 0 — github.com/github.png(302)·w3.org(301) 실패.  3홉까지, 홉마다 https·무자격증명 재확인
+2  Map 폴백이 키 정렬 순(serde_json Map) — locale ko, summaryMap{en,ar} 에서 ar 이 나왔다.  JSON 객체 순서는
+   의미가 없으므로(RFC 8259) 문서 순서로 바꾸지 않는다.  정책: navigator.languages 전체를 차례로 →
+   "und" → 태그 정렬 첫 번째.  locale 하나가 아니라 목록을 넘긴다
+3  white-space: pre-wrap 이 text/html 본문에도 걸린다 — text/plain 에만(추론, 화면 미측정)
+4  결함 3(모르는 context IRI → 문서 전체 버림) — 이 브리프에 늦게 추가돼 빠졌다
+```
+
+### 4e — 미디어 참조 읽기 (2026-12-05, Draft 봉투와 별도 작업)
+
+근거: AS2 Core §4.2 Link, Vocabulary `Link`·`href`·`icon`·`image`·`url`·`preview`·`width`.
+
+```txt
+원문     값 모양 = IRI 문자열 | Link(href 필수, mediaType·rel·width·height·name·hreflang·preview) | 둘이 섞인 배열.
+         Link 의 속성은 대상의 속성이 아니라 참조의 렌더링 힌트(width·height = 원하는 표시 크기).
+         Link 와 Object 는 서로소.  배열 순서는 의미 없음.  rel 의 범위 = 그 Link 를 직접 담은 객체.
+         icon = 1:1·작은 크기용.  image = 비율·크기 제약 없음
+지금     view.rs 의 images 가 역할 없는 URL 목록 — icon·image·attachment 를 GUI 가 구분 못 한다.
+         Actor icon 이 mediaType 없는 {"type":"Link","href":…} 면 버린다(예제 12 모양).
+         Image 객체의 url 배열(해상도별 Link)을 별개 이미지 여러 장으로 넣는다.  width·rel 을 안 본다
+core     역할과 힌트를 보존해서 넘긴다 — 고르지 않는다:
+           MediaRef { role: icon|image|attachment|preview, form: iri|link|object,
+                      candidates: [{ href, mediaType?, width?, height?, rel[], name?, hreflang? }] }
+         객체 하나 = MediaRef 하나, 그 객체의 표현 후보들이 candidates
+GUI      어느 후보를 쓸지는 표시 슬롯이 정한다(로더가 받는 래스터 · 슬롯 크기에 가까운 width · 동점은 href 정렬,
+         배열 순서 안 씀).  icon → 아바타, image → 상세의 대표·헤더, attachment → 본문 아래, name → alt.
+         작은 Actor 행에서 icon 이 없을 때 image 후보를 대체로 쓰는 것은 UI 정책으로 허용 — 문서의 icon 으로
+         재해석하지 않는다(뷰 모델의 role 은 image 그대로)
+Link 의  mediaType 은 대상 형식의 힌트.  profile 없는 application/ld+json · application/json 만 보고 AS2 로
+힌트     확정하지 않고, 힌트가 없다고 참조를 버리지도 않는다.  문서 형식은 실제 받은 응답으로 판정(proxy 판정표)
+```
+
+### 4f — Draft 봉투 (2026-12-05, 4e 와 별도 작업)
+
+근거: AS2 Core §8.1(`application/activity+json`, profile 파라미터 = 따옴표 필수 · 공백 구분 URI 목록,
+`application/ld+json; profile="https://www.w3.org/ns/activitystreams"` 를 같게 보기 SHOULD),
+ActivityPub §6(outbox POST 의 Content-Type 은 ld+json+profile MUST).
+
+```txt
+media_type   봉투에 문서 전체의 형식.  AS2 는 application/activity+json 으로 정규화해 저장.
+             type(Note…)·속성 mediaType(content 형식)과 다른 층이다.  가져온 응답의 profile 파라미터는 JSON 원문이
+             아니라 미디어 타입의 일부 — 필요하면 봉투 메타데이터로 보존, 지어내지 않는다
+제출         저장 형식과 별개로 outbox POST 는 Content-Type: application/ld+json; profile="https://www.w3.org/ns/activitystreams"
+Draft id     봉투의 내부 식별자(urn:uuid).  문서에 id 를 자동 삽입하지 않는다 — 지금 drafts.rs 는 새 Draft 에
+             id 를 넣고 resource_uri UNIQUE 로 쓴다.  가져온 문서에 원래 있던 id 는 보존(기존 객체 편집 = Update 후보).
+             기존 행 이관: 2026-12-05 소유자 기기 ap_drafts 는 0행(측정) — 이관 없이 스키마를 바꿔도 된다.
+             다른 기기에 행이 있으면 앱이 넣은 값임을 확인할 수 있는 것만 옮긴다
+나머지 열     목업(design-refs 15)의 actor_uri · revision · sync_state · editor_state 는 지금 필요한 것만.
+             서버 Draft API 는 범위 밖
+```
+
+### 화면 설계 — 첫 화면 (소유자 확정, 2026-12-05)
+
+참고 목업: `docs/design-refs/2026-12-05-as2-editor/`(README 의 "읽는 법" 먼저).  AS2 Editor(문서) ⊥ C2S Composer(실행),
+JSON 값이 원본이고 Visual·Tree·JSON 은 같은 Draft 의 투영, 모르는 속성은 편집 중에도 유실하지 않는다.
+
+```txt
+첫 범위   Quick Composer(dialog) + JSON 모드 + 읽기 전용 Tree — 셋 다 같은 Draft 를 연다.
+          흐름: Note 작성 → 로컬 저장 → 미리보기 → outbox 제출 → Location 을 proxy 로 다시 읽기.
+          JSON 이 문법상 깨진 동안 텍스트는 보존하고 Visual 전환·제출만 막는다.
+          블록 inserter · 패턴 · 값 표현 전환 UI · Full editor route · 서버 Draft 동기화는 다음
+참조/임베드  참조가 Composer 의 기본값일 뿐 제출 형식의 제약이 아니다(소유자 교정 — AS2 Core 예제 2).
+          기존 리소스를 가리키는 자리(actor · Like.object): IRI 문자열 · 임베드 Object 의 id · Link 의 href 를 받는다.
+          새 문서를 받는 자리(Create.object): 임베드 문서를 그대로 검증, Link 를 새 Note 로 읽거나 id 가 있다고
+          참조로 줄이지 않는다.  서버가 지금 actor 를 문자열로만 받는 것(c2s-outbox.php:85·122,
+          c2s-local-object.php:18)은 Note 왕복 다음에 고친다
+```
 
 ## 검증
 

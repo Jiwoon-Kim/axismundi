@@ -55,6 +55,8 @@ export class ActivitypubBodyComponent {
   readonly mentions = input<readonly Mention[]>([]);
   readonly mentionOpen = output<string>();
   readonly followRedirects = input(false);
+  /** The connection showing the document: only its server may be on a private network. */
+  readonly connectionId = input<number | null>(null);
   /** `declared` is true for the document's own media and false for an `<img>` in its HTML. */
   readonly allowImage = input.required<(url: string, declared: boolean) => boolean>();
   readonly policyKey = input.required<unknown>();
@@ -67,6 +69,7 @@ export class ActivitypubBodyComponent {
       if (!target) return;
       const allowed = this.allowImage();
       const followRedirects = this.followRedirects();
+      const connectionId = this.connectionId();
       const mime = this.mediaType();
       const text = this.text() ?? "";
       const contents = mime === "text/html" ? sanitizeActivitypubHtml(text) : document.createDocumentFragment();
@@ -107,7 +110,7 @@ export class ActivitypubBodyComponent {
         if (!url || url.protocol !== "https:" || !allowed(url.href, declared)) return label;
         let request = pending.get(url.href);
         if (!request) {
-          request = invoke<ArrayBuffer>("read_ap_image", {url: url.href, followRedirects});
+          request = invoke<ArrayBuffer>("read_ap_image", {url: url.href, followRedirects, connectionId});
           pending.set(url.href, request);
         }
         void request.then(bytes => {

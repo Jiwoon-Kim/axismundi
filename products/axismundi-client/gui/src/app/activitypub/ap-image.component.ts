@@ -15,9 +15,11 @@ export class ApImageComponent {
   readonly url = input.required<string>();
   readonly alt = input("");
   readonly followRedirects = input(false);
+  /** The connection showing the image: only its server may be on a private network. */
+  readonly connectionId = input<number | null>(null);
 
   private readonly image = resource({
-    params: () => ({url: this.url(), followRedirects: this.followRedirects()}),
+    params: () => ({url: this.url(), followRedirects: this.followRedirects(), connectionId: this.connectionId()}),
     loader: async ({params}) => URL.createObjectURL(new Blob([await invoke<ArrayBuffer>("read_ap_image", params)])),
   });
   protected readonly src = computed(() => this.image.hasValue() ? this.image.value() : null);

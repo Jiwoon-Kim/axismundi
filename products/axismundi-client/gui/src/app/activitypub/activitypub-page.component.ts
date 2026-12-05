@@ -154,6 +154,11 @@ export class ActivitypubPageComponent {
     source: () => [this.currentDocument(), this.target()],
     computation: (): ImagePermission => "declared",
   });
+  /** The profile header is always the selected Actor, read through its connection. */
+  protected readonly profileConnection = computed(() => this.target()?.connectionId ?? null);
+  /** The connection a shown document was read through; drafts and the local fixture have none. */
+  protected readonly imageConnection = computed(() =>
+    this.local() || this.showDrafts() ? null : this.target()?.connectionId ?? null);
   private readonly declaredAttachments = computed(() => declaredAttachmentUrls(this.currentDocument()?.view.mediaRefs ?? []));
   protected readonly allowImage = (url: string, declared: boolean) =>
     imageRequestAllowed(url, this.imagePermission(), () => declared || isDeclaredAttachment(url, this.declaredAttachments()));

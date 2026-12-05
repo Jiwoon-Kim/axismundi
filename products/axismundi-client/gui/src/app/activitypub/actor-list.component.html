@@ -17,12 +17,12 @@
           (click)="select(row.id)">
           @if (presentation() === "grid") {
             <span class="banner">
-              @if (images.banner; as banner) { <app-ap-image [url]="banner" [followRedirects]="true" /> }
+              @if (images.banner; as banner) { <app-ap-image [url]="banner" [followRedirects]="true" [connectionId]="target().connectionId" /> }
             </span>
           }
           <span class="avatar" aria-hidden="true">
             {{ (row.view?.name || row.view?.preferredUsername || row.host || "?").charAt(0).toUpperCase() }}
-            @if (images.icon; as icon) { <app-ap-image [url]="icon" [followRedirects]="true" /> }
+            @if (images.icon; as icon) { <app-ap-image [url]="icon" [followRedirects]="true" [connectionId]="target().connectionId" /> }
           </span>
           <span class="text">
             <span class="name" dir="auto" [attr.lang]="row.view?.nameLang">

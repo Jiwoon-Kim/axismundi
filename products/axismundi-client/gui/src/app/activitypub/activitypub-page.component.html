@@ -58,12 +58,12 @@
     @let profile = actorView();
     @let images = profileImages();
     <div class="banner">
-      @if (images.banner; as banner) { <app-ap-image [url]="banner" [followRedirects]="true" /> }
+      @if (images.banner; as banner) { <app-ap-image [url]="banner" [followRedirects]="true" [connectionId]="profileConnection()" /> }
     </div>
     <div class="identity">
       <span class="avatar" aria-hidden="true">
         {{ (profile?.name || profile?.preferredUsername || "?").charAt(0).toUpperCase() }}
-        @if (images.icon; as icon) { <app-ap-image [url]="icon" [followRedirects]="true" /> }
+        @if (images.icon; as icon) { <app-ap-image [url]="icon" [followRedirects]="true" [connectionId]="profileConnection()" /> }
       </span>
       <div class="names">
         <h1 dir="auto" [attr.lang]="profile?.nameLang">{{ profile?.name || profile?.preferredUsername || "ActivityPub" }}</h1>
@@ -137,7 +137,7 @@
       }
       <app-activitypub-body [text]="view.content" [mediaType]="view.contentMediaType"
         [language]="view.contentLang" [images]="displayImages()" [allowImage]="allowImage"
-        [followRedirects]="true" [mentions]="view.mentions"
+        [followRedirects]="true" [connectionId]="imageConnection()" [mentions]="view.mentions"
         (mentionOpen)="openMention($event)"
         [policyKey]="imagePermission()" />
       <ul>

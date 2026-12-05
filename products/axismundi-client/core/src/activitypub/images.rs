@@ -16,8 +16,8 @@ const LIMIT: u64 = 2 * 1024 * 1024;
 ///
 /// The URL comes from a remote document and loads without the reader asking, so every hop may
 /// connect only to a public address, checked on the address actually dialled (not the name, which
-/// could resolve differently between a check and the connect). `trusted_origins` are the reader's
-/// own connected servers, which may sit on a private network.
+/// could resolve differently between a check and the connect). `trusted_origins` is the server of the
+/// connection showing the image, which may sit on a private network; nothing else is exempt.
 pub fn read_public_image(url: &str, follow_redirects: bool, trusted_origins: &[String]) -> Result<Vec<u8>, Error> {
     let address = checked_http_url(url)?;
     if address.scheme() != "https" {
@@ -103,6 +103,9 @@ fn image_agent(trusted_origins: &[String]) -> ureq::Agent {
         .tls_config(platform_tls())
         .timeout_global(Some(std::time::Duration::from_secs(30)))
         .user_agent("axismundi-jmap-client/0.1")
+        // No environment proxy: a CONNECT proxy resolves the target itself, and the address check
+        // above would then only see the proxy's address.
+        .proxy(None)
         .build();
     ureq::Agent::with_parts(config, DefaultConnector::default(), PublicAddresses { trusted_origins: trusted_origins.to_vec() })
 }
@@ -308,6 +311,14 @@ mod tests {
         });
         assert!(fetch_image(&direct, 3, &[direct.origin().ascii_serialization()]).is_err());
         server.join().unwrap();
+    }
+
+    /// Only discriminating when a proxy variable is set (ureq reads it at build time): run with
+    /// ALL_PROXY=http://127.0.0.1:9 to see it fail without `.proxy(None)`. Setting the variable here
+    /// would leak into tests running in parallel.
+    #[test]
+    fn image_agent_ignores_environment_proxies() {
+        assert!(image_agent(&[]).config().proxy().is_none());
     }
 
     #[test]

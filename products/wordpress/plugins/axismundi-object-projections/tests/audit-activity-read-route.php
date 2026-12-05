@@ -22,6 +22,20 @@ try {
 	axismundi_actors_register_handle( $identity_id, $login );
 	axismundi_actors_set_status( $identity_id, 'public' );
 	$actor = axismundi_actors_get_for_user( $user_id );
+	$throttled_url = 'https://93.184.216.34/fixture';
+	$mock_429 = static fn( $preempt, $args, $url ) => $url === $throttled_url
+		? array( 'headers' => array( 'retry-after' => '45' ), 'body' => '', 'response' => array( 'code' => 429 ) )
+		: $preempt;
+	add_filter( 'pre_http_request', $mock_429, 10, 3 );
+	try {
+		$throttled = axismundi_op_proxy_remote( $throttled_url, $actor );
+		ax_activity_read_assert( $results, 'the remote proxy preserves 429 and Retry-After without caching the refusal',
+			$throttled instanceof WP_REST_Response && 429 === $throttled->get_status()
+			&& '45' === ( $throttled->get_headers()['Retry-After'] ?? null )
+			&& 'private, no-store' === ( $throttled->get_headers()['Cache-Control'] ?? null ) );
+	} finally {
+		remove_filter( 'pre_http_request', $mock_429, 10 );
+	}
 	$uuid = wp_generate_uuid4();
 	$uris[] = axismundi_act_local_uri( $uuid );
 	$uris[] = axismundi_act_local_uri( wp_generate_uuid4() );

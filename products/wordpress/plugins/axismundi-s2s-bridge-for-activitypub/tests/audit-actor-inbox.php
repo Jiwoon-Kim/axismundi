@@ -337,6 +337,30 @@ try {
 	axismundi_act_record_activity( $announce, 'inbound', array( $actors[0]->get_identity_id() ) );
 	$announced = array_values( array_filter( axismundi_act_get_shared_inbox_page( 50 )['items'], static fn ( $item ) : bool => ( $item['id'] ?? '' ) === $announce['id'] ) );
 	$assert( 1 === count( $announced ) && $hidden['id'] === $announced[0]['object'] && false === strpos( wp_json_encode( $announced[0] ), 'private body' ), 'A public Announce shares only a reference to the private Create it carries' );
+	$identified = $announce['object'];
+	$anonymous_object = array( 'type' => 'Note', 'content' => 'Receipt snapshot', 'bcc' => array( 'secret' ) );
+	$single = array( 'id' => $prefix . '/feed-single', 'object' => $anonymous_object );
+	$assert( array( 'id' => $single['id'] ) === axismundi_act_collection_payload( $single, false )
+		&& 'Receipt snapshot' === axismundi_act_collection_payload( $single )['object']['content'], 'Single unidentified legacy target is omitted only from public sharedInbox' );
+	foreach ( array( 'mixed' => array( $anonymous_object, $identified ) ) as $kind => $object ) {
+		$feed = $payload( 'feed-' . $kind );
+		$feed['type'] = 'Announce';
+		$feed['to'] = $announce['to'];
+		$feed['object'] = $object;
+		$feed['@context'] = 'https://www.w3.org/ns/activitystreams';
+		$assert( axismundi_act_record_activity( $feed, 'inbound', array( $actors[0]->get_identity_id() ) ) instanceof Axismundi_Activity, 'Records feed fixture: ' . $kind );
+		$public_feed = axismundi_act_get_shared_inbox_page( 1 )['items'][0];
+		wp_set_current_user( $users[0] );
+		$private_feed = axismundi_act_get_actor_inbox_page( $actors[0]->get_uri(), 1 )['items'][0];
+		wp_set_current_user( 0 );
+		$private_embed = $private_feed['object'][0];
+		$assert( $feed['id'] === $public_feed['id'] && $feed['id'] === $private_feed['id']
+			&& $feed['@context'] === $public_feed['@context']
+			&& array( $identified['id'] ) === $public_feed['object']
+			&& 'Receipt snapshot' === $private_embed['content'] && ! isset( $private_embed['bcc'] )
+			&& $identified['id'] === $private_feed['object'][1]
+			&& $object === axismundi_act_get( $feed['id'] )->get_payload()['object'], 'Membership survives public omission and private snapshot redaction: ' . $kind );
+	}
 	$bad_shared = new WP_REST_Request( 'GET', $shared_route );
 	$bad_shared->set_param( 'cursor', 'bad' );
 	$assert( 400 === rest_do_request( $bad_shared )->get_status(), 'Shared GET rejects malformed cursors' );

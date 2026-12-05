@@ -41,7 +41,7 @@ try {
 
 	$recorded = null;
 	for ( $i = 0; $i < 21; ++$i ) {
-		$activity_uri = home_url( '/activities/' . wp_generate_uuid4() . '/' );
+		$activity_uri = axismundi_act_local_uri( wp_generate_uuid4() );
 		$created = axismundi_act_record_activity(
 			array(
 				'id'     => $activity_uri,
@@ -59,13 +59,13 @@ try {
 		}
 	}
 	foreach ( array( 'Update', 'Delete' ) as $type ) {
-		$activity_uri = home_url( '/activities/' . wp_generate_uuid4() . '/' );
+		$activity_uri = axismundi_act_local_uri( wp_generate_uuid4() );
 		$protocol_activity = axismundi_act_record_activity(
 			array(
 				'id'     => $activity_uri,
 				'type'   => $type,
 				'actor'  => $actor->get_uri(),
-				'object' => 'https://example.com/objects/outbox-protocol-' . strtolower( $type ),
+				'object' => array( 'id' => 'https://example.com/objects/outbox-protocol-' . strtolower( $type ), 'type' => 'Note', 'content' => 'Historical snapshot' ),
 				'to'     => array( 'https://www.w3.org/ns/activitystreams#Public' ),
 			),
 			'outbound'
@@ -74,7 +74,7 @@ try {
 			$ax_op_outbox_protocol_activities[] = $activity_uri;
 		}
 	}
-	$ax_op_outbox_private_activity = home_url( '/activities/' . wp_generate_uuid4() . '/' );
+	$ax_op_outbox_private_activity = axismundi_act_local_uri( wp_generate_uuid4() );
 	$private_recorded = axismundi_act_record_activity(
 		array(
 			'id'     => $ax_op_outbox_private_activity,
@@ -85,13 +85,13 @@ try {
 		),
 		'outbound'
 	);
-	$ax_op_outbox_opted_in_activity = home_url( '/activities/' . wp_generate_uuid4() . '/' );
+	$ax_op_outbox_opted_in_activity = axismundi_act_local_uri( wp_generate_uuid4() );
 	$opted_in_recorded = axismundi_act_record_activity(
 		array(
 			'id'     => $ax_op_outbox_opted_in_activity,
 			'type'   => 'Announce',
 			'actor'  => $actor->get_uri(),
-			'object' => 'https://example.com/objects/outbox-opted-in-projection',
+			'object' => array( array( 'type' => 'Note', 'content' => 'Unidentified snapshot', 'bcc' => array( 'secret' ) ), 'https://example.com/objects/outbox-opt-in' ),
 			'to'     => array( 'https://example.com/actors/followers' ),
 		),
 		'outbound'
@@ -140,19 +140,28 @@ try {
 		400 === $lowercase->get_status() && str_contains( $lowercase->get_data()['message'], 'Create' )
 		&& 400 === $filtered_request( 'Note' )->get_status() && 400 === $filtered_request( 'Create,Announce' )->get_status() );
 	$ledger_page = axismundi_act_get_public_outbox_page( $actor->get_uri(), 20 );
-	$legacy_page = array(
+	$expected_page = array(
 		'id' => axismundi_op_actor_outbox_page_url( $actor ),
 		'type' => 'OrderedCollectionPage',
 		'attributedTo' => $actor->get_uri(),
-		'url' => $actor->get_profile_url(),
 		'partOf' => axismundi_op_actor_outbox_url( $actor ),
-		'orderedItems' => $ledger_page['items'],
+		'orderedItems' => array_map( 'axismundi_act_collection_payload', $ledger_page['items'] ),
 	);
 	if ( $ledger_page['has_more'] && '' !== $ledger_page['next_cursor'] ) {
-		$legacy_page['next'] = axismundi_op_actor_outbox_page_url( $actor, $ledger_page['next_cursor'] );
+		$expected_page['next'] = axismundi_op_actor_outbox_page_url( $actor, $ledger_page['next_cursor'] );
 	}
-	$legacy_page = array_merge( array( '@context' => axismundi_op_jsonld_context( $legacy_page ) ), $legacy_page );
-	ax_op_outbox_assert( $ax_op_outbox_results, '[project choice] contract assembly preserves the legacy Outbox page JSON bytes', wp_json_encode( $legacy_page ) === wp_json_encode( $first_page ) );
+	$expected_page = array_merge( array( '@context' => axismundi_op_jsonld_context( $expected_page ) ), $expected_page );
+	ax_op_outbox_assert( $ax_op_outbox_results, 'Outbox changes only the member representation, not the ledger cursor or order', wp_json_encode( $expected_page ) === wp_json_encode( $first_page ) );
+	$indexed = array_column( $first_page['orderedItems'], 'object', 'id' );
+	$update = $ax_op_outbox_protocol_activities[0] ?? '';
+	$raw_before = axismundi_act_get( $update )?->get_payload();
+	$raw = axismundi_op_read_activity_jsonld( $update );
+	ax_op_outbox_assert( $ax_op_outbox_results, 'Collection projects identified targets; standalone Activity retains its snapshot bytes',
+		'https://example.com/objects/outbox-protocol-update' === ( $indexed[ $update ] ?? null )
+		&& is_array( $raw )
+		&& wp_json_encode( axismundi_op_order_object_members( $raw_before )['object'] ) === wp_json_encode( $raw['object'] ?? null ) );
+	ax_op_outbox_assert( $ax_op_outbox_results, 'An already visible unidentified snapshot keeps its content but not blind addressing',
+		array( array( 'type' => 'Note', 'content' => 'Unidentified snapshot' ), 'https://example.com/objects/outbox-opt-in' ) === ( $indexed[ $ax_op_outbox_opted_in_activity ] ?? null ) );
 	$next_query = array();
 	parse_str( (string) wp_parse_url( (string) ( $first_page['next'] ?? '' ), PHP_URL_QUERY ), $next_query );
 	$second_page = isset( $next_query['cursor'] )

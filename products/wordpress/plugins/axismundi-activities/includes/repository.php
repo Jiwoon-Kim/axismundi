@@ -589,6 +589,37 @@ function axismundi_act_omit_blind_addresses( array $payload ) : array {
 	return $payload;
 }
 
+/** Project an already authorized Activity for collection display, not standalone GET. */
+function axismundi_act_collection_payload( array $payload, bool $keep_unidentified = true ) : array {
+	$payload = axismundi_act_omit_blind_addresses( $payload );
+	$project = static function ( $object ) use ( $keep_unidentified ) {
+		if ( is_string( $object ) ) {
+			return '' !== trim( $object ) ? $object : null;
+		}
+		if ( ! is_array( $object ) || ( array_is_list( $object ) && array() !== $object ) ) {
+			return null;
+		}
+		$types = (array) ( $object['type'] ?? $object['@type'] ?? array() );
+		$link = in_array( 'Link', $types, true ) || in_array( 'as:Link', $types, true ) || in_array( 'https://www.w3.org/ns/activitystreams#Link', $types, true );
+		$id = $link ? ( $object['href'] ?? null ) : ( $object['id'] ?? $object['@id'] ?? null );
+		if ( is_string( $id ) && '' !== axismundi_act_uri( $id ) ) {
+			return $id;
+		}
+		// A public wrapper alone does not authorize exposing an unidentified payload.
+		return $keep_unidentified ? ( array() === $object ? (object) $object : $object ) : null;
+	};
+	$object = $payload['object'] ?? null;
+	$object = is_array( $object ) && array_is_list( $object )
+		? array_values( array_filter( array_map( $project, $object ), static fn( $item ) => null !== $item ) )
+		: $project( $object );
+	if ( null === $object || array() === $object ) {
+		unset( $payload['object'] );
+	} else {
+		$payload['object'] = $object;
+	}
+	return $payload;
+}
+
 /** Public-safe recent outbound payloads for an Actor's Outbox projection. */
 function axismundi_act_get_public_outbox( string $actor_uri, int $limit = 200 ) : array {
 	$items = array();

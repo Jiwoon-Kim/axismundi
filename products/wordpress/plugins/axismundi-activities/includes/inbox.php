@@ -95,15 +95,7 @@ function axismundi_act_get_shared_inbox_page( int $limit = 20, string $cursor = 
 			if ( count( $items ) >= $limit ) {
 				return array( 'items' => $items, 'has_more' => true, 'next_cursor' => $last );
 			}
-			$payload = axismundi_act_inbox_payload( $activity->get_payload() );
-			// A public wrapper does not make what it carries public: an Announce may embed a
-			// private Create, and a Create an outdated snapshot. Every embedded object is a reference.
-			if ( is_array( $payload['object'] ?? null ) ) {
-				$payload['object'] = array_is_list( $payload['object'] )
-					? array_values( array_filter( array_map( 'axismundi_act_member_uri', $payload['object'] ) ) )
-					: axismundi_act_member_uri( $payload['object'] );
-			}
-			$items[] = $payload;
+			$items[] = axismundi_act_collection_payload( $activity->get_payload(), false );
 			$last = 'r' . $scan;
 		}
 	} while ( count( $rows ) === 100 );
@@ -179,7 +171,7 @@ function axismundi_act_get_actor_inbox_page( string $actor_uri, int $limit = 20,
 	$last = '';
 	foreach ( $rows as $row ) {
 		// Undo does not erase receipt history: no effective-status filter here.
-		$items[] = axismundi_act_inbox_payload( axismundi_act_hydrate( $row )->get_payload() );
+		$items[] = axismundi_act_collection_payload( axismundi_act_hydrate( $row )->get_payload() );
 		$last = 'r' . $row['receipt_id'];
 	}
 	return array( 'items' => $items, 'has_more' => $more, 'next_cursor' => $more ? $last : '' );

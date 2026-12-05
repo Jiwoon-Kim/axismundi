@@ -303,6 +303,15 @@ function axismundi_op_proxy_remote( string $id, Axismundi_Actor $viewer ) {
 		return axismundi_op_proxy_error( $timeout ? 'ax_op_proxy_timeout' : 'ax_op_proxy_unreachable', 'The origin server could not be reached.', $timeout ? 504 : 502 );
 	}
 	$status = (int) wp_remote_retrieve_response_code( $response );
+	if ( 429 === $status ) {
+		$reply = rest_convert_error_to_response( axismundi_op_proxy_error( 'ax_op_proxy_rate_limited', 'The origin server rate limited this request.', 429 ) );
+		$retry = wp_remote_retrieve_header( $response, 'retry-after' );
+		if ( is_string( $retry ) && preg_match( '/\A[\x20-\x7e]{1,128}\z/D', $retry ) ) {
+			$reply->header( 'Retry-After', $retry );
+		}
+		$reply->header( 'Cache-Control', 'private, no-store' );
+		return $reply;
+	}
 	$bytes  = (string) wp_remote_retrieve_body( $response );
 	$media  = strtolower( trim( explode( ';', (string) wp_remote_retrieve_header( $response, 'content-type' ) )[0] ) );
 	$as2    = 'application/activity+json' === $media

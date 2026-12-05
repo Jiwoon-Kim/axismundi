@@ -317,19 +317,10 @@ function axismundi_op_actor_outbox_transform( Axismundi_OP_Actor_Outbox $source 
 	}
 	if ( $source->is_page() ) {
 		foreach ( $page['items'] as &$activity ) {
-			if ( ! in_array( $activity['type'] ?? '', array( 'Create', 'Update' ), true ) || ! is_array( $activity['object'] ?? null ) ) {
-				continue;
-			}
-			$uri = $activity['object']['id'] ?? '';
-			if ( ! is_string( $uri ) || '' === $uri ) {
-				unset( $activity['object'] );
-				continue;
-			}
-			$row = axismundi_op_get_local_object( $uri );
-			if ( $row && axismundi_op_local_object_is_deleted( $row ) ) {
-				$activity['object'] = ! empty( $row['publicly_readable'] ) ? $row['document'] : $uri;
-			} elseif ( ! $row || 'Update' === $activity['type'] || ( empty( $row['publicly_readable'] ) && ! $source->owner_view ) ) {
-				$activity['object'] = $uri;
+			if ( function_exists( 'axismundi_act_collection_payload' ) ) {
+				// Public Create/Update never exposed unidentified object bodies here.
+				$keep_unidentified = $source->owner_view || ! in_array( $activity['type'] ?? '', array( 'Create', 'Update' ), true );
+				$activity = axismundi_act_collection_payload( $activity, $keep_unidentified );
 			}
 		}
 		unset( $activity );

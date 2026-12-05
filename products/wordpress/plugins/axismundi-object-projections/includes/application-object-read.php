@@ -295,10 +295,14 @@ function axismundi_op_application_actor_collection( WP_REST_Request $request ) {
 
 /** A separate application surface; the public AP and registry read routes stay unchanged. */
 add_action( 'rest_api_init', static function () : void {
-	register_rest_route( AXISMUNDI_AP_ID_NAMESPACE, '/actors', array(
+	register_rest_route( AXISMUNDI_AP_ID_NAMESPACE, '/actors', array( array(
 		'methods' => WP_REST_Server::READABLE,
 		'permission_callback' => '__return_true',
 		'callback' => static function ( WP_REST_Request $request ) {
+			if ( array_key_exists( 'context', $request->get_query_params() ) ) {
+				return class_exists( 'Axismundi_Actors_CMS' ) ? Axismundi_Actors_CMS::listing( $request )
+					: new WP_Error( 'ax_actor_ledger_unavailable', 'The Actor ledger is unavailable.', array( 'status' => 501 ) );
+			}
 			if ( ! array_key_exists( 'ids', $request->get_query_params() ) ) {
 				return axismundi_op_application_actor_collection( $request );
 			}
@@ -315,7 +319,13 @@ add_action( 'rest_api_init', static function () : void {
 					? axismundi_op_application_actor_document( $actor ) : null;
 			} );
 		},
-	) );
+	), array(
+		'methods' => WP_REST_Server::CREATABLE,
+		'permission_callback' => static fn() => current_user_can( 'manage_options' )
+			? true : new WP_Error( 'ax_actors_import_forbidden', 'You cannot import Actors.', array( 'status' => rest_authorization_required_code() ) ),
+		'callback' => static fn( WP_REST_Request $request ) => class_exists( 'Axismundi_Actors_CMS' )
+			? Axismundi_Actors_CMS::import( $request ) : new WP_Error( 'ax_actor_ledger_unavailable', 'The Actor ledger is unavailable.', array( 'status' => 501 ) ),
+	) ) );
 	register_rest_route( AXISMUNDI_AP_ID_NAMESPACE, '/objects', array(
 		'methods' => WP_REST_Server::READABLE,
 		'permission_callback' => '__return_true',

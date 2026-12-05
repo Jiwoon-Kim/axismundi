@@ -21,6 +21,10 @@ final class Axismundi_OP_Staged_AP_Resources {
 		$uri    = axismundi_ap_rest_url( '/' . $kind . '/' . $uuid );
 		switch ( $kind ) {
 			case 'actors':
+				if ( array_key_exists( 'context', $request->get_query_params() ) ) {
+					return class_exists( 'Axismundi_Actors_CMS' ) ? Axismundi_Actors_CMS::read( $request )
+						: new WP_Error( 'ax_actor_ledger_unavailable', 'The Actor ledger is unavailable.', array( 'status' => 501 ) );
+				}
 				$actor = axismundi_actors_get_by_uuid( $uuid );
 				if ( ! $actor || ! $actor->is_local() || $uri !== $actor->get_uri() || ! axismundi_op_actor_visible( $actor ) ) { return self::missing(); }
 				return self::response( axismundi_op_application_actor_document( $actor ) );

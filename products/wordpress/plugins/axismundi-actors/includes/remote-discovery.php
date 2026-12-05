@@ -368,7 +368,7 @@ function axismundi_actors_extract_policy_from_payload( array $payload ) : array 
  * @param string $profile_alias Optional direct human URL that the Actor document must echo in `url`.
  * @return Axismundi_Actor|WP_Error
  */
-function axismundi_actors_discover_remote_actor_uri( string $self, string $verified_acct = '', string $profile_alias = '', ?Axismundi_Actor $signer = null ) {
+function axismundi_actors_discover_remote_actor_uri( string $self, string $verified_acct = '', string $profile_alias = '', ?Axismundi_Actor $signer = null, ?bool &$created = null ) {
 	if ( 'https' !== strtolower( (string) wp_parse_url( $self, PHP_URL_SCHEME ) ) || ! wp_http_validate_url( $self ) ) {
 		return new WP_Error( 'ax_actors_remote_self', __( 'Unsafe ActivityStreams Actor URL.', 'axismundi-actors' ) );
 	}
@@ -381,7 +381,7 @@ function axismundi_actors_discover_remote_actor_uri( string $self, string $verif
 	if ( is_wp_error( $record ) ) {
 		return $record;
 	}
-	$actor = axismundi_actors_upsert_remote( $record );
+	$actor = axismundi_actors_upsert_remote( $record, $created );
 	if ( is_wp_error( $actor ) ) {
 		return $actor;
 	}
@@ -413,7 +413,7 @@ function axismundi_actors_discover_remote_actor_uri( string $self, string $verif
  * @param string $acct Remote acct input.
  * @return Axismundi_Actor|WP_Error
  */
-function axismundi_actors_discover_remote_actor( string $acct, ?Axismundi_Actor $signer = null ) {
+function axismundi_actors_discover_remote_actor( string $acct, ?Axismundi_Actor $signer = null, ?bool &$created = null ) {
 	$parsed = axismundi_actors_normalize_remote_acct( $acct );
 	if ( is_wp_error( $parsed ) ) {
 		return $parsed;
@@ -437,7 +437,7 @@ function axismundi_actors_discover_remote_actor( string $acct, ?Axismundi_Actor 
 			break;
 		}
 	}
-	return axismundi_actors_discover_remote_actor_uri( $self, $parsed['acct'], '', $signer );
+	return axismundi_actors_discover_remote_actor_uri( $self, $parsed['acct'], '', $signer, $created );
 }
 
 /**
@@ -447,19 +447,60 @@ function axismundi_actors_discover_remote_actor( string $acct, ?Axismundi_Actor 
  * @param string $input User input.
  * @return Axismundi_Actor|WP_Error
  */
-function axismundi_actors_discover_remote_input( string $input, ?Axismundi_Actor $signer = null ) {
+function axismundi_actors_discover_remote_input( string $input, ?Axismundi_Actor $signer = null, ?bool &$created = null ) {
 	$input = trim( $input );
 	if ( 'https' !== strtolower( (string) wp_parse_url( $input, PHP_URL_SCHEME ) ) ) {
-		return axismundi_actors_discover_remote_actor( $input, $signer );
+		return axismundi_actors_discover_remote_actor( $input, $signer, $created );
 	}
 	$host = axismundi_actors_webfinger_authority_from_url( $input );
 	$path = trim( (string) wp_parse_url( $input, PHP_URL_PATH ), '/' );
 	if ( '' !== $host && str_starts_with( $path, '@' ) && ! str_contains( $path, '/' ) ) {
-		return axismundi_actors_discover_remote_actor( rawurldecode( substr( $path, 1 ) ) . '@' . $host, $signer );
+		return axismundi_actors_discover_remote_actor( rawurldecode( substr( $path, 1 ) ) . '@' . $host, $signer, $created );
 	}
 	// A direct profile URL may negotiate an Actor document whose immutable `id` is
 	// different (for example, a NodeBB category Group). It is an alias only when the
 	// document itself echoes this exact scalar `url`; the canonical `id` remains the
 	// identity key we persist and publish.
-	return axismundi_actors_discover_remote_actor_uri( $input, '', $input, $signer );
+	return axismundi_actors_discover_remote_actor_uri( $input, '', $input, $signer, $created );
+}
+
+function axismundi_actors_remote_admin_signer() : ?Axismundi_Actor {
+	$user = get_current_user_id();
+	$signer = $user > 0 && ! wp_doing_cron() ? axismundi_actors_acting_actor( $user ) : null;
+	return $signer && axismundi_actors_can_act_as( $signer, $user ) ? $signer : null;
+}
+
+/** Shared by wp-admin and the CMS import route, never by directory reads. */
+function axismundi_actors_import_ledger_actor( string $input, bool &$created ) {
+	$created = false;
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return new WP_Error( 'ax_actors_import_forbidden', 'You cannot import Actors.', array( 'status' => rest_authorization_required_code() ) );
+	}
+	$input = trim( $input );
+	if ( '' === $input || strlen( $input ) > 2048 ) {
+		return new WP_Error( 'ax_actors_remote_input', 'Enter an Actor address of at most 2048 bytes.', array( 'status' => 400 ) );
+	}
+	$local = axismundi_actors_get_by_uri( $input ) ?: axismundi_actors_get_by_profile_url( $input );
+	if ( $local && $local->is_local() ) { return $local; }
+	$acct = axismundi_actors_parse_local_acct_resource( 'acct:' . ltrim( preg_replace( '/^acct:/i', '', $input ), '@' ) );
+	if ( ! is_wp_error( $acct ) ) {
+		$local = axismundi_actors_get_by_handle( $acct['handle'] );
+		return $local ? $local : new WP_Error( 'ax_actors_webfinger_not_found', 'No such local Actor.', array( 'status' => 404 ) );
+	}
+	$actor = axismundi_actors_discover_remote_input( $input, axismundi_actors_remote_admin_signer(), $created );
+	if ( is_wp_error( $actor ) ) {
+		$code = $actor->get_error_code();
+		$data = $actor->get_error_data();
+		if ( ! is_array( $data ) || ! isset( $data['status'] ) ) {
+			$status = in_array( $code, array( 'ax_actors_remote_acct', 'ax_actors_remote_authority', 'ax_actors_remote_self', 'ax_actors_remote_url' ), true ) ? 400
+				: ( 'ax_actors_remote_conflict' === $code ? 409 : 502 );
+			$actor->add_data( array( 'status' => $status ) + ( is_array( $data ) ? $data : array() ), $code );
+		}
+		return $actor;
+	}
+	$host = axismundi_actors_webfinger_authority_from_url( $actor->get_uri() );
+	if ( '' !== $host && null === axismundi_actors_get_instance( $host ) ) {
+		axismundi_actors_discover_remote_instance( $host );
+	}
+	return $actor;
 }

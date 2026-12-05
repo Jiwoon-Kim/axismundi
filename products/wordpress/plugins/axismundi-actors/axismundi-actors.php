@@ -62,6 +62,7 @@ require_once __DIR__ . '/includes/storage-debug.php';
 require_once __DIR__ . '/includes/webfinger.php';
 require_once __DIR__ . '/includes/nodeinfo.php';
 require_once __DIR__ . '/includes/remote-discovery.php';
+require_once __DIR__ . '/includes/cms-directory.php';
 require_once __DIR__ . '/includes/instances.php';
 require_once __DIR__ . '/includes/asset-cache.php';
 require_once __DIR__ . '/includes/follow-counts.php';

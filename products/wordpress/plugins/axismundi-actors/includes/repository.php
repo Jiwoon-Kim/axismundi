@@ -2087,7 +2087,8 @@ function axismundi_actors_normalize_policy_fields( array $record ) : array {
  * @param array<string,mixed> $record Normalized remote Actor fields.
  * @return Axismundi_Actor|WP_Error
  */
-function axismundi_actors_upsert_remote( array $record ) {
+function axismundi_actors_upsert_remote( array $record, ?bool &$created = null ) {
+	$created = false;
 	if ( '1' !== get_option( 'ax_actors_body_version' ) ) { return new WP_Error( 'ax_actors_body_pending', 'The Actor body migration must finish before discovery.' ); }
 	global $wpdb;
 	$uri  = trim( (string) ( $record['uri'] ?? '' ) );
@@ -2208,6 +2209,7 @@ function axismundi_actors_upsert_remote( array $record ) {
 		return new WP_Error( 'ax_actors_remote_relations', __( 'Could not save the remote Actor identity relations.', 'axismundi-actors' ) );
 	}
 	$wpdb->query( 'COMMIT' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	$created = true;
 	return axismundi_actors_get_by_uri( $uri );
 }
 

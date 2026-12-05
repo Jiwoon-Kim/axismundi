@@ -307,6 +307,7 @@ pub(super) fn resource_terms(entries: &[Value]) -> Option<Terms> {
         "rel",
         "inbox",
         "outbox",
+        "following",
         "followers",
         "liked",
         "first",
@@ -431,7 +432,7 @@ impl ResourceView {
             published: member("published")
                 .and_then(Value::as_str)
                 .and_then(as2_date_time),
-            collections: ["inbox", "outbox", "liked"]
+            collections: ["inbox", "outbox", "following", "followers", "liked"]
                 .into_iter()
                 .filter_map(|kind| link(kind).map(|address| (kind, address)))
                 .collect(),
@@ -644,7 +645,9 @@ mod tests {
         let actor = json!({
             "@context": "https://www.w3.org/ns/activitystreams",
             "inbox": "https://example.test/inbox",
-            "outbox": "https://example.test/outbox"
+            "outbox": "https://example.test/outbox",
+            "following": "https://example.test/following",
+            "followers": "https://example.test/followers"
         });
         let view = ResourceView::from_document(&actor, "https://example.test/actor".into());
         assert_eq!(
@@ -652,6 +655,8 @@ mod tests {
             vec![
                 ("inbox", "https://example.test/inbox".into()),
                 ("outbox", "https://example.test/outbox".into()),
+                ("following", "https://example.test/following".into()),
+                ("followers", "https://example.test/followers".into()),
             ]
         );
     }

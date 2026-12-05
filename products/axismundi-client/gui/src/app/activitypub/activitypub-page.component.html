@@ -1,7 +1,7 @@
 <h1>ActivityPub</h1>
 <button matButton="filled" (click)="startDraft()">Compose</button>
 <button matButton (click)="openFixture()" [attr.aria-pressed]="local() && !showDrafts()">Local fixture</button>
-<button matButton (click)="showDrafts.set(!showDrafts())" [attr.aria-pressed]="showDrafts()">Drafts</button>
+<button matButton (click)="showDrafts.set(!showDrafts()); actorListRole.set(null)" [attr.aria-pressed]="showDrafts()">Drafts</button>
 @if (showDrafts()) {
   <section aria-label="Local drafts">
     @if (drafts.isLoading() || draft.isLoading()) {
@@ -34,11 +34,15 @@
     <nav aria-label="Actor collections" class="actions">
       <button matButton (click)="openActorDocument()">Actor document</button>
       @for (entry of profile.collections; track entry[0]) {
-        <button matButton (click)="chooseCollection(entry[1])">{{ entry[0] }}</button>
+        <button matButton (click)="chooseCollection(entry[1])"
+          [attr.aria-pressed]="actorListRole() === entry[0] ? 'true' : null">{{ entry[0] }}</button>
       } @empty { <p>No supported collections advertised.</p> }
     </nav>
   }
 }
+  @if (actorList(); as list) {
+    <app-actor-list [target]="list" (closed)="actorListRole.set(null)" />
+  }
   @if (showDrafts() ? draftKey() : local() || history().length) {
     <div class="actions">
       <button matButton (click)="back()">Back</button>

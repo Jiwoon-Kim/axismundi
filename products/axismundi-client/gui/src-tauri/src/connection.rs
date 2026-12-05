@@ -1192,6 +1192,42 @@ mod tests {
         assert_eq!(serde_json::to_value(response).unwrap(), serde_json::from_str::<Value>(fixture).unwrap());
     }
 
+    /// The Actor list reads this file; regenerate it with AXISMUNDI_UPDATE_FIXTURES=1.
+    #[test]
+    fn collection_page_and_identities_match_gui_fixture() {
+        use axismundi_client_core::activitypub::reader;
+        let page: Value = serde_json::from_str(r#"{
+            "@context":"https://www.w3.org/ns/activitystreams",
+            "id":"https://example.test/collections/1?page=1","type":"OrderedCollectionPage",
+            "partOf":"https://example.test/collections/1","next":"https://example.test/collections/1?page=2",
+            "orderedItems":[
+                {"id":"https://example.test/actors/a","type":"Person","name":"Same","preferredUsername":"same",
+                 "icon":{"type":"Image","url":"https://example.test/a.png","mediaType":"image/png"}},
+                {"id":"https://example.test/actors/b","type":"Group","nameMap":{"ko":"그룹","en":"Group"},"preferredUsername":"same"},
+                "https://remote.test/users/c",
+                {"type":"Link","href":"https://remote.test/users/d","name":"Linked"}
+            ]}"#).unwrap();
+        let actor: Value = serde_json::from_str(r#"{"@context":"https://www.w3.org/ns/activitystreams",
+            "id":"https://remote.test/users/c","type":"Service","preferredUsername":"bot","summary":"<p>Hi</p>"}"#).unwrap();
+        let identities = vec![
+            IdentityResult::Available {
+                id: "https://remote.test/users/c".into(), host: Some("remote.test".into()),
+                view: Box::new(reader::item(&actor, &["en"])),
+            },
+            IdentityResult::Unavailable { id: "https://remote.test/users/d".into(), status: Some(410) },
+        ];
+        let actual = serde_json::json!({
+            "page": reader::collection_page(&page, true, &["en"]).unwrap(),
+            "identities": identities,
+        });
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/app/activitypub/actor-list.fixture.json");
+        if std::env::var_os("AXISMUNDI_UPDATE_FIXTURES").is_some() {
+            std::fs::write(&path, serde_json::to_string_pretty(&actual).unwrap() + "\n").unwrap();
+        }
+        let expected: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(actual, expected, "GUI fixture is stale; rerun with AXISMUNDI_UPDATE_FIXTURES=1");
+    }
+
     #[test]
     #[ignore = "requires a local Axismundi instance and a temporary Application Password"]
     fn real_axismundi_connection() {

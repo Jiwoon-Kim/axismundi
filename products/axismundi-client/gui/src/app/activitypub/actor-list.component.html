@@ -1,0 +1,88 @@
+<section class="list-pane" [attr.aria-label]="target().role">
+  <header class="pane-header">
+    <button matButton (click)="closed.emit()">Collections</button>
+    <h2>{{ target().role === "following" ? "Following" : "Followers" }}</h2>
+    <mat-button-toggle-group hideSingleSelectionIndicator aria-label="Presentation"
+      [value]="presentation()" (change)="setPresentation($event.value)">
+      <mat-button-toggle value="list">List</mat-button-toggle>
+      <mat-button-toggle value="grid">Grid</mat-button-toggle>
+    </mat-button-toggle-group>
+  </header>
+  <p class="meta" role="status">{{ totalLabel() }}</p>
+  @if (hiddenImages()) {
+    <button matButton (click)="showImages.set(true)">Show remote images</button>
+  }
+  @if (identityError(); as error) { <p class="error" role="alert">Profiles: {{ readStatus(error) }}</p> }
+
+  <ul class="actors" [class.grid]="presentation() === 'grid'">
+    @for (row of rows(); track row.id) {
+      @let images = rowImages(row);
+      <li>
+        <button type="button" class="actor" [attr.aria-current]="row.id === selected() ? 'true' : null"
+          (click)="select(row.id)">
+          @if (presentation() === "grid") {
+            <span class="banner">
+              @if (imageAllowed(images.banner)) { <img [src]="images.banner" alt="" referrerpolicy="no-referrer" /> }
+            </span>
+          }
+          <span class="avatar" aria-hidden="true">
+            @if (imageAllowed(images.icon)) { <img [src]="images.icon" alt="" referrerpolicy="no-referrer" /> }
+            @else { {{ (row.view?.name || row.view?.preferredUsername || row.host || "?").charAt(0).toUpperCase() }} }
+          </span>
+          <span class="text">
+            <span class="name" dir="auto" [attr.lang]="row.view?.nameLang">
+              {{ row.view?.name || row.view?.preferredUsername || row.id }}
+            </span>
+            <span class="handle">{{ handle(row) || row.host }}</span>
+            @if (labels().get(row.id); as tail) { <span class="handle">{{ tail }}</span> }
+            @switch (row.state) {
+              @case ("pending") { <span class="handle">Loading profile…</span> }
+              @case ("unavailable") { <span class="error">Unavailable{{ row.status ? " (HTTP " + row.status + ")" : "" }}</span> }
+            }
+          </span>
+          @if (actorKind(row.view); as kind) { <span class="kind">{{ kind }}</span> }
+        </button>
+      </li>
+    } @empty {
+      @if (!loading() && !pageError()) { <li class="meta">No Actors in this collection.</li> }
+    }
+  </ul>
+
+  @if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading collection page" /> }
+  @if (pageError(); as error) {
+    <p class="error" role="alert">{{ readStatus(error) }}</p>
+    <button matButton (click)="retry()">Retry</button>
+  } @else if (nextUrl()) {
+    <div #sentinel class="sentinel"></div>
+    <button matButton (click)="next()" [disabled]="loading()">Next page</button>
+  } @else if (rows().length) {
+    <p class="meta">End of collection.</p>
+  }
+</section>
+
+@if (selected(); as id) {
+  <section class="detail-pane" aria-label="Actor detail">
+    <div class="pane-header">
+      <button matButton (click)="back()">Back</button>
+      @if (detailView()) {
+        <button matButton (click)="toggleRaw()" [attr.aria-pressed]="state().raw">Raw</button>
+      }
+    </div>
+    @if (detail.isLoading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading Actor" /> }
+    @if (detail.error(); as error) { <p class="error" role="alert">{{ readStatus(error) }}</p> }
+    @if (detailView(); as result) {
+      @let view = result.view;
+      <h3 dir="auto" [attr.lang]="view.nameLang">{{ result.tombstone ? "Deleted" : (view.name || view.preferredUsername || view.id) }}</h3>
+      @if (selectedRow(); as row) { <p class="handle">{{ handle(row) }}</p> }
+      <p class="meta">{{ view.id }}</p>
+      @if (state().raw) {
+        <pre>{{ result.raw }}</pre>
+      } @else if (!result.tombstone) {
+        @if (view.summary) { <p dir="auto" [attr.lang]="view.summaryLang">{{ view.summary }}</p> }
+        <p class="meta">Collections:
+          @for (entry of view.collections; track entry[0]) { {{ entry[0] }} } @empty { none advertised }
+        </p>
+      }
+    }
+  </section>
+}

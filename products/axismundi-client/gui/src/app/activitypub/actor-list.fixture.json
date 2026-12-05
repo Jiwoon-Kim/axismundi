@@ -1,0 +1,124 @@
+{
+  "identities": [
+    {
+      "host": "remote.test",
+      "id": "https://remote.test/users/c",
+      "state": "available",
+      "view": {
+        "actor": null,
+        "content": null,
+        "contentLang": null,
+        "contentMediaType": null,
+        "id": "https://remote.test/users/c",
+        "mediaRefs": [],
+        "name": null,
+        "nameLang": null,
+        "nameMap": null,
+        "object": null,
+        "preferredUsername": "bot",
+        "published": null,
+        "summary": "<p>Hi</p>",
+        "summaryLang": null,
+        "summaryMap": null,
+        "types": [
+          "Service"
+        ],
+        "url": null
+      }
+    },
+    {
+      "id": "https://remote.test/users/d",
+      "state": "unavailable",
+      "status": 410
+    }
+  ],
+  "page": {
+    "first": null,
+    "id": "https://example.test/collections/1?page=1",
+    "members": [
+      {
+        "form": "embedded",
+        "partial": true,
+        "view": {
+          "actor": null,
+          "content": null,
+          "contentLang": null,
+          "contentMediaType": null,
+          "id": "https://example.test/actors/a",
+          "mediaRefs": [
+            {
+              "candidates": [
+                {
+                  "height": null,
+                  "href": "https://example.test/a.png",
+                  "hreflang": null,
+                  "mediaType": "image/png",
+                  "name": null,
+                  "rel": [],
+                  "width": null
+                }
+              ],
+              "form": "object",
+              "role": "icon"
+            }
+          ],
+          "name": "Same",
+          "nameLang": null,
+          "nameMap": null,
+          "object": null,
+          "preferredUsername": "same",
+          "published": null,
+          "summary": null,
+          "summaryLang": null,
+          "summaryMap": null,
+          "types": [
+            "Person"
+          ],
+          "url": null
+        }
+      },
+      {
+        "form": "embedded",
+        "partial": true,
+        "view": {
+          "actor": null,
+          "content": null,
+          "contentLang": null,
+          "contentMediaType": null,
+          "id": "https://example.test/actors/b",
+          "mediaRefs": [],
+          "name": "Group",
+          "nameLang": "en",
+          "nameMap": {
+            "en": "Group",
+            "ko": "그룹"
+          },
+          "object": null,
+          "preferredUsername": "same",
+          "published": null,
+          "summary": null,
+          "summaryLang": null,
+          "summaryMap": null,
+          "types": [
+            "Group"
+          ],
+          "url": null
+        }
+      },
+      {
+        "form": "reference",
+        "id": "https://remote.test/users/c"
+      },
+      {
+        "form": "link",
+        "href": "https://remote.test/users/d",
+        "mediaType": null,
+        "name": "Linked"
+      }
+    ],
+    "next": "https://example.test/collections/1?page=2",
+    "partOf": "https://example.test/collections/1",
+    "prev": null,
+    "totalItems": null
+  }
+}

@@ -7,14 +7,16 @@ import { MatProgressBar } from "@angular/material/progress-bar";
 import { invoke } from "@tauri-apps/api/core";
 import { ConnectionService } from "../connection.service";
 import { ActivitypubBodyComponent } from "./activitypub-body.component";
+import { ActorListComponent, type ActorListTarget } from "./actor-list.component";
 import { decideImage, siteOrigin } from "../wordpress/wordpress-images";
 import { type CollectionResource, type ImagePermission, automaticallyAllowedImages, displayImages, imageRequestAllowed, readStatus } from "./collection-resource";
 
 @Component({
   selector: "app-activitypub-page",
-  imports: [MatButton, MatProgressBar, ActivitypubBodyComponent, DatePipe],
+  imports: [MatButton, MatProgressBar, ActivitypubBodyComponent, ActorListComponent, DatePipe],
   templateUrl: "./activitypub-page.component.html",
   styleUrl: "./activitypub-page.component.css",
+  host: {"[class.wide]": "actorList()"},
 })
 export class ActivitypubPageComponent {
   private readonly connection = inject(ConnectionService);
@@ -38,6 +40,14 @@ export class ActivitypubPageComponent {
   });
   protected readonly history = linkedSignal({source: this.target, computation: (): string[] => []});
   protected readonly local = signal(false);
+  /** Actor collections (AP §5: the role comes from the Actor property) open as an Actor list. */
+  protected readonly actorListRole = linkedSignal({source: this.target, computation: (): ActorListTarget["role"] | null => null});
+  protected readonly actorList = computed((): ActorListTarget | null => {
+    const role = this.actorListRole();
+    const target = this.target();
+    const url = this.actorView()?.collections.find(([key]) => key === role)?.[1];
+    return role && target && url ? {connectionId: target.connectionId, viewer: target.actorId, role, url} : null;
+  });
   protected readonly showDrafts = signal(false);
   protected readonly draftKey = signal<string | null>(null);
   protected readonly drafts = resource({
@@ -107,6 +117,7 @@ export class ActivitypubPageComponent {
 
   protected readonly readStatus = readStatus;
   protected openFixture(): void {
+    this.actorListRole.set(null);
     this.showDrafts.set(false);
     this.local.set(true);
   }
@@ -133,13 +144,23 @@ export class ActivitypubPageComponent {
       });
   }
   protected chooseCollection(id: string): void {
-    if (this.actorView()?.collections.some(([, address]) => address === id)) {
+    const role = this.actorView()?.collections.find(([, address]) => address === id)?.[0];
+    if (role === "following" || role === "followers") {
+      this.local.set(false);
+      this.showDrafts.set(false);
+      this.history.set([]);
+      this.actorListRole.set(role);
+      return;
+    }
+    this.actorListRole.set(null);
+    if (role) {
       this.local.set(false);
       this.showDrafts.set(false);
       this.history.set([id]);
     }
   }
   protected openActorDocument(): void {
+    this.actorListRole.set(null);
     const actor = this.actorView();
     if (!actor) return;
     this.local.set(false);

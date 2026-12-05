@@ -5,6 +5,7 @@
   padding: 20px 24px 40px;
   overflow-wrap: anywhere;
 }
+:host(.wide) { max-inline-size: 1200px; }
 
 h1 { font: var(--mat-sys-headline-small); margin: 0 0 12px; }
 .actor { color: var(--mat-sys-on-surface-variant); margin: 0 0 12px; }

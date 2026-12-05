@@ -29,14 +29,29 @@ export type CollectionResource = {
 
 export type Mention = {href: string; name: string};
 
-export type ImagePermission = "site" | "blocked" | "allowed";
+/**
+ * Which images the visual view requests from their own origin. The view does not hide that it
+ * hotlinks: blob URLs are only how the bytes are drawn.
+ * - `declared`: the document's own media (icon, image, attachment) load, and an `<img>` inside
+ *   summary or content loads only when the same object declares that URL as an attachment, the way
+ *   mail shows inline parts but not remote images.
+ * - `allowed`: every image. `blocked`: none.
+ */
+export type ImagePermission = "declared" | "blocked" | "allowed";
 
-export function automaticallyAllowedImages(
-  images: {url: string}[], documentId: string, site: URL | null,
-  isSiteImage: (url: string, site: URL) => boolean,
-): {url: string}[] {
-  if (!site || URL.parse(documentId)?.origin !== site.origin) return [];
-  return images.filter(({url}) => isSiteImage(url, site));
+/** Every candidate URL the object declares as an attachment, normalized for comparison. */
+export function declaredAttachmentUrls(refs: readonly MediaRef[]): Set<string> {
+  return new Set(refs.filter(ref => ref.role === "attachment")
+    .flatMap(ref => ref.candidates.flatMap(candidate => {
+      const href = URL.parse(candidate.href)?.href;
+      return href ? [href] : [];
+    })));
+}
+
+/** Whether a body `<img>` source is one of the object's declared attachments. */
+export function isDeclaredAttachment(url: string, declared: ReadonlySet<string>): boolean {
+  const href = URL.parse(url)?.href;
+  return !!href && declared.has(href);
 }
 
 const raster = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp"]);
@@ -54,10 +69,10 @@ export function displayImages(refs: readonly MediaRef[]): DisplayImage[] {
   });
 }
 
-export function imageRequestAllowed(url: string, permission: ImagePermission, ownImage: () => boolean): boolean {
+export function imageRequestAllowed(url: string, permission: ImagePermission, declared: () => boolean): boolean {
   const address = URL.parse(url);
   if (address?.protocol !== "https:" || address.username || address.password || address.hash) return false;
-  return permission === "allowed" || (permission === "site" && ownImage());
+  return permission === "allowed" || (permission === "declared" && declared());
 }
 
 export function readStatus(error: unknown): string {

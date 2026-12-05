@@ -27,6 +27,11 @@ export function sanitizeActivitypubHtml(html: string): DocumentFragment {
   });
 }
 
+/** The `src` of every `<img>` the sanitized body would show, in order. */
+export function inlineImageSources(html: string): string[] {
+  return [...sanitizeActivitypubHtml(html).querySelectorAll("img")].flatMap(img => img.getAttribute("src") ?? []);
+}
+
 @Component({
   selector: "app-activitypub-body",
   imports: [MatTooltip, MatButton],
@@ -50,7 +55,8 @@ export class ActivitypubBodyComponent {
   readonly mentions = input<readonly Mention[]>([]);
   readonly mentionOpen = output<string>();
   readonly followRedirects = input(false);
-  readonly allowImage = input.required<(url: string) => boolean>();
+  /** `declared` is true for the document's own media and false for an `<img>` in its HTML. */
+  readonly allowImage = input.required<(url: string, declared: boolean) => boolean>();
   readonly policyKey = input.required<unknown>();
   private readonly body = viewChild<ElementRef<HTMLDivElement>>("body");
 
@@ -94,11 +100,11 @@ export class ActivitypubBodyComponent {
         target.replaceChildren();
         for (const url of blobUrls) URL.revokeObjectURL(url);
       });
-      const placeholder = (src: string | null, alt: string, avatar = false): HTMLSpanElement => {
+      const placeholder = (src: string | null, alt: string, declared: boolean, avatar = false): HTMLSpanElement => {
         const label = document.createElement("span");
         label.textContent = alt || "Image not loaded";
         const url = httpUrl(src);
-        if (!url || url.protocol !== "https:" || !allowed(url.href)) return label;
+        if (!url || url.protocol !== "https:" || !allowed(url.href, declared)) return label;
         let request = pending.get(url.href);
         if (!request) {
           request = invoke<ArrayBuffer>("read_ap_image", {url: url.href, followRedirects});
@@ -127,12 +133,12 @@ export class ActivitypubBodyComponent {
         if (!httpUrl(link.getAttribute("href"))) link.removeAttribute("href");
       }
       for (const img of contents.querySelectorAll("img")) {
-        img.replaceWith(placeholder(img.getAttribute("src"), img.getAttribute("alt") ?? ""));
+        img.replaceWith(placeholder(img.getAttribute("src"), img.getAttribute("alt") ?? "", false));
       }
       const header = document.createDocumentFragment();
       for (const {url, alt, role} of this.images()) {
         const row = document.createElement("p");
-        row.append(placeholder(url, alt, role === "icon"));
+        row.append(placeholder(url, alt, true, role === "icon"));
         (role === "attachment" ? contents : header).append(row);
       }
       target.replaceChildren(header, contents);

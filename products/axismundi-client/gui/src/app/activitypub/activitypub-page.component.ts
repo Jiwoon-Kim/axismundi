@@ -16,8 +16,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { ConnectionService } from "../connection.service";
 import { ActivitypubBodyComponent } from "./activitypub-body.component";
 import { ActorListComponent, type ActorListTarget } from "./actor-list.component";
-import { decideImage, siteOrigin } from "../wordpress/wordpress-images";
-import { type CollectionResource, type ImagePermission, automaticallyAllowedImages, displayImages, imageRequestAllowed, readStatus } from "./collection-resource";
+import { inlineImageSources } from "./activitypub-body.component";
+import { type CollectionResource, type ImagePermission, declaredAttachmentUrls, displayImages, imageRequestAllowed, isDeclaredAttachment, readStatus } from "./collection-resource";
 
 @Component({
   selector: "app-activitypub-page",
@@ -47,22 +47,15 @@ export class ActivitypubPageComponent {
       && value.params.actorId === target.actorId ? value.result.view : undefined;
   });
   /**
-   * Profile header images. The selected Actor's own site images load without asking; any other
-   * waits for the reader. Either way the bytes come through the Rust loader (ApImageComponent).
+   * Profile header images: the Actor's declared icon and image load from their own URL, through the
+   * Rust loader (ApImageComponent). The view does not hide that it hotlinks.
    */
-  protected readonly profileImagesAllowed = linkedSignal({source: this.target, computation: () => false});
   protected readonly profileImages = computed(() => {
     const view = this.actorView();
-    if (!view) return {icon: null, banner: null, hidden: false};
+    if (!view) return {icon: null, banner: null};
     const images = displayImages(view.mediaRefs);
-    const site = this.connection.connected()?.activitypub?.length ? siteOrigin(this.connection.connected()!.server) : null;
-    const own = new Set(automaticallyAllowedImages(images, view.id, site, (url, origin) => {
-      const decision = decideImage(url, origin, false, false);
-      return decision.action === "load" && !decision.external;
-    }).map(({url}) => url));
-    const show = (url: string) => this.profileImagesAllowed() || own.has(url);
-    const pick = (role: string) => images.find(image => image.role === role && image.url && show(image.url))?.url ?? null;
-    return {icon: pick("icon"), banner: pick("image"), hidden: images.some(image => image.role !== "attachment" && !show(image.url))};
+    const pick = (role: string) => images.find(image => image.role === role)?.url ?? null;
+    return {icon: pick("icon"), banner: pick("image")};
   });
   protected readonly profileHandle = computed(() => {
     const view = this.actorView();
@@ -159,30 +152,20 @@ export class ActivitypubPageComponent {
 
   protected readonly imagePermission = linkedSignal({
     source: () => [this.currentDocument(), this.target()],
-    computation: (): ImagePermission => "site",
+    computation: (): ImagePermission => "declared",
   });
-  private readonly imageSite = computed(() => {
-    const connection = this.connection.connected();
-    return !this.local() && !this.showDrafts() && connection?.activitypub?.length
-      ? siteOrigin(connection.server) : null;
-  });
-  protected readonly allowImage = (url: string) => {
+  private readonly declaredAttachments = computed(() => declaredAttachmentUrls(this.currentDocument()?.view.mediaRefs ?? []));
+  protected readonly allowImage = (url: string, declared: boolean) =>
+    imageRequestAllowed(url, this.imagePermission(), () => declared || isDeclaredAttachment(url, this.declaredAttachments()));
+  /** `<img>` sources in the HTML body; summary is shown as text. */
+  private readonly inlineImages = computed(() => {
     const view = this.currentDocument()?.view;
-    return !!view && imageRequestAllowed(url, this.imagePermission(), () =>
-      automaticallyAllowedImages([{url}], view.id, this.imageSite(), (url, site) => {
-          const decision = decideImage(url, site, false, false);
-          return decision.action === "load" && !decision.external;
-        }).length > 0);
-  };
-  protected readonly hasHiddenImages = computed(() => {
-    const view = this.currentDocument()?.view;
-    return this.imagePermission() !== "allowed" && !!view
-      && (this.displayImages().some(({url}) => !this.allowImage(url)) || this.htmlMayHaveImages());
+    return view?.contentMediaType === "text/html" ? inlineImageSources(view.content ?? "") : [];
   });
-  protected readonly htmlMayHaveImages = computed(() => {
-    const view = this.currentDocument()?.view;
-    return view?.contentMediaType === "text/html" && /<img\b/i.test(view.content ?? "");
-  });
+  protected readonly hasImages = computed(() => this.displayImages().length > 0 || this.inlineImages().length > 0);
+  protected readonly hasHiddenImages = computed(() => this.imagePermission() !== "allowed"
+    && (this.displayImages().some(({url}) => !this.allowImage(url, true))
+      || this.inlineImages().some(url => !this.allowImage(url, false))));
   protected readonly displayImages = computed(() => displayImages(this.currentDocument()?.view.mediaRefs ?? []));
 
   protected readonly readStatus = readStatus;

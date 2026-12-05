@@ -58,22 +58,17 @@
     @let profile = actorView();
     @let images = profileImages();
     <div class="banner">
-      @if (images.banner; as banner) { <app-ap-image [url]="banner" [followRedirects]="profileImagesAllowed()" /> }
+      @if (images.banner; as banner) { <app-ap-image [url]="banner" [followRedirects]="true" /> }
     </div>
     <div class="identity">
       <span class="avatar" aria-hidden="true">
         {{ (profile?.name || profile?.preferredUsername || "?").charAt(0).toUpperCase() }}
-        @if (images.icon; as icon) { <app-ap-image [url]="icon" [followRedirects]="profileImagesAllowed()" /> }
+        @if (images.icon; as icon) { <app-ap-image [url]="icon" [followRedirects]="true" /> }
       </span>
       <div class="names">
         <h1 dir="auto" [attr.lang]="profile?.nameLang">{{ profile?.name || profile?.preferredUsername || "ActivityPub" }}</h1>
         <p class="handle">{{ profileHandle() || actorId() }}</p>
       </div>
-      @if (images.hidden) {
-        <div class="profile-actions">
-          <button matButton (click)="profileImagesAllowed.set(true)"><mat-icon>image</mat-icon>Show images</button>
-        </div>
-      }
     </div>
     @if (profile?.summary) { <p class="summary" dir="auto" [attr.lang]="profile?.summaryLang">{{ profile?.summary }}</p> }
     <p class="uri">{{ actorId() }}</p>
@@ -130,10 +125,10 @@
     } @else if (!result.tombstone) {
       @if (view.summary) { <p dir="auto" [attr.lang]="view.summaryLang">{{ view.summary }}</p> }
       @if (view.published) { <time [attr.datetime]="view.published">{{ view.published | date:'medium' }}</time> }
-      @if (displayImages().length || htmlMayHaveImages()) {
+      @if (hasImages()) {
         <div class="actions">
           @if (hasHiddenImages()) {
-            <button matButton (click)="imagePermission.set('allowed')">Show remote images</button>
+            <button matButton (click)="imagePermission.set('allowed')">Show images</button>
           }
           @if (imagePermission() !== "blocked") {
             <button matButton (click)="imagePermission.set('blocked')">Hide images</button>
@@ -142,7 +137,7 @@
       }
       <app-activitypub-body [text]="view.content" [mediaType]="view.contentMediaType"
         [language]="view.contentLang" [images]="displayImages()" [allowImage]="allowImage"
-        [followRedirects]="imagePermission() === 'allowed'" [mentions]="view.mentions"
+        [followRedirects]="true" [mentions]="view.mentions"
         (mentionOpen)="openMention($event)"
         [policyKey]="imagePermission()" />
       <ul>

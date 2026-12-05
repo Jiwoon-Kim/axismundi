@@ -97,14 +97,6 @@ export class ActorListComponent {
   });
   protected readonly selectedRow = computed(() => this.rows().find(row => row.id === this.selected()) ?? null);
 
-  /** Remote images wait for consent; the toggle covers the whole list. */
-  protected readonly showImages = linkedSignal({source: this.target, computation: () => false});
-  protected readonly imageAllowed = (url: string | null): url is string =>
-    !!url && (this.showImages() || URL.parse(url)?.origin === URL.parse(this.target().viewer)?.origin);
-  protected readonly hiddenImages = computed(() => !this.showImages() && this.rows().some(row => {
-    const {icon, banner} = rowImages(row);
-    return [icon, banner].some(url => url && !this.imageAllowed(url));
-  }));
   protected readonly handle = handle;
   protected readonly actorKind = actorKind;
   protected readonly rowImages = rowImages;

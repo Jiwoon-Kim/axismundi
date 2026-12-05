@@ -7,9 +7,6 @@
       <mat-button-toggle value="grid">Grid</mat-button-toggle>
     </mat-button-toggle-group>
   </header>
-  @if (hiddenImages()) {
-    <button matButton (click)="showImages.set(true)">Show remote images</button>
-  }
   @if (identityError(); as error) { <p class="error" role="alert">Profiles: {{ readStatus(error) }}</p> }
 
   <ul class="actors" [class.grid]="presentation() === 'grid'">
@@ -20,12 +17,12 @@
           (click)="select(row.id)">
           @if (presentation() === "grid") {
             <span class="banner">
-              @if (imageAllowed(images.banner)) { <app-ap-image [url]="images.banner" [followRedirects]="showImages()" /> }
+              @if (images.banner; as banner) { <app-ap-image [url]="banner" [followRedirects]="true" /> }
             </span>
           }
           <span class="avatar" aria-hidden="true">
             {{ (row.view?.name || row.view?.preferredUsername || row.host || "?").charAt(0).toUpperCase() }}
-            @if (imageAllowed(images.icon)) { <app-ap-image [url]="images.icon" [followRedirects]="showImages()" /> }
+            @if (images.icon; as icon) { <app-ap-image [url]="icon" [followRedirects]="true" /> }
           </span>
           <span class="text">
             <span class="name" dir="auto" [attr.lang]="row.view?.nameLang">

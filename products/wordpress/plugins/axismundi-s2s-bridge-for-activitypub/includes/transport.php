@@ -160,7 +160,8 @@ function axismundi_activitypub_bridge_is_public_address( string $uri ) : bool {
 /** Whether one candidate is deliberately excluded before Actor resolution. */
 function axismundi_activitypub_bridge_excludes_delivery_candidate( Axismundi_Activity $activity, string $candidate ) : bool {
 	$candidate = trim( $candidate );
-	return '' === $candidate || axismundi_activitypub_bridge_is_public_address( $candidate ) || $candidate === $activity->get_actor_uri();
+	return '' === $candidate || axismundi_activitypub_bridge_is_public_address( $candidate )
+		|| ( $candidate === $activity->get_actor_uri() && ! $activity->explicitly_addresses( $candidate ) );
 }
 
 /** Read one bounded page of accepted followers for transport expansion. */

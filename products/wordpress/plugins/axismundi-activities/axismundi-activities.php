@@ -33,6 +33,7 @@ defined( 'ABSPATH' ) || exit;
 const AXISMUNDI_ACTIVITIES_VERSION = '0.2.1-dev.2';
 
 require_once __DIR__ . '/includes/repository.php';
+require_once __DIR__ . '/includes/cms-ledger.php';
 require_once __DIR__ . '/includes/vocabulary.php';
 require_once __DIR__ . '/includes/inbox.php';
 require_once __DIR__ . '/includes/questions.php';

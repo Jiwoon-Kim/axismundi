@@ -7,7 +7,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-const AXISMUNDI_ACT_DB_VERSION        = '16';
+const AXISMUNDI_ACT_DB_VERSION        = '17';
 const AXISMUNDI_ACT_DB_VERSION_OPTION = 'axismundi_activities_db_version';
 const AXISMUNDI_ACT_PAYLOAD_MAX       = 1048576;
 
@@ -29,6 +29,8 @@ function axismundi_act_install() : bool {
 		"CREATE TABLE {$table} (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
 			local_uuid char(36) DEFAULT NULL,
+			uuid char(36) NULL,
+			origin varchar(6) NULL,
 			activity_uri text NOT NULL,
 			activity_uri_hash char(64) NOT NULL,
 			activity_type varchar(32) NOT NULL,
@@ -59,6 +61,7 @@ function axismundi_act_install() : bool {
 			PRIMARY KEY  (id),
 			UNIQUE KEY activity_uri_hash (activity_uri_hash),
 			UNIQUE KEY local_uuid (local_uuid),
+			UNIQUE KEY uuid (uuid),
 			UNIQUE KEY source_event_hash (source_event_hash),
 			KEY actor_uri_hash (actor_uri_hash),
 			KEY object_uri_hash (object_uri_hash),
@@ -145,6 +148,7 @@ function axismundi_act_install() : bool {
 		$valid = axismundi_act_backfill_public_audience();
 	}
 	if ( $valid ) { $valid = axismundi_act_migrate_legacy_directions(); }
+	if ( $valid ) { $valid = Axismundi_Act_CMS::install_keys( $table ); }
 	if ( $valid ) { $valid = axismundi_act_backfill_active_person_blocks(); }
 	if ( $valid ) {
 		update_option( AXISMUNDI_ACT_DB_VERSION_OPTION, AXISMUNDI_ACT_DB_VERSION, false );
@@ -203,6 +207,13 @@ final class Axismundi_Activity {
 	public function is_effective() : bool { return 'active' === $this->get_effective_status(); }
 	/** @return array<string,string[]> */
 	public function get_audience() : array { return (array) $this->row['audience']; }
+	public function explicitly_addresses( string $iri ) : bool {
+		$audience = $this->get_audience();
+		foreach ( array( 'to', 'cc', 'audience' ) as $field ) {
+			if ( in_array( $iri, $audience[ $field ] ?? array(), true ) ) { return true; }
+		}
+		return false;
+	}
 	/** @return array<string,mixed> */
 	public function get_payload() : array { return (array) $this->row['payload']; }
 	public function get_published_at() : ?string { return null !== $this->row['published_at'] ? (string) $this->row['published_at'] : null; }
@@ -1359,6 +1370,8 @@ function axismundi_act_normalize( array $payload, string $direction = 'outbound'
 	}
 	return array(
 		'local_uuid'        => $local_uuid,
+		'uuid'              => $local_uuid ?? wp_generate_uuid4(),
+		'origin'            => null === $local_uuid ? 'remote' : 'local',
 		'activity_uri'      => $activity_uri,
 		'activity_uri_hash' => hash( 'sha256', $activity_uri ),
 		'activity_type'     => $type,

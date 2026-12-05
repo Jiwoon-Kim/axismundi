@@ -28,8 +28,8 @@ function axismundi_activitypub_bridge_receive_local_activity( string $activity_u
 	if ( ! $activity instanceof Axismundi_Activity || 'outbound' !== $activity->get_direction()
 		|| ! $sender instanceof Axismundi_Actor || ! $sender->is_local() || 'public' !== $sender->get_status()
 		|| ! $recipient instanceof Axismundi_Actor || ! $recipient->is_local() || 'public' !== $recipient->get_status()
-		|| $sender->get_identity_id() === $recipient_id ) {
-		return new WP_Error( 'ax_bridge_inbox_no_target', 'Local delivery requires a local sender and distinct local recipient.' );
+		|| ( $sender->get_identity_id() === $recipient_id && ! $activity->explicitly_addresses( $recipient->get_uri() ) ) ) {
+		return new WP_Error( 'ax_bridge_inbox_no_target', 'Local delivery requires local Actors and explicit self-addressing for the sender.' );
 	}
 	$payload = $activity->get_payload();
 	$targets = axismundi_activitypub_bridge_receipt_targets( $payload );

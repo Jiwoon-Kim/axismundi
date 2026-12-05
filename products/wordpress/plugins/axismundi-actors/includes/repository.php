@@ -2468,7 +2468,10 @@ function axismundi_actors_get_addresses( int $identity_id ) : array {
 function axismundi_actors_primary_acct_address( Axismundi_Actor $actor ) : string {
 	foreach ( axismundi_actors_get_addresses( $actor->get_identity_id() ) as $address ) {
 		if ( 'acct' === (string) ( $address['address_type'] ?? '' ) && 'primary' === (string) ( $address['status'] ?? '' ) ) {
-			return strtolower( trim( (string) ( $address['address'] ?? '' ) ) );
+			$acct = strtolower( trim( (string) ( $address['address'] ?? '' ) ) );
+			if ( preg_match( '~\A[^@\s/?#:\\x00-\\x1f]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[0-9]{1,5})?\z~iD', $acct ) ) {
+				return $acct;
+			}
 		}
 	}
 	return '';

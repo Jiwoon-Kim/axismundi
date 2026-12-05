@@ -1,0 +1,22 @@
+:host { display: block; }
+.search { display: flex; gap: 8px; align-items: center; padding-block-start: 4px; }
+.search mat-form-field { flex: 1; }
+.bar-space { block-size: 4px; }
+.state { margin: 24px 0; color: var(--mat-sys-on-surface-variant); }
+/* One row per Actor, the whole row is the radio: a long list is scanned by name, not aimed at a small circle. */
+.choices { display: flex; flex-direction: column; margin-block-start: 8px; }
+.choice { display: flex; align-items: center; gap: 12px; min-block-size: 56px; padding: 4px 12px; border: 0;
+  border-radius: var(--mat-sys-corner-medium); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.choice:hover { background: color-mix(in srgb, var(--mat-sys-on-surface) 8%, transparent); }
+.choice:focus-visible { outline: 2px solid var(--mat-sys-primary); outline-offset: -2px; }
+.choice.selected { background: var(--mat-sys-secondary-container); color: var(--mat-sys-on-secondary-container); }
+.mark { flex: none; color: var(--mat-sys-primary); }
+.avatar { --avatar-size: 36px; flex: none; }
+.text { display: flex; flex-direction: column; min-inline-size: 0; flex: 1; }
+.name { font: var(--mat-sys-title-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.handle { font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.choice.selected .handle { color: inherit; }
+.type { flex: none; font: var(--mat-sys-label-medium); color: var(--mat-sys-on-surface-variant); }
+mat-dialog-actions { flex-wrap: wrap; }
+.pages { background: none; }
+.spacer { flex: 1; }

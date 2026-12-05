@@ -37,6 +37,11 @@
         <mat-icon matListItemIcon aria-hidden="true">badge</mat-icon>
         <span matListItemTitle>Actors</span>
       </a>
+      <a mat-list-item routerLink="activities" routerLinkActive="active" #activities="routerLinkActive"
+        [attr.aria-current]="activities.isActive ? 'page' : null">
+        <mat-icon matListItemIcon aria-hidden="true">swap_horiz</mat-icon>
+        <span matListItemTitle>Activities</span>
+      </a>
     </mat-nav-list>
     @if (site.typesError(); as error) { <p class="note" role="status">Post types could not be read: {{ error }}</p> }
   </mat-sidenav>

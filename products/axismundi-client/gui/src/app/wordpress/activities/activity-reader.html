@@ -1,0 +1,95 @@
+<div class="bar">
+  @if (single()) {
+    <a matIconButton routerLink="/wordpress/activities" [queryParams]="listQuery()" aria-label="Back to the list">
+      <mat-icon>arrow_back</mat-icon>
+    </a>
+  }
+  <span class="spacer"></span>
+  @if (activity(); as item) {
+    <a matButton="outlined" routerLink="/activitypub" [queryParams]="{open: item.id}"><mat-icon>public</mat-icon> Open in ActivityPub</a>
+  }
+  @if (link()) {
+    <button matButton="tonal" type="button" (click)="open(link())"><mat-icon>open_in_new</mat-icon> View on site</button>
+  }
+</div>
+@if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading" /> }
+<article class="body">
+  @if (error()) {
+    <p class="state" role="alert">{{ error() }}</p>
+  } @else if (activity(); as item) {
+    <header class="profile">
+      <app-contact-avatar class="actor-avatar" [name]="actorName()" [source]="icon()" />
+      <div>
+        <h2 dir="auto">{{ actorName() }} {{ verb() }}</h2>
+        <p class="meta">
+          <span>{{ item.type }}</span>
+          <span>{{ item.origin === "local" ? "Local" : "Remote" }}</span>
+          <span>{{ item.public ? "Public" : "Not public" }}</span>
+          @if (status(); as label) { <span class="badge">{{ label }}</span> }
+        </p>
+      </div>
+    </header>
+    <section aria-labelledby="activity-what">
+      <h3 id="activity-what">Activity</h3>
+      <dl class="facts">
+        <dt>Actor</dt>
+        <dd>
+          @if (item.actor.uuid) { <a [routerLink]="['/wordpress/actors', item.actor.uuid]">{{ actorName() }}</a> } @else { {{ actorName() }} }
+          <br><code>{{ item.actor.id }}</code>
+        </dd>
+        @if (item.object) {
+          <dt>Object</dt>
+          <dd>@if (object(); as label) { {{ label }}<br> }
+            <a routerLink="/activitypub" [queryParams]="{open: item.object}"><code>{{ item.object }}</code></a></dd>
+        }
+        @if (item.target) { <dt>Target</dt><dd><code>{{ item.target }}</code></dd> }
+        @if (item.instrument) { <dt>Instrument</dt><dd><code>{{ item.instrument }}</code></dd> }
+        @if (item.reaction) { <dt>Reaction</dt><dd>{{ item.reaction }}</dd> }
+        @if (item.published) { <dt>Published</dt><dd><time [attr.datetime]="item.published">{{ item.published | date: "medium" }}</time></dd> }
+        @if (item.received) { <dt>Received</dt><dd><time [attr.datetime]="item.received">{{ item.received | date: "medium" }}</time></dd> }
+      </dl>
+    </section>
+    <section aria-labelledby="activity-identity">
+      <h3 id="activity-identity">Identity</h3>
+      <dl class="facts">
+        <dt>ActivityPub id</dt><dd><code>{{ item.id }}</code></dd>
+        <dt>Ledger uuid</dt><dd><code>{{ item.uuid }}</code></dd>
+        <dt>Origin</dt><dd>{{ item.origin === "local" ? "Local — this site issued the id" : "Remote — another server issued the id" }}</dd>
+      </dl>
+    </section>
+    @if (detail()?.edit) {
+      <section aria-labelledby="activity-ledger">
+        <h3 id="activity-ledger">Ledger</h3>
+        <dl class="facts">
+          <dt>Collections</dt>
+          <dd>
+            @if (collections().length) {
+              <ul class="addresses">@for (entry of collections(); track entry.kind + entry.actor) {
+                <li>{{ entry.kind }} · <a [routerLink]="['/wordpress/actors', entry.actor]">{{ entry.name ?? "Unnamed actor" }}</a>
+                  @if (entry.via === "shared") { <span class="via">(shared inbox)</span> }</li>
+              }</ul>
+              @if (moreCollections()) { <span class="via">and {{ moreCollections() }} more</span> }
+            } @else { None visible to you }
+          </dd>
+          @for (entry of addressing(); track entry.label) {
+            <dt>{{ entry.label }}</dt>
+            <dd><ul class="addresses">@for (address of entry.list; track address) {
+              <li>@if (publicAddress(address)) { <span class="badge">Public</span> } @else { <code>{{ address }}</code> }</li>
+            }</ul></dd>
+          }
+          @if (item.created_at) { <dt>Recorded</dt><dd><time [attr.datetime]="item.created_at">{{ item.created_at | date: "medium" }}</time></dd> }
+          @if (item.updated_at && item.updated_at !== item.created_at) {
+            <dt>Updated</dt><dd><time [attr.datetime]="item.updated_at">{{ item.updated_at | date: "medium" }}</time></dd>
+          }
+        </dl>
+        @if (payload(); as json) {
+          <details class="payload">
+            <summary>Payload (immutable)</summary>
+            <pre>{{ json }}</pre>
+          </details>
+        }
+      </section>
+    }
+    @if (linkFailed()) { <p class="state" role="alert">The link could not be opened.</p> }
+  }
+</article>

@@ -1,0 +1,45 @@
+<h2 mat-dialog-title>{{ data.title }}</h2>
+<mat-dialog-content>
+  <form class="search" role="search" (submit)="$event.preventDefault(); submitSearch(term.value)">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Name, @username or handle</mat-label>
+      <input #term matInput type="search" autocomplete="off" cdkFocusInitial [value]="search()">
+    </mat-form-field>
+    <button matButton="tonal" type="submit">Search</button>
+  </form>
+  @if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Searching actors" /> } @else { <div class="bar-space"></div> }
+  @if (error()) {
+    <p class="state" role="alert">{{ error() }}</p>
+  } @else if (listing(); as shown) {
+    @if (!shown.items.length) {
+      <p class="state">{{ search() ? "No actor matches." : "No actors are listed." }}</p>
+    } @else {
+      <div class="choices" role="radiogroup" aria-label="Actors">
+        @for (actor of shown.items; track actor.uuid) {
+          <button type="button" class="choice" role="radio" [attr.aria-checked]="isChosen(actor)" [class.selected]="isChosen(actor)"
+            (click)="choose(actor)" (dblclick)="confirmWith(actor)">
+            <mat-icon class="mark" aria-hidden="true">{{ isChosen(actor) ? "radio_button_checked" : "radio_button_unchecked" }}</mat-icon>
+            <app-contact-avatar class="avatar" [name]="actorName(actor)" [source]="icon(actor)" [kind]="actorKind(actor.type)" />
+            <span class="text">
+              <span class="name" dir="auto">{{ actorName(actor) }}</span>
+              @if (actorHandle(actor); as handle) { <span class="handle">{{ handle }}</span> }
+            </span>
+            <span class="type">{{ actor.type }}</span>
+          </button>
+        }
+      </div>
+    }
+  }
+</mat-dialog-content>
+<mat-dialog-actions>
+  @if (listing(); as shown) {
+    @if (shown.totalPages > 1) {
+      <mat-paginator class="pages" [length]="shown.total" [pageSize]="perPage" [pageIndex]="page() - 1" [hidePageSize]="true"
+        (page)="changePage($event)" aria-label="Actor pages" />
+    }
+  }
+  <span class="spacer"></span>
+  @if (data.selected) { <button matButton type="button" (click)="clear()">All actors</button> }
+  <button matButton type="button" mat-dialog-close>Cancel</button>
+  <button matButton="filled" type="button" [disabled]="!chosen()" (click)="confirm()">Select</button>
+</mat-dialog-actions>

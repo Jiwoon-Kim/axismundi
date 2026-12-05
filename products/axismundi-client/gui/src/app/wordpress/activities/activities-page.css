@@ -1,0 +1,14 @@
+/* Activities reuse the Posts list and the Actors row (avatar column, origin label, chip bar). */
+/* Actor and its collection share one line in the 380px list: the field gives way, the toggle keeps its size. */
+.filters { flex-wrap: nowrap; }
+.filters mat-button-toggle-group { flex: none; }
+.actor-pick { display: flex; align-items: center; flex: 1 1 0; min-inline-size: 0; max-inline-size: 260px; }
+.actor-button { min-inline-size: 0; max-inline-size: 100%; justify-content: start; }
+.actor-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sentence { font: var(--mat-sys-title-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sentence .who { font-weight: 600; }
+.object { font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.selected .object { color: inherit; }
+.private { inline-size: 16px; block-size: 16px; font-size: 16px; }
+.collection { padding: 0 6px; border-radius: var(--mat-sys-corner-extra-small); background: var(--mat-sys-surface-container-highest); }
+.row { align-items: start; }

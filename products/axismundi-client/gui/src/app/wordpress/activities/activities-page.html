@@ -1,0 +1,100 @@
+<div class="panes" [class.single]="!sidePane()">
+  <section class="list" [hidden]="!sidePane() && openUuid() !== null" aria-label="Activities">
+    <div class="list-head">
+      @if (!site.large()) {
+        <button matIconButton type="button" aria-label="WordPress sections" [attr.aria-expanded]="site.navOpen()"
+          (click)="site.navOpen.set(true)"><mat-icon>menu</mat-icon></button>
+      }
+      <h1>Activities</h1>
+      @if (listing(); as shown) { <span class="count">{{ shown.total }}</span> }
+      <span class="spacer"></span>
+      <button matIconButton type="button" aria-label="Refresh" matTooltip="Refresh" (click)="refresh()"><mat-icon>refresh</mat-icon></button>
+    </div>
+    <div class="filters">
+      <span class="actor-pick">
+        <button matButton="outlined" type="button" class="actor-button" aria-haspopup="dialog" (click)="pickActor()"
+          [attr.aria-label]="view().actor ? 'Actor: ' + filterActorName() + '. Change' : 'Choose an actor'">
+          <mat-icon>person_search</mat-icon><span class="actor-text">{{ view().actor ? filterActorName() : "All actors" }}</span>
+        </button>
+        @if (view().actor) {
+          <button matIconButton type="button" aria-label="Show all actors" matTooltip="All actors" (click)="chooseActor('')">
+            <mat-icon>close</mat-icon></button>
+        }
+      </span>
+      <mat-button-toggle-group aria-label="Collection" hideSingleSelectionIndicator [value]="view().collection"
+        [disabled]="!view().actor" (change)="chooseCollection($event.value)">
+        <mat-button-toggle value="">Both</mat-button-toggle>
+        <mat-button-toggle value="outbox">Outbox</mat-button-toggle>
+        <mat-button-toggle value="inbox">Inbox</mat-button-toggle>
+      </mat-button-toggle-group>
+    </div>
+    <div class="filter-bar">
+      <div class="chip-group" role="radiogroup" aria-label="Origin">
+        @for (option of originOptions; track option.value) {
+          <button type="button" class="filter-chip" role="radio" [class.selected]="view().origin === option.value"
+            [attr.aria-checked]="view().origin === option.value" (click)="chooseOrigin(option.value)">{{ option.label }}</button>
+        }
+      </div>
+      <span class="bar-divider" aria-hidden="true"></span>
+      <div class="chip-group" role="group" aria-label="Type">
+        @for (type of types; track type) {
+          <button type="button" class="filter-chip" [class.selected]="view().types.includes(type)"
+            [attr.aria-pressed]="view().types.includes(type)" (click)="toggleType(type)">
+            @if (view().types.includes(type)) { <mat-icon aria-hidden="true">check</mat-icon> } {{ type }}
+          </button>
+        }
+      </div>
+      <span class="bar-divider" aria-hidden="true"></span>
+      <div class="chip-group" role="radiogroup" aria-label="Status">
+        @for (option of statusOptions; track option.value) {
+          <button type="button" class="filter-chip" role="radio" [class.selected]="view().status === option.value"
+            [attr.aria-checked]="view().status === option.value" (click)="chooseStatus(option.value)">{{ option.label }}</button>
+        }
+      </div>
+    </div>
+    @if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading activities" /> }
+    <div class="rows">
+      @if (error()) {
+        <p class="state" role="alert">{{ error() }} <button matButton type="button" (click)="refresh()">Retry</button>
+          @if (view().actor) { <button matButton type="button" (click)="chooseActor('')">All actors</button> }</p>
+      } @else if (listing() && !listing()!.items.length) {
+        <p class="state">{{ view().actor || view().origin || view().types.length || view().status ? "Nothing matches." : "No activities are listed." }}</p>
+      }
+      <ul aria-label="Activities">
+        @for (activity of listing()?.items ?? []; track activity.uuid) {
+          <li>
+            <a class="row" [class.selected]="activity.uuid === openUuid()" [routerLink]="['/wordpress/activities', activity.uuid]"
+              [queryParams]="currentQuery()" [attr.aria-current]="activity.uuid === openUuid() ? 'page' : null">
+              <app-contact-avatar class="actor-avatar" [name]="actorName(activity.actor)" [source]="icon(activity)" />
+              <span class="text">
+                <span class="sentence" dir="auto"><span class="who">{{ actorName(activity.actor) }}</span> {{ verb(activity.type) }}</span>
+                @if (objectLabel(activity); as label) { <span class="object">{{ label }}</span> }
+                <span class="meta">
+                  @if (time(activity); as when) { <time [attr.datetime]="when">{{ when | date: "medium" }}</time> }
+                  <span class="origin-label">{{ activity.origin === "local" ? "Local" : "Remote" }}</span>
+                  @if (!activity.public) {
+                    <mat-icon class="private" aria-label="Not public" matTooltip="Not public">lock</mat-icon>
+                  }
+                  @for (label of collections(activity); track label) { <span class="collection">{{ label }}</span> }
+                  @if (statusLabel(activity.status); as label) { <span class="badge">{{ label }}</span> }
+                </span>
+              </span>
+            </a>
+          </li>
+        }
+      </ul>
+    </div>
+    @if (listing(); as shown) {
+      @if (shown.totalPages > 1) {
+        <mat-paginator [length]="shown.total" [pageSize]="view().perPage" [pageIndex]="view().page - 1" [hidePageSize]="true"
+          (page)="changePage($event)" aria-label="Activity pages" />
+      }
+    }
+  </section>
+  @if (sidePane()) { <div class="divider" aria-hidden="true"></div> }
+  @if (sidePane() || openUuid() !== null) {
+    <section class="reader">
+      @if (openUuid() !== null) { <router-outlet /> } @else { <p class="state empty-reader">Select an activity to see its ledger entry.</p> }
+    </section>
+  }
+</div>

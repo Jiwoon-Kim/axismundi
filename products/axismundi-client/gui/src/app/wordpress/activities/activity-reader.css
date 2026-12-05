@@ -1,0 +1,11 @@
+.actor-avatar { --avatar-size: 56px; }
+.profile h2 { margin: 0; }
+.facts code { font-size: 0.9em; overflow-wrap: anywhere; }
+.facts a { color: var(--mat-sys-primary); }
+.addresses { margin: 0; padding: 0; list-style: none; }
+/* The stored payload, folded: it is evidence, not the reading. */
+.payload { margin: 0 0 16px; font: var(--mat-sys-body-medium); }
+.payload summary { cursor: pointer; padding-block: 4px; }
+.payload pre { margin: 8px 0 0; padding: 12px; overflow: auto; max-block-size: 480px; border-radius: var(--mat-sys-corner-small);
+  background: var(--mat-sys-surface-container); font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.via { color: var(--mat-sys-on-surface-variant); }

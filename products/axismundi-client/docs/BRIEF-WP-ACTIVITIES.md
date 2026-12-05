@@ -176,3 +176,16 @@ ax_activity_get(connectionId, uuid) → {activity, edit}
 2. 자기 주소 지정: 원장 1행 · outbox 1 · 내 inbox 1, 재시도에도 1. Public만으로는 내 inbox에 안 들어감.
 3. 같은 wp-env에서 관리자 / Actor 하나 가진 author / 구독자 / 익명이 각각 위 범위만 본다.
 4. GUI에서 Inbox·Outbox 전환, type·상태 칩, 상세 payload가 동작한다.
+
+## 후속 (2026-12-06, GUI 검증·리뷰 후 미해결)
+
+GUI는 규모 대응을 먼저 넣었다: Actor 필터 = 서버 검색 dialog(`actors/actor-picker-dialog`, 미리 불러오기 없음),
+행 라벨 = `collectionSummary`(이름 없이 "Outbox"·"N inboxes", Actor 선택 시 그 Actor 것만), 상세 = 앞 20개만 이름.
+남은 것:
+
+1. **서버 — 목록 응답 크기.** `cms-ledger.php` 목록이 행마다 전체 `payload`와 `collections`를 싣는다. Activity 하나가
+   최대 1 MiB, Rust 응답 한도 8 MiB(`core/src/wordpress.rs`)라 정상 데이터로도 한 페이지를 못 읽는다.
+   목록: 소속 개수(outbox·inbox)와 `actor` 필터의 그 Actor 소속만, payload 없음. 상세: payload, 소속은 페이지로.
+2. **GUI — 타입 칩 10개 상한.** 서버는 `type` 최대 10개. 칩 선택과 URL 파서(`readActivitiesView`)에 같은 상한.
+3. **GUI — 페이지 상한 제거.** `readActivitiesView`가 page>1000을 1로 바꾼다(25,000건 넘으면 다음 페이지가 1로).
+   서버·Rust는 허용하므로 GUI 상한을 없앤다.

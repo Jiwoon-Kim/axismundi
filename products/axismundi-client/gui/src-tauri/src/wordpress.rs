@@ -1,6 +1,6 @@
 use axismundi_client_core::wordpress::{
-    MediaPage, MediaQuery, NamespaceIndex, PostEmbedIds, PostEmbeds, PostQuery, TermLookupIds,
-    TermQuery, Upload, UserQuery, WpError, WpPage, WpType, check_post_type,
+    CommentQuery, MediaPage, MediaQuery, NamespaceIndex, PostEmbedIds, PostEmbeds, PostQuery,
+    TermLookupIds, TermQuery, Upload, UserQuery, UserRoleTotal, WpError, WpPage, WpType, check_post_type,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -101,9 +101,10 @@ pub(crate) async fn wp_users_list(
     page: u32,
     per_page: u32,
     query: Option<UserQuery>,
+    fresh: Option<bool>,
 ) -> Result<WpPage, WpError> {
     run(&state, connection_id, move |active, me| {
-        active.client.wp_users_list(me, page, per_page, query.unwrap_or_default())
+        active.client.wp_users_list(me, page, per_page, query.unwrap_or_default(), fresh.unwrap_or(false))
     })
     .await
 }
@@ -115,6 +116,37 @@ pub(crate) async fn wp_user_get(
     id: u64,
 ) -> Result<Value, WpError> {
     run(&state, connection_id, move |active, me| active.client.wp_user_get(me, id)).await
+}
+
+#[tauri::command]
+pub(crate) async fn wp_users_role_totals(
+    state: State<'_, Connection>,
+    connection_id: u32,
+    roles: Vec<String>,
+) -> Result<Vec<UserRoleTotal>, WpError> {
+    run(&state, connection_id, move |active, me| active.client.wp_users_role_totals(me, roles)).await
+}
+
+#[tauri::command]
+pub(crate) async fn wp_comments_list(
+    state: State<'_, Connection>,
+    connection_id: u32,
+    page: u32,
+    per_page: u32,
+    query: Option<CommentQuery>,
+) -> Result<WpPage, WpError> {
+    run(&state, connection_id, move |active, me| {
+        active.client.wp_comments_list(me, page, per_page, query.unwrap_or_default())
+    }).await
+}
+
+#[tauri::command]
+pub(crate) async fn wp_comment_get(
+    state: State<'_, Connection>,
+    connection_id: u32,
+    id: u64,
+) -> Result<Value, WpError> {
+    run(&state, connection_id, move |active, me| active.client.wp_comment_get(me, id)).await
 }
 
 #[tauri::command]

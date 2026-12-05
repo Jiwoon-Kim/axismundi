@@ -101,6 +101,32 @@ pub enum UserOrder {
     Desc,
 }
 
+impl UserOrder {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Asc => "asc",
+            Self::Desc => "desc",
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct UserRoleTotal {
+    pub role: String,
+    pub total: u64,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommentQuery {
+    pub post: Option<u64>,
+    pub parent: Option<Vec<u64>>,
+    pub status: Option<String>,
+    pub search: Option<String>,
+    pub author: Option<Vec<u64>>,
+    pub order: Option<UserOrder>,
+}
+
 pub struct PostEmbedIds(Vec<u64>);
 
 impl PostEmbedIds {
@@ -466,6 +492,19 @@ mod tests {
         assert!(namespace_url(&me, "https://other.test/wp-json/", "wp/v2").is_err());
     }
 
+    #[test]
+    fn a_late_users_edit_refusal_does_not_undo_a_refresh() {
+        exchange(&[], |client, _| {
+            let before = client.users_edit_epoch(false).unwrap();
+            let refreshed = client.users_edit_epoch(true).unwrap();
+            client.users_edit_refused(before);
+            assert_eq!(client.users_edit_epoch(false), Some(refreshed), "a refusal from before the refresh is ignored");
+            client.users_edit_refused(refreshed);
+            assert_eq!(client.users_edit_epoch(false), None);
+            assert!(client.users_edit_epoch(true).is_some(), "fresh asks edit again");
+        });
+    }
+
     fn exchange(responses: &[&str], request: impl FnOnce(&Client, &Url)) -> Vec<(String, Vec<u8>)> {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -548,64 +587,203 @@ mod tests {
             "../../gui/src/app/wordpress/users/users.fixture.json"
         ))
         .unwrap();
-        let list = format!(
-            "HTTP/1.1 200 OK\nContent-Type: application/json\nX-WP-Total: 2\nX-WP-TotalPages: 1\n\n{}",
-            fixture["list"]["items"]
-        );
-        let detail = format!(
-            "HTTP/1.1 200 OK\nContent-Type: application/json\n\n{}",
-            fixture["get"]
-        );
-        let refused =
-            r#"{"code":"rest_user_cannot_view","message":"Not allowed.","data":{"status":403}}"#;
-        let denied = format!("HTTP/1.1 403 Forbidden\nContent-Type: application/json\n\n{refused}");
-        let requests = exchange(&[&list, &detail, &denied], |client, me| {
-            assert_eq!(
-                client
-                    .wp_users_list(me, 0, 25, UserQuery::default())
-                    .unwrap_err()
-                    .code,
-                "invalid_page"
-            );
-            assert_eq!(
-                client
-                    .wp_users_list(me, 1, 101, UserQuery::default())
-                    .unwrap_err()
-                    .code,
-                "invalid_page"
-            );
-            assert_eq!(
-                client.wp_user_get(me, 0).unwrap_err().code,
-                "invalid_user_id"
-            );
-            let query = serde_json::from_value(serde_json::json!({
+        let list = fixture_page(&fixture["list"]);
+        let list_edit = fixture_page(&fixture["listEdit"]);
+        let detail = fixture_response(200, &fixture["get"]);
+        let detail_edit = fixture_response(200, &fixture["getEdit"]);
+        let denied = fixture_refusal("rest_forbidden_context");
+        let role_denied = fixture_refusal("rest_user_cannot_view");
+        let requests = exchange(
+            &[
+                &denied,
+                &list,
+                &list,
+                &detail_edit,
+                &role_denied,
+                &list_edit,
+                &denied,
+                &detail,
+            ],
+            |client, me| {
+                assert_eq!(
+                    client
+                        .wp_users_list(me, 0, 25, UserQuery::default(), false)
+                        .unwrap_err()
+                        .code,
+                    "invalid_page"
+                );
+                assert_eq!(
+                    client
+                        .wp_users_list(me, 1, 101, UserQuery::default(), false)
+                        .unwrap_err()
+                        .code,
+                    "invalid_page"
+                );
+                assert_eq!(
+                    client.wp_user_get(me, 0).unwrap_err().code,
+                    "invalid_user_id"
+                );
+                let listing = |fresh| {
+                    serde_json::to_value(
+                        client
+                            .wp_users_list(me, 1, 25, UserQuery::default(), fresh)
+                            .unwrap(),
+                    )
+                    .unwrap()
+                };
+                assert_eq!(listing(false), fixture["list"]);
+                assert_eq!(listing(false), fixture["list"]);
+                assert_eq!(client.wp_user_get(me, 1).unwrap(), fixture["getEdit"]);
+                let query = serde_json::from_value(serde_json::json!({
                 "search":"Admin & editor","roles":["administrator","editor"],"orderby":"name","order":"asc"
             })).unwrap();
-            assert_eq!(
-                serde_json::to_value(client.wp_users_list(me, 1, 25, query).unwrap()).unwrap(),
-                fixture["list"]
+                let error = client.wp_users_list(me, 1, 25, query, true).unwrap_err();
+                assert_eq!(error.code, "rest_user_cannot_view");
+                assert_eq!(error.status, Some(403));
+                assert_eq!(listing(true), fixture["listEdit"]);
+                assert_eq!(client.wp_user_get(me, 1).unwrap(), fixture["get"]);
+            },
+        );
+        for (index, (headers, body)) in requests.iter().enumerate() {
+            let path = if [3, 6, 7].contains(&index) {
+                "users/1?"
+            } else {
+                "users?"
+            };
+            assert!(
+                headers.starts_with(&format!("GET /site/wp-json/wp/v2/{path}")),
+                "{headers}"
             );
-            assert_eq!(client.wp_user_get(me, 1).unwrap(), fixture["get"]);
-            let error = client.wp_user_get(me, 9).unwrap_err();
-            assert_eq!(error.code, "rest_user_cannot_view");
-            assert_eq!(error.status, Some(403));
-        });
-        for ((headers, body), path) in requests.iter().zip([
-            "/site/wp-json/wp/v2/users?",
-            "/site/wp-json/wp/v2/users/1?",
-            "/site/wp-json/wp/v2/users/9?",
-        ]) {
-            assert!(headers.starts_with(&format!("GET {path}")), "{headers}");
-            assert!(!headers.contains("context="), "{headers}");
+            assert_eq!(
+                headers.contains("context=edit"),
+                [0, 3, 4, 5, 6].contains(&index),
+                "{headers}"
+            );
             assert!(body.is_empty());
         }
-        let request = requests[0].0.lines().next().unwrap();
+        let request = requests[4].0.lines().next().unwrap();
         assert!(request.contains("search=Admin+%26+editor"), "{request}");
         assert!(
             request.contains("roles=administrator%2Ceditor"),
             "{request}"
         );
         assert!(request.contains("orderby=name&order=asc"), "{request}");
+        assert!(!requests[5].0.contains("email"));
+    }
+
+    fn fixture_response(status: u16, body: &Value) -> String {
+        format!("HTTP/1.1 {status} Fixture\nContent-Type: application/json\n\n{body}")
+    }
+
+    fn fixture_refusal(code: &str) -> String {
+        fixture_response(
+            403,
+            &serde_json::json!({"code":code,"message":"Not allowed.","data":{"status":403}}),
+        )
+    }
+
+    fn fixture_page(page: &Value) -> String {
+        format!(
+            "HTTP/1.1 200 OK\nX-WP-Total: {}\nX-WP-TotalPages: {}\n\n{}",
+            page["total"], page["totalPages"], page["items"]
+        )
+    }
+
+    #[test]
+    fn role_totals_match_fixture_and_do_not_hide_errors() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../gui/src/app/wordpress/users/users.fixture.json"
+        ))
+        .unwrap();
+        let totals = fixture["roleTotals"].as_array().unwrap();
+        let responses: Vec<_> = totals.iter().map(|entry| {
+            let total = entry["total"].as_u64().unwrap();
+            fixture_page(&serde_json::json!({"total":total,"totalPages":total,"items":if total == 0 { vec![] } else { vec![serde_json::json!({"id":1})] }}))
+        }).chain(std::iter::once(fixture_refusal("rest_user_cannot_view"))).collect();
+        let roles = || {
+            totals
+                .iter()
+                .map(|entry| entry["role"].as_str().unwrap().into())
+                .collect()
+        };
+        let requests = exchange(
+            &responses.iter().map(String::as_str).collect::<Vec<_>>(),
+            |client, me| {
+                assert_eq!(
+                    client
+                        .wp_users_role_totals(me, vec!["author".into(); 21])
+                        .unwrap_err()
+                        .code,
+                    "invalid_roles"
+                );
+                assert_eq!(
+                    serde_json::to_value(client.wp_users_role_totals(me, roles()).unwrap())
+                        .unwrap(),
+                    fixture["roleTotals"]
+                );
+                assert_eq!(
+                    client.wp_users_role_totals(me, roles()).unwrap_err().code,
+                    "rest_user_cannot_view"
+                );
+            },
+        );
+        for ((request, _), entry) in requests.iter().zip(totals) {
+            assert!(
+                request.contains(&format!(
+                    "per_page=1&roles={}&context=edit&_fields=id",
+                    entry["role"].as_str().unwrap()
+                )),
+                "{request}"
+            );
+        }
+    }
+
+    #[test]
+    fn comments_fixture_keeps_guest_and_missing_parent_and_relays_status_error() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../gui/src/app/wordpress/comments/comments.fixture.json"
+        ))
+        .unwrap();
+        let list = fixture_page(&fixture["list"]);
+        let detail = fixture_response(200, &fixture["get"]);
+        let denied = fixture_refusal("rest_forbidden_status");
+        let requests = exchange(&[&list, &detail, &denied], |client, me| {
+            let query = serde_json::from_value(serde_json::json!({
+                "post":42,"parent":[0,11],"author":[1,0],"order":"asc","search":"first & reply"
+            }))
+            .unwrap();
+            assert_eq!(
+                serde_json::to_value(client.wp_comments_list(me, 1, 100, query).unwrap()).unwrap(),
+                fixture["list"]
+            );
+            assert_eq!(client.wp_comment_get(me, 11).unwrap(), fixture["get"]);
+            assert_eq!(
+                client.wp_comment_get(me, 0).unwrap_err().code,
+                "invalid_comment_id"
+            );
+            let query = CommentQuery {
+                status: Some("hold".into()),
+                ..Default::default()
+            };
+            assert_eq!(
+                client.wp_comments_list(me, 1, 25, query).unwrap_err().code,
+                "rest_forbidden_status"
+            );
+        });
+        assert!(requests[0].0.contains(
+            "per_page=100&post=42&parent=0%2C11&search=first+%26+reply&author=1%2C0&order=asc"
+        ));
+        assert!(
+            requests[1]
+                .0
+                .starts_with("GET /site/wp-json/wp/v2/comments/11 HTTP/1.1")
+        );
+        assert!(requests[2].0.contains("status=hold"));
+        assert!(
+            requests
+                .iter()
+                .all(|(request, _)| !request.contains("context=") && !request.contains("&type="))
+        );
     }
 
     #[test]
@@ -1377,38 +1555,64 @@ impl Client {
         page: u32,
         per_page: u32,
         query: UserQuery,
+        fresh: bool,
     ) -> Result<WpPage, WpError> {
-        self.collection(
-            endpoint(me, "users"),
-            page,
-            per_page,
-            [
-                ("search", query.search),
-                ("roles", query.roles.and_then(csv)),
-                (
-                    "orderby",
-                    query.orderby.map(|value| {
-                        match value {
-                            UserOrderBy::Name => "name",
-                            UserOrderBy::RegisteredDate => "registered_date",
-                            UserOrderBy::Id => "id",
-                        }
-                        .into()
-                    }),
-                ),
-                (
-                    "order",
-                    query.order.map(|value| {
-                        match value {
-                            UserOrder::Asc => "asc",
-                            UserOrder::Desc => "desc",
-                        }
-                        .into()
-                    }),
-                ),
-                ("_fields", Some("id,name,slug,link,avatar_urls".into())),
-            ],
-        )
+        let args = [
+            ("search", query.search),
+            ("roles", query.roles.and_then(csv)),
+            (
+                "orderby",
+                query.orderby.map(|value| {
+                    match value {
+                        UserOrderBy::Name => "name",
+                        UserOrderBy::RegisteredDate => "registered_date",
+                        UserOrderBy::Id => "id",
+                    }
+                    .into()
+                }),
+            ),
+            ("order", query.order.map(|value| value.as_str().into())),
+        ];
+        let read = |edit: bool| {
+            let fields = if edit {
+                "id,username,name,slug,roles,avatar_urls,link"
+            } else {
+                "id,name,slug,link,avatar_urls"
+            };
+            self.collection(
+                endpoint(me, "users"),
+                page,
+                per_page,
+                args.clone().into_iter().chain([
+                    ("context", edit.then(|| "edit".into())),
+                    ("_fields", Some(fields.into())),
+                ]),
+            )
+        };
+        if let Some(epoch) = self.users_edit_epoch(fresh) {
+            match read(true) {
+                Err(error) if error.code == "rest_forbidden_context" => self.users_edit_refused(epoch),
+                result => return result,
+            }
+        }
+        read(false)
+    }
+
+    /// The epoch to try edit in, or None while the list's edit is known refused. `fresh` starts a new epoch.
+    fn users_edit_epoch(&self, fresh: bool) -> Option<u64> {
+        let mut state = self.wp_users_edit_denied.lock().unwrap_or_else(|poison| poison.into_inner());
+        if fresh {
+            *state = (state.0.wrapping_add(1), false);
+        }
+        (!state.1).then_some(state.0)
+    }
+
+    /// Remembers a refusal only if no refresh started since the refused request did.
+    fn users_edit_refused(&self, epoch: u64) {
+        let mut state = self.wp_users_edit_denied.lock().unwrap_or_else(|poison| poison.into_inner());
+        if state.0 == epoch {
+            state.1 = true;
+        }
     }
 
     pub fn wp_user_get(&self, me: &Url, id: u64) -> Result<Value, WpError> {
@@ -1419,20 +1623,100 @@ impl Client {
                 None,
             ));
         }
-        let mut address = endpoint(me, &format!("users/{id}"));
-        address.query_pairs_mut().append_pair(
-            "_fields",
-            "id,name,slug,description,url,link,avatar_urls,_links",
-        );
-        let user = read_document(self.wp_get(&address)?)?;
-        if positive_id(&user) != Some(id) {
+        let read = |edit: bool| {
+            let mut address = endpoint(me, &format!("users/{id}"));
+            if edit {
+                address.query_pairs_mut().append_pair("context", "edit");
+            }
+            address.query_pairs_mut().append_pair("_fields", if edit {
+                "id,username,name,first_name,last_name,nickname,slug,email,url,description,link,locale,roles,capabilities,avatar_urls,_links"
+            } else {
+                "id,name,slug,description,url,link,avatar_urls,_links"
+            });
+            self.wp_read_item(&address, id, "user")
+        };
+        match read(true) {
+            Err(error) if error.code == "rest_forbidden_context" => read(false),
+            result => result,
+        }
+    }
+
+    pub fn wp_users_role_totals(
+        &self,
+        me: &Url,
+        roles: Vec<String>,
+    ) -> Result<Vec<UserRoleTotal>, WpError> {
+        if roles.len() > 20
+            || roles
+                .iter()
+                .any(|role| role.trim().is_empty() || role.contains(','))
+        {
             return Err(WpError::new(
-                "invalid_response",
-                "WordPress did not return the requested user.",
+                "invalid_roles",
+                "Expected at most 20 individual WordPress roles.",
                 None,
             ));
         }
-        Ok(user)
+        roles
+            .into_iter()
+            .map(|role| {
+                let page = self.collection(
+                    endpoint(me, "users"),
+                    1,
+                    1,
+                    [
+                        ("roles", Some(role.clone())),
+                        ("context", Some("edit".into())),
+                        ("_fields", Some("id".into())),
+                    ],
+                )?;
+                Ok(UserRoleTotal {
+                    role,
+                    total: page.total,
+                })
+            })
+            .collect()
+    }
+
+    pub fn wp_comments_list(
+        &self,
+        me: &Url,
+        page: u32,
+        per_page: u32,
+        query: CommentQuery,
+    ) -> Result<WpPage, WpError> {
+        self.collection(endpoint(me, "comments"), page, per_page, [
+            ("post", query.post.map(|id| id.to_string())),
+            ("parent", query.parent.and_then(csv)),
+            ("status", query.status),
+            ("search", query.search),
+            ("author", query.author.and_then(csv)),
+            ("order", query.order.map(|value| value.as_str().into())),
+            ("_fields", Some("id,post,parent,author,author_name,author_url,date,date_gmt,content,link,status,type,author_avatar_urls".into())),
+        ])
+    }
+
+    pub fn wp_comment_get(&self, me: &Url, id: u64) -> Result<Value, WpError> {
+        if id == 0 {
+            return Err(WpError::new(
+                "invalid_comment_id",
+                "Expected a positive WordPress comment ID.",
+                None,
+            ));
+        }
+        self.wp_read_item(&endpoint(me, &format!("comments/{id}")), id, "comment")
+    }
+
+    fn wp_read_item(&self, address: &Url, id: u64, kind: &str) -> Result<Value, WpError> {
+        let item = read_document(self.wp_get(address)?)?;
+        if positive_id(&item) != Some(id) {
+            return Err(WpError::new(
+                "invalid_response",
+                &format!("WordPress did not return the requested {kind}."),
+                None,
+            ));
+        }
+        Ok(item)
     }
 
     pub fn wp_media_list(

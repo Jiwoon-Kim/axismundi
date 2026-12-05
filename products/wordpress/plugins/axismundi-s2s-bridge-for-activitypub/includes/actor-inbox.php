@@ -183,7 +183,8 @@ function axismundi_activitypub_bridge_receive_shared_inbox( WP_REST_Request $req
 	}
 	$result = axismundi_activitypub_bridge_record_inbox( $payload, array(), false, null, $targets, 'shared' );
 	axismundi_activitypub_bridge_record_inbox_diagnostic( 'shared-axismundi', $payload, $result );
-	if ( is_wp_error( $result ) ) {
+	// A known ID with a different payload is terminal, not a retryable storage failure.
+	if ( is_wp_error( $result ) && 'ax_act_identity_conflict' !== $result->get_error_code() ) {
 		$data = $result->get_error_data();
 		$data = is_array( $data ) ? $data : array();
 		$code = $result->get_error_code();
@@ -212,7 +213,7 @@ function axismundi_activitypub_bridge_receive_actor_inbox( WP_REST_Request $requ
 	}
 	$result = axismundi_activitypub_bridge_record_inbox( $payload, array(), false, $actor, null, 'actor' );
 	axismundi_activitypub_bridge_record_inbox_diagnostic( 'actor-uuid', $payload, $result );
-	if ( is_wp_error( $result ) ) {
+	if ( is_wp_error( $result ) && 'ax_act_identity_conflict' !== $result->get_error_code() ) {
 		if ( str_starts_with( $result->get_error_code(), 'ax_bridge_control_' ) || str_starts_with( $result->get_error_code(), 'ax_mod_' ) || str_starts_with( $result->get_error_code(), 'ax_community_' ) ) {
 			$data = $result->get_error_data();
 			$data = is_array( $data ) ? $data : array();

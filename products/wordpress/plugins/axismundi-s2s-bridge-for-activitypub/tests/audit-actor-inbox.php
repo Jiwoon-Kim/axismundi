@@ -211,6 +211,46 @@ try {
 	$assert( 202 === $shared_response->get_status() && $shared_activity instanceof Axismundi_Activity, 'RSA-signed shared delivery enters the same Bridge ledger' );
 	$assert( 2 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE activity_id=%d', axismundi_act_inbox_table(), $shared_activity->get_id() ) ), 'Shared delivery records only its two explicit local recipients' );
 	$assert( 202 === rest_do_request( $shared_request )->get_status() && 2 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE activity_id=%d', axismundi_act_inbox_table(), $shared_activity->get_id() ) ), 'Repeated shared POST creates no duplicate receipts' );
+	$send = static function ( string $route, array $document ) use ( $key_id, $private ) {
+		$body = wp_json_encode( $document );
+		$request = new WP_REST_Request( 'POST', $route );
+		$request->set_header( 'Content-Type', 'application/activity+json' );
+		$request->set_header( 'Host', Activitypub\get_authority( home_url() ) );
+		$request->set_body( $body );
+		$signed = ( new Activitypub\Signature\Http_Signature_Draft() )->sign( array(
+			'method' => 'POST', 'body' => $body, 'key_id' => $key_id, 'private_key' => $private,
+			'headers' => array( 'Date' => gmdate( 'D, d M Y H:i:s' ) . ' GMT' ),
+		), rest_url( ltrim( $route, '/' ) ) );
+		foreach ( $signed['headers'] as $name => $value ) { $request->set_header( $name, $value ); }
+		return rest_do_request( $request );
+	};
+	$original_payload = $shared_activity->get_payload();
+	$changed = $shared_payload;
+	$changed['summary'] = 'Conflicting content for a stored ID';
+	foreach ( array( $rest, $shared_route, '/axismundi/activitypub/inbox', '/axismundi/v1/activitypub/inbox', '/axismundi/v1/actors/' . $actors[0]->get_uuid() . '/inbox' ) as $route ) {
+		$assert( 202 === $send( $route, $changed )->get_status(), 'Conflicting ID is acknowledged without requesting a retry: ' . $route );
+	}
+	$assert( $original_payload === axismundi_act_get( $shared_payload['id'] )->get_payload()
+		&& 1 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE activity_uri=%s', axismundi_act_activities_table(), $shared_payload['id'] ) )
+		&& 2 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE activity_id=%d', axismundi_act_inbox_table(), $shared_activity->get_id() ) ), 'Conflicting deliveries leave the original payload and receipt rows unchanged' );
+	$diagnostics = get_option( 'axismundi_activitypub_bridge_inbox_diagnostics', array() );
+	$assert( str_contains( wp_json_encode( $diagnostics ), 'ax_act_identity_conflict' ), 'Acknowledged conflicts are still recorded in inbox diagnostics' );
+	$fail_write = static function ( string $sql ) : string {
+		return preg_match( '/^INSERT\s+(?:IGNORE\s+)?INTO\s+`?' . preg_quote( axismundi_act_activities_table(), '/' ) . '`?\s/i', $sql )
+			? 'INSERT INTO ax_missing_activity_audit (id) VALUES (1)' : $sql;
+	};
+	add_filter( 'query', $fail_write );
+	$old_suppress = $wpdb->suppress_errors();
+	try {
+		foreach ( array( $rest, $shared_route ) as $index => $route ) {
+			$new = $payload( 'storage-failure-http-' . $index );
+			$new['to'] = array( $actors[0]->get_uri() );
+			$assert( 503 === $send( $route, $new )->get_status() && null === axismundi_act_get( $new['id'] ), 'Real ledger write failure remains retryable: ' . $route );
+		}
+	} finally {
+		remove_filter( 'query', $fail_write );
+		$wpdb->suppress_errors( $old_suppress );
+	}
 	foreach ( array( '/axismundi/activitypub/inbox' => 'axismundi/activitypub/inbox', '/axismundi/v1/activitypub/inbox' => 'axismundi/v1/activitypub/inbox', '/axismundi/v1/actors/' . $actors[0]->get_uuid() . '/inbox' => 'axismundi/v1/actors/' . $actors[0]->get_uuid() . '/inbox' ) as $old_route => $old_path ) {
 		$legacy_request = new WP_REST_Request( 'POST', $old_route );
 		$legacy_request->set_header( 'Content-Type', 'application/activity+json' );

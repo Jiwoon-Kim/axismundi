@@ -1,14 +1,12 @@
 <section class="list-pane" [attr.aria-label]="target().role">
   <header class="pane-header">
-    <button matButton (click)="closed.emit()">Collections</button>
-    <h2>{{ target().role === "following" ? "Following" : "Followers" }}</h2>
+    <p class="meta" role="status">{{ totalLabel() }}</p>
     <mat-button-toggle-group hideSingleSelectionIndicator aria-label="Presentation"
       [value]="presentation()" (change)="setPresentation($event.value)">
       <mat-button-toggle value="list">List</mat-button-toggle>
       <mat-button-toggle value="grid">Grid</mat-button-toggle>
     </mat-button-toggle-group>
   </header>
-  <p class="meta" role="status">{{ totalLabel() }}</p>
   @if (hiddenImages()) {
     <button matButton (click)="showImages.set(true)">Show remote images</button>
   }
@@ -22,12 +20,12 @@
           (click)="select(row.id)">
           @if (presentation() === "grid") {
             <span class="banner">
-              @if (imageAllowed(images.banner)) { <img [src]="images.banner" alt="" referrerpolicy="no-referrer" /> }
+              @if (imageAllowed(images.banner)) { <app-ap-image [url]="images.banner" [followRedirects]="showImages()" /> }
             </span>
           }
           <span class="avatar" aria-hidden="true">
-            @if (imageAllowed(images.icon)) { <img [src]="images.icon" alt="" referrerpolicy="no-referrer" /> }
-            @else { {{ (row.view?.name || row.view?.preferredUsername || row.host || "?").charAt(0).toUpperCase() }} }
+            {{ (row.view?.name || row.view?.preferredUsername || row.host || "?").charAt(0).toUpperCase() }}
+            @if (imageAllowed(images.icon)) { <app-ap-image [url]="images.icon" [followRedirects]="showImages()" /> }
           </span>
           <span class="text">
             <span class="name" dir="auto" [attr.lang]="row.view?.nameLang">

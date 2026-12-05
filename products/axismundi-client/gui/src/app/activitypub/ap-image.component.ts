@@ -1,0 +1,31 @@
+import { Component, computed, effect, input, resource } from "@angular/core";
+import { invoke } from "@tauri-apps/api/core";
+
+/**
+ * One remote image through the Rust loader (no credentials, raster and size checks, redirects only
+ * when the reader allowed them), shown from a short-lived blob URL. Never a direct `img.src`.
+ * Fills its positioned parent; draws nothing until the bytes arrive or when the load fails.
+ */
+@Component({
+  selector: "app-ap-image",
+  template: `@if (src(); as src) { <img [src]="src" [alt]="alt()" /> }`,
+  styles: `:host { display: contents; } img { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; object-fit: cover; display: block; }`,
+})
+export class ApImageComponent {
+  readonly url = input.required<string>();
+  readonly alt = input("");
+  readonly followRedirects = input(false);
+
+  private readonly image = resource({
+    params: () => ({url: this.url(), followRedirects: this.followRedirects()}),
+    loader: async ({params}) => URL.createObjectURL(new Blob([await invoke<ArrayBuffer>("read_ap_image", params)])),
+  });
+  protected readonly src = computed(() => this.image.hasValue() ? this.image.value() : null);
+
+  constructor() {
+    effect(onCleanup => {
+      const src = this.src();
+      if (src) onCleanup(() => URL.revokeObjectURL(src));
+    });
+  }
+}

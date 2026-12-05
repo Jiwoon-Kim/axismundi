@@ -1,28 +1,98 @@
-:host {
-  display: block;
-  max-inline-size: 760px;
+:host { display: block; block-size: 100%; }
+mat-sidenav-container { block-size: 100%; background: transparent; }
+
+/* M3 navigation drawer (standard when expanded, modal below). */
+.nav {
+  inline-size: 280px;
+  border-radius: 0 var(--mat-sys-corner-large) var(--mat-sys-corner-large) 0;
+  background: var(--mat-sys-surface-container-low);
+}
+.nav nav { display: flex; flex-direction: column; padding: 12px; gap: 2px; }
+.compose { align-self: flex-start; margin: 4px 4px 12px; }
+.nav-heading { font: var(--mat-sys-title-small); color: var(--mat-sys-on-surface-variant); padding: 16px 16px 8px; }
+.nav-note { font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); padding-inline: 16px; margin: 0; }
+.nav-item {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  block-size: 56px;
+  padding-inline: 16px 24px;
+  border-radius: var(--mat-sys-corner-full);
+  font: var(--mat-sys-label-large);
+  color: var(--mat-sys-on-surface-variant);
+  cursor: pointer;
+}
+.nav-item:hover { background: color-mix(in srgb, var(--mat-sys-on-surface) 8%, transparent); }
+.nav-item:focus-visible { outline: 3px solid var(--mat-sys-primary); outline-offset: -3px; }
+.nav-item[aria-current="page"] { background: var(--mat-sys-secondary-container); color: var(--mat-sys-on-secondary-container); }
+
+.page {
+  max-inline-size: 1040px;
   margin-inline: auto;
-  padding: 20px 24px 40px;
+  padding: 16px 24px 40px;
   overflow-wrap: anywhere;
 }
-:host(.wide) { max-inline-size: 1200px; }
+.page-bar { display: flex; align-items: center; gap: 8px; margin: -8px 0 8px -12px; font: var(--mat-sys-title-large); }
 
-h1 { font: var(--mat-sys-headline-small); margin: 0 0 12px; }
-.actor { color: var(--mat-sys-on-surface-variant); margin: 0 0 12px; }
+/* Profile header: banner, overlapping avatar, names and actions (Mastodon / Misskey grammar). */
+.profile {
+  border-radius: var(--mat-sys-corner-extra-large);
+  overflow: hidden;
+  background: var(--mat-sys-surface-container-low);
+  padding-block-end: 16px;
+}
+.banner {
+  position: relative;
+  block-size: clamp(96px, 18vw, 200px);
+  background: linear-gradient(135deg, var(--mat-sys-surface-container-highest), var(--mat-sys-secondary-container));
+}
+.identity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 16px;
+  padding-inline: 24px;
+  margin-block-start: -48px;
+}
+.avatar {
+  position: relative;
+  inline-size: 96px;
+  block-size: 96px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  border: 4px solid var(--mat-sys-surface-container-low);
+  background: var(--mat-sys-primary-container);
+  color: var(--mat-sys-on-primary-container);
+  font: var(--mat-sys-headline-medium);
+}
+.names { min-inline-size: 0; padding-block-end: 4px; }
+h1 { font: var(--mat-sys-headline-small); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.handle, .uri { color: var(--mat-sys-on-surface-variant); margin: 0; }
+.handle { font: var(--mat-sys-body-medium); }
+.profile-actions { display: flex; align-items: center; gap: 4px; padding-block-end: 4px; }
+.summary { margin: 12px 24px 0; font: var(--mat-sys-body-large); }
+.uri { margin: 8px 24px 0; font: var(--mat-sys-body-small); }
+.profile > h1, .profile > p[role="status"], .profile > .error { margin-inline: 24px; padding-block-start: 16px; }
+
+.content { display: block; padding-block-start: 16px; }
+.hint { color: var(--mat-sys-on-surface-variant); }
+
+@media (max-width: 599.98px) {
+  .page { padding-inline: 12px; }
+  .identity { grid-template-columns: auto minmax(0, 1fr); }
+  .profile-actions { grid-column: 1 / -1; }
+  .avatar { inline-size: 72px; block-size: 72px; }
+}
+
+h2 { font: var(--mat-sys-title-large); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
 .error { color: var(--mat-sys-error); }
 .resource-link { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
 .content { white-space: pre-wrap; }
-textarea {
-  box-sizing: border-box;
-  display: block;
-  inline-size: 100%;
-  min-block-size: 12rem;
-  font: inherit;
-  font-family: monospace;
-  background: var(--mat-sys-surface);
-  color: var(--mat-sys-on-surface);
-}
 pre {
   margin: 0;
   max-block-size: 24rem;

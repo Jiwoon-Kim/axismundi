@@ -1,7 +1,8 @@
-import { Component, DestroyRef, ElementRef, computed, effect, inject, input, linkedSignal, output, resource, signal, viewChild } from "@angular/core";
+import { Component, DestroyRef, ElementRef, computed, effect, inject, input, linkedSignal, resource, signal, viewChild } from "@angular/core";
 import { MatButton } from "@angular/material/button";
 import { MatButtonToggle, MatButtonToggleGroup } from "@angular/material/button-toggle";
 import { MatProgressBar } from "@angular/material/progress-bar";
+import { ApImageComponent } from "./ap-image.component";
 import { invoke } from "@tauri-apps/api/core";
 import { type CollectionResource, displayImages, readStatus } from "./collection-resource";
 import { ACTOR_PROFILES, type ActorRow, type CollectionPage, type IdentityResult, type Presentation, actorKind, appendRows, applyIdentities, disambiguators, handle, pendingIds, totalLabel } from "./actor-list";
@@ -22,14 +23,13 @@ export type ActorListTarget = {connectionId: number; viewer: string; role: "foll
  */
 @Component({
   selector: "app-actor-list",
-  imports: [MatButton, MatButtonToggle, MatButtonToggleGroup, MatProgressBar],
+  imports: [MatButton, MatButtonToggle, MatButtonToggleGroup, MatProgressBar, ApImageComponent],
   templateUrl: "./actor-list.component.html",
   styleUrl: "./actor-list.component.css",
   host: {"[class.has-detail]": "selected() !== null"},
 })
 export class ActorListComponent {
   readonly target = input.required<ActorListTarget>();
-  readonly closed = output<void>();
 
   /** Navigation state kept in one object so tabs and splits can hold several later. */
   protected readonly state = linkedSignal({
@@ -159,7 +159,6 @@ export class ActorListComponent {
     this.state.update(state => ({...state, raw: !state.raw}));
   }
   protected back(): void {
-    if (this.selected()) this.state.update(state => ({...state, selected: null}));
-    else this.closed.emit();
+    this.state.update(state => ({...state, selected: null}));
   }
 }

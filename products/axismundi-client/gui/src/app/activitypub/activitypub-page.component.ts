@@ -1,5 +1,13 @@
-import { Component, computed, inject, linkedSignal, resource, signal } from "@angular/core";
-import { MatButton } from "@angular/material/button";
+import { Component, DestroyRef, type TemplateRef, computed, effect, inject, linkedSignal, resource, signal, viewChild } from "@angular/core";
+import { BreakpointObserver } from "@angular/cdk/layout";
+import { toSignal } from "@angular/core/rxjs-interop";
+import { map } from "rxjs";
+import { MatButton, MatIconButton } from "@angular/material/button";
+import { MatIcon } from "@angular/material/icon";
+import { MatSidenav, MatSidenavContainer, MatSidenavContent } from "@angular/material/sidenav";
+import { MatTooltip } from "@angular/material/tooltip";
+import { EXPANDED, Scaffold } from "../shell/scaffold";
+import { ApImageComponent } from "./ap-image.component";
 import { MatDialog } from "@angular/material/dialog";
 import { ComposerDialogComponent, type ComposerInput } from "./composer-dialog.component";
 import { DatePipe } from "@angular/common";
@@ -13,10 +21,10 @@ import { type CollectionResource, type ImagePermission, automaticallyAllowedImag
 
 @Component({
   selector: "app-activitypub-page",
-  imports: [MatButton, MatProgressBar, ActivitypubBodyComponent, ActorListComponent, DatePipe],
+  imports: [MatButton, MatIconButton, MatIcon, MatSidenav, MatSidenavContainer, MatSidenavContent, MatTooltip, ApImageComponent,
+    MatProgressBar, ActivitypubBodyComponent, ActorListComponent, DatePipe],
   templateUrl: "./activitypub-page.component.html",
   styleUrl: "./activitypub-page.component.css",
-  host: {"[class.wide]": "actorList()"},
 })
 export class ActivitypubPageComponent {
   private readonly connection = inject(ConnectionService);
@@ -38,6 +46,67 @@ export class ActivitypubPageComponent {
     return target && value?.params.connectionId === target.connectionId
       && value.params.actorId === target.actorId ? value.result.view : undefined;
   });
+  /**
+   * Profile header images. The selected Actor's own site images load without asking; any other
+   * waits for the reader. Either way the bytes come through the Rust loader (ApImageComponent).
+   */
+  protected readonly profileImagesAllowed = linkedSignal({source: this.target, computation: () => false});
+  protected readonly profileImages = computed(() => {
+    const view = this.actorView();
+    if (!view) return {icon: null, banner: null, hidden: false};
+    const images = displayImages(view.mediaRefs);
+    const site = this.connection.connected()?.activitypub?.length ? siteOrigin(this.connection.connected()!.server) : null;
+    const own = new Set(automaticallyAllowedImages(images, view.id, site, (url, origin) => {
+      const decision = decideImage(url, origin, false, false);
+      return decision.action === "load" && !decision.external;
+    }).map(({url}) => url));
+    const show = (url: string) => this.profileImagesAllowed() || own.has(url);
+    const pick = (role: string) => images.find(image => image.role === role && image.url && show(image.url))?.url ?? null;
+    return {icon: pick("icon"), banner: pick("image"), hidden: images.some(image => image.role !== "attachment" && !show(image.url))};
+  });
+  protected readonly profileHandle = computed(() => {
+    const view = this.actorView();
+    const host = view && URL.parse(view.id)?.host;
+    return view?.preferredUsername ? `@${view.preferredUsername}${host ? "@" + host : ""}` : null;
+  });
+  /** The drawer item that matches what the content shows. */
+  protected readonly activeTab = computed(() => {
+    if (this.showDrafts() || this.local()) return null;
+    if (this.actorListRole()) return this.actorListRole();
+    const root = this.history()[0];
+    return this.actorView()?.collections.find(([, url]) => url === root)?.[0] ?? null;
+  });
+  protected readonly tabLabels: Record<string, {label: string; icon: string}> = {
+    inbox: {label: "Inbox", icon: "inbox"}, outbox: {label: "Outbox", icon: "outbox"},
+    following: {label: "Following", icon: "group"}, followers: {label: "Followers", icon: "groups"},
+    liked: {label: "Liked", icon: "favorite"},
+  };
+  protected openDrafts(): void {
+    this.actorListRole.set(null);
+    this.local.set(false);
+    this.showDrafts.set(true);
+    this.closeOverDrawer();
+  }
+
+  /** Navigation drawer, as Mail's mailbox panel: beside the content when expanded, over it below. */
+  private readonly scaffold = inject(Scaffold);
+  protected readonly layout = this.scaffold.layout;
+  protected readonly large = toSignal(inject(BreakpointObserver).observe(EXPANDED).pipe(map(state => state.matches)), {requireSync: true});
+  protected readonly drawerOpen = signal(false);
+  private readonly drawerFolded = signal(false);
+  protected readonly navOpen = computed(() => this.large() ? !this.drawerFolded() : this.drawerOpen());
+  private readonly appBarLeading = viewChild<TemplateRef<unknown>>("appBarLeading");
+  protected toggleNav(): void {
+    if (this.large()) this.drawerFolded.update(folded => !folded);
+    else this.drawerOpen.update(open => !open);
+  }
+  private closeOverDrawer(): void {
+    if (!this.large()) this.drawerOpen.set(false);
+  }
+  constructor() {
+    effect(() => this.scaffold.appBar.set({leading: this.appBarLeading() ?? null, search: null}));
+    inject(DestroyRef).onDestroy(() => this.scaffold.appBar.set(null));
+  }
   protected readonly history = linkedSignal({source: this.target, computation: (): string[] => []});
   protected readonly local = signal(false);
   /** Actor collections (AP §5: the role comes from the Actor property) open as an Actor list. */
@@ -117,6 +186,7 @@ export class ActivitypubPageComponent {
 
   protected readonly readStatus = readStatus;
   protected openFixture(): void {
+    this.closeOverDrawer();
     this.actorListRole.set(null);
     this.showDrafts.set(false);
     this.local.set(true);
@@ -144,6 +214,7 @@ export class ActivitypubPageComponent {
       });
   }
   protected chooseCollection(id: string): void {
+    this.closeOverDrawer();
     const role = this.actorView()?.collections.find(([, address]) => address === id)?.[0];
     if (role === "following" || role === "followers") {
       this.local.set(false);
@@ -160,6 +231,7 @@ export class ActivitypubPageComponent {
     }
   }
   protected openActorDocument(): void {
+    this.closeOverDrawer();
     this.actorListRole.set(null);
     const actor = this.actorView();
     if (!actor) return;

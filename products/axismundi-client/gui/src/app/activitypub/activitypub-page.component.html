@@ -1,9 +1,89 @@
-<h1>ActivityPub</h1>
-<button matButton="filled" (click)="startDraft()">Compose</button>
-<button matButton (click)="openFixture()" [attr.aria-pressed]="local() && !showDrafts()">Local fixture</button>
-<button matButton (click)="showDrafts.set(!showDrafts()); actorListRole.set(null)" [attr.aria-pressed]="showDrafts()">Drafts</button>
+<!-- Handed to the shell's window app bar (Scaffold); drawn there only while that bar spans the window. -->
+<ng-template #appBarLeading>
+  <button matIconButton type="button" aria-label="ActivityPub navigation" matTooltip="Navigation"
+          [attr.aria-expanded]="navOpen()" (click)="toggleNav()"><mat-icon>menu</mat-icon></button>
+</ng-template>
+
+<mat-sidenav-container>
+  <mat-sidenav class="nav" [mode]="large() ? 'side' : 'over'" [opened]="navOpen()"
+               (closedStart)="drawerOpen.set(false)" [disableClose]="large()">
+    <nav aria-label="ActivityPub">
+      <button matButton="tonal" class="compose" (click)="startDraft()"><mat-icon>edit</mat-icon>Compose</button>
+      @if (actorView(); as profile) {
+        <div class="nav-heading">Collections</div>
+        @for (entry of profile.collections; track entry[0]) {
+          <button type="button" class="nav-item" [attr.aria-current]="activeTab() === entry[0] ? 'page' : null"
+                  (click)="chooseCollection(entry[1])">
+            <mat-icon>{{ tabLabels[entry[0]].icon }}</mat-icon><span>{{ tabLabels[entry[0]].label }}</span>
+          </button>
+        } @empty { <p class="nav-note">No supported collections advertised.</p> }
+      } @else if (actorId()) {
+        <p class="nav-note">Loading collections…</p>
+      }
+      <!-- Local work never depends on an Actor or a connection. -->
+      <div class="nav-heading">Local</div>
+      <button type="button" class="nav-item" [attr.aria-current]="showDrafts() ? 'page' : null" (click)="openDrafts()">
+        <mat-icon>draft</mat-icon><span>Drafts</span>
+      </button>
+      <button type="button" class="nav-item" [attr.aria-current]="local() && !showDrafts() ? 'page' : null" (click)="openFixture()">
+        <mat-icon>science</mat-icon><span>Local fixture</span>
+      </button>
+      @if (actorView()) {
+        <div class="nav-heading">Developer</div>
+        <button type="button" class="nav-item"
+                [attr.aria-current]="!showDrafts() && !local() && history()[0] === actorId() ? 'page' : null"
+                (click)="openActorDocument()">
+          <mat-icon>data_object</mat-icon><span>Actor document</span>
+        </button>
+      }
+    </nav>
+  </mat-sidenav>
+
+  <mat-sidenav-content>
+  <div class="page">
+  @if (!large() && layout().appBarScope === "pane") {
+    <div class="page-bar">
+      <button matIconButton type="button" aria-label="ActivityPub navigation" [attr.aria-expanded]="navOpen()"
+              (click)="toggleNav()"><mat-icon>menu</mat-icon></button>
+      <span>ActivityPub</span>
+    </div>
+  }
+<header class="profile">
+  @if (!actorId()) {
+    <h1>ActivityPub</h1>
+    <p role="status">No Actor can submit with this login. Local drafts stay available.</p>
+  } @else {
+    @if (actor.isLoading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading Actor" /> }
+    @if (actor.error(); as error) { <p class="error" role="alert">{{ readStatus(error) }}</p> }
+    @let profile = actorView();
+    @let images = profileImages();
+    <div class="banner">
+      @if (images.banner; as banner) { <app-ap-image [url]="banner" [followRedirects]="profileImagesAllowed()" /> }
+    </div>
+    <div class="identity">
+      <span class="avatar" aria-hidden="true">
+        {{ (profile?.name || profile?.preferredUsername || "?").charAt(0).toUpperCase() }}
+        @if (images.icon; as icon) { <app-ap-image [url]="icon" [followRedirects]="profileImagesAllowed()" /> }
+      </span>
+      <div class="names">
+        <h1 dir="auto" [attr.lang]="profile?.nameLang">{{ profile?.name || profile?.preferredUsername || "ActivityPub" }}</h1>
+        <p class="handle">{{ profileHandle() || actorId() }}</p>
+      </div>
+      @if (images.hidden) {
+        <div class="profile-actions">
+          <button matButton (click)="profileImagesAllowed.set(true)"><mat-icon>image</mat-icon>Show images</button>
+        </div>
+      }
+    </div>
+    @if (profile?.summary) { <p class="summary" dir="auto" [attr.lang]="profile?.summaryLang">{{ profile?.summary }}</p> }
+    <p class="uri">{{ actorId() }}</p>
+  }
+</header>
+
+<section class="content" [attr.aria-label]="activeTab() ? tabLabels[activeTab()!].label : 'Content'">
 @if (showDrafts()) {
   <section aria-label="Local drafts">
+    <h2>Drafts</h2>
     @if (drafts.isLoading() || draft.isLoading()) {
       <mat-progress-bar mode="indeterminate" aria-label="Loading local drafts" />
     }
@@ -22,26 +102,14 @@
 @if (fixture.isLoading()) {
   <mat-progress-bar mode="indeterminate" aria-label="Loading local fixture" />
 }
-@if (!showDrafts() && !actorId()) {
-  <p role="status">No Actor can submit with this login.</p>
-} @else if (!showDrafts()) {
-  <p class="actor">{{ actorId() }}</p>
-  @if (actor.isLoading() || document.isLoading()) {
-    <mat-progress-bar mode="indeterminate" aria-label="Loading ActivityPub resource" />
-  }
-  @if (actor.error(); as error) { <p class="error" role="alert">{{ readStatus(error) }}</p> }
-  @if (actorView(); as profile) {
-    <nav aria-label="Actor collections" class="actions">
-      <button matButton (click)="openActorDocument()">Actor document</button>
-      @for (entry of profile.collections; track entry[0]) {
-        <button matButton (click)="chooseCollection(entry[1])"
-          [attr.aria-pressed]="actorListRole() === entry[0] ? 'true' : null">{{ entry[0] }}</button>
-      } @empty { <p>No supported collections advertised.</p> }
-    </nav>
-  }
+@if (document.isLoading()) {
+  <mat-progress-bar mode="indeterminate" aria-label="Loading ActivityPub resource" />
+}
+@if (!showDrafts() && !local() && !actorList() && !history().length && actorView()) {
+  <p class="hint" role="status">Choose a collection from the navigation.</p>
 }
   @if (actorList(); as list) {
-    <app-actor-list [target]="list" (closed)="actorListRole.set(null)" />
+    <app-actor-list [target]="list" />
   }
   @if (showDrafts() ? draftKey() : local() || history().length) {
     <div class="actions">
@@ -96,3 +164,7 @@
       </div> }
     }
   }
+</section>
+  </div>
+  </mat-sidenav-content>
+</mat-sidenav-container>

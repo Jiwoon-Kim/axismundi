@@ -1,4 +1,5 @@
 use axismundi_client_core::wordpress::{
+    ActorDetail, ActorImport, ActorPage, ActorQuery,
     CommentQuery, CommentStatusTotal, CommentTotalQuery, MediaPage, MediaQuery, NamespaceIndex, PostEmbedIds, PostEmbeds, PostQuery,
     TermLookupIds, TermQuery, Upload, UserQuery, UserRoleTotal, WpError, WpPage, WpType, check_post_type,
 };
@@ -116,6 +117,37 @@ pub(crate) async fn wp_user_get(
     id: u64,
 ) -> Result<Value, WpError> {
     run(&state, connection_id, move |active, me| active.client.wp_user_get(me, id)).await
+}
+
+#[tauri::command]
+pub(crate) async fn ax_actors_list(
+    state: State<'_, Connection>, connection_id: u32, page: u32, per_page: u32,
+    query: Option<ActorQuery>, fresh: Option<bool>,
+) -> Result<ActorPage, WpError> {
+    run(&state, connection_id, move |active, me| {
+        let index = active.wordpress_namespace_index("axismundi/activitypub").map_err(local_error)?;
+        active.client.ax_actors_list(me, index, page, per_page, query.unwrap_or_default(), fresh.unwrap_or(false))
+    }).await
+}
+
+#[tauri::command]
+pub(crate) async fn ax_actor_get(
+    state: State<'_, Connection>, connection_id: u32, uuid: String,
+) -> Result<ActorDetail, WpError> {
+    run(&state, connection_id, move |active, me| {
+        let index = active.wordpress_namespace_index("axismundi/activitypub").map_err(local_error)?;
+        active.client.ax_actor_get(me, index, &uuid)
+    }).await
+}
+
+#[tauri::command]
+pub(crate) async fn ax_actor_import(
+    state: State<'_, Connection>, connection_id: u32, resource: String,
+) -> Result<ActorImport, WpError> {
+    run(&state, connection_id, move |active, me| {
+        let index = active.wordpress_namespace_index("axismundi/activitypub").map_err(local_error)?;
+        active.client.ax_actor_import(me, index, &resource)
+    }).await
 }
 
 #[tauri::command]

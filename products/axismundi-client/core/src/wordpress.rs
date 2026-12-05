@@ -8,6 +8,9 @@ use url::Url;
 
 use crate::http::{Client, checked_http_url};
 
+mod actors;
+pub use actors::{ActorDetail, ActorImport, ActorPage, ActorQuery};
+
 impl Client {
     /// Read and validate the discovered WordPress users/me response.
     pub fn wordpress_user_document(&self, user_url: &str) -> Result<Value, WpError> {
@@ -528,6 +531,120 @@ mod tests {
         thread,
         time::Duration,
     };
+
+    #[test]
+    fn actor_directory_fixture_with_edit_fallback_and_import() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../gui/src/app/wordpress/actors/actors.fixture.json"
+        ))
+        .unwrap();
+        let denied = fixture_refusal("rest_forbidden_context");
+        let view = fixture_page(&fixture["listView"]);
+        let edit = fixture_page(&fixture["list"]);
+        let detail = fixture_response(200, &fixture["get"]["actor"]);
+        let created = fixture_response(201, &fixture["import"]["actor"]);
+        let refreshed = fixture_response(200, &fixture["import"]["actor"]);
+        let requests = exchange(
+            &[
+                &denied, &view, &view, &detail, &denied, &edit, &created, &refreshed,
+            ],
+            |client, me| {
+                let root = me.join("../../../").unwrap();
+                let index = root.as_str();
+                let list = |fresh, query| {
+                    serde_json::to_value(
+                        client
+                            .ax_actors_list(me, index, 1, 20, query, fresh)
+                            .unwrap(),
+                    )
+                    .unwrap()
+                };
+                assert_eq!(
+                    client
+                        .ax_actor_get(me, index, "../actors")
+                        .unwrap_err()
+                        .code,
+                    "invalid_actor_uuid"
+                );
+                assert_eq!(
+                    client.ax_actor_import(me, index, "  ").unwrap_err().code,
+                    "invalid_actor_resource"
+                );
+                assert!(
+                    client
+                        .ax_actor_import(
+                            me,
+                            "https://elsewhere.test/wp-json/",
+                            "https://example.com/alice"
+                        )
+                        .is_err()
+                );
+                for _ in 0..2 {
+                    assert_eq!(
+                        list(
+                            false,
+                            ActorQuery {
+                                origin: Some("remote".into()),
+                                ..Default::default()
+                            }
+                        ),
+                        fixture["listView"]
+                    );
+                }
+                let uuid = fixture["get"]["actor"]["uuid"].as_str().unwrap();
+                assert_eq!(
+                    serde_json::to_value(client.ax_actor_get(me, index, uuid).unwrap()).unwrap(),
+                    fixture["get"]
+                );
+                let query = ActorQuery {
+                    status: Some("disabled".into()),
+                    ..Default::default()
+                };
+                assert_eq!(
+                    client
+                        .ax_actors_list(me, index, 1, 20, query, false)
+                        .unwrap_err()
+                        .code,
+                    "rest_forbidden_context"
+                );
+                assert_eq!(list(true, ActorQuery::default()), fixture["list"]);
+                let resource = "@user@social.example";
+                assert_eq!(
+                    serde_json::to_value(client.ax_actor_import(me, index, resource).unwrap())
+                        .unwrap(),
+                    fixture["import"]
+                );
+                let refreshed =
+                    serde_json::to_value(client.ax_actor_import(me, index, resource).unwrap())
+                        .unwrap();
+                assert_eq!(
+                    refreshed,
+                    serde_json::json!({"actor":fixture["import"]["actor"],"created":false})
+                );
+            },
+        );
+        for (i, (header, body)) in requests.iter().enumerate() {
+            assert!(
+                header.contains("/site/wp-json/axismundi/activitypub/actors"),
+                "{header}"
+            );
+            if i >= 6 {
+                assert!(header.starts_with("POST "), "{header}");
+                assert_eq!(
+                    serde_json::from_slice::<Value>(body).unwrap(),
+                    serde_json::json!({"resource":"@user@social.example"})
+                );
+            } else {
+                assert!(header.starts_with("GET ") && body.is_empty(), "{header}");
+                assert_eq!(
+                    header.contains("context=view"),
+                    [1, 2].contains(&i),
+                    "{header}"
+                );
+            }
+        }
+        assert!(requests[4].0.contains("status=disabled"));
+    }
 
     #[test]
     fn wordpress_namespace_matches_fixture_and_keeps_regex_routes() {

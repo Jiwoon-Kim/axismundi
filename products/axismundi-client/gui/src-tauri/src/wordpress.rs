@@ -1,5 +1,5 @@
 use axismundi_client_core::wordpress::{
-    CommentQuery, MediaPage, MediaQuery, NamespaceIndex, PostEmbedIds, PostEmbeds, PostQuery,
+    CommentQuery, CommentStatusTotal, CommentTotalQuery, MediaPage, MediaQuery, NamespaceIndex, PostEmbedIds, PostEmbeds, PostQuery,
     TermLookupIds, TermQuery, Upload, UserQuery, UserRoleTotal, WpError, WpPage, WpType, check_post_type,
 };
 use serde::Serialize;
@@ -134,9 +134,22 @@ pub(crate) async fn wp_comments_list(
     page: u32,
     per_page: u32,
     query: Option<CommentQuery>,
+    fresh: Option<bool>,
 ) -> Result<WpPage, WpError> {
     run(&state, connection_id, move |active, me| {
-        active.client.wp_comments_list(me, page, per_page, query.unwrap_or_default())
+        active.client.wp_comments_list(me, page, per_page, query.unwrap_or_default(), fresh.unwrap_or(false))
+    }).await
+}
+
+#[tauri::command]
+pub(crate) async fn wp_comments_totals(
+    state: State<'_, Connection>,
+    connection_id: u32,
+    statuses: Vec<String>,
+    query: Option<CommentTotalQuery>,
+) -> Result<Vec<CommentStatusTotal>, WpError> {
+    run(&state, connection_id, move |active, me| {
+        active.client.wp_comments_totals(me, statuses, query.unwrap_or_default())
     }).await
 }
 

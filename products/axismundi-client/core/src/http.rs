@@ -45,7 +45,8 @@ pub struct Client {
     pub(crate) ap_proxy_retry_at: std::sync::Mutex<std::collections::HashMap<Option<String>, std::time::SystemTime>>,
     /// Users list edit refusal, remembered per connection: (epoch, refused). `fresh` starts a new epoch, and a refusal
     /// counts only for the epoch its request started in, so a late answer cannot undo a refresh.
-    pub(crate) wp_users_edit_denied: std::sync::Mutex<(u64, bool)>,
+    pub(crate) wp_users_edit_denied: crate::wordpress::ListEditAccess,
+    pub(crate) wp_comments_edit_denied: crate::wordpress::ListEditAccess,
 }
 
 impl Client {
@@ -68,7 +69,7 @@ impl Client {
             .timeout_global(Some(std::time::Duration::from_secs(30)))
             .user_agent("axismundi-jmap-client/0.1");
         let agent = config.build().into();
-        Self { agent, credentials, redirect_limit: limit.unwrap_or(8), ap_proxy_retry_at: Default::default(), wp_users_edit_denied: Default::default() }
+        Self { agent, credentials, redirect_limit: limit.unwrap_or(8), ap_proxy_retry_at: Default::default(), wp_users_edit_denied: Default::default(), wp_comments_edit_denied: Default::default() }
     }
 
     pub(crate) fn authorization(&self) -> String {

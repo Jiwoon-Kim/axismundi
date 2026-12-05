@@ -127,6 +127,69 @@ pub struct CommentQuery {
     pub order: Option<UserOrder>,
 }
 
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommentTotalQuery {
+    pub post: Option<u64>,
+    pub author: Option<Vec<u64>>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CommentStatusTotal {
+    pub status: String,
+    pub total: u64,
+}
+
+#[derive(Default)]
+pub(crate) struct ListEditAccess(std::sync::Mutex<(u64, bool)>);
+
+impl ListEditAccess {
+    // Refresh advances the epoch so a late refusal cannot overwrite the new decision.
+    fn epoch(&self, fresh: bool) -> Option<u64> {
+        let mut state = self.0.lock().unwrap_or_else(|poison| poison.into_inner());
+        if fresh {
+            *state = (state.0.wrapping_add(1), false);
+        }
+        (!state.1).then_some(state.0)
+    }
+
+    fn refuse(&self, epoch: u64) {
+        let mut state = self.0.lock().unwrap_or_else(|poison| poison.into_inner());
+        if state.0 == epoch {
+            state.1 = true;
+        }
+    }
+
+    fn read<T>(
+        &self,
+        fresh: bool,
+        read: impl Fn(bool) -> Result<T, WpError>,
+    ) -> Result<T, WpError> {
+        if let Some(epoch) = self.epoch(fresh) {
+            match read(true) {
+                Err(error) if error.code == "rest_forbidden_context" => self.refuse(epoch),
+                result => return result,
+            }
+        }
+        read(false)
+    }
+}
+
+fn comment_fields(edit: bool) -> &'static str {
+    if edit {
+        "id,post,parent,author,author_name,date_gmt,content,status,type,author_avatar_urls,_links,_embedded,author_ip,author_user_agent"
+    } else {
+        "id,post,parent,author,author_name,date_gmt,content,status,type,author_avatar_urls,_links,_embedded"
+    }
+}
+
+fn comment_rendered_only(comment: &mut Value) {
+    // WordPress does not populate this field when only content.rendered is requested.
+    if let Some(content) = comment.get_mut("content").and_then(Value::as_object_mut) {
+        content.remove("raw");
+    }
+}
+
 pub struct PostEmbedIds(Vec<u64>);
 
 impl PostEmbedIds {
@@ -495,13 +558,18 @@ mod tests {
     #[test]
     fn a_late_users_edit_refusal_does_not_undo_a_refresh() {
         exchange(&[], |client, _| {
-            let before = client.users_edit_epoch(false).unwrap();
-            let refreshed = client.users_edit_epoch(true).unwrap();
-            client.users_edit_refused(before);
-            assert_eq!(client.users_edit_epoch(false), Some(refreshed), "a refusal from before the refresh is ignored");
-            client.users_edit_refused(refreshed);
-            assert_eq!(client.users_edit_epoch(false), None);
-            assert!(client.users_edit_epoch(true).is_some(), "fresh asks edit again");
+            let access = &client.wp_users_edit_denied;
+            let before = access.epoch(false).unwrap();
+            let refreshed = access.epoch(true).unwrap();
+            access.refuse(before);
+            assert_eq!(
+                access.epoch(false),
+                Some(refreshed),
+                "a refusal from before the refresh is ignored"
+            );
+            access.refuse(refreshed);
+            assert_eq!(access.epoch(false), None);
+            assert!(access.epoch(true).is_some(), "fresh asks edit again");
         });
     }
 
@@ -745,45 +813,169 @@ mod tests {
         ))
         .unwrap();
         let list = fixture_page(&fixture["list"]);
+        let mut edit_list = fixture["list"].clone();
+        edit_list["items"][1]["author_ip"] = "192.0.2.1".into();
+        edit_list["items"][1]["author_user_agent"] = "Fixture".into();
+        let mut edit_wire = edit_list.clone();
+        edit_wire["items"][0]["content"]["raw"] = "First.".into();
+        let edit = fixture_page(&edit_wire);
         let detail = fixture_response(200, &fixture["get"]);
-        let denied = fixture_refusal("rest_forbidden_status");
-        let requests = exchange(&[&list, &detail, &denied], |client, me| {
-            let query = serde_json::from_value(serde_json::json!({
-                "post":42,"parent":[0,11],"author":[1,0],"order":"asc","search":"first & reply"
-            }))
-            .unwrap();
-            assert_eq!(
-                serde_json::to_value(client.wp_comments_list(me, 1, 100, query).unwrap()).unwrap(),
-                fixture["list"]
-            );
-            assert_eq!(client.wp_comment_get(me, 11).unwrap(), fixture["get"]);
-            assert_eq!(
-                client.wp_comment_get(me, 0).unwrap_err().code,
-                "invalid_comment_id"
-            );
-            let query = CommentQuery {
-                status: Some("hold".into()),
-                ..Default::default()
-            };
-            assert_eq!(
-                client.wp_comments_list(me, 1, 25, query).unwrap_err().code,
-                "rest_forbidden_status"
-            );
-        });
+        let context_denied = fixture_refusal("rest_forbidden_context");
+        let denied = fixture_refusal("rest_forbidden_param");
+        let requests = exchange(
+            &[
+                &context_denied,
+                &list,
+                &list,
+                &context_denied,
+                &detail,
+                &denied,
+                &edit,
+            ],
+            |client, me| {
+                let query = serde_json::from_value(serde_json::json!({
+                    "post":42,"parent":[0,11],"author":[1,0],"order":"asc","search":"first & reply"
+                }))
+                .unwrap();
+                assert_eq!(
+                    serde_json::to_value(
+                        client.wp_comments_list(me, 1, 100, query, false).unwrap()
+                    )
+                    .unwrap(),
+                    fixture["list"]
+                );
+                assert_eq!(
+                    serde_json::to_value(
+                        client
+                            .wp_comments_list(me, 1, 100, CommentQuery::default(), false)
+                            .unwrap()
+                    )
+                    .unwrap(),
+                    fixture["list"]
+                );
+                assert_eq!(client.wp_comment_get(me, 11).unwrap(), fixture["get"]);
+                assert_eq!(
+                    client.wp_comment_get(me, 0).unwrap_err().code,
+                    "invalid_comment_id"
+                );
+                let query = CommentQuery {
+                    status: Some("hold".into()),
+                    ..Default::default()
+                };
+                assert_eq!(
+                    client
+                        .wp_comments_list(me, 1, 25, query, false)
+                        .unwrap_err()
+                        .code,
+                    "rest_forbidden_param"
+                );
+                assert_eq!(
+                    serde_json::to_value(
+                        client
+                            .wp_comments_list(me, 1, 100, CommentQuery::default(), true)
+                            .unwrap()
+                    )
+                    .unwrap(),
+                    edit_list
+                );
+            },
+        );
         assert!(requests[0].0.contains(
             "per_page=100&post=42&parent=0%2C11&search=first+%26+reply&author=1%2C0&order=asc"
         ));
         assert!(
-            requests[1]
+            requests[3]
                 .0
-                .starts_with("GET /site/wp-json/wp/v2/comments/11 HTTP/1.1")
+                .starts_with("GET /site/wp-json/wp/v2/comments/11?context=edit")
         );
-        assert!(requests[2].0.contains("status=hold"));
-        assert!(
-            requests
+        assert!(requests[5].0.contains("status=hold"));
+        for (index, (request, _)) in requests.iter().enumerate() {
+            let edit = [0, 3, 6].contains(&index);
+            assert_eq!(request.contains("context=edit"), edit, "{request}");
+            assert_eq!(request.contains("author_ip"), edit, "{request}");
+            assert!(
+                request.contains("_embed=up") && !request.contains("&type="),
+                "{request}"
+            );
+            assert!(
+                !request.contains("author_email") && !request.contains("author_url"),
+                "{request}"
+            );
+        }
+    }
+
+    #[test]
+    fn comment_totals_use_only_the_count_header_and_fail_as_a_batch() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../gui/src/app/wordpress/comments/comments.fixture.json"
+        ))
+        .unwrap();
+        let entries = fixture["statusTotals"].as_array().unwrap();
+        let statuses = || {
+            entries
                 .iter()
-                .all(|(request, _)| !request.contains("context=") && !request.contains("&type="))
+                .map(|entry| entry["status"].as_str().unwrap().into())
+                .collect()
+        };
+        let responses: Vec<_> = entries
+            .iter()
+            .map(|entry| format!("HTTP/1.1 200 OK\nX-WP-Total: {}\n\n[]", entry["total"]))
+            .chain([
+                "HTTP/1.1 200 OK\nX-WP-Total: 1\n\n[]".into(),
+                fixture_refusal("rest_forbidden_param"),
+            ])
+            .collect();
+        let requests = exchange(
+            &responses.iter().map(String::as_str).collect::<Vec<_>>(),
+            |client, me| {
+                let query = || CommentTotalQuery {
+                    post: Some(42),
+                    author: Some(vec![1, 2]),
+                };
+                assert_eq!(
+                    client
+                        .wp_comments_totals(me, vec!["hold".into(); 11], query())
+                        .unwrap_err()
+                        .code,
+                    "invalid_comment_statuses"
+                );
+                assert_eq!(
+                    client
+                        .wp_comments_totals(me, vec!["pending".into()], query())
+                        .unwrap_err()
+                        .code,
+                    "invalid_comment_statuses"
+                );
+                assert_eq!(
+                    serde_json::to_value(
+                        client.wp_comments_totals(me, statuses(), query()).unwrap()
+                    )
+                    .unwrap(),
+                    fixture["statusTotals"]
+                );
+                assert_eq!(
+                    client
+                        .wp_comments_totals(me, statuses(), query())
+                        .unwrap_err()
+                        .code,
+                    "rest_forbidden_param"
+                );
+            },
         );
+        for ((request, _), entry) in requests.iter().zip(entries.iter().cycle()) {
+            assert!(
+                request.contains(&format!(
+                    "status={}&per_page=1&_fields=id&post=42&author=1%2C2",
+                    entry["status"].as_str().unwrap()
+                )),
+                "{request}"
+            );
+            assert!(
+                !request.contains("context=")
+                    && !request.contains("_embed")
+                    && !request.contains("author_ip")
+            );
+        }
     }
 
     #[test]
@@ -1589,30 +1781,7 @@ impl Client {
                 ]),
             )
         };
-        if let Some(epoch) = self.users_edit_epoch(fresh) {
-            match read(true) {
-                Err(error) if error.code == "rest_forbidden_context" => self.users_edit_refused(epoch),
-                result => return result,
-            }
-        }
-        read(false)
-    }
-
-    /// The epoch to try edit in, or None while the list's edit is known refused. `fresh` starts a new epoch.
-    fn users_edit_epoch(&self, fresh: bool) -> Option<u64> {
-        let mut state = self.wp_users_edit_denied.lock().unwrap_or_else(|poison| poison.into_inner());
-        if fresh {
-            *state = (state.0.wrapping_add(1), false);
-        }
-        (!state.1).then_some(state.0)
-    }
-
-    /// Remembers a refusal only if no refresh started since the refused request did.
-    fn users_edit_refused(&self, epoch: u64) {
-        let mut state = self.wp_users_edit_denied.lock().unwrap_or_else(|poison| poison.into_inner());
-        if state.0 == epoch {
-            state.1 = true;
-        }
+        self.wp_users_edit_denied.read(fresh, read)
     }
 
     pub fn wp_user_get(&self, me: &Url, id: u64) -> Result<Value, WpError> {
@@ -1684,16 +1853,30 @@ impl Client {
         page: u32,
         per_page: u32,
         query: CommentQuery,
+        fresh: bool,
     ) -> Result<WpPage, WpError> {
-        self.collection(endpoint(me, "comments"), page, per_page, [
+        let args = [
             ("post", query.post.map(|id| id.to_string())),
             ("parent", query.parent.and_then(csv)),
             ("status", query.status),
             ("search", query.search),
             ("author", query.author.and_then(csv)),
             ("order", query.order.map(|value| value.as_str().into())),
-            ("_fields", Some("id,post,parent,author,author_name,author_url,date,date_gmt,content,link,status,type,author_avatar_urls".into())),
-        ])
+        ];
+        self.wp_comments_edit_denied.read(fresh, |edit| {
+            let mut result = self.collection(
+                endpoint(me, "comments"),
+                page,
+                per_page,
+                args.clone().into_iter().chain([
+                    ("context", edit.then(|| "edit".into())),
+                    ("_embed", Some("up".into())),
+                    ("_fields", Some(comment_fields(edit).into())),
+                ]),
+            )?;
+            result.items.iter_mut().for_each(comment_rendered_only);
+            Ok(result)
+        })
     }
 
     pub fn wp_comment_get(&self, me: &Url, id: u64) -> Result<Value, WpError> {
@@ -1704,7 +1887,76 @@ impl Client {
                 None,
             ));
         }
-        self.wp_read_item(&endpoint(me, &format!("comments/{id}")), id, "comment")
+        let read = |edit| {
+            let mut address = endpoint(me, &format!("comments/{id}"));
+            if edit {
+                address.query_pairs_mut().append_pair("context", "edit");
+            }
+            address
+                .query_pairs_mut()
+                .append_pair("_embed", "up")
+                .append_pair("_fields", comment_fields(edit));
+            let mut item = self.wp_read_item(&address, id, "comment")?;
+            comment_rendered_only(&mut item);
+            Ok::<_, WpError>(item)
+        };
+        match read(true) {
+            Err(error) if error.code == "rest_forbidden_context" => read(false),
+            result => result,
+        }
+    }
+
+    pub fn wp_comments_totals(
+        &self,
+        me: &Url,
+        statuses: Vec<String>,
+        query: CommentTotalQuery,
+    ) -> Result<Vec<CommentStatusTotal>, WpError> {
+        if statuses.len() > 10
+            || statuses.iter().any(|status| {
+                !matches!(
+                    status.as_str(),
+                    "all" | "hold" | "approve" | "spam" | "trash"
+                )
+            })
+        {
+            return Err(WpError::new(
+                "invalid_comment_statuses",
+                "Expected at most 10 WordPress comment statuses.",
+                None,
+            ));
+        }
+        let author = query.author.and_then(csv);
+        statuses
+            .into_iter()
+            .map(|status| {
+                let mut address = endpoint(me, "comments");
+                {
+                    let mut pairs = address.query_pairs_mut();
+                    pairs
+                        .append_pair("status", &status)
+                        .append_pair("per_page", "1")
+                        .append_pair("_fields", "id");
+                    if let Some(post) = query.post {
+                        pairs.append_pair("post", &post.to_string());
+                    }
+                    if let Some(author) = author.as_deref() {
+                        pairs.append_pair("author", author);
+                    }
+                }
+                let response = self.wp_get(&address)?;
+                let total = header_number(&response, "x-wp-total");
+                read_document(response)?;
+                let total = total.ok_or_else(|| {
+                    WpError::new(
+                        "invalid_pagination",
+                        "WordPress did not return a valid comment total.",
+                        None,
+                    )
+                })?;
+                Ok(CommentStatusTotal { status, total })
+            })
+            .collect()
     }
 
     fn wp_read_item(&self, address: &Url, id: u64, kind: &str) -> Result<Value, WpError> {

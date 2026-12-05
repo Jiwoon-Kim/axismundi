@@ -282,16 +282,27 @@ wp_ax_actor_handles
 
 Rules (frozen intent; schema is actor-kind-neutral so Person change can open later):
 
-- One `primary` per actor; superseded handles become `redirect`; a tombstoned
-  actor's handles become `reserved`.
+> **Superseded for deleted actors (owner decision, 2026-12-05).** Deletion
+> *releases* the handle (`deletion.php` clears `local_handle_key` and the `acct` /
+> handle addresses), so another actor may register it later. Local handle uniqueness
+> is an interoperability rule against **simultaneous** WebFinger collisions, not a
+> lifetime reservation; identity is the `actor_uri` alone (ActivityPub §3.1, and
+> §4.1 gives `preferredUsername` "no uniqueness guarantees"). A remote server that
+> re-binds an old account to the new actor by handle (Mastodon
+> `ProcessAccountService`) is that server's behaviour, not ours to prevent. The
+> tombstone-reservation bullets below no longer apply; the `redirect` rules for a
+> live actor's own rename still do.
+
+- One `primary` per actor; superseded handles become `redirect`; ~~a tombstoned
+  actor's handles become `reserved`~~ (superseded above).
 - **Only the same actor** may reclaim its own `redirect` / `reserved` handle; another
   actor can never occupy it (anti-impersonation). Any change checks reserved/dup and
   swaps primary↔redirect **in one transaction**; the canonical id stays `/actors/{uuid}`.
 - **Site actor:** change is appropriate (e.g. `@blog` → `@designbusan`), with the old
   handle permanently reserved to the same site actor and a `redirect`; the site actor
   may revert.
-- **Person actor:** immutable in v0.1, and its handle stays **reserved even after the
-  user is deleted**. A returning person is handled as **tombstone-identity recovery**
+- **Person actor:** immutable in v0.1. ~~Its handle stays **reserved even after the
+  user is deleted**.~~ (Superseded 2026-12-05: deletion releases it.) A returning person is handled as **tombstone-identity recovery**
   (admin re-links the tombstoned actor to a new `WP_User`), *not* by letting a new
   user grab `@alice` — which would mis-attribute old posts and read as account
   takeover to remote servers. A genuinely different person gets `alice-2`.

@@ -1,0 +1,27 @@
+/* Actors reuse the Posts list (posts-page.css): an Actor row has a round avatar where a post has its picture. */
+.row { grid-template-columns: 40px minmax(0, 1fr); align-items: center; }
+.actor-avatar { --avatar-size: 40px; }
+.handle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: 100%; }
+.origin-label { padding: 0 6px; border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--mat-sys-corner-extra-small); }
+.row.selected .origin-label { border-color: var(--mat-sys-outline); }
+.divider { justify-self: center; inline-size: 1px; background: var(--mat-sys-outline-variant); }
+.origin { flex: none; }
+
+/* Grid: cards with the Actor's header image as a banner, the avatar overlapping it, two lines of summary. */
+ul.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; padding: 0 12px 12px; }
+ul.grid .row { grid-template-columns: 1fr; grid-template-rows: auto auto auto; gap: 0; padding: 0 0 12px; overflow: hidden;
+  border: 1px solid var(--mat-sys-outline-variant); background: var(--mat-sys-surface-container-low); }
+ul.grid .row.selected { border-color: transparent; }
+ul.grid .banner { display: block; aspect-ratio: 3 / 1; background: var(--mat-sys-surface-container-highest); }
+ul.grid .banner img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
+ul.grid .actor-avatar { --avatar-size: 48px; margin: -24px 0 0 12px; border: 2px solid var(--mat-sys-surface-container-low); border-radius: 50%; justify-self: start; }
+ul.grid .text { padding: 4px 12px 0; }
+
+/* Import Actor: a field under the header, as wp-admin's Fetch Actor. */
+.import { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 4px 16px 12px; }
+.import .search-bar { max-width: none; }
+.import mat-progress-bar { flex-basis: 100%; }
+.import-error { flex-basis: 100%; margin: 0; font: var(--mat-sys-body-medium); color: var(--mat-sys-error); }
+/* Type and status share one sideways-scrolling bar (posts-page.css .filter-bar), so a narrow list keeps its rows. */
+.chip-group { display: flex; gap: 8px; }
+.bar-divider { inline-size: 1px; block-size: 24px; background: var(--mat-sys-outline-variant); }

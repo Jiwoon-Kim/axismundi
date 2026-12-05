@@ -67,6 +67,13 @@ export const routes: Routes = [
           {path: ":id", loadComponent: () => import("./wordpress/users/user-reader").then(m => m.UserReader)},
         ],
       },
+      {
+        path: "actors",
+        loadComponent: () => import("./wordpress/actors/actors-page").then(m => m.ActorsPage),
+        children: [
+          {path: ":uuid", loadComponent: () => import("./wordpress/actors/actor-reader").then(m => m.ActorReader)},
+        ],
+      },
     ],
   },
   {

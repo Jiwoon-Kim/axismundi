@@ -1,0 +1,115 @@
+<div class="panes" [class.single]="!sidePane()">
+  <section class="list" [hidden]="!sidePane() && openUuid() !== null" aria-label="Actors">
+    <div class="list-head">
+      @if (!site.large()) {
+        <button matIconButton type="button" aria-label="WordPress sections" [attr.aria-expanded]="site.navOpen()"
+          (click)="site.navOpen.set(true)"><mat-icon>menu</mat-icon></button>
+      }
+      <h1>Actors</h1>
+      @if (listing(); as shown) { <span class="count">{{ shown.total }}</span> }
+      <span class="spacer"></span>
+      @if (editing()) {
+        <button matIconButton type="button" aria-label="Import Actor" matTooltip="Import Actor" [attr.aria-expanded]="importOpen()"
+          (click)="toggleImport()"><mat-icon>person_add</mat-icon></button>
+      }
+      <button matIconButton type="button" [attr.aria-label]="view().layout === 'grid' ? 'List view' : 'Grid view'"
+        [matTooltip]="view().layout === 'grid' ? 'List view' : 'Grid view'"
+        (click)="chooseLayout(view().layout === 'grid' ? 'list' : 'grid')">
+        <mat-icon>{{ view().layout === "grid" ? "view_list" : "grid_view" }}</mat-icon>
+      </button>
+      <button matIconButton type="button" aria-label="Refresh" matTooltip="Refresh" (click)="refresh()"><mat-icon>refresh</mat-icon></button>
+    </div>
+    @if (importOpen()) {
+      <form class="import" (submit)="$event.preventDefault(); runImport()">
+        <div class="search-bar">
+          <mat-icon aria-hidden="true">person_search</mat-icon>
+          <input type="text" placeholder="@user@example.social or https://…" aria-label="Actor to import" autocomplete="off"
+            spellcheck="false" [value]="importDraft()" (input)="importDraft.set($any($event.target).value)" [disabled]="importing()">
+        </div>
+        <button matButton="filled" type="submit" [disabled]="!importValid() || importing()">Import</button>
+        @if (importing()) { <mat-progress-bar mode="indeterminate" aria-label="Importing" /> }
+        @if (importError()) { <p class="import-error" role="alert">{{ importError() }}</p> }
+      </form>
+    }
+    <div class="filters">
+      <div class="search-bar" role="search">
+        <mat-icon aria-hidden="true">search</mat-icon>
+        <input type="search" placeholder="Search actors" aria-label="Search actors" [value]="searchDraft()"
+          (input)="typeSearch($any($event.target).value)" (keydown.enter)="applySearch()">
+        @if (searchDraft()) {
+          <button matIconButton type="button" aria-label="Clear search" matTooltip="Clear search" (click)="clearSearch()"><mat-icon>close</mat-icon></button>
+        }
+      </div>
+      <mat-button-toggle-group class="origin" aria-label="Origin" hideSingleSelectionIndicator [value]="view().origin"
+        (change)="chooseOrigin($event.value)">
+        <mat-button-toggle value="">All</mat-button-toggle>
+        <mat-button-toggle value="local">Local</mat-button-toggle>
+        <mat-button-toggle value="remote">Remote</mat-button-toggle>
+      </mat-button-toggle-group>
+    </div>
+    <div class="filter-bar">
+      <div class="chip-group" role="group" aria-label="Type">
+        @for (type of types; track type) {
+          <button type="button" class="filter-chip" [class.selected]="view().types.includes(type)"
+            [attr.aria-pressed]="view().types.includes(type)" (click)="toggleType(type)">
+            @if (view().types.includes(type)) { <mat-icon aria-hidden="true">check</mat-icon> } {{ type }}
+          </button>
+        }
+      </div>
+      @if (editing() || view().status) {
+        <span class="bar-divider" aria-hidden="true"></span>
+        <div class="chip-group" role="radiogroup" aria-label="Status">
+          @for (option of statusOptions; track option.value) {
+            <button type="button" class="filter-chip" role="radio" [class.selected]="view().status === option.value"
+              [attr.aria-checked]="view().status === option.value" (click)="chooseStatus(option.value)">{{ option.label }}</button>
+          }
+        </div>
+      }
+    </div>
+    @if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading actors" /> }
+    <div class="rows">
+      @if (error()) {
+        <p class="state" role="alert">{{ error() }} <button matButton type="button" (click)="refresh()">Retry</button>
+          @if (view().status) { <button matButton type="button" (click)="chooseStatus('')">Default status</button> }</p>
+      } @else if (listing() && !listing()!.items.length) {
+        <p class="state">{{ view().search || view().origin || view().types.length || view().status ? "Nothing matches." : "No actors are listed." }}</p>
+      }
+      <ul aria-label="Actors" [class.grid]="view().layout === 'grid'">
+        @for (actor of listing()?.items ?? []; track actor.uuid) {
+          <li>
+            <a class="row" [class.selected]="actor.uuid === openUuid()" [routerLink]="['/wordpress/actors', actor.uuid]"
+              [queryParams]="currentQuery()" [attr.aria-current]="actor.uuid === openUuid() ? 'page' : null">
+              @if (view().layout === "grid") {
+                <span class="banner" aria-hidden="true">@if (banner(actor); as src) { <img [src]="src" alt="" loading="lazy" referrerpolicy="no-referrer"> }</span>
+              }
+              <app-contact-avatar class="actor-avatar" [name]="actorName(actor)" [source]="icon(actor)"
+                [kind]="actorKind(actor.type)" />
+              <span class="text">
+                <span class="title" dir="auto">{{ actorName(actor) }}</span>
+                <span class="meta">
+                  @if (actorHandle(actor); as handle) { <span class="handle">{{ handle }}</span> }
+                  <span>{{ actor.type }}</span>
+                  <span class="origin-label">{{ actor.origin === "local" ? "Local" : "Remote" }}</span>
+                  @if (statusLabel(actor.status); as label) { <span class="badge">{{ label }}</span> }
+                </span>
+                @if (view().layout === "grid" && summaryText(actor); as text) { <span class="excerpt" dir="auto">{{ text }}</span> }
+              </span>
+            </a>
+          </li>
+        }
+      </ul>
+    </div>
+    @if (listing(); as shown) {
+      @if (shown.totalPages > 1) {
+        <mat-paginator [length]="shown.total" [pageSize]="view().perPage" [pageIndex]="view().page - 1" [hidePageSize]="true"
+          (page)="changePage($event)" aria-label="Actor pages" />
+      }
+    }
+  </section>
+  @if (sidePane()) { <div class="divider" aria-hidden="true"></div> }
+  @if (sidePane() || openUuid() !== null) {
+    <section class="reader">
+      @if (openUuid() !== null) { <router-outlet /> } @else { <p class="state empty-reader">Select an actor to see its ledger entry.</p> }
+    </section>
+  }
+</div>

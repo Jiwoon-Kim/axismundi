@@ -157,3 +157,10 @@ inbox       사실 표시.  팔로우는 선택한 Actor 의 outbox(C2S)로 Foll
 2. wp-env에서 All/Local/Remote, type 칩, 검색, 페이지, 목록/그리드가 동작하고 총 개수가 wp-admin과 맞는다.
 3. `@thaumiel999@designbusan.ai.kr`을 가져오면 wp-admin에서 가져온 것과 같은 행(identity_id)이 되고, 목록에 로컬과 함께 보인다.
 4. 빈 리모트 행이 깨지지 않고 id로 보인다. 상세에서 ActivityPub 프로필로 넘어간다.
+
+## 후속 (2026-12-06 GUI 확인 중 발견)
+
+- wp-env `@tester`(identity 2)에 primary acct가 둘: `tester@localhost:8884`와 이름 없는 `@localhost:8884`.
+  `axismundi_actors_primary_acct_address()`(repository.php 2468행 부근)가 첫 `primary`를 형식 검사 없이 돌려줘서 CMS `handle`이
+  `@localhost:8884`로 나간다. GUI에서 문자열을 고치지 않는다. 서버에서 형식이 틀린 후보(빈 local part 등)를 건너뛰고,
+  그 주소가 어떤 등록 경로로 들어왔는지 따로 확인한다(다음 서버 슬라이스, Codex).

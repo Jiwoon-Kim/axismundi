@@ -1,4 +1,5 @@
-import { Component, DestroyRef, type TemplateRef, computed, effect, inject, linkedSignal, resource, signal, viewChild } from "@angular/core";
+import { Component, DestroyRef, type TemplateRef, computed, effect, inject, linkedSignal, resource, signal, untracked, viewChild } from "@angular/core";
+import { ActivatedRoute, Router } from "@angular/router";
 import { BreakpointObserver } from "@angular/cdk/layout";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { map } from "rxjs";
@@ -99,6 +100,24 @@ export class ActivitypubPageComponent {
   }
   constructor() {
     effect(() => this.scaffold.appBar.set({leading: this.appBarLeading() ?? null, search: null}));
+    // `?open=<https IRI>` (other routes hand an id over, e.g. the WordPress Actors ledger): read it with the chosen
+    // Actor, as if opened from here, then drop it from the URL so Back and a reload do not reopen it.
+    const route = inject(ActivatedRoute), router = inject(Router);
+    const pending = toSignal(route.queryParamMap.pipe(map(params => {
+      const url = URL.parse(params.get("open") ?? "");
+      return url?.protocol === "https:" ? url.href : null;
+    })), {requireSync: true});
+    effect(() => {
+      const id = pending(), target = this.target();
+      if (!id || !target) return;
+      untracked(() => {
+        this.showDrafts.set(false);
+        this.local.set(false);
+        this.actorListRole.set(null);
+        this.history.set([id]);
+        void router.navigate([], {relativeTo: route, queryParams: {open: null}, queryParamsHandling: "merge", replaceUrl: true});
+      });
+    });
     inject(DestroyRef).onDestroy(() => this.scaffold.appBar.set(null));
   }
   protected readonly history = linkedSignal({source: this.target, computation: (): string[] => []});

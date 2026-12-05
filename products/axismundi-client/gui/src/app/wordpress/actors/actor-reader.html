@@ -1,0 +1,96 @@
+<div class="bar">
+  @if (single()) {
+    <a matIconButton routerLink="/wordpress/actors" [queryParams]="listQuery()" aria-label="Back to the list">
+      <mat-icon>arrow_back</mat-icon>
+    </a>
+  }
+  <span class="spacer"></span>
+  @if (canRefresh()) {
+    <button matIconButton type="button" aria-label="Refresh from its server" matTooltip="Refresh from its server"
+      [disabled]="refreshing()" (click)="refresh()"><mat-icon>sync</mat-icon></button>
+  }
+  @if (actor(); as item) {
+    <a matButton="outlined" routerLink="/activitypub" [queryParams]="{open: item.id}"><mat-icon>public</mat-icon> Open in ActivityPub</a>
+  }
+  <button matButton="tonal" type="button" [disabled]="!link()" (click)="open(link())">
+    <mat-icon>open_in_new</mat-icon> View on site
+  </button>
+</div>
+@if (loading() || refreshing()) { <mat-progress-bar mode="indeterminate" [attr.aria-label]="refreshing() ? 'Refreshing' : 'Loading'" /> }
+<article class="body">
+  @if (error()) {
+    <p class="state" role="alert">{{ error() }}</p>
+  } @else if (actor(); as item) {
+    @if (banner(); as src) { <img class="banner" [src]="src" alt="" referrerpolicy="no-referrer"> }
+    <header class="profile" [class.under-banner]="banner()">
+      <app-contact-avatar class="profile-avatar" [name]="name()" [source]="icon()" [kind]="kind()" />
+      <div>
+        <h2 dir="auto">{{ name() }}</h2>
+        <p class="meta">
+          @if (handle(); as text) { <span>{{ text }}</span> }
+          <span>{{ item.type }}</span>
+          <span>{{ item.origin === "local" ? "Local" : "Remote" }}</span>
+          @if (status(); as label) { <span class="badge">{{ label }}</span> }
+        </p>
+      </div>
+    </header>
+    @if (refreshError()) { <p class="state" role="alert">{{ refreshError() }}</p> }
+    @if (hasSummary()) { <div #summary class="summary" dir="auto" (click)="openSummaryLink($event)"></div> }
+    <section aria-labelledby="actor-names">
+      <h3 id="actor-names">Identity</h3>
+      <dl class="facts">
+        <dt>ActivityPub id</dt><dd><code>{{ item.id }}</code></dd>
+        <dt>Ledger uuid</dt><dd><code>{{ item.uuid }}</code></dd>
+        @if (item.identity_id !== undefined) { <dt>Ledger row</dt><dd>#{{ item.identity_id }}</dd> }
+        @if (item.preferred_username) { <dt>preferredUsername</dt><dd>{{ item.preferred_username }}</dd> }
+        @if (item.url) { <dt>Profile URL</dt><dd><button type="button" class="filter-link" (click)="open(item.url)">{{ item.url }}</button></dd> }
+        @if (item.inbox) { <dt>Inbox</dt><dd><code>{{ item.inbox }}</code></dd> }
+        @if (item.followers_total !== null && item.followers_total !== undefined) { <dt>Followers</dt><dd>{{ item.followers_total }}</dd> }
+        @if (item.following_total !== null && item.following_total !== undefined) { <dt>Following</dt><dd>{{ item.following_total }}</dd> }
+        @if (item.published) { <dt>Published</dt><dd><time [attr.datetime]="item.published">{{ item.published | date: "medium" }}</time></dd> }
+      </dl>
+    </section>
+    @if (detail()?.edit) {
+      <section aria-labelledby="actor-ledger">
+        <h3 id="actor-ledger">Ledger</h3>
+        <dl class="facts">
+          @if (item.status) { <dt>Status</dt><dd>{{ item.status }}</dd> }
+          @if (item.created_at) { <dt>Added</dt><dd><time [attr.datetime]="item.created_at">{{ item.created_at | date: "medium" }}</time></dd> }
+          @if (item.updated_at) { <dt>Updated</dt><dd><time [attr.datetime]="item.updated_at">{{ item.updated_at | date: "medium" }}</time></dd> }
+          @if (item.local_user_id) {
+            <dt>WordPress user</dt><dd><a [routerLink]="['/wordpress/users', item.local_user_id]">#{{ item.local_user_id }}</a></dd>
+          }
+          @if (item.personal_owner_user_id && item.personal_owner_user_id !== item.local_user_id) {
+            <dt>Owner</dt><dd><a [routerLink]="['/wordpress/users', item.personal_owner_user_id]">#{{ item.personal_owner_user_id }}</a></dd>
+          }
+          @if (item.discoverable !== null && item.discoverable !== undefined) { <dt>Discoverable</dt><dd>{{ item.discoverable ? "Yes" : "No" }}</dd> }
+          @if (item.indexable !== null && item.indexable !== undefined) { <dt>Indexable</dt><dd>{{ item.indexable ? "Yes" : "No" }}</dd> }
+          @if (item.manually_approves_followers !== null && item.manually_approves_followers !== undefined) {
+            <dt>Approves followers</dt><dd>{{ item.manually_approves_followers ? "Manually" : "Automatically" }}</dd>
+          }
+        </dl>
+      </section>
+      @if (item.fetch; as fetch) {
+        <section aria-labelledby="actor-fetch">
+          <h3 id="actor-fetch">Last fetch</h3>
+          <dl class="facts">
+            @if (fetch.fetched_at) { <dt>Fetched</dt><dd><time [attr.datetime]="fetch.fetched_at">{{ fetch.fetched_at | date: "medium" }}</time></dd> }
+            <dt>Last success</dt><dd>@if (fetch.last_success_at) { <time [attr.datetime]="fetch.last_success_at">{{ fetch.last_success_at | date: "medium" }}</time> } @else { Never }</dd>
+            @if (fetch.next_refresh_at) { <dt>Next refresh</dt><dd><time [attr.datetime]="fetch.next_refresh_at">{{ fetch.next_refresh_at | date: "medium" }}</time></dd> }
+            @if (fetch.failure_count) { <dt>Failures</dt><dd>{{ fetch.failure_count }}@if (fetch.last_error_code) { · <code>{{ fetch.last_error_code }}</code> }</dd> }
+          </dl>
+        </section>
+      }
+      @if (item.instance; as instance) {
+        <section aria-labelledby="actor-instance">
+          <h3 id="actor-instance">Instance</h3>
+          <dl class="facts">
+            <dt>Host</dt><dd>{{ instance.host }}</dd>
+            @if (instance.software_name) { <dt>Software</dt><dd>{{ instance.software_name }} {{ instance.software_version ?? "" }}</dd> }
+          </dl>
+        </section>
+      }
+    }
+    @if (linkFailed()) { <p class="state" role="alert">The link could not be opened.</p> }
+  }
+</article>

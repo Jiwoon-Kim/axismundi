@@ -93,9 +93,14 @@ object      id 있는 임베드 → 그 id(URI).  이미 URI 면 그대로
 - `ap_collection_page`: 해석 불가 멤버도 기존 위치에 `{form: "unreadable"}`로 남긴다.
 - `ItemView.actor`: 해석한 Actor ID 배열 또는 `null`. `ItemView.object`: `reference {id}`,
   `embedded {view, identified}`, `list {items}`, `unreadable` 또는 `null`. 복수 값은 입력 순서로 전달한다.
-- `ap_resolve_objects(connectionId, viewer, ids, locales?)`: 중복 ID를 한 번만 읽고 처음 나타난 순서로 반환한다.
+- `ap_resolve_objects(connectionId, viewer, ids, locales?, fresh?)`: 중복 ID를 한 번만 읽고 처음 나타난 순서로 반환한다.
   결과 `state`는 `available {id, view}`, `tombstone {id, deleted}`, `unavailable {id, status}`.
   Actor와 Object는 같은 연결·조회 주체의 proxy 캐시와 동시 요청 한도를 공유한다.
+- 캐시 수명:
+  - 진행 중인 같은 ID 요청은 언제나 하나로 합친다.
+  - 끝난 성공 응답은 60초 동안만 다시 쓴다(`PROXY_READ_REUSE`). 글이 수정·삭제되거나 공개 범위가 줄어든 것을
+    새로고침에서 보여야 하기 때문이다.
+  - 피드의 명시적 새로고침은 `fresh: true`로 끝난 응답을 건너뛴다. `ap_resolve_identities`도 같다.
 - `429`를 받으면 자동 재시도하지 않는다. `Retry-After` 동안 원격 서버의 제한(`ax_op_proxy_rate_limited`)은
   대상 오리진의 proxy 요청만, 연결 서버 자체의 제한은 그 연결의 모든 proxy 요청을 보류한다.
   보류된 요청은 `unavailable {status: 429}`로 반환하며 실패 결과는 캐시에 넣지 않는다.

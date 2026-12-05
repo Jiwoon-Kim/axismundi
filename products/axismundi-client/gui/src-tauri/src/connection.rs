@@ -60,7 +60,34 @@ impl Connection {
     }
 }
 
-type ProxyRead = Arc<tokio::sync::OnceCell<Result<Arc<axismundi_client_core::activitypub::ProxyDocument>, Option<u16>>>>;
+type ProxyRead = Arc<ProxySlot>;
+
+/// One proxy read shared by concurrent callers. A finished read is reused only briefly: an Object
+/// can be edited, deleted or have its audience narrowed, and the reader must see that on refresh.
+#[derive(Default)]
+pub(crate) struct ProxySlot {
+    started: Option<std::time::Instant>,
+    read: tokio::sync::OnceCell<Result<Arc<axismundi_client_core::activitypub::ProxyDocument>, Option<u16>>>,
+}
+
+/// How long a finished proxy read answers later requests without asking the server again.
+const PROXY_READ_REUSE: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The slot a read joins: one still in flight always, a finished one only while recent and not
+/// `fresh`. Anything else is replaced, and expired finished reads are dropped on the way.
+fn proxy_slot(
+    cache: &mut std::collections::BTreeMap<(String, String), ProxyRead>, key: &(String, String), fresh: bool,
+    now: std::time::Instant,
+) -> ProxyRead {
+    let recent = |slot: &ProxySlot| slot.started.is_some_and(|started| now.saturating_duration_since(started) < PROXY_READ_REUSE);
+    cache.retain(|_, slot| !slot.read.initialized() || recent(slot));
+    if let Some(slot) = cache.get(key).filter(|slot| !slot.read.initialized() || (!fresh && recent(slot))) {
+        return slot.clone();
+    }
+    let slot = Arc::new(ProxySlot { started: Some(now), read: Default::default() });
+    cache.insert(key.clone(), slot.clone());
+    slot
+}
 
 pub(crate) struct Active {
     summary: Connected,
@@ -665,10 +692,10 @@ pub enum IdentityResult {
 
 #[tauri::command]
 pub async fn ap_resolve_identities(
-    connection_id: u32, viewer: String, ids: Vec<String>, locales: Option<Vec<String>>,
+    connection_id: u32, viewer: String, ids: Vec<String>, locales: Option<Vec<String>>, fresh: Option<bool>,
     state: tauri::State<'_, Connection>,
 ) -> Result<Vec<IdentityResult>, String> {
-    let reads = resolve_collection_targets(connection_id, viewer, ids, state).await?;
+    let reads = resolve_collection_targets(connection_id, viewer, ids, fresh.unwrap_or(false), state).await?;
     let locales: Vec<_> = locales.iter().flatten().map(String::as_str).collect();
     Ok(reads.into_iter().map(|(id, result)| match result {
         Ok(response) if !response.tombstone
@@ -692,10 +719,10 @@ pub enum ObjectResult {
 
 #[tauri::command]
 pub async fn ap_resolve_objects(
-    connection_id: u32, viewer: String, ids: Vec<String>, locales: Option<Vec<String>>,
+    connection_id: u32, viewer: String, ids: Vec<String>, locales: Option<Vec<String>>, fresh: Option<bool>,
     state: tauri::State<'_, Connection>,
 ) -> Result<Vec<ObjectResult>, String> {
-    let reads = resolve_collection_targets(connection_id, viewer, ids, state).await?;
+    let reads = resolve_collection_targets(connection_id, viewer, ids, fresh.unwrap_or(false), state).await?;
     let locales: Vec<_> = locales.iter().flatten().map(String::as_str).collect();
     Ok(reads.into_iter().map(|(id, result)| object_result(id, result.as_deref().map_err(|status| *status), &locales)).collect())
 }
@@ -715,6 +742,30 @@ fn object_result(
         Err(Some(410)) => ObjectResult::Tombstone { id, deleted: None },
         Err(status) => ObjectResult::Unavailable { id, status },
     }
+}
+
+#[cfg(test)]
+#[test]
+fn proxy_reads_join_in_flight_and_expire_when_finished() {
+    use std::time::{Duration, Instant};
+    let mut cache = std::collections::BTreeMap::new();
+    let key = ("viewer".to_owned(), "https://example.test/note".to_owned());
+    let start = Instant::now();
+    let first = proxy_slot(&mut cache, &key, false, start);
+    // In flight: every caller joins, even one asking for a fresh read.
+    assert!(Arc::ptr_eq(&first, &proxy_slot(&mut cache, &key, true, start + Duration::from_secs(600))));
+    first.read.set(Err(Some(503))).unwrap();
+    // Finished and recent: reused, unless the caller refreshes.
+    assert!(Arc::ptr_eq(&first, &proxy_slot(&mut cache, &key, false, start + Duration::from_secs(30))));
+    let refreshed = proxy_slot(&mut cache, &key, true, start + Duration::from_secs(30));
+    assert!(!Arc::ptr_eq(&first, &refreshed));
+    refreshed.read.set(Err(Some(404))).unwrap();
+    // Finished and old: asked again, and other expired reads are dropped.
+    let other = ("viewer".to_owned(), "https://example.test/other".to_owned());
+    proxy_slot(&mut cache, &other, false, start).read.set(Err(None)).unwrap();
+    let later = start + PROXY_READ_REUSE + Duration::from_secs(31);
+    assert!(!Arc::ptr_eq(&refreshed, &proxy_slot(&mut cache, &key, false, later)));
+    assert!(!cache.contains_key(&other));
 }
 
 #[cfg(test)]
@@ -741,9 +792,10 @@ fn object_resolution_ipc_distinguishes_available_tombstone_and_refusal() {
 type CollectionTarget = (String, Result<Arc<axismundi_client_core::activitypub::ProxyDocument>, Option<u16>>);
 
 async fn resolve_collection_targets(
-    connection_id: u32, viewer: String, ids: Vec<String>, state: tauri::State<'_, Connection>,
+    connection_id: u32, viewer: String, ids: Vec<String>, fresh: bool, state: tauri::State<'_, Connection>,
 ) -> Result<Vec<CollectionTarget>, String> {
-    // This command only uses proxy; each Active owns its cache for the connection lifetime.
+    // This command only uses proxy. Concurrent reads of one ID share a request; a finished read is
+    // reused for PROXY_READ_REUSE unless the caller asks for a fresh one (an explicit refresh).
     static LIMIT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
     if ids.len() > 40 { return Err("At most 40 ActivityPub IDs may be resolved.".into()); }
     let active = state.current(connection_id)?;
@@ -756,10 +808,10 @@ async fn resolve_collection_targets(
         let actor = actor.clone();
         let session = session.clone();
         let key = (viewer.clone(), id.clone());
-        let slot = active.collection_reads.lock().map_err(|_| "ActivityPub cache unavailable.")?
-            .entry(key.clone()).or_default().clone();
+        let slot = proxy_slot(&mut *active.collection_reads.lock().map_err(|_| "ActivityPub cache unavailable.")?,
+            &key, fresh, std::time::Instant::now());
         tasks.push(tauri::async_runtime::spawn(async move {
-            let result = slot.get_or_init(|| async {
+            let result = slot.read.get_or_init(|| async {
                 let _permit = LIMIT.acquire().await.map_err(|_| None)?;
                 let active = active.clone();
                 let target = id.clone();

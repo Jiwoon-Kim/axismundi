@@ -326,6 +326,7 @@ pub(super) fn resource_terms(entries: &[Value]) -> Option<Terms> {
         "next",
         "items",
         "orderedItems",
+        "actor",
         "object",
         "icon",
         "image",

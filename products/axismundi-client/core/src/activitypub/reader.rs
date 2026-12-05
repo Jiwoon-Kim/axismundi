@@ -59,9 +59,47 @@ mod tests {
         let origin = serde_json::to_value(collection_page(&page, false, &[]).unwrap()).unwrap();
         assert_eq!(origin["members"][5]["partial"], false);
         assert_eq!(
-            origin["members"][5]["view"]["object"]["content"],
+            origin["members"][5]["view"]["object"]["view"]["content"],
             "Embedded"
         );
+    }
+
+    #[test]
+    fn activity_feed_members_preserve_snapshots_and_unreadable_rows_in_order() {
+        let page = json!({
+            "id": "https://example.test/page", "type": "OrderedCollectionPage",
+            "orderedItems": [
+                {"type":"Create","actor":{"id":"https://example.test/actor"},
+                    "published":"2026-12-05T01:00:00Z","object":"https://example.test/note#part"},
+                {"@context":["https://www.w3.org/ns/activitystreams",{"toot":"https://example.test/ns#"}],
+                    "type":"Announce","object":{"type":"Note","id":"https://example.test/note","content":"old"}},
+                {"type":"Update","object":{"type":"Note","content":"as received"}},
+                {"type":"Delete","object":[{"type":"Link","id":"https://example.test/link","href":"https://example.test/note"}]},
+                {"@context":{"id":"https://example.test/unknown"},"type":"Create","object":"https://example.test/private"},
+                {"type":"Create"}
+            ]
+        });
+        let result = serde_json::to_value(collection_page(&page, false, &[]).unwrap()).unwrap();
+        let rows = result["members"].as_array().unwrap();
+        assert_eq!(rows.len(), 6);
+        assert_eq!(rows[0]["view"]["published"], "2026-12-05T01:00:00Z");
+        assert_eq!(
+            rows[0]["view"]["actor"],
+            json!(["https://example.test/actor"])
+        );
+        assert_eq!(
+            rows[0]["view"]["object"],
+            json!({"form":"reference","id":"https://example.test/note#part"})
+        );
+        assert_eq!(rows[1]["view"]["object"]["identified"], true);
+        assert_eq!(rows[2]["view"]["object"]["identified"], false);
+        assert_eq!(rows[2]["view"]["object"]["view"]["content"], "as received");
+        assert_eq!(
+            rows[3]["view"]["object"]["items"][0]["id"],
+            "https://example.test/note"
+        );
+        assert_eq!(rows[4], json!({"form":"unreadable"}));
+        assert!(rows[5]["view"]["object"].is_null());
     }
 
     #[test]
@@ -97,6 +135,7 @@ mod tests {
 #[derive(Serialize)]
 #[serde(tag = "form", rename_all = "camelCase")]
 pub enum MemberView {
+    Unreadable,
     Reference {
         id: String,
     },
@@ -110,6 +149,22 @@ pub enum MemberView {
         partial: bool,
         view: Box<ItemView>,
     },
+}
+
+#[derive(Serialize)]
+#[serde(tag = "form", rename_all = "camelCase")]
+pub enum ActivityObject {
+    Reference {
+        id: String,
+    },
+    Embedded {
+        view: Box<ItemView>,
+        identified: bool,
+    },
+    List {
+        items: Vec<ActivityObject>,
+    },
+    Unreadable,
 }
 
 #[derive(Serialize)]
@@ -130,8 +185,8 @@ pub struct ItemView {
     name_map: Option<Value>,
     summary_map: Option<Value>,
     url: Option<Value>,
-    actor: Option<Value>,
-    object: Option<Value>,
+    actor: Option<Vec<String>>,
+    object: Option<ActivityObject>,
 }
 
 #[derive(Serialize)]
@@ -164,13 +219,12 @@ fn terms(document: &Value) -> Option<super::context::Terms> {
 }
 
 pub fn item(document: &Value, locales: &[&str]) -> ItemView {
+    item_at_depth(document, locales, true)
+}
+
+fn item_at_depth(document: &Value, locales: &[&str], expand_object: bool) -> ItemView {
     let terms = terms(document);
-    let member = |name: &str| {
-        terms
-            .as_ref()?
-            .member(document, &format!("{AS2}{name}"))
-            .cloned()
-    };
+    let member = |name: &str| terms.as_ref()?.member(document, &format!("{AS2}{name}"));
     let id = terms
         .as_ref()
         .and_then(|t| t.member(document, "@id"))
@@ -208,10 +262,107 @@ pub fn item(document: &Value, locales: &[&str]) -> ItemView {
         types,
         name_map: map("name"),
         summary_map: map("summary"),
-        url: member("url"),
-        actor: member("actor"),
-        object: member("object"),
+        url: member("url").cloned(),
+        actor: member("actor").map(|actor| {
+            values(actor)
+                .iter()
+                .filter_map(|value| target_id(value, document))
+                .collect()
+        }),
+        object: member("object")
+            .filter(|_| expand_object)
+            .and_then(|object| {
+                if let Some(list) = object.as_array() {
+                    let items: Vec<_> = list
+                        .iter()
+                        .filter_map(|value| activity_object(value, document, locales))
+                        .collect();
+                    (!items.is_empty()).then_some(ActivityObject::List { items })
+                } else {
+                    activity_object(object, document, locales)
+                }
+            }),
     }
+}
+
+fn scoped_document(value: &Value, parent: &Value) -> Value {
+    let mut document = value.clone();
+    if document.get("@context").is_none()
+        && let Some(context) = parent.get("@context")
+    {
+        document["@context"] = context.clone();
+    }
+    document
+}
+
+fn http_id(value: &Value) -> Option<String> {
+    let id = value.as_str()?;
+    let url = Url::parse(id).ok()?;
+    (matches!(url.scheme(), "http" | "https")
+        && url.host().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && id.len() <= 2048)
+        .then(|| id.to_owned())
+}
+
+fn is_link(terms: &super::context::Terms, document: &Value) -> bool {
+    terms
+        .member(document, "@type")
+        .map(values)
+        .unwrap_or(&[])
+        .iter()
+        .any(|kind| {
+            matches!(
+                kind.as_str(),
+                Some("Link" | "as:Link" | "https://www.w3.org/ns/activitystreams#Link")
+            )
+        })
+}
+
+fn target_id(value: &Value, parent: &Value) -> Option<String> {
+    if !value.is_object() {
+        return http_id(value);
+    }
+    let document = scoped_document(value, parent);
+    let terms = terms(&document)?;
+    let property = if is_link(&terms, &document) {
+        "https://www.w3.org/ns/activitystreams#href"
+    } else {
+        "@id"
+    };
+    http_id(terms.member(&document, property)?)
+}
+
+fn activity_object(value: &Value, parent: &Value, locales: &[&str]) -> Option<ActivityObject> {
+    if !value.is_object() {
+        return http_id(value).map(|id| ActivityObject::Reference { id });
+    }
+    let document = scoped_document(value, parent);
+    let Some(terms) = terms(&document) else {
+        return Some(ActivityObject::Unreadable);
+    };
+    let link = is_link(&terms, &document);
+    let id = target_id(value, parent);
+    if link
+        || value
+            .as_object()?
+            .keys()
+            .all(|key| matches!(key.as_str(), "id" | "@id" | "@context"))
+    {
+        return Some(
+            id.map_or(ActivityObject::Unreadable, |id| ActivityObject::Reference {
+                id,
+            }),
+        );
+    }
+    let mut view = item_at_depth(&document, locales, false);
+    let identified = id.is_some();
+    view.id = id.unwrap_or_default();
+    Some(ActivityObject::Embedded {
+        view: Box::new(view),
+        identified,
+    })
 }
 
 fn reference(value: &Value) -> Option<String> {
@@ -221,53 +372,47 @@ fn reference(value: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn member(value: &Value, parent: &Value, partial: bool, locales: &[&str]) -> Option<MemberView> {
+fn member(value: &Value, parent: &Value, partial: bool, locales: &[&str]) -> MemberView {
     if value.is_string()
         || value
             .as_object()
             .is_some_and(|obj| obj.keys().all(|key| key == "id" || key == "@id"))
     {
-        return Some(MemberView::Reference {
-            id: value["@id"]
-                .as_str()
-                .map(str::to_owned)
-                .or_else(|| reference(value))?,
-        });
+        return value["@id"]
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| reference(value))
+            .filter(|id| !id.is_empty())
+            .map_or(MemberView::Unreadable, |id| MemberView::Reference { id });
     }
     if !value.is_object() {
-        return None;
+        return MemberView::Unreadable;
     }
-    let mut document = value.clone();
-    if document.get("@context").is_none()
-        && let Some(context) = parent.get("@context")
-    {
-        document["@context"] = context.clone();
-    }
+    let document = scoped_document(value, parent);
+    let Some(terms) = terms(&document) else {
+        return MemberView::Unreadable;
+    };
     let view = item(&document, locales);
-    if view.types.iter().any(|kind| {
-        matches!(
-            kind.as_str(),
-            "Link" | "as:Link" | "https://www.w3.org/ns/activitystreams#Link"
-        )
-    }) {
-        let terms = terms(&document)?;
-        let href = terms
-            .member(&document, &format!("{AS2}href"))?
-            .as_str()?
-            .to_owned();
-        return Some(MemberView::Link {
+    if is_link(&terms, &document) {
+        let Some(href) = terms
+            .member(&document, &format!("{AS2}href"))
+            .and_then(http_id)
+        else {
+            return MemberView::Unreadable;
+        };
+        return MemberView::Link {
             href,
             name: view.name,
             media_type: terms
                 .member(&document, &format!("{AS2}mediaType"))
                 .and_then(Value::as_str)
                 .map(str::to_owned),
-        });
+        };
     }
-    Some(MemberView::Embedded {
+    MemberView::Embedded {
         partial,
         view: Box::new(view),
-    })
+    }
 }
 
 pub fn collection_page(
@@ -305,10 +450,11 @@ pub fn collection_page(
         total_items: get("totalItems").and_then(Value::as_u64),
         members: get("orderedItems")
             .or_else(|| get("items"))
+            .filter(|value| !value.is_null())
             .map(values)
             .unwrap_or(&[])
             .iter()
-            .filter_map(|value| member(value, document, partial, locales))
+            .map(|value| member(value, document, partial, locales))
             .collect(),
     })
 }

@@ -60,7 +60,7 @@ impl Connection {
     }
 }
 
-type IdentityRead = Arc<tokio::sync::OnceCell<Result<Value, Option<u16>>>>;
+type ProxyRead = Arc<tokio::sync::OnceCell<Result<Arc<axismundi_client_core::activitypub::ProxyDocument>, Option<u16>>>>;
 
 pub(crate) struct Active {
     summary: Connected,
@@ -82,7 +82,7 @@ pub(crate) struct Active {
     actor_ids: Vec<String>,
     actor_documents: Mutex<std::collections::BTreeMap<String, Value>>,
     outboxes: Mutex<std::collections::BTreeMap<String, String>>,
-    identity_reads: Mutex<std::collections::BTreeMap<(String, String), IdentityRead>>,
+    collection_reads: Mutex<std::collections::BTreeMap<(String, String), ProxyRead>>,
 }
 
 impl Active {
@@ -668,9 +668,84 @@ pub async fn ap_resolve_identities(
     connection_id: u32, viewer: String, ids: Vec<String>, locales: Option<Vec<String>>,
     state: tauri::State<'_, Connection>,
 ) -> Result<Vec<IdentityResult>, String> {
+    let reads = resolve_collection_targets(connection_id, viewer, ids, state).await?;
+    let locales: Vec<_> = locales.iter().flatten().map(String::as_str).collect();
+    Ok(reads.into_iter().map(|(id, result)| match result {
+        Ok(response) if !response.tombstone
+            && axismundi_client_core::activitypub::ResourceView::from_document(&response.document, id.clone()).is_actor => IdentityResult::Available {
+                host: Url::parse(&id).ok().and_then(|url| url.host_str().map(str::to_owned)),
+                view: Box::new(axismundi_client_core::activitypub::reader::item(&response.document, &locales)),
+                id,
+            },
+        Ok(response) => IdentityResult::Unavailable { id, status: response.tombstone.then_some(response.status) },
+        Err(status) => IdentityResult::Unavailable { id, status },
+    }).collect())
+}
+
+#[derive(Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum ObjectResult {
+    Available { id: String, view: Box<axismundi_client_core::activitypub::reader::ItemView> },
+    Tombstone { id: String, deleted: Option<String> },
+    Unavailable { id: String, status: Option<u16> },
+}
+
+#[tauri::command]
+pub async fn ap_resolve_objects(
+    connection_id: u32, viewer: String, ids: Vec<String>, locales: Option<Vec<String>>,
+    state: tauri::State<'_, Connection>,
+) -> Result<Vec<ObjectResult>, String> {
+    let reads = resolve_collection_targets(connection_id, viewer, ids, state).await?;
+    let locales: Vec<_> = locales.iter().flatten().map(String::as_str).collect();
+    Ok(reads.into_iter().map(|(id, result)| object_result(id, result.as_deref().map_err(|status| *status), &locales)).collect())
+}
+
+fn object_result(
+    id: String, result: Result<&axismundi_client_core::activitypub::ProxyDocument, Option<u16>>, locales: &[&str],
+) -> ObjectResult {
+    match result {
+        Ok(response) if response.tombstone => ObjectResult::Tombstone {
+            id,
+            deleted: response.document["deleted"].as_str().map(str::to_owned),
+        },
+        Ok(response) => ObjectResult::Available {
+            id,
+            view: Box::new(axismundi_client_core::activitypub::reader::item(&response.document, locales)),
+        },
+        Err(Some(410)) => ObjectResult::Tombstone { id, deleted: None },
+        Err(status) => ObjectResult::Unavailable { id, status },
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn object_resolution_ipc_distinguishes_available_tombstone_and_refusal() {
+    let id = "https://example.test/note";
+    let response = axismundi_client_core::activitypub::ProxyDocument {
+        status: 410, tombstone: true, raw: String::new(),
+        document: serde_json::json!({"id": id, "type": "Tombstone", "deleted": "2026-12-05T00:00:00Z"}),
+    };
+    let render = |result| serde_json::to_value(object_result(id.into(), result, &[])).unwrap();
+    assert_eq!(render(Ok(&response)), serde_json::json!({"state":"tombstone","id":id,"deleted":"2026-12-05T00:00:00Z"}));
+    assert_eq!(render(Err(Some(410))), serde_json::json!({"state":"tombstone","id":id,"deleted":null}));
+    assert_eq!(render(Err(Some(403))), serde_json::json!({"state":"unavailable","id":id,"status":403}));
+    let available = axismundi_client_core::activitypub::ProxyDocument {
+        status: 200, tombstone: false, raw: String::new(),
+        document: serde_json::json!({"id": id, "type": "Note", "content": "current"}),
+    };
+    let available = serde_json::to_value(object_result(id.into(), Ok(&available), &[])).unwrap();
+    assert_eq!(available["state"], "available");
+    assert_eq!(available["view"]["content"], "current");
+}
+
+type CollectionTarget = (String, Result<Arc<axismundi_client_core::activitypub::ProxyDocument>, Option<u16>>);
+
+async fn resolve_collection_targets(
+    connection_id: u32, viewer: String, ids: Vec<String>, state: tauri::State<'_, Connection>,
+) -> Result<Vec<CollectionTarget>, String> {
     // This command only uses proxy; each Active owns its cache for the connection lifetime.
     static LIMIT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
-    if ids.len() > 40 { return Err("At most 40 Actor IDs may be resolved.".into()); }
+    if ids.len() > 40 { return Err("At most 40 ActivityPub IDs may be resolved.".into()); }
     let active = state.current(connection_id)?;
     let actor = Arc::new(actor_document(connection_id, viewer.clone(), state.clone()).await?);
     let session = active.ap_session_url.clone().ok_or("No approved AP Session.")?;
@@ -681,7 +756,7 @@ pub async fn ap_resolve_identities(
         let actor = actor.clone();
         let session = session.clone();
         let key = (viewer.clone(), id.clone());
-        let slot = active.identity_reads.lock().map_err(|_| "Identity cache unavailable.")?
+        let slot = active.collection_reads.lock().map_err(|_| "ActivityPub cache unavailable.")?
             .entry(key.clone()).or_default().clone();
         tasks.push(tauri::async_runtime::spawn(async move {
             let result = slot.get_or_init(|| async {
@@ -694,31 +769,18 @@ pub async fn ap_resolve_identities(
                         Error::Problem { status, .. } | Error::Status { status, .. } => Some(status),
                         _ => None,
                     })?;
-                if response.tombstone { return Err(Some(response.status)); }
-                if !axismundi_client_core::activitypub::ResourceView::from_document(&response.document, id.clone()).is_actor {
-                    return Err(None);
-                }
-                Ok(response.document)
+                Ok(Arc::new(response))
             }).await.clone();
-            if result.is_err() && let Ok(mut cache) = active.identity_reads.lock()
+            if result.is_err() && let Ok(mut cache) = active.collection_reads.lock()
                 && cache.get(&key).is_some_and(|current| Arc::ptr_eq(current, &slot)) {
                     cache.remove(&key);
             }
             (id, result)
         }));
     }
-    let locales: Vec<_> = locales.iter().flatten().map(String::as_str).collect();
     let mut resolved = Vec::new();
     for task in tasks {
-        let (id, result) = task.await.map_err(|_| "Identity request did not complete.")?;
-        resolved.push(match result {
-            Ok(document) => IdentityResult::Available {
-                host: Url::parse(&id).ok().and_then(|url| url.host_str().map(str::to_owned)),
-                view: Box::new(axismundi_client_core::activitypub::reader::item(&document, &locales)),
-                id,
-            },
-            Err(status) => IdentityResult::Unavailable { id, status },
-        });
+        resolved.push(task.await.map_err(|_| "ActivityPub request did not complete.")?);
     }
     state.current(connection_id)?;
     Ok(resolved)
@@ -1130,7 +1192,7 @@ fn connect(
             actor_ids,
             actor_documents: Mutex::new(Default::default()),
             outboxes: Mutex::new(Default::default()),
-            identity_reads: Mutex::new(Default::default()),
+            collection_reads: Mutex::new(Default::default()),
     };
     if let Some(session) = active.ap_session_url.as_deref() {
         for id in &active.actor_ids {
@@ -1327,7 +1389,7 @@ mod tests {
             actor_ids: vec![],
             actor_documents: Mutex::new(Default::default()),
             outboxes: Mutex::new(Default::default()),
-            identity_reads: Mutex::new(Default::default()),
+            collection_reads: Mutex::new(Default::default()),
         })
     }
 
@@ -1496,7 +1558,7 @@ mod tests {
             actor_ids: vec![id.into()],
             actor_documents: Mutex::new(Default::default()),
             outboxes: Mutex::new(Default::default()),
-            identity_reads: Mutex::new(Default::default()),
+            collection_reads: Mutex::new(Default::default()),
         };
         assert_eq!(active.actor_document_url(id).unwrap().as_str(), id);
         assert!(

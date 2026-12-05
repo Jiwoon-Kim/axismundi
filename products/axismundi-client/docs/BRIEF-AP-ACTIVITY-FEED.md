@@ -10,7 +10,8 @@
 sharedInbox   Activity payload. 임베드 object → URI (Activities inbox.php:98-105, 5ea049c)
               단, id 없는 임베드: 단일이면 ""(빈 문자열), 목록이면 array_filter 로 빠짐   ← 고칠 것
 개인 inbox    payload 통째, blind 주소만 제거 (inbox.php:182)
-outbox        측정 안 함 — S 의 첫 작업으로 이 표를 채운다
+outbox        wp-env 동일 fixture로 8bd441e와 비교: 첫 페이지 20건, 순서·next 동일.
+              이전 object: 배열/임베드 2, URI 18. 변경 후: 배열 1(미식별 값 보존), URI 19.
 항목 @context 항목마다 보낸 서버의 @context 가 붙어 있다(Mastodon·Bridgy 등)
 클라 4a       항목에 @context 가 있다는 이유로 멤버를 통째로 버렸다 → 0ebc0dc 에서 고침. R1(reader::member)은 원래 받음
 실측          sharedInbox 1쪽 = 20건(Create·Announce, 서버 순서 그대로), 내 Actor inbox 1쪽 = 2건
@@ -86,6 +87,18 @@ object      id 있는 임베드 → 그 id(URI).  이미 URI 면 그대로
   냈다(2026-12-05 실측) — `Retry-After` 를 지키고 실패는 기억하지 않는다.
 - fixture: Create(object URI) · Announce(원격 임베드) · Update · Delete · id 없는 임베드 · 항목별 @context · 해석 불가
   @context(멤버 유지, 뷰 없음).
+
+### GUI 연결 계약
+
+- `ap_collection_page`: 해석 불가 멤버도 기존 위치에 `{form: "unreadable"}`로 남긴다.
+- `ItemView.actor`: 해석한 Actor ID 배열 또는 `null`. `ItemView.object`: `reference {id}`,
+  `embedded {view, identified}`, `list {items}`, `unreadable` 또는 `null`. 복수 값은 입력 순서로 전달한다.
+- `ap_resolve_objects(connectionId, viewer, ids, locales?)`: 중복 ID를 한 번만 읽고 처음 나타난 순서로 반환한다.
+  결과 `state`는 `available {id, view}`, `tombstone {id, deleted}`, `unavailable {id, status}`.
+  Actor와 Object는 같은 연결·조회 주체의 proxy 캐시와 동시 요청 한도를 공유한다.
+- `429`를 받으면 자동 재시도하지 않는다. `Retry-After` 동안 원격 서버의 제한(`ax_op_proxy_rate_limited`)은
+  대상 오리진의 proxy 요청만, 연결 서버 자체의 제한은 그 연결의 모든 proxy 요청을 보류한다.
+  보류된 요청은 `unavailable {status: 429}`로 반환하며 실패 결과는 캐시에 넣지 않는다.
 
 ## G — GUI (Opus)
 

@@ -80,6 +80,7 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             connection::outbox_page,
             connection::ap_collection_page,
             connection::ap_resolve_identities,
+            connection::ap_resolve_objects,
             connection::preview_ap_draft,
             connection::ap_draft_submission,
             connection::submit_ap_draft,

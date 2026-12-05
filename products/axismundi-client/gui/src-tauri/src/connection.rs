@@ -868,9 +868,11 @@ pub async fn read_ap_draft<R: tauri::Runtime>(app: tauri::AppHandle<R>, key: Str
 }
 
 #[tauri::command]
-pub async fn read_ap_image(url: String, follow_redirects: Option<bool>) -> Result<tauri::ipc::Response, String> {
+pub async fn read_ap_image(url: String, follow_redirects: Option<bool>, state: tauri::State<'_, Connection>) -> Result<tauri::ipc::Response, String> {
+    // The reader's own servers may be on a private network; every other image host must be public.
+    let trusted: Vec<String> = state.lock()?.connections.values().map(|active| active.login.0.clone()).collect();
     tauri::async_runtime::spawn_blocking(move || {
-        axismundi_client_core::activitypub::read_public_image(&url, follow_redirects.unwrap_or(false))
+        axismundi_client_core::activitypub::read_public_image(&url, follow_redirects.unwrap_or(false), &trusted)
             .map(tauri::ipc::Response::new).map_err(|error| failure("Image", &error))
     }).await.map_err(|_| "Image request did not complete.")?
 }

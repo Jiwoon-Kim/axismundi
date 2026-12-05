@@ -1,29 +1,118 @@
+use std::net::{IpAddr, Ipv4Addr};
+
+use ureq::unversioned::{
+    resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver},
+    transport::{DefaultConnector, NextTimeout},
+};
+
 use crate::{
     Error,
-    http::{Client, Credentials, checked_http_url},
+    http::{checked_http_url, platform_tls},
 };
 
 const LIMIT: u64 = 2 * 1024 * 1024;
 
 /// Public image bytes only. No authentication, cookies, or persistent cache.
-pub fn read_public_image(url: &str, follow_redirects: bool) -> Result<Vec<u8>, Error> {
+///
+/// The URL comes from a remote document and loads without the reader asking, so every hop may
+/// connect only to a public address, checked on the address actually dialled (not the name, which
+/// could resolve differently between a check and the connect). `trusted_origins` are the reader's
+/// own connected servers, which may sit on a private network.
+pub fn read_public_image(url: &str, follow_redirects: bool, trusted_origins: &[String]) -> Result<Vec<u8>, Error> {
     let address = checked_http_url(url)?;
     if address.scheme() != "https" {
         return Err(Error::Shape("Image URL must use HTTPS".into()));
     }
-    fetch_image(&address, if follow_redirects { 3 } else { 0 })
+    fetch_image(&address, if follow_redirects { 3 } else { 0 }, trusted_origins)
 }
 
-fn fetch_image(address: &url::Url, max_hops: u8) -> Result<Vec<u8>, Error> {
-    let client = Client::without_redirects(Credentials {
-        user: String::new(),
-        secret: String::new(),
-    });
+/// Resolves as usual, then keeps only public addresses unless the origin is trusted.
+#[derive(Debug)]
+struct PublicAddresses {
+    trusted_origins: Vec<String>,
+}
+
+impl Resolver for PublicAddresses {
+    fn resolve(&self, uri: &ureq::http::Uri, config: &ureq::config::Config, timeout: NextTimeout) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        let resolved = DefaultResolver::default().resolve(uri, config, timeout)?;
+        let origin = url::Url::parse(&uri.to_string()).map(|url| url.origin().ascii_serialization()).unwrap_or_default();
+        if self.trusted_origins.iter().any(|trusted| *trusted == origin) {
+            return Ok(resolved);
+        }
+        let mut public = self.empty();
+        for address in resolved.iter().filter(|address| is_public(address.ip())) {
+            public.push(*address);
+        }
+        if public.is_empty() {
+            return Err(ureq::Error::Io(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "image host is not a public address",
+            )));
+        }
+        Ok(public)
+    }
+}
+
+/// Globally routable unicast. Loopback, private, link-local, shared, documentation, benchmarking,
+/// multicast and reserved ranges are not, nor IPv6 forms that embed such an IPv4 address.
+fn is_public(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(v4) => is_public_v4(v4),
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_public_v4(v4);
+            }
+            let s = v6.segments();
+            if s[0] == 0x64 && s[1] == 0xff9b && s[2..6] == [0, 0, 0, 0] {
+                // NAT64 well-known prefix: the last 32 bits are the IPv4 destination.
+                return is_public_v4(Ipv4Addr::new((s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8));
+            }
+            !(v6.is_unspecified()
+                || v6.is_loopback()
+                || v6.is_multicast()
+                || s[0..6] == [0, 0, 0, 0, 0, 0] // IPv4-compatible (deprecated)
+                || (s[0] & 0xfe00) == 0xfc00 // unique local
+                || (s[0] & 0xffc0) == 0xfe80 // link-local
+                || (s[0] & 0xffc0) == 0xfec0 // site-local (deprecated)
+                || (s[0] == 0x64 && s[1] == 0xff9b) // local-use NAT64
+                || (s[0] == 0x2001 && s[1] == 0x0db8)) // documentation
+        }
+    }
+}
+
+fn is_public_v4(v4: Ipv4Addr) -> bool {
+    let [a, b, c, _] = v4.octets();
+    !(v4.is_unspecified()
+        || v4.is_loopback()
+        || v4.is_private()
+        || v4.is_link_local()
+        || v4.is_broadcast()
+        || v4.is_documentation()
+        || v4.is_multicast()
+        || a == 0
+        || (a == 100 && (b & 0xc0) == 64) // shared address space
+        || (a == 192 && b == 0 && c == 0) // IETF protocol assignments
+        || (a == 198 && (b & 0xfe) == 18) // benchmarking
+        || a >= 240) // reserved
+}
+
+fn image_agent(trusted_origins: &[String]) -> ureq::Agent {
+    let config = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .tls_config(platform_tls())
+        .timeout_global(Some(std::time::Duration::from_secs(30)))
+        .user_agent("axismundi-jmap-client/0.1")
+        .build();
+    ureq::Agent::with_parts(config, DefaultConnector::default(), PublicAddresses { trusted_origins: trusted_origins.to_vec() })
+}
+
+fn fetch_image(address: &url::Url, max_hops: u8, trusted_origins: &[String]) -> Result<Vec<u8>, Error> {
+    let agent = image_agent(trusted_origins);
     let mut current = address.clone();
     let mut hops = 0;
     let mut response = loop {
-        let response = client
-            .agent
+        let response = agent
             .get(current.as_str())
             .header(
                 "Accept",
@@ -129,7 +218,7 @@ mod tests {
                     }
                 }
             });
-            let result = fetch_image(&address, 3);
+            let result = fetch_image(&address, 3, &[address.origin().ascii_serialization()]);
             assert_eq!(result.is_ok(), hops == 3);
             server.join().unwrap();
         }
@@ -145,7 +234,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url =
             url::Url::parse(&format!("http://{}/image", listener.local_addr().unwrap())).unwrap();
-        assert!(read_public_image(url.as_str(), true).is_err());
+        assert!(read_public_image(url.as_str(), true, &[]).is_err());
         let server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             stream
@@ -169,7 +258,55 @@ mod tests {
             bytes[..6].copy_from_slice(b"GIF89a");
             let _ = stream.write_all(&bytes);
         });
-        assert!(fetch_image(&url, 0).is_err());
+        assert!(fetch_image(&url, 0, &[url.origin().ascii_serialization()]).is_err());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn only_public_addresses_are_dialled() {
+        for private in [
+            "127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1",
+            "0.0.0.0", "192.0.0.8", "198.18.0.1", "192.0.2.1", "224.0.0.1", "255.255.255.255", "240.0.0.1",
+            "::1", "::", "fc00::1", "fd12::1", "fe80::1", "fec0::1", "ff02::1", "2001:db8::1",
+            "::ffff:127.0.0.1", "::ffff:10.0.0.1", "64:ff9b::a00:1", "64:ff9b:1::1", "::127.0.0.1",
+        ] {
+            assert!(!is_public(private.parse().unwrap()), "{private}");
+        }
+        for public in ["93.184.216.34", "1.1.1.1", "2606:4700::1111", "::ffff:93.184.216.34", "64:ff9b::5db8:d822"] {
+            assert!(is_public(public.parse().unwrap()), "{public}");
+        }
+    }
+
+    /// A remote document naming a loopback host never reaches it, and a trusted origin does not
+    /// extend to another host that redirects lead to.
+    #[test]
+    fn untrusted_private_hosts_are_never_connected() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let direct = url::Url::parse(&format!("http://127.0.0.1:{port}/image")).unwrap();
+        let error = fetch_image(&direct, 0, &[]).unwrap_err();
+        assert!(error.to_string().contains("not a public address"), "{error}");
+        assert!(listener.accept().is_err(), "the loader connected to an untrusted loopback host");
+
+        // Trusted 127.0.0.1 redirects to localhost: same machine, different origin, so refused.
+        listener.set_nonblocking(false).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(&mut stream);
+            loop {
+                let mut line = String::new();
+                assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                if line == "\r\n" { break; }
+            }
+            write!(stream, "HTTP/1.1 302 Found\r\nLocation: http://localhost:{port}/next\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            listener.set_nonblocking(true).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            assert!(listener.accept().is_err(), "the loader followed a redirect to an untrusted host");
+        });
+        assert!(fetch_image(&direct, 3, &[direct.origin().ascii_serialization()]).is_err());
         server.join().unwrap();
     }
 

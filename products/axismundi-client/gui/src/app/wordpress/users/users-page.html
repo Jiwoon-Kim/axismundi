@@ -19,13 +19,27 @@
           <button matIconButton type="button" aria-label="Clear search" matTooltip="Clear search" (click)="clearSearch()"><mat-icon>close</mat-icon></button>
         }
       </div>
+      @if (showFilter()) {
+        <mat-chip-listbox aria-label="Role" hideSingleSelectionIndicator [value]="view().role" (change)="chooseRole($event.value ?? '')">
+          <!-- The chosen chip cannot be clicked off: one role (or All) is always chosen. -->
+          <mat-chip-option value="" [selected]="!view().role" [selectable]="!!view().role">
+            All @if (allTotal() !== null) { <span class="chip-count">{{ allTotal() }}</span> }
+          </mat-chip-option>
+          @for (chip of chips(); track chip.role) {
+            <mat-chip-option [value]="chip.role" [selected]="chip.role === view().role" [selectable]="chip.role !== view().role">
+              {{ chip.label }} @if (chip.total !== null) { <span class="chip-count">{{ chip.total }}</span> }
+            </mat-chip-option>
+          }
+        </mat-chip-listbox>
+      }
     </div>
     @if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading users" /> }
     <div class="rows">
       @if (error()) {
-        <p class="state" role="alert">{{ error() }} <button matButton type="button" (click)="refresh()">Retry</button></p>
+        <p class="state" role="alert">{{ error() }} <button matButton type="button" (click)="refresh()">Retry</button>
+          @if (view().role) { <button matButton type="button" (click)="chooseRole('')">Show all roles</button> }</p>
       } @else if (listing() && !listing()!.items.length) {
-        <p class="state">{{ view().search ? "Nothing matches." : "No users are listed." }}</p>
+        <p class="state">{{ view().search || view().role ? "Nothing matches." : "No users are listed." }}</p>
       }
       <ul aria-label="Users">
         @for (user of listing()?.items ?? []; track user.id) {
@@ -36,10 +50,11 @@
               <span class="text">
                 <span class="title">{{ userName(user) }}</span>
                 <span class="meta">
-                  @if (user.slug && user.slug !== userName(user)) { <span>{{ user.slug }}</span> }
-                  @if (userRoles(user); as roles) { <span class="badge">{{ roles }}</span> }
+                  @if (userLogin(user); as login) { <span>{{ login }}</span> }
+                  @if (user.id === myId()) { <span class="badge">You</span> }
                 </span>
               </span>
+              @if (userRoles(user); as roles) { <span class="role">{{ roles }}</span> }
             </a>
           </li>
         }

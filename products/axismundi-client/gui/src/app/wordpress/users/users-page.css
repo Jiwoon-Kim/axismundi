@@ -1,6 +1,12 @@
 /* Users reuse the Posts list (posts-page.css); a person gets a round avatar where a post has its picture. */
 /* Loaded after posts-page.css, so this wins over its size-dependent thumbnail columns too. */
-.row { grid-template-columns: 40px minmax(0, 1fr); align-items: center; }
+.row { grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; }
+/* The role at the row's end, centred: a quiet outlined label (M3 assist-chip colours), not the tertiary badge. */
+.role { max-inline-size: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 8px;
+  border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--mat-sys-corner-small);
+  font: var(--mat-sys-label-medium); color: var(--mat-sys-on-surface-variant); }
+.row.selected .role { border-color: var(--mat-sys-outline); color: inherit; }
 .user-avatar { --avatar-size: 40px; }
 /* No resizing here: a fixed divider where Posts has its handle. */
 .divider { justify-self: center; inline-size: 1px; background: var(--mat-sys-outline-variant); }
+.chip-count { margin-inline-start: 4px; color: var(--mat-sys-on-surface-variant); }

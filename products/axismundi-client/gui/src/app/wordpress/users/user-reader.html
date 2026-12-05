@@ -19,22 +19,47 @@
       <div>
         <h2>{{ name() }}</h2>
         <p class="meta">
-          @if (item.slug && item.slug !== name()) { <span>{{ item.slug }}</span> }
-          @if (roles(); as label) { <span class="badge">{{ label }}</span> }
+          @if (login(); as text) { <span>{{ text }}</span> }
+          @if (isMe()) { <span class="badge">You</span> }
           <span>#{{ item.id }}</span>
         </p>
       </div>
     </header>
     @if (item.description) { <p class="description" dir="auto">{{ item.description }}</p> }
-    <dl class="facts">
-      @if (item.username) { <dt>Username</dt><dd>{{ item.username }}</dd> }
-      @if (item.email) { <dt>Email</dt><dd>{{ item.email }}</dd> }
-      @if (item.registered_date) { <dt>Registered</dt><dd><time [attr.datetime]="item.registered_date">{{ item.registered_date | date: "longDate" }}</time></dd> }
-      @if (website(); as url) {
-        <dt>Website</dt>
-        <dd><button type="button" class="filter-link" (click)="open(url)">{{ url }}</button></dd>
-      }
-    </dl>
+    <section aria-labelledby="user-profile">
+      <h3 id="user-profile">Profile</h3>
+      <dl class="facts">
+        @if (item.username) { <dt>Username</dt><dd>{{ item.username }}</dd> }
+        @if (item.first_name) { <dt>First name</dt><dd dir="auto">{{ item.first_name }}</dd> }
+        @if (item.last_name) { <dt>Last name</dt><dd dir="auto">{{ item.last_name }}</dd> }
+        @if (item.nickname) { <dt>Nickname</dt><dd dir="auto">{{ item.nickname }}</dd> }
+        @if (language(); as text) { <dt>Language</dt><dd>{{ text }}</dd> }
+        @if (item.email) { <dt>Email</dt><dd>{{ item.email }}</dd> }
+        @if (website(); as url) {
+          <dt>Website</dt>
+          <dd><button type="button" class="filter-link" (click)="open(url)">{{ url }}</button></dd>
+        }
+        @if (item.registered_date) { <dt>Registered</dt><dd><time [attr.datetime]="item.registered_date">{{ item.registered_date | date: "longDate" }}</time></dd> }
+      </dl>
+    </section>
+    @if (roles() || capabilities()) {
+      <section aria-labelledby="user-permissions">
+        <h3 id="user-permissions">Role and capabilities</h3>
+        <dl class="facts">
+          @if (roles(); as label) { <dt>Role</dt><dd>{{ label }}</dd> }
+        </dl>
+        @if (capabilities(); as caps) {
+          <details class="capabilities">
+            <summary>Capabilities ({{ caps.granted.length }})</summary>
+            <ul class="cap-list">@for (cap of caps.granted; track cap) { <li><code>{{ cap }}</code></li> }</ul>
+            @if (caps.denied.length) {
+              <p class="cap-denied">Denied</p>
+              <ul class="cap-list">@for (cap of caps.denied; track cap) { <li><code>{{ cap }}</code></li> }</ul>
+            }
+          </details>
+        }
+      </section>
+    }
     <nav class="related" aria-label="Related">
       <a matButton="outlined" [routerLink]="['/wordpress/types', 'post']" [queryParams]="postsQuery()"><mat-icon>article</mat-icon> Posts</a>
     </nav>

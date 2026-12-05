@@ -8,15 +8,16 @@ import { MatButton, MatIconButton } from "@angular/material/button";
 import { MatIcon } from "@angular/material/icon";
 import { MatProgressBar } from "@angular/material/progress-bar";
 import { ContactAvatar } from "../../contacts/contact-avatar";
-import { avatarUrl } from "../../settings/wordpress-connection";
 import { errorText } from "../media/media-model";
 import { filterParams, webLink } from "../posts/posts-model";
 import { WordPressSite } from "../wordpress-site";
-import { type WpUser, userName, userRoles } from "./users-model";
+import { type WpUser, avatarFor, capabilityLists, localeName, userLogin, userName, userRoles } from "./users-model";
 
 /**
  * One user (docs/BRIEF-WP-REST-USERS-COMMENTS.md): the profile WordPress gives this account, and the way to the
- * user's posts. Links go to the system browser.
+ * user's posts. Profile and permissions are apart; the permissions section exists only when WordPress sent roles or
+ * capabilities (it allowed edit, as it always does for the signed-in user's own profile). First and last name are
+ * shown as separate facts, never joined in an order the app would have to guess. Links go to the system browser.
  */
 @Component({
   selector: "app-user-reader",
@@ -38,7 +39,11 @@ export class UserReader {
   protected readonly linkFailed = signal(false);
   protected readonly name = computed(() => { const user = this.user(); return user ? userName(user) : ""; });
   protected readonly roles = computed(() => { const user = this.user(); return user ? userRoles(user) : null; });
-  protected readonly avatar = computed(() => avatarUrl(this.user()?.avatar_urls));
+  protected readonly login = computed(() => { const user = this.user(); return user ? userLogin(user) : null; });
+  protected readonly avatar = computed(() => avatarFor(this.user()?.avatar_urls, 144));
+  protected readonly language = computed(() => localeName(this.user()?.locale));
+  protected readonly capabilities = computed(() => { const user = this.user(); return user ? capabilityLists(user) : null; });
+  protected readonly isMe = computed(() => this.site.me()?.user?.id === this.id());
   protected readonly archive = computed(() => webLink(this.user()?.link));
   protected readonly website = computed(() => webLink(this.user()?.url));
   /** The Posts list filtered to this author, as that list's own author filter writes it. */

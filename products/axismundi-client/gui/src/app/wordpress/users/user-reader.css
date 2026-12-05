@@ -7,3 +7,8 @@
 .facts dt { color: var(--mat-sys-on-surface-variant); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 .related { display: flex; flex-wrap: wrap; gap: 8px; }
+section > h3 { margin: 16px 0 8px; font: var(--mat-sys-title-small); color: var(--mat-sys-on-surface-variant); }
+.capabilities { margin: 0 0 16px; font: var(--mat-sys-body-medium); }
+.capabilities summary { cursor: pointer; padding-block: 4px; }
+.cap-list { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 8px 0; padding: 0; list-style: none; }
+.cap-denied { margin: 8px 0 0; color: var(--mat-sys-on-surface-variant); }

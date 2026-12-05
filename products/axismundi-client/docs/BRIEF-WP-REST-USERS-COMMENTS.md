@@ -82,7 +82,7 @@ wp_users_role_totals(connectionId, roles: string[]) → {role: string, total: nu
   WordPress 오류 그대로 돌려준다. GUI는 그 오류를 보여 주고 필터를 뺀 결과를 성공처럼 표시하지 않는다.
 - **users/me의 자리**(GUI): 연결 상세가 이미 읽는 users/me는 정체성 표시에만 쓴다. edit 요청 여부를 판정하는 데 쓰지 않는다.
   - list_users가 없는 계정의 목록엔 공개 글이 없는 자기 자신이 나오지 않는다(코어가 `has_published_posts`를 강제).
-    그래서 목록 위에 users/me로 "내 계정" 링크를 따로 두고 `/wordpress/users/{내 id}` 상세로 연다.
+    내 계정은 연결 설정의 Current user가 이미 보여 주므로 Users 목록 위에 따로 링크를 두지 않는다(2026-12-05 소유자).
   - 목록 응답에 끼워 넣지 않는다. total·페이지는 WordPress가 준 값 그대로다. 목록에 이미 있으면 그 행에 "나"만 붙인다.
 - **역할 목록의 출처**: 코어 REST에는 역할 목록 엔드포인트가 없다. GUI는 WordPress 기본 역할 다섯
   (administrator·editor·author·contributor·subscriber)에, 받은 행에서 본 역할을 더한 후보로 `wp_users_role_totals`를 부르고

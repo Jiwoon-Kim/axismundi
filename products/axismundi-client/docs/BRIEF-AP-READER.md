@@ -37,7 +37,7 @@
 흐름      내 Actor → following / followers 한 페이지 → Actor 목록 → 상세(원문 GET) → 뒤로
           다음 페이지: 무한 스크롤과 버튼 둘 다 같은 next 로 확인
 레이아웃  M3 list-detail(목록 + 상세).  목록 표현 list ⇄ grid 전환으로 "속성만 바뀌고 커서는 그대로" 를 검증
-다음      inbox: Activity 요약과 Object 카드가 한 행에 공존하는 방식(서버 다음 슬라이스와 함께) → feed 레이아웃
+다음      inbox: Activity 요약과 Object 카드가 한 행에 공존하는 방식 → feed 레이아웃 — BRIEF-AP-ACTIVITY-FEED.md
 하지 않음  Like/Announce/Reply · 홈 타임라인 Query · 알림 · 팔로우 상태(맞팔·대기) · 핸들 검색 · 탭·분할 · 사용자 레이아웃 편집
           클라이언트 객체 생명주기 재구현(Update/Delete 판정) — 서버가 이미 갖고 있다(서버 브리프 "다음 슬라이스")
 ```

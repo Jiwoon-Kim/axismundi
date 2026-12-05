@@ -70,6 +70,10 @@ inbox·outbox 항목은 Activity 다. 목록은 **Activity 요약**(type · acto
 쓰지 않는다는 것. C2S 부분 수정 · S2S 전체 교체는 서버 쓰기 계약이고, 원본 Activity 는 그 id 로 따로 연다.
 `object` 안쪽 속성을 어떻게 고르는지(중첩 선택)는 첫 슬라이스를 본 뒤 정한다.
 
+작업 지시는 클라이언트 쪽 `axismundi-client/docs/BRIEF-AP-ACTIVITY-FEED.md` "S — 서버"(2026-12-05). 요점: itemProperties
+없을 때 세 Activity 컬렉션의 `object` 를 같은 규칙으로(id 있는 임베드 → URI, **id 없는 임베드는 일괄 제거 금지** — 지금
+sharedInbox 의 빈 문자열·목록 탈락을 고친다), 단건 GET·bto/bcc 그대로.
+
 ## 수용 기준
 
 - itemProperties 없음 → 응답 바이트가 지금과 같다(감사로 고정)

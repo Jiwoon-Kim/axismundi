@@ -72,6 +72,18 @@ wp_users_role_totals(connectionId, roles: string[]) → {role: string, total: nu
                 어느 하나라도 거절되면 전체를 그 오류로 돌려준다(부분 결과 없음).  전체 수는 GUI 가 이미 목록 total 로 안다
 ```
 
+- **edit 거절 기억(목록 전용)**: 권한 없는 계정이 목록을 열 때마다 거절 한 번을 치르지 않도록, core는 연결별로
+  "users 목록이 edit를 거절함"을 기억하고 그동안은 view로 바로 보낸다. 근거는 WordPress의 실제 거절이고 users/me가 아니다.
+  - 목록에만 적용한다. **상세에 전파하지 않는다.** 목록 edit가 거절된 구독자도 자기 상세는 edit로 읽힌다(코어가 본인이면
+    권한 검사 맨 앞에서 통과). `wp_user_get`은 매번 edit부터 시도한다.
+  - `wp_users_list`에 `fresh?: bool`을 받는다. true면 기억을 지우고 edit부터 다시 시도한다. 연결을 다시 맺어도 지운다.
+- **역할 필터는 조용히 풀지 않는다**: `roles`를 붙인 요청은 권한이 없으면 `rest_forbidden_context`보다 먼저
+  `rest_user_cannot_view`로 거절될 수 있다. view 폴백은 `rest_forbidden_context`에만 하고, 그 밖의 거절은 필터를 뺀 재요청 없이
+  WordPress 오류 그대로 돌려준다. GUI는 그 오류를 보여 주고 필터를 뺀 결과를 성공처럼 표시하지 않는다.
+- **users/me의 자리**(GUI): 연결 상세가 이미 읽는 users/me는 정체성 표시에만 쓴다. edit 요청 여부를 판정하는 데 쓰지 않는다.
+  - list_users가 없는 계정의 목록엔 공개 글이 없는 자기 자신이 나오지 않는다(코어가 `has_published_posts`를 강제).
+    그래서 목록 위에 users/me로 "내 계정" 링크를 따로 두고 `/wordpress/users/{내 id}` 상세로 연다.
+  - 목록 응답에 끼워 넣지 않는다. total·페이지는 WordPress가 준 값 그대로다. 목록에 이미 있으면 그 행에 "나"만 붙인다.
 - **역할 목록의 출처**: 코어 REST에는 역할 목록 엔드포인트가 없다. GUI는 WordPress 기본 역할 다섯
   (administrator·editor·author·contributor·subscriber)에, 받은 행에서 본 역할을 더한 후보로 `wp_users_role_totals`를 부르고
   total 0 인 것은 숨긴다. 아직 행에서 보지 못한 커스텀 역할은 빠질 수 있다. 이 한계는 나중에 Axismundi REST(서버 운영 화면)에

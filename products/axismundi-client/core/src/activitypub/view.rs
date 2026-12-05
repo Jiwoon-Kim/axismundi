@@ -310,6 +310,8 @@ pub(super) fn resource_terms(entries: &[Value]) -> Option<Terms> {
         "following",
         "followers",
         "liked",
+        "endpoints",
+        "sharedInbox",
         "first",
         "next",
         "items",
@@ -435,6 +437,17 @@ impl ResourceView {
             collections: ["inbox", "outbox", "following", "followers", "liked"]
                 .into_iter()
                 .filter_map(|kind| link(kind).map(|address| (kind, address)))
+                // The site's shared inbox sits under `endpoints` (AP §5.1, 7.1.3); an `endpoints`
+                // given only by reference is not followed here.
+                .chain(
+                    member("endpoints")
+                        .filter(|endpoints| endpoints.is_object())
+                        .and_then(|endpoints| {
+                            terms.as_ref()?.member(endpoints, &format!("{AS2}#sharedInbox"))
+                        })
+                        .and_then(document_reference)
+                        .map(|address| ("sharedInbox", address)),
+                )
                 .collect(),
             first: link("first"),
             followers: link("followers"),
@@ -647,7 +660,8 @@ mod tests {
             "inbox": "https://example.test/inbox",
             "outbox": "https://example.test/outbox",
             "following": "https://example.test/following",
-            "followers": "https://example.test/followers"
+            "followers": "https://example.test/followers",
+            "endpoints": {"sharedInbox": "https://example.test/shared"}
         });
         let view = ResourceView::from_document(&actor, "https://example.test/actor".into());
         assert_eq!(
@@ -657,6 +671,7 @@ mod tests {
                 ("outbox", "https://example.test/outbox".into()),
                 ("following", "https://example.test/following".into()),
                 ("followers", "https://example.test/followers".into()),
+                ("sharedInbox", "https://example.test/shared".into()),
             ]
         );
     }

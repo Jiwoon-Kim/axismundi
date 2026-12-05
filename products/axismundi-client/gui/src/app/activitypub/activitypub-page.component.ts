@@ -80,6 +80,7 @@ export class ActivitypubPageComponent {
     inbox: {label: "Inbox", icon: "inbox"}, outbox: {label: "Outbox", icon: "outbox"},
     following: {label: "Following", icon: "group"}, followers: {label: "Followers", icon: "groups"},
     liked: {label: "Liked", icon: "favorite"},
+    sharedInbox: {label: "Shared inbox", icon: "move_to_inbox"},
   };
   protected openDrafts(): void {
     this.actorListRole.set(null);

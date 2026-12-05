@@ -16,7 +16,7 @@ export type CollectionResource = {
     id: string; name: string | null; summary: string | null; content: string | null;
     nameLang: string | null; summaryLang: string | null; contentLang: string | null;
     contentMediaType: string | null; published: string | null;
-    collections: ["inbox" | "outbox" | "following" | "followers" | "liked", string][];
+    collections: ["inbox" | "outbox" | "following" | "followers" | "liked" | "sharedInbox", string][];
     first: string | null; next: string | null; items: string[];
     object: string | null; media: string[];
     mediaRefs: MediaRef[];

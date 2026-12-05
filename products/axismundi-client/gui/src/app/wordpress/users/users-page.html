@@ -1,0 +1,62 @@
+<div class="panes" [class.single]="!sidePane()">
+  <section class="list" [hidden]="!sidePane() && openId() !== null" aria-label="Users">
+    <div class="list-head">
+      @if (!site.large()) {
+        <button matIconButton type="button" aria-label="WordPress sections" [attr.aria-expanded]="site.navOpen()"
+          (click)="site.navOpen.set(true)"><mat-icon>menu</mat-icon></button>
+      }
+      <h1>Users</h1>
+      @if (listing(); as shown) { <span class="count">{{ shown.total }}</span> }
+      <span class="spacer"></span>
+      <button matIconButton type="button" aria-label="Refresh" matTooltip="Refresh" (click)="refresh()"><mat-icon>refresh</mat-icon></button>
+    </div>
+    <div class="filters">
+      <div class="search-bar" role="search">
+        <mat-icon aria-hidden="true">search</mat-icon>
+        <input type="search" placeholder="Search users" aria-label="Search users" [value]="searchDraft()"
+          (input)="typeSearch($any($event.target).value)" (keydown.enter)="applySearch()">
+        @if (searchDraft()) {
+          <button matIconButton type="button" aria-label="Clear search" matTooltip="Clear search" (click)="clearSearch()"><mat-icon>close</mat-icon></button>
+        }
+      </div>
+    </div>
+    @if (scope(); as note) { <p class="scope" role="note"><mat-icon aria-hidden="true">info</mat-icon>{{ note }}</p> }
+    @if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading users" /> }
+    <div class="rows">
+      @if (error()) {
+        <p class="state" role="alert">{{ error() }} <button matButton type="button" (click)="refresh()">Retry</button></p>
+      } @else if (listing() && !listing()!.items.length) {
+        <p class="state">{{ view().search ? "Nothing matches." : "No users are listed." }}</p>
+      }
+      <ul aria-label="Users">
+        @for (user of listing()?.items ?? []; track user.id) {
+          <li>
+            <a class="row" [class.selected]="user.id === openId()" [routerLink]="['/wordpress/users', user.id]" [queryParams]="currentQuery()"
+              [attr.aria-current]="user.id === openId() ? 'page' : null">
+              <app-contact-avatar class="user-avatar" [name]="userName(user)" [source]="avatar(user)" />
+              <span class="text">
+                <span class="title">{{ userName(user) }}</span>
+                <span class="meta">
+                  @if (user.slug) { <span>{{ user.slug }}</span> }
+                  @if (userRoles(user); as roles) { <span class="badge">{{ roles }}</span> }
+                </span>
+              </span>
+            </a>
+          </li>
+        }
+      </ul>
+    </div>
+    @if (listing(); as shown) {
+      @if (shown.totalPages > 1) {
+        <mat-paginator [length]="shown.total" [pageSize]="view().perPage" [pageIndex]="view().page - 1" [hidePageSize]="true"
+          (page)="changePage($event)" aria-label="User pages" />
+      }
+    }
+  </section>
+  @if (sidePane()) { <div class="divider" aria-hidden="true"></div> }
+  @if (sidePane() || openId() !== null) {
+    <section class="reader">
+      @if (openId() !== null) { <router-outlet /> } @else { <p class="state empty-reader">Select a user to see their profile.</p> }
+    </section>
+  }
+</div>

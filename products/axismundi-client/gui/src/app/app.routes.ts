@@ -58,6 +58,13 @@ export const routes: Routes = [
         ],
       },
       {path: "media", loadComponent: () => import("./wordpress/media/media-page").then(m => m.WordpressMediaPage)},
+      {
+        path: "users",
+        loadComponent: () => import("./wordpress/users/users-page").then(m => m.UsersPage),
+        children: [
+          {path: ":id", loadComponent: () => import("./wordpress/users/user-reader").then(m => m.UserReader)},
+        ],
+      },
     ],
   },
   {

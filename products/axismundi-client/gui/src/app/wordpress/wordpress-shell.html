@@ -22,6 +22,11 @@
         <mat-icon matListItemIcon aria-hidden="true">perm_media</mat-icon>
         <span matListItemTitle>Media</span>
       </a>
+      <a mat-list-item routerLink="users" routerLinkActive="active" #users="routerLinkActive"
+        [attr.aria-current]="users.isActive ? 'page' : null">
+        <mat-icon matListItemIcon aria-hidden="true">group</mat-icon>
+        <span matListItemTitle>Users</span>
+      </a>
     </mat-nav-list>
     @if (site.typesError(); as error) { <p class="note" role="status">Post types could not be read: {{ error }}</p> }
   </mat-sidenav>

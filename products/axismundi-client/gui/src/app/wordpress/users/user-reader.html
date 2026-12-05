@@ -1,0 +1,43 @@
+<div class="bar">
+  @if (single()) {
+    <a matIconButton routerLink="/wordpress/users" [queryParams]="listQuery()" aria-label="Back to the list">
+      <mat-icon>arrow_back</mat-icon>
+    </a>
+  }
+  <span class="spacer"></span>
+  <button matButton="tonal" type="button" [disabled]="!archive()" (click)="open(archive())">
+    <mat-icon>open_in_new</mat-icon> Open author page
+  </button>
+</div>
+@if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading" /> }
+<article class="body">
+  @if (error()) {
+    <p class="state" role="alert">{{ error() }}</p>
+  } @else if (user(); as item) {
+    <header class="profile">
+      <app-contact-avatar class="profile-avatar" [name]="name()" [source]="avatar()" />
+      <div>
+        <h2>{{ name() }}</h2>
+        <p class="meta">
+          @if (item.slug) { <span>{{ item.slug }}</span> }
+          @if (roles(); as label) { <span class="badge">{{ label }}</span> }
+          <span>#{{ item.id }}</span>
+        </p>
+      </div>
+    </header>
+    @if (item.description) { <p class="description" dir="auto">{{ item.description }}</p> }
+    <dl class="facts">
+      @if (item.username) { <dt>Username</dt><dd>{{ item.username }}</dd> }
+      @if (item.email) { <dt>Email</dt><dd>{{ item.email }}</dd> }
+      @if (item.registered_date) { <dt>Registered</dt><dd><time [attr.datetime]="item.registered_date">{{ item.registered_date | date: "longDate" }}</time></dd> }
+      @if (website(); as url) {
+        <dt>Website</dt>
+        <dd><button type="button" class="filter-link" (click)="open(url)">{{ url }}</button></dd>
+      }
+    </dl>
+    <nav class="related" aria-label="Related">
+      <a matButton="outlined" [routerLink]="['/wordpress/types', 'post']" [queryParams]="postsQuery()"><mat-icon>article</mat-icon> Posts</a>
+    </nav>
+    @if (linkFailed()) { <p class="state" role="alert">The link could not be opened.</p> }
+  }
+</article>

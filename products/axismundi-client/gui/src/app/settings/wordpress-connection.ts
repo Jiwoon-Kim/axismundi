@@ -98,6 +98,9 @@ const resourceNames = new Map(Object.entries({
   wp_pattern_category: "Pattern categories", icons: "Icons", "icon-collections": "Icon collections",
 }));
 
+/** wp/v2 resources with their own read-only screen here, beside the post types (docs/BRIEF-WP-REST-USERS-COMMENTS.md). */
+const READ_ONLY_RESOURCES = new Set(["users"]);
+
 /**
  * `readable` is the wp/v2 bases of the post types this app reads, as wp_types reported them for this connection
  * (the server names each type's route; it is not guessed from the slug). Media is its own screen.
@@ -106,7 +109,7 @@ export function namespaceResources(routes: readonly NamespaceRoute[], readable: 
   return routes.flatMap(route => {
     const base = /^\/wp\/v2\/([\w.-]+)$/.exec(route.path)?.[1];
     if (!base) return [];
-    const status = base === "media" ? "In this app" : readable.includes(base)
+    const status = base === "media" ? "In this app" : readable.includes(base) || READ_ONLY_RESOURCES.has(base)
       ? "In this app · Read-only" : "Advertised · Not in this app";
     return [{...route, name: resourceNames.get(base) ?? base, status}];
   }).sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));

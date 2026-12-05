@@ -25,6 +25,8 @@ test("resource discovery keeps unrecognized collections without treating regex r
     ["Pages", "Advertised · Not in this app"], ["Posts", "In this app · Read-only"],
   ]);
   assert.equal(namespaceResources(routes, []).find(row => row.name === "Posts")?.status, "Advertised · Not in this app");
+  // Users has its own read-only screen, whatever post types the site reports.
+  assert.equal(namespaceResources([{path: "/wp/v2/users", methods: ["GET"], args: []}], [])[0].status, "In this app · Read-only");
 });
 
 test("formatted JSON is separate from the received text", () => {

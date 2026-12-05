@@ -1,0 +1,9 @@
+.profile { display: flex; align-items: center; gap: 16px; margin-block-end: 12px; }
+.profile-avatar { --avatar-size: 72px; font: var(--mat-sys-headline-small); }
+.profile .meta { margin: 0; }
+.description { margin: 0 0 16px; font: var(--mat-sys-body-large); white-space: pre-line; overflow-wrap: anywhere; }
+/* dl is for checking facts on a management surface (owner): label column, then the value. */
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0 0 16px; font: var(--mat-sys-body-medium); }
+.facts dt { color: var(--mat-sys-on-surface-variant); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.related { display: flex; flex-wrap: wrap; gap: 8px; }

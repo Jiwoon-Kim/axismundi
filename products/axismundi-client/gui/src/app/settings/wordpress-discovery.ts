@@ -22,7 +22,7 @@ export function wordpressRows(found: WordPressFound): {label: string; value: str
   const rows = [{label: "WordPress REST", value: [found.index_url, rest, how].filter(Boolean).join(" · ")}];
   if (found.name.trim()) rows.push({label: "Site name", value: found.name.trim()});
   const axismundi = found.namespaces.filter(name => name === "axismundi" || name.startsWith("axismundi/") || name.startsWith("axismundi-"));
-  rows.push({label: "Axismundi", value: axismundi.length ? axismundi.join(" · ") : "Not installed"});
+  rows.push({label: "Axismundi REST", value: axismundi.length ? axismundi.join(" · ") : "Not installed"});
   if (found.application_passwords !== undefined) {
     rows.push({label: "Application Passwords", value: found.application_passwords
       ? "Advertised · can be authorized in the browser"

@@ -9,7 +9,7 @@ test("WordPress, the site, the Axismundi plugins and the sign-in method are sepa
   assert.deepEqual(wordpressRows({...found, application_passwords: "https://designbusan.ai.kr/wp-admin/authorize-application.php"}), [
     {label: "WordPress REST", value: "https://designbusan.ai.kr/wp-json/ · wp/v2 · found by Link header"},
     {label: "Site name", value: "Axismundi"},
-    {label: "Axismundi", value: "axismundi/v1 · axismundi/jmap · axismundi-media/v1"},
+    {label: "Axismundi REST", value: "axismundi/v1 · axismundi/jmap · axismundi-media/v1"},
     {label: "Application Passwords", value: "Advertised · can be authorized in the browser"},
   ]);
 });
@@ -18,7 +18,7 @@ test("missing pieces say so instead of disappearing", () => {
   const rows = wordpressRows({...found, name: " ", namespaces: ["oembed/1.0"], found_by: "html_link", application_passwords: null});
   assert.deepEqual(rows, [
     {label: "WordPress REST", value: "https://designbusan.ai.kr/wp-json/ · no wp/v2 — sign-in not possible · found by HTML link"},
-    {label: "Axismundi", value: "Not installed"},
+    {label: "Axismundi REST", value: "Not installed"},
     {label: "Application Passwords", value: "Not advertised · the site or host may have turned them off"},
   ]);
   // Until discovery reports the endpoint, there is no row rather than a guess.

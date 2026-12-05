@@ -741,7 +741,46 @@ function axismundi_op_actor_collection_response( $collection ) {
 	return $response;
 }
 
-/** Serve one public count-only Followers collection. */
+/** Project members after the collection reader has determined membership. */
+function axismundi_op_follow_item_projection( array $collection, $requested ) {
+	// NON-STANDARD: list property selection never changes membership or the resource ID.
+	if ( ! is_string( $requested ) || strlen( $requested ) > 1024 ) {
+		return new WP_Error( 'ax_item_properties_unknown', 'Invalid itemProperties.', array( 'status' => 400 ) );
+	}
+	$fields = array_unique( array_map( 'trim', explode( ',', $requested ) ) );
+	$aliases = array( 'id', 'type', 'nameMap', 'summaryMap', 'contentMap', 'preferredUsername' );
+	$unknown = array_values( array_filter( $fields, static function ( string $field ) use ( $aliases ) : bool {
+		return ! in_array( $field, $aliases, true ) && null === axismundi_op_vocabulary_property( $field );
+	} ) );
+	if ( count( $fields ) > 24 || $unknown ) {
+		return new WP_Error( 'ax_item_properties_unknown', 'Unknown or excessive itemProperties.', array( 'status' => 400, 'unknown' => $unknown ) );
+	}
+	$keys = array_flip( array_merge( $fields, array( 'id', 'type', '@context' ) ) );
+	foreach ( array( 'first', 'next', 'prev' ) as $link ) {
+		if ( isset( $collection[$link] ) ) {
+			$collection[$link] = add_query_arg( 'itemProperties', rawurlencode( implode( ',', $fields ) ), $collection[$link] );
+		}
+	}
+	foreach ( $collection['orderedItems'] ?? array() as $index => $id ) {
+		if ( ! is_string( $id ) ) { continue; }
+		$member = axismundi_actors_get_by_uri( $id );
+		if ( ! $member || 'public' !== $member->get_status() ) { continue; }
+		if ( $member->is_local() ) {
+			if ( ! axismundi_op_actor_visible( $member ) ) { continue; }
+			$document = axismundi_op_transform_object( $member );
+		} else {
+			$state = axismundi_actors_get_fetch_state( $member->get_identity_id() );
+			$success = $state['last_success_at'] ?? '';
+			if ( '' !== $success && strtotime( $success . ' UTC' ) <= time() - DAY_IN_SECONDS ) { continue; }
+			$document = axismundi_actors_get_remote_payload( $member->get_identity_id() );
+		}
+		if ( ! is_array( $document ) || $id !== ( $document['id'] ?? null ) || empty( $document['type'] ) ) { continue; }
+		$collection['orderedItems'][$index] = axismundi_op_read_document_addresses( array_intersect_key( $document, $keys ) );
+	}
+	return $collection;
+}
+
+/** Serve one followers or following collection. */
 function axismundi_op_get_actor_followers( WP_REST_Request $request ) {
 	$actor  = axismundi_actors_get_by_uuid( strtolower( (string) $request['uuid'] ) );
 	$kind = 'following' === (string) $request['collection'] ? 'following' : 'followers';
@@ -760,8 +799,14 @@ function axismundi_op_get_actor_followers( WP_REST_Request $request ) {
 	if ( is_wp_error( $collection ) ) {
 		return $collection;
 	}
+	$query = $request->get_query_params();
+	$projected = array_key_exists( 'itemProperties', $query ) && ! axismundi_op_proxy_viewer();
+	if ( $projected ) {
+		$collection = axismundi_op_follow_item_projection( $collection, $query['itemProperties'] );
+		if ( is_wp_error( $collection ) ) { return $collection; }
+	}
 	$response = rest_ensure_response( $collection );
 	$response->header( 'Content-Type', 'application/activity+json; charset=' . get_option( 'blog_charset' ) );
-	$response->header( 'Cache-Control', 'public, max-age=60' );
+	$response->header( 'Cache-Control', $projected && is_user_logged_in() ? 'private, no-store' : 'public, max-age=60' );
 	return $response;
 }

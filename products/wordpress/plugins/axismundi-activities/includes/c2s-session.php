@@ -64,6 +64,10 @@ function axismundi_act_c2s_session_v1() {
 		'primaryAccounts' => (object) ( null === $primary ? array() : array( $core => $primary ) ),
 		'username'        => $user->user_login,
 	);
+	// NON-STANDARD: explicit opt-in to collection member projections.
+	if ( function_exists( 'axismundi_op_follow_item_projection' ) ) {
+		$document['capabilities']->{'https://jiwoon-kim.github.io/axismundi/schemas/activitypub/session#collectionItemProperties'} = (object) array( 'maxProperties' => 24 );
+	}
 	$document['state'] = hash( 'sha256', wp_json_encode( $document ) );
 	return new WP_REST_Response( $document, 200, array(
 		'Content-Type'  => 'application/ld+json',

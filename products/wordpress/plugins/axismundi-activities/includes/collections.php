@@ -139,9 +139,11 @@ final class Axismundi_Act_Collections {
 		$callback = $providers[ $kind ] ?? null;
 		if ( ! is_callable( $callback ) ) { return self::missing(); }
 		$forward = new WP_REST_Request( 'GET', $request->get_route() );
-		$forward->set_query_params( array_intersect_key( $request->get_query_params(), array_fill_keys(
-			array( 'page', 'cursor', 'type', 'activity_type', 'object_type', 'audience', 'in_reply_to' ), true
-		) ) );
+		$query_keys = array( 'page', 'cursor', 'type', 'activity_type', 'object_type', 'audience', 'in_reply_to' );
+		if ( in_array( $kind, array( 'following', 'followers' ), true ) ) {
+			$query_keys[] = 'itemProperties';
+		}
+		$forward->set_query_params( array_intersect_key( $request->get_query_params(), array_fill_keys( $query_keys, true ) ) );
 		$forward->set_url_params( array( 'uuid' => $actor->get_uuid(), 'collection' => $kind ) );
 		// Providers keep authority over the membership and its disclosure policy.
 		$result = $callback( $forward );

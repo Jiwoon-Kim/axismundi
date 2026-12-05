@@ -1,0 +1,9 @@
+/* One column of cards (M3 vertical list), like the post reader's prose column: 320–840px, centred. */
+.feed { display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; }
+.scroll { flex: 1; min-block-size: 0; overflow: auto; padding: 0 16px 24px; }
+.scroll > * { box-sizing: border-box; max-inline-size: 840px; margin-inline: auto; }
+.cards { display: flex; flex-direction: column; gap: 8px; margin-block: 0; margin-inline: auto; padding: 0; list-style: none; }
+.chip-count { margin-inline-start: 4px; color: var(--mat-sys-on-surface-variant); }
+/* The title, search and chips share the cards' column (840px plus the 16px gutters). */
+.feed > .list-head, .feed > .filters { box-sizing: border-box; inline-size: 100%; max-inline-size: 872px; margin-inline: auto; }
+.feed > .filters .search-bar { max-width: none; }

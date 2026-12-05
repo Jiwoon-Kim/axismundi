@@ -1,0 +1,58 @@
+<section class="feed" aria-label="Comments">
+  <div class="list-head">
+    @if (!site.large()) {
+      <button matIconButton type="button" aria-label="WordPress sections" [attr.aria-expanded]="site.navOpen()"
+        (click)="site.navOpen.set(true)"><mat-icon>menu</mat-icon></button>
+    }
+    <h1>Comments</h1>
+    @if (listing(); as shown) { <span class="count">{{ shown.total }}</span> }
+    <span class="spacer"></span>
+    <button matIconButton type="button" aria-label="Refresh" matTooltip="Refresh" (click)="refresh()"><mat-icon>refresh</mat-icon></button>
+  </div>
+  <div class="filters">
+    <div class="search-bar" role="search">
+      <mat-icon aria-hidden="true">search</mat-icon>
+      <input type="search" placeholder="Search comments" aria-label="Search comments" [value]="searchDraft()"
+        (input)="typeSearch($any($event.target).value)" (keydown.enter)="applySearch()">
+      @if (searchDraft()) {
+        <button matIconButton type="button" aria-label="Clear search" matTooltip="Clear search" (click)="clearSearch()"><mat-icon>close</mat-icon></button>
+      }
+    </div>
+    @if (showFilter()) {
+      <mat-chip-listbox aria-label="Status" hideSingleSelectionIndicator [value]="shownFilter()" (change)="choose($event.value ?? '')">
+        @if (!chips().length && view().filter) {
+          <!-- Counts not answered: the chosen filter still shows, by name, so it can be seen and left. -->
+          <mat-chip-option [value]="view().filter" [selected]="true" [selectable]="false">{{ filterName(view().filter) }}</mat-chip-option>
+        }
+        @for (chip of chips(); track chip.filter) {
+          <mat-chip-option [value]="chip.filter" [selected]="chip.filter === shownFilter()" [selectable]="chip.filter !== shownFilter()"
+            [disabled]="chip.filter === 'mine' && myId() === null">
+            {{ chip.label }} @if (chip.total !== null) { <span class="chip-count">{{ chip.total }}</span> }
+          </mat-chip-option>
+        }
+      </mat-chip-listbox>
+    }
+  </div>
+  @if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading comments" /> }
+  <div class="scroll">
+    @if (error()) {
+      <p class="state" role="alert">{{ error() }} <button matButton type="button" (click)="refresh()">Retry</button>
+        @if (view().filter) { <button matButton type="button" (click)="choose('')">Show approved</button> }</p>
+    } @else if (view().filter === 'mine' && myId() === null) {
+      <p class="state">Waiting to learn who is signed in.</p>
+    } @else if (listing() && !listing()!.items.length) {
+      <p class="state">{{ view().search || view().filter ? "Nothing matches." : "No comments yet." }}</p>
+    }
+    <ul class="cards" aria-label="Comments">
+      @for (comment of listing()?.items ?? []; track comment.id) {
+        <li><app-comment-card [comment]="comment" /></li>
+      }
+    </ul>
+    @if (listing(); as shown) {
+      @if (shown.totalPages > 1) {
+        <mat-paginator [length]="shown.total" [pageSize]="view().perPage" [pageIndex]="view().page - 1" [hidePageSize]="true"
+          (page)="changePage($event)" aria-label="Comment pages" />
+      }
+    }
+  </div>
+</section>

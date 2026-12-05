@@ -48,5 +48,7 @@
     } @else {
       <p class="state">This post has no body.</p>
     }
+    <!-- WordPress comments on this post only (Post.comments); ActivityPub replies are another relation. -->
+    <app-comment-thread [post]="id()" [highlight]="commentId()" />
   }
 </article>

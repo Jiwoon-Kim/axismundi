@@ -99,7 +99,7 @@ const resourceNames = new Map(Object.entries({
 }));
 
 /** wp/v2 resources with their own read-only screen here, beside the post types (docs/BRIEF-WP-REST-USERS-COMMENTS.md). */
-const READ_ONLY_RESOURCES = new Set(["users"]);
+const READ_ONLY_RESOURCES = new Set(["users", "comments"]);
 
 /**
  * `readable` is the wp/v2 bases of the post types this app reads, as wp_types reported them for this connection

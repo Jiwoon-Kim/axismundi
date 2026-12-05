@@ -58,6 +58,8 @@ export const routes: Routes = [
         ],
       },
       {path: "media", loadComponent: () => import("./wordpress/media/media-page").then(m => m.WordpressMediaPage)},
+      {path: "comments", loadComponent: () => import("./wordpress/comments/comments-page").then(m => m.CommentsPage)},
+      {path: "comments/:id", loadComponent: () => import("./wordpress/comments/comment-page").then(m => m.CommentPage)},
       {
         path: "users",
         loadComponent: () => import("./wordpress/users/users-page").then(m => m.UsersPage),

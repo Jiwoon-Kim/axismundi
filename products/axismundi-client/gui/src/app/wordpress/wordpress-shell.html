@@ -27,6 +27,11 @@
         <mat-icon matListItemIcon aria-hidden="true">group</mat-icon>
         <span matListItemTitle>Users</span>
       </a>
+      <a mat-list-item routerLink="comments" routerLinkActive="active" #comments="routerLinkActive"
+        [attr.aria-current]="comments.isActive ? 'page' : null">
+        <mat-icon matListItemIcon aria-hidden="true">comment</mat-icon>
+        <span matListItemTitle>Comments</span>
+      </a>
     </mat-nav-list>
     @if (site.typesError(); as error) { <p class="note" role="status">Post types could not be read: {{ error }}</p> }
   </mat-sidenav>

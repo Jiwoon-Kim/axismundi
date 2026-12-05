@@ -17,6 +17,7 @@ import { decideImage, siteOrigin } from "../wordpress-images";
 import { type PostItem, addFilter, filterParams, filterableTaxonomies, postAuthor, readPostsView, statusLabel, termGroups, webLink }
   from "./posts-model";
 import { postTitle } from "./posts-row";
+import { CommentThread } from "../comments/comment-thread";
 
 /**
  * One post, read in the app (docs/BRIEF-WP-REST-POSTS.md "본문 읽기"): content.rendered through the WordPress
@@ -25,7 +26,7 @@ import { postTitle } from "./posts-row";
  */
 @Component({
   selector: "app-post-reader",
-  imports: [DatePipe, RouterLink, MatButton, MatIconButton, MatIcon, MatProgressBar, MatTooltip, SafeHtmlFrameComponent],
+  imports: [DatePipe, RouterLink, MatButton, MatIconButton, MatIcon, MatProgressBar, MatTooltip, SafeHtmlFrameComponent, CommentThread],
   templateUrl: "./post-reader.html",
   styleUrl: "./post-reader.css",
 })
@@ -42,6 +43,11 @@ export class PostReader {
   protected readonly single = computed(() => !this.site.twoPanes());
   protected readonly type = computed(() => this.parent().get("type") ?? "post");
   protected readonly id = computed(() => Number(this.params().get("id")));
+  /** `?comment=` from the Comments feed: the comment to bring into view in the thread below. */
+  protected readonly commentId = computed(() => {
+    const id = Number(this.listQuery()["comment"]);
+    return Number.isInteger(id) && id > 0 ? id : null;
+  });
 
   protected readonly post = signal<PostItem | null>(null);
   protected readonly loading = signal(false);

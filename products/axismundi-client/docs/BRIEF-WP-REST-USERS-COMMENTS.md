@@ -102,7 +102,64 @@ wp_users_role_totals(connectionId, roles: string[]) → {role: string, total: nu
   `get`은 `_fields` 없이 받아 `_links`를 남긴다.
 - `query.post`는 숫자 하나, `parent`·`author`는 배열(쉼표로 이어 보냄). 스레드용으로 GUI는
   `{post, order:"asc"}`·`perPage 100`으로 페이지를 차례로 받는다. 정렬 기준은 WordPress 기본(date_gmt)을 그대로 둔다.
-- `type`은 거르지 않는다(pingback·trackback도 받은 대로). 표시 여부는 GUI가 정한다.
+- `type`은 보내지 않는다. 그러면 WordPress 기본값(`comment`)이 적용되어 pingback·trackback·note는 목록에 오지 않는다
+  (코어: `type`이 `comment`가 아니면 권한이 필요하다). 다른 type을 보는 화면은 이 범위 밖이다.
+
+### Comments 필드 — wp_comments 열과 REST 필드(2026-12-06 소유자)
+
+소유자가 고른 열과 REST 이름. 목록·상세 모두 이 범위만 받는다.
+
+```txt
+comment_ID          id                 view
+comment_post_ID     post               view
+comment_parent      parent             view
+user_id             author             view   0 = 손님
+comment_author      author_name        view
+comment_date_gmt    date_gmt           view   표시는 이 값(사이트 시간 date 는 받지 않음)
+comment_content     content.rendered   view   (raw 는 edit, 받지 않음)
+comment_approved    status             view   approved · hold · spam · trash
+comment_type        type               view   기본 목록은 comment 만 오므로 거의 늘 comment. 싸서 남긴다
+comment_author_IP   author_ip          edit
+comment_agent       author_user_agent  edit
+(아바타)             author_avatar_urls view
+```
+
+- `author_ip`·`author_user_agent`는 `context=edit`에서만 온다. edit는 목록이면 moderate_comments, 상세면 그 댓글의
+  edit_comment가 필요하다. Users와 같이 edit를 먼저 보내고 `rest_forbidden_context`일 때만 view로 다시 받는다.
+  목록 거절 기억도 Users와 같은 규칙(연결별·목록 전용·epoch·`fresh`)이다.
+- `author_email`·`author_url`·`date`·`link`는 받지 않는다. 전체 IP·user agent는 개인정보라 카드에서 접힌 곳에 둔다.
+- 유동닉 표시(2026-12-06 소유자): 손님(author 0) 이름 옆에 IP 앞 두 마디를 붙인다(`ㅇㅇ(118.235)`, IPv6는 앞 두 그룹).
+  등록 사용자에게는 붙이지 않는다. `author_ip`가 오는 edit 응답(관리 권한)에서만 보인다.
+- commentmeta(`meta`)는 받지 않는다. REST는 `show_in_rest`로 등록된 메타만 내보내고, 코어가 댓글에 등록한 것은
+  note 상태(`_wp_note_status`)뿐이다. Akismet 같은 플러그인 메타는 REST에 나오지 않는다.
+- 참고(코어): 관리 권한이 없으면 `author`·`status`(approve 외)·`type`(comment 외) 파라미터 자체가 `rest_forbidden_param`으로
+  거절된다. "Mine" 필터도 관리 권한이 있을 때만 된다.
+
+### Comments 2차 — 상태 필터와 개수(2026-12-05 소유자)
+
+Comments는 피드로 보여 주고, 위에 wp-admin처럼 상태 필터 칩(All · Mine · Pending · Approved · Spam · Trash)과 개수를 둔다.
+
+```txt
+wp_comments_totals(connectionId, statuses: string[], query?: {post?: u64, author?: u64[]})
+                → {status: string, total: number}[]
+                status 마다 status=<s>&per_page=1&_fields=id (+ post·author) 로 X-WP-Total 만 읽는다.  최대 10개, 순서는 받은 대로
+                status 는 WordPress 값 그대로: all · hold · approve · spam · trash (all = 승인+대기, 코어 WP_Comment_Query)
+                approve 가 아닌 status 는 권한이 없으면 WordPress 가 rest_forbidden_param 으로 거절한다.  어느 하나라도 거절되면
+                전체를 그 오류로 돌려준다(부분 결과 없음).  사전 권한 확인 없음
+```
+
+- GUI는 `["all","hold","approve","spam","trash"]`를 한 번, "Mine"은 users/me id로 `author:[id]`·`["all"]`을 따로 부른다.
+- 거절되면(관리 권한 없음) 상태 칩을 두지 않고 기본 목록(승인된 댓글)만 보인다. 이전에 받은 칩·개수는 남기지 않는다.
+  URL에 status가 있는데 목록이 거절되면 그 오류를 보여 주고, 필터를 빼고 다시 요청하지 않는다(Users 역할 필터와 같다).
+- `wp_comments_list`의 `status`도 같은 값을 그대로 보낸다. All 칩은 `status=all`이다(기본 목록 `approve`와 다르다).
+- 픽스처: `comments.fixture.json`에 `statusTotals`를 둔다. 첫 안은 GUI가 쓴다.
+- **원글 제목**: 피드 카드는 "글 제목에 단 댓글"과 원글 링크(post-reader 는 `/wordpress/types/{type}/{id}`)가 필요하다.
+  `wp_comments_list`가 `_embed=up`을 보내고 `_fields`에 `_links,_embedded`를 더해, 응답 항목에 `_embedded.up[0]`
+  (`id,type,title,link`)이 오게 한다. 한 요청으로 끝내고 글마다 따로 읽지 않는다. 원글을 읽을 수 없으면(비공개·삭제)
+  `_embedded.up[0]`이 오류 객체(`code`)이거나 없다. 그대로 두고 GUI가 "Post #id"로 보인다. 모양은 wp-env에서 실측해 픽스처를 고친다.
+  `wp_comment_get`도 `_embed=up`을 보낸다(단독 댓글 페이지의 원글 제목·타입).
+- 본문: 피드에 카드가 많아 글 본문처럼 프레임을 카드마다 두지 않는다. WordPress가 이미 댓글 허용 태그(kses)로 거른
+  HTML을 같은 범위의 DOMPurify 허용 목록으로 다시 걸러 인라인으로 넣는다(이미지·스타일 없음, 링크는 시스템 브라우저).
 
 ## Opus — GUI
 
@@ -111,7 +168,10 @@ wp_users_role_totals(connectionId, roles: string[]) → {role: string, total: nu
 내비        WordPress 섹션: Posts · Portfolio · Media · Users · Comments.  사이트가 리소스를 광고할 때만
 Users       목록: 아바타 · 이름 · slug(역할은 응답에 있을 때만).  검색.  받은 목록을 그대로
             상세: 프로필 · 설명 · 링크(시스템 브라우저) · 이 사용자의 글(Posts 목록을 author 로) · 이 사용자의 댓글
-Comments    목록: 작성자 · 글 제목 · 날짜 · 발췌 · 상태 칩(권한 있으면).  상세: 본문 · 원글 · 부모 댓글 · 작성자(등록 사용자만 링크)
+Comments    피드(2026-12-05 소유자, list-detail·테이블 아님).  카드: 아바타·작성자(등록 사용자만 Users 링크) · "글 제목에 단 댓글"(원글 링크)
+            · 날짜 · 본문 전체 · 상태 칩 · 답글이면 "@부모 작성자".  위에 상태 필터 칩(개수) · 검색
+            원글 링크는 post-reader 를 열고 그 아래 스레드에서 해당 댓글로 이동한다
+            /wordpress/comments/:id 는 단독 페이지: 카드 하나 + 부모 댓글 · 원글 맥락(다른 곳에서 링크로 열 때)
 스레드      post-reader 아래.  post=id 로 오래된 순 페이지를 받고 parent 로 트리를 만든다.  깊이 3~4 이상은 "@부모 작성자" 로 평평하게
             부모가 받은 범위에 없으면(휴지통·비공개·안 받은 페이지) 답글을 버리지 않고 "원 댓글을 볼 수 없음" 으로 최상위에 둔다
             본문은 글 본문과 같은 정제 경로

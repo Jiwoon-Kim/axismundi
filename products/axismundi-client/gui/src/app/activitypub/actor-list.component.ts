@@ -131,8 +131,12 @@ export class ActorListComponent {
       this.resolved.update(previous => [...previous, ...results]);
     });
     const observer = new IntersectionObserver(entries => this.autoNext.set(entries.some(entry => entry.isIntersecting)));
+    // Re-observe after every page: the first callback reports the sentinel in the new layout, so a
+    // visibility reading from before the rows were drawn never loads one more page.
     effect(() => {
+      this.pages().length;
       observer.disconnect();
+      this.autoNext.set(false);
       const element = this.sentinel()?.nativeElement;
       if (element) observer.observe(element);
     });

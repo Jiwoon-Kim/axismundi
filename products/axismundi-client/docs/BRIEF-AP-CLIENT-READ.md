@@ -430,6 +430,7 @@ Draft              전용 테이블(편집·리비전, urn:uuid, 불변 내부 P
 4e Rust+GUI  미디어 참조 읽기(역할·Link 힌트 보존, 고르기는 표시 슬롯) + 4d 후속 1~4
 4f Rust      Draft 봉투(media_type · 내부 id 분리) — 4e 와 독립, 순서 무관
 4g Rust      TLS 하이브리드 PQ 키 교환(rustls → aws-lc-rs) — Composer 뒤, 화면 작업과 독립 (아래 절)
+5  Rust+GUI  리더 첫 슬라이스 — 별도 문서 BRIEF-AP-READER.md (R = Codex, G = Opus)
 ```
 
 ### 4d — AS2 소비자 적합성 (소유자, 2026-12-04)

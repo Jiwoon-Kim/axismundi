@@ -10,6 +10,8 @@ use crate::http::{Client, checked_http_url};
 
 mod actors;
 pub use actors::{ActorDetail, ActorImport, ActorPage, ActorQuery};
+mod activities;
+pub use activities::{ActivityDetail, ActivityPage, ActivityQuery};
 
 impl Client {
     /// Read and validate the discovered WordPress users/me response.
@@ -531,6 +533,44 @@ mod tests {
         thread,
         time::Duration,
     };
+
+    #[test]
+    fn activity_ledger_fixture_with_edit_fallback() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../gui/src/app/wordpress/activities/activities.fixture.json"
+        )).unwrap();
+        let denied = fixture_refusal("rest_forbidden_context");
+        let view = fixture_page(&fixture["listView"]);
+        let edit = fixture_page(&fixture["list"]);
+        let detail = fixture_response(200, &fixture["get"]["activity"]);
+        let page = fixture["list"]["perPage"].as_u64().unwrap() as u32;
+        let requests = exchange(&[&denied, &view, &view, &detail, &edit], |client, me| {
+            let root = me.join("../../../").unwrap();
+            let list = |fresh| {
+                let query = ActivityQuery {
+                    actor: Some("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".into()),
+                    collection: Some("inbox".into()),
+                    origin: Some("remote".into()),
+                    ..Default::default()
+                };
+                serde_json::to_value(client.ax_activities_list(me, root.as_str(), 1, page, query, fresh).unwrap()).unwrap()
+            };
+            assert_eq!(list(false), fixture["listView"]);
+            assert_eq!(list(false), fixture["listView"]);
+            let uuid = fixture["get"]["activity"]["uuid"].as_str().unwrap();
+            let get = client.ax_activity_get(me, root.as_str(), uuid).unwrap();
+            assert_eq!(serde_json::to_value(get).unwrap(), fixture["get"]);
+            assert_eq!(list(true), fixture["list"]);
+        });
+        for index in [0, 1, 2, 4] {
+            assert!(requests[index].0.contains("collection=inbox"));
+            assert!(requests[index].0.contains("origin=remote"));
+        }
+        assert!(requests[0].0.contains("context=edit"));
+        assert!(requests[2].0.contains("context=view"));
+        assert!(requests[3].0.contains("context=edit"));
+        assert!(requests[4].0.contains("context=edit"));
+    }
 
     #[test]
     fn actor_directory_fixture_with_edit_fallback_and_import() {

@@ -53,7 +53,7 @@ fn address(me: &Url, index: &str, uuid: Option<&str>) -> Result<Url, WpError> {
     Ok(url)
 }
 
-fn actor_uuid(uuid: &str) -> bool {
+pub(super) fn actor_uuid(uuid: &str) -> bool {
     uuid.len() == 36
         && uuid.bytes().enumerate().all(|(i, byte)| {
             if matches!(i, 8 | 13 | 18 | 23) {

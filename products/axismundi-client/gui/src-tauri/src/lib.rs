@@ -50,6 +50,8 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             wordpress::wp_users_list,
             wordpress::wp_user_get,
             wordpress::ax_actors_list,
+            wordpress::ax_activities_list,
+            wordpress::ax_activity_get,
             wordpress::ax_actor_get,
             wordpress::ax_actor_import,
             wordpress::wp_users_role_totals,

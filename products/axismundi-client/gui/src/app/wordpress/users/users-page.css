@@ -4,6 +4,3 @@
 .user-avatar { --avatar-size: 40px; }
 /* No resizing here: a fixed divider where Posts has its handle. */
 .divider { justify-self: center; inline-size: 1px; background: var(--mat-sys-outline-variant); }
-.scope { flex: none; display: flex; align-items: center; gap: 8px; margin: 0 16px 8px; font: var(--mat-sys-body-small);
-  color: var(--mat-sys-on-surface-variant); }
-.scope mat-icon { width: 18px; height: 18px; font-size: 18px; }

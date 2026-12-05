@@ -20,7 +20,6 @@
         }
       </div>
     </div>
-    @if (scope(); as note) { <p class="scope" role="note"><mat-icon aria-hidden="true">info</mat-icon>{{ note }}</p> }
     @if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading users" /> }
     <div class="rows">
       @if (error()) {
@@ -37,7 +36,7 @@
               <span class="text">
                 <span class="title">{{ userName(user) }}</span>
                 <span class="meta">
-                  @if (user.slug) { <span>{{ user.slug }}</span> }
+                  @if (user.slug && user.slug !== userName(user)) { <span>{{ user.slug }}</span> }
                   @if (userRoles(user); as roles) { <span class="badge">{{ roles }}</span> }
                 </span>
               </span>

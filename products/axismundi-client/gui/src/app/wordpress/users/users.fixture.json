@@ -1,5 +1,4 @@
 {
-  "viewList": {"items":[{"id":1,"name":"Admin","slug":"admin","link":"https://blog.example/author/admin/","avatar_urls":{"24":"https://secure.gravatar.com/avatar/a?s=24","96":"https://secure.gravatar.com/avatar/a?s=96"}}],"total":1,"totalPages":1,"page":1,"perPage":25,"context":"view"},
-  "editList": {"items":[{"id":1,"name":"Admin","slug":"admin","link":"https://blog.example/author/admin/","username":"admin","email":"admin@blog.example","roles":["administrator"],"registered_date":"2026-01-02T03:04:05+00:00"},{"id":9,"name":"","slug":"subscriber-9","roles":[]}],"total":2,"totalPages":1,"page":1,"perPage":25,"context":"edit"},
-  "get": {"id":1,"name":"Admin","slug":"admin","description":"Runs the site.","url":"https://admin.example/","link":"https://blog.example/author/admin/","avatar_urls":{"96":"https://secure.gravatar.com/avatar/a?s=96"}}
+  "list": {"items":[{"id":1,"name":"Admin","slug":"admin","link":"https://blog.example/author/admin/","avatar_urls":{"24":"https://secure.gravatar.com/avatar/a?s=24","96":"https://secure.gravatar.com/avatar/a?s=96"}},{"id":9,"name":"","slug":"subscriber-9","link":"https://blog.example/author/subscriber-9/"}],"total":2,"totalPages":1,"page":1,"perPage":25},
+  "get": {"id":1,"name":"Admin","slug":"admin","description":"Runs the site.","url":"https://admin.example/","link":"https://blog.example/author/admin/","avatar_urls":{"96":"https://secure.gravatar.com/avatar/a?s=96"},"_links":{"self":[{"href":"https://blog.example/wp-json/wp/v2/users/1"}],"collection":[{"href":"https://blog.example/wp-json/wp/v2/users"}]}}
 }

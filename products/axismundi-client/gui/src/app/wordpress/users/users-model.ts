@@ -1,7 +1,11 @@
 // Users, read-only (docs/BRIEF-WP-REST-USERS-COMMENTS.md). Angular-free so `node --test` checks what a row and the
 // reader show. A User is identified by its WordPress user id only: a matching name is never an ActivityPub Actor.
 
-/** wp_users_list / wp_user_get (core/src/wordpress.rs). Fields after `link` arrive only with context=edit. */
+/**
+ * wp_users_list / wp_user_get (core/src/wordpress.rs), context=view. Which users come back is WordPress's decision for
+ * the signed-in account (an administrator gets everyone, others the authors of published posts); the app shows that
+ * list as it is and does not judge capabilities itself. The fields after `link` are edit-only and normally absent.
+ */
 export interface WpUser {
   id: number;
   name?: string;
@@ -16,17 +20,12 @@ export interface WpUser {
   registered_date?: string;
 }
 
-/**
- * A page of users and the context it was read with. WordPress lists only authors of published posts unless the
- * signed-in user may list users (`view` then); `edit` is the full list with roles. Reported by Rust, never guessed here.
- */
 export interface UserPage {
   items: WpUser[];
   total: number;
   totalPages: number;
   page: number;
   perPage: number;
-  context: "view" | "edit";
 }
 
 export interface UsersView {search: string; page: number; perPage: number}
@@ -59,17 +58,12 @@ export function usersRequest(view: UsersView): {page: number; perPage: number; q
   return {page: view.page, perPage: view.perPage, query: view.search ? {search: view.search} : {}};
 }
 
-/** What the list covers, said once above it; null when it is every user. */
-export function usersScopeNote(page: Pick<UserPage, "context"> | null): string | null {
-  return page?.context === "view" ? "Only authors with published posts are listed for this account." : null;
-}
-
 /** The name a row and the reader show: name, then slug, then the id. */
 export function userName(user: Pick<WpUser, "id" | "name" | "slug">): string {
   return user.name?.trim() || user.slug?.trim() || `User #${user.id}`;
 }
 
-/** Roles as WordPress names them, title-cased; null when the page did not carry roles (context=view). */
+/** Roles as WordPress names them, title-cased; null when the answer did not carry roles. */
 export function userRoles(user: Pick<WpUser, "roles">): string | null {
   if (!user.roles) return null;
   return user.roles.length ? user.roles.map(role => role.charAt(0).toUpperCase() + role.slice(1).replace(/_/g, " ")).join(", ")

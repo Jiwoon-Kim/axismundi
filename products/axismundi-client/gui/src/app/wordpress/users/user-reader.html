@@ -19,7 +19,7 @@
       <div>
         <h2>{{ name() }}</h2>
         <p class="meta">
-          @if (item.slug) { <span>{{ item.slug }}</span> }
+          @if (item.slug && item.slug !== name()) { <span>{{ item.slug }}</span> }
           @if (roles(); as label) { <span class="badge">{{ label }}</span> }
           <span>#{{ item.id }}</span>
         </p>

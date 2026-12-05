@@ -1,6 +1,6 @@
 use axismundi_client_core::wordpress::{
     MediaPage, MediaQuery, NamespaceIndex, PostEmbedIds, PostEmbeds, PostQuery, TermLookupIds,
-    TermQuery, Upload, WpError, WpPage, WpType, check_post_type,
+    TermQuery, Upload, UserQuery, WpError, WpPage, WpType, check_post_type,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -92,6 +92,29 @@ pub(crate) async fn wp_me(state: State<'_, Connection>, connection_id: u32) -> R
         Ok(Me::from_result(active.client.wp_me(me)))
     })
     .await
+}
+
+#[tauri::command]
+pub(crate) async fn wp_users_list(
+    state: State<'_, Connection>,
+    connection_id: u32,
+    page: u32,
+    per_page: u32,
+    query: Option<UserQuery>,
+) -> Result<WpPage, WpError> {
+    run(&state, connection_id, move |active, me| {
+        active.client.wp_users_list(me, page, per_page, query.unwrap_or_default())
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn wp_user_get(
+    state: State<'_, Connection>,
+    connection_id: u32,
+    id: u64,
+) -> Result<Value, WpError> {
+    run(&state, connection_id, move |active, me| active.client.wp_user_get(me, id)).await
 }
 
 #[tauri::command]

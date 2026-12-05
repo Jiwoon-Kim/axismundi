@@ -33,30 +33,30 @@ Comments    별도 목록 화면 + 글 상세(post-reader) 아래 스레드, 둘
 
 ```txt
 wp_users_list(connectionId, page, perPage, query?)     query: {search?, roles?: string[], orderby?: "name"|"registered_date"|"id", order?}
-                                                        → WpPage.  list_users 가 있으면 context=edit, 없으면 view
+                                                        → WpPage.  기본 context(view) 그대로.  권한을 먼저 확인하지 않는다
                                                         _fields 로 capabilities·extra_capabilities·meta 는 빼고 받는다(크고 목록에 안 씀)
-wp_user_get(connectionId, id)                           → Value.  같은 context 규칙.  _links 는 남긴다(관련 리소스용)
+wp_user_get(connectionId, id)                           → Value.  같은 규칙.  _links 는 남긴다(관련 리소스용)
 wp_comments_list(connectionId, page, perPage, query?)   query: {post?, parent?: u64[], status?: string, search?, author?: u64[],
                                                                 order?: "asc"|"desc"}
                                                         → WpPage.  status 가 approve 가 아니면 moderate_comments 확인 후 context=edit
 wp_comment_get(connectionId, id)                        → Value
 ```
 
-- 목록 응답(`WpPage`)에 **어떤 context로 읽었는지**를 `context: "view" | "edit"`로 함께 실어 준다. GUI는 이 값을 보고
-  "공개 글이 있는 사용자만 보임" 같은 범위 안내를 띄운다. 권한을 추측하지 않고 실제로 읽은 방식을 보여 주기 위해서다.
-  Users·Comments 목록에만 붙이고, 기존 Posts·Media 목록의 모양은 바꾸지 않는다.
+- **권한 판정은 클라이언트가 하지 않는다**(2026-12-05 소유자). 같은 요청을 보내면 WordPress가 계정의 권한에 맞춰
+  다른 목록을 준다. 관리자는 전체 사용자를 받고, list_users가 없는 계정은 공개 글이 있는 작성자만 받는다.
+  GUI는 받은 목록을 그대로 보여 주고, 범위 안내나 `context` 필드는 두지 않는다. users/me 권한으로 미리 갈라 요청하지도 않는다.
 - 기존 `wp_posts_list`·`wp_media_list`와 같은 `run` 경로, 같은 `WpError`, 같은 페이지 상한을 쓴다.
 - IPC 모양 테스트: Rust 테스트가 실제 코어 응답을 직렬화해 `gui/src/app/wordpress/users/users.fixture.json`,
   `gui/src/app/wordpress/comments/comments.fixture.json`과 비교한다(AGENTS.md "Verify"). 픽스처의 첫 안은 GUI가 쓴다.
-  - Users 픽스처는 이미 있다: `viewList`(context view, roles 없음) · `editList`(context edit, roles·username·email·
-    registered_date, 이름 없는 사용자 하나) · `get`. 모양이 Rust 쪽과 안 맞으면 픽스처를 고치고 GUI에 알린다.
+  - Users 픽스처는 이미 있다: `list`(이름 없는 사용자 하나 포함) · `get`. 모양이 Rust 쪽과 안 맞으면 픽스처를 고치고
+    GUI에 알린다.
 
 ## Opus — GUI
 
 ```txt
 라우트      /wordpress/users · /wordpress/users/:id · /wordpress/comments · /wordpress/comments/:id.  연결 id 는 URL 에 넣지 않는다
 내비        WordPress 섹션: Posts · Portfolio · Media · Users · Comments.  사이트가 리소스를 광고할 때만
-Users       목록: 아바타 · 이름 · slug · (edit 이면) 역할.  검색.  범위 안내(공개 글 작성자만)
+Users       목록: 아바타 · 이름 · slug(역할은 응답에 있을 때만).  검색.  받은 목록을 그대로
             상세: 프로필 · 설명 · 링크(시스템 브라우저) · 이 사용자의 글(Posts 목록을 author 로) · 이 사용자의 댓글
 Comments    목록: 작성자 · 글 제목 · 날짜 · 발췌 · 상태 칩(권한 있으면).  상세: 본문 · 원글 · 부모 댓글 · 작성자(등록 사용자만 링크)
 스레드      post-reader 아래.  post=id 로 오래된 순 페이지를 받고 parent 로 트리를 만든다.  깊이 3~4 이상은 "@부모 작성자" 로 평평하게
@@ -73,4 +73,5 @@ wp-env와 designbusan 양쪽에서 읽기만 한다.
 1. Users 목록에서 사용자를 골라 상세를 보고, 그 사용자의 글로 이동한다.
 2. 글 상세 아래 댓글 스레드를 보고, 등록 사용자 댓글의 작성자를 열고, 손님 댓글은 이름만 보인다.
 3. Comments 목록에서 댓글을 열어 원글로 간다.
-4. 권한 없는 계정에서 범위 안내가 보이고 승인 대기 댓글은 나오지 않는다. 권한 있는 계정에서는 상태 칩으로 볼 수 있다.
+4. wp-env 관리자 계정은 전체 사용자를, list_users가 없는 계정은 공개 글 작성자만 받는 것을 실제로 확인한다.
+   승인 대기 댓글은 권한 있는 계정에서만 나온다.

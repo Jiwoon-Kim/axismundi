@@ -77,6 +77,30 @@ pub struct MediaPage {
 
 pub type WpPage = MediaPage;
 
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserQuery {
+    pub search: Option<String>,
+    pub roles: Option<Vec<String>>,
+    pub orderby: Option<UserOrderBy>,
+    pub order: Option<UserOrder>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UserOrderBy {
+    Name,
+    RegisteredDate,
+    Id,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UserOrder {
+    Asc,
+    Desc,
+}
+
 pub struct PostEmbedIds(Vec<u64>);
 
 impl PostEmbedIds {
@@ -516,6 +540,72 @@ mod tests {
             &me,
         );
         worker.join().unwrap()
+    }
+
+    #[test]
+    fn users_fixture_matches_core_reads_and_wordpress_controls_access() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../gui/src/app/wordpress/users/users.fixture.json"
+        ))
+        .unwrap();
+        let list = format!(
+            "HTTP/1.1 200 OK\nContent-Type: application/json\nX-WP-Total: 2\nX-WP-TotalPages: 1\n\n{}",
+            fixture["list"]["items"]
+        );
+        let detail = format!(
+            "HTTP/1.1 200 OK\nContent-Type: application/json\n\n{}",
+            fixture["get"]
+        );
+        let refused =
+            r#"{"code":"rest_user_cannot_view","message":"Not allowed.","data":{"status":403}}"#;
+        let denied = format!("HTTP/1.1 403 Forbidden\nContent-Type: application/json\n\n{refused}");
+        let requests = exchange(&[&list, &detail, &denied], |client, me| {
+            assert_eq!(
+                client
+                    .wp_users_list(me, 0, 25, UserQuery::default())
+                    .unwrap_err()
+                    .code,
+                "invalid_page"
+            );
+            assert_eq!(
+                client
+                    .wp_users_list(me, 1, 101, UserQuery::default())
+                    .unwrap_err()
+                    .code,
+                "invalid_page"
+            );
+            assert_eq!(
+                client.wp_user_get(me, 0).unwrap_err().code,
+                "invalid_user_id"
+            );
+            let query = serde_json::from_value(serde_json::json!({
+                "search":"Admin & editor","roles":["administrator","editor"],"orderby":"name","order":"asc"
+            })).unwrap();
+            assert_eq!(
+                serde_json::to_value(client.wp_users_list(me, 1, 25, query).unwrap()).unwrap(),
+                fixture["list"]
+            );
+            assert_eq!(client.wp_user_get(me, 1).unwrap(), fixture["get"]);
+            let error = client.wp_user_get(me, 9).unwrap_err();
+            assert_eq!(error.code, "rest_user_cannot_view");
+            assert_eq!(error.status, Some(403));
+        });
+        for ((headers, body), path) in requests.iter().zip([
+            "/site/wp-json/wp/v2/users?",
+            "/site/wp-json/wp/v2/users/1?",
+            "/site/wp-json/wp/v2/users/9?",
+        ]) {
+            assert!(headers.starts_with(&format!("GET {path}")), "{headers}");
+            assert!(!headers.contains("context="), "{headers}");
+            assert!(body.is_empty());
+        }
+        let request = requests[0].0.lines().next().unwrap();
+        assert!(request.contains("search=Admin+%26+editor"), "{request}");
+        assert!(
+            request.contains("roles=administrator%2Ceditor"),
+            "{request}"
+        );
+        assert!(request.contains("orderby=name&order=asc"), "{request}");
     }
 
     #[test]
@@ -1279,6 +1369,70 @@ impl Client {
                 Some(serde_json::json!({ "id": id, "name": item["name"].as_str()? }))
             })
             .collect())
+    }
+
+    pub fn wp_users_list(
+        &self,
+        me: &Url,
+        page: u32,
+        per_page: u32,
+        query: UserQuery,
+    ) -> Result<WpPage, WpError> {
+        self.collection(
+            endpoint(me, "users"),
+            page,
+            per_page,
+            [
+                ("search", query.search),
+                ("roles", query.roles.and_then(csv)),
+                (
+                    "orderby",
+                    query.orderby.map(|value| {
+                        match value {
+                            UserOrderBy::Name => "name",
+                            UserOrderBy::RegisteredDate => "registered_date",
+                            UserOrderBy::Id => "id",
+                        }
+                        .into()
+                    }),
+                ),
+                (
+                    "order",
+                    query.order.map(|value| {
+                        match value {
+                            UserOrder::Asc => "asc",
+                            UserOrder::Desc => "desc",
+                        }
+                        .into()
+                    }),
+                ),
+                ("_fields", Some("id,name,slug,link,avatar_urls".into())),
+            ],
+        )
+    }
+
+    pub fn wp_user_get(&self, me: &Url, id: u64) -> Result<Value, WpError> {
+        if id == 0 {
+            return Err(WpError::new(
+                "invalid_user_id",
+                "Expected a positive WordPress user ID.",
+                None,
+            ));
+        }
+        let mut address = endpoint(me, &format!("users/{id}"));
+        address.query_pairs_mut().append_pair(
+            "_fields",
+            "id,name,slug,description,url,link,avatar_urls,_links",
+        );
+        let user = read_document(self.wp_get(&address)?)?;
+        if positive_id(&user) != Some(id) {
+            return Err(WpError::new(
+                "invalid_response",
+                "WordPress did not return the requested user.",
+                None,
+            ));
+        }
+        Ok(user)
     }
 
     pub fn wp_media_list(

@@ -13,11 +13,12 @@ import { avatarUrl } from "../../settings/wordpress-connection";
 import { errorText } from "../media/media-model";
 import { politely } from "../politely";
 import { WordPressSite } from "../wordpress-site";
-import { type UserPage, type WpUser, readUsersView, sameUsersView, userName, userRoles, usersRequest, usersScopeNote, usersViewParams }
+import { type UserPage, type WpUser, readUsersView, sameUsersView, userName, userRoles, usersRequest, usersViewParams }
   from "./users-model";
 
 /**
- * Users, read-only (docs/BRIEF-WP-REST-USERS-COMMENTS.md): the site's users as WordPress lists them for this account,
+ * Users, read-only (docs/BRIEF-WP-REST-USERS-COMMENTS.md): the site's users as WordPress lists them for this account
+ * (which users that is depends on the account's capabilities, decided by WordPress, not here),
  * beside the open user from the expanded size class, in its place below. Search and page live in the URL.
  */
 @Component({
@@ -45,7 +46,6 @@ export class UsersPage {
   protected readonly listing = signal<UserPage | null>(null);
   protected readonly loading = signal(false);
   protected readonly error = signal("");
-  protected readonly scope = computed(() => usersScopeNote(this.listing()));
   private generation = 0;
 
   protected readonly userName = userName;

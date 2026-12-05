@@ -38,7 +38,7 @@ wp_users_list(connectionId, page, perPage, query?)     query: {search?, roles?: 
 wp_user_get(connectionId, id)                           → Value.  같은 규칙.  _links 는 남긴다(관련 리소스용)
 wp_comments_list(connectionId, page, perPage, query?)   query: {post?, parent?: u64[], status?: string, search?, author?: u64[],
                                                                 order?: "asc"|"desc"}
-                                                        → WpPage.  status 가 approve 가 아니면 moderate_comments 확인 후 context=edit
+                                                        → WpPage.  context 없음, 권한 확인 없음(아래 "Comments 세부")
 wp_comment_get(connectionId, id)                        → Value
 ```
 
@@ -50,6 +50,47 @@ wp_comment_get(connectionId, id)                        → Value
   `gui/src/app/wordpress/comments/comments.fixture.json`과 비교한다(AGENTS.md "Verify"). 픽스처의 첫 안은 GUI가 쓴다.
   - Users 픽스처는 이미 있다: `list`(이름 없는 사용자 하나 포함) · `get`. 모양이 Rust 쪽과 안 맞으면 픽스처를 고치고
     GUI에 알린다.
+  - Comments 픽스처 첫 안도 있다(2026-12-05): `list`에 등록 사용자 댓글(11), 그 답글인 손님 댓글(12, author 0),
+    부모(13)가 응답에 없는 답글(14, 이름 빈 손님)이 있다. `get`은 `_links`(up·author)를 남긴다.
+
+### Users 2차 — 역할 필터와 관리용 필드(2026-12-05 소유자)
+
+wp-admin Users 화면처럼 역할로 거르고, 목록에 로그인 이름·역할을 보인다. 권한 판정은 여전히 WordPress가 한다.
+
+```txt
+wp_users_list   먼저 context=edit 로 요청한다.  _fields=id,username,name,slug,roles,avatar_urls,link
+                WordPress 가 rest_forbidden_context 로 거절하면 같은 요청을 context 없이(view) 다시 보낸다.
+                  view _fields=id,name,slug,link,avatar_urls (지금과 같음).  다른 오류는 그대로 돌려준다
+                users/me 로 미리 가르지 않는다.  응답에 roles 가 있는지가 곧 결과다(별도 context 필드 없음)
+                email 은 목록에서 받지 않는다
+                query.roles 는 이미 있다.  list_users 없는 계정이면 WordPress 가 거절(rest_user_cannot_view 등) → 그대로 WpError
+wp_user_get     같은 방식.  edit _fields=id,username,name,first_name,last_name,nickname,slug,email,url,description,
+                  link,locale,roles,capabilities,avatar_urls,_links
+                거절되면 view(지금 _fields).  extra_capabilities·meta·registered_date 는 받지 않는다
+wp_users_role_totals(connectionId, roles: string[]) → {role: string, total: number}[]
+                역할마다 roles=<role>&per_page=1&context=edit&_fields=id 로 X-WP-Total 만 읽는다.  최대 20개, 순서는 받은 대로
+                어느 하나라도 거절되면 전체를 그 오류로 돌려준다(부분 결과 없음).  전체 수는 GUI 가 이미 목록 total 로 안다
+```
+
+- **역할 목록의 출처**: 코어 REST에는 역할 목록 엔드포인트가 없다. GUI는 WordPress 기본 역할 다섯
+  (administrator·editor·author·contributor·subscriber)에, 받은 행에서 본 역할을 더한 후보로 `wp_users_role_totals`를 부르고
+  total 0 인 것은 숨긴다. 아직 행에서 보지 못한 커스텀 역할은 빠질 수 있다. 이 한계는 나중에 Axismundi REST(서버 운영 화면)에
+  역할 목록을 붙여서 푼다. 역할 표시 이름도 코어가 주지 않으므로 slug를 사람이 읽게 바꾼 값을 쓴다.
+- 이름: `first_name`·`last_name`은 따로 보여 주고 클라이언트가 순서를 정해 합치지 않는다. 목록의 이름은 `name`(표시 이름).
+- 아바타: `avatar_urls`는 여러 장이 아니라 같은 이미지의 크기별 URL이다. 받은 키 중 필요한 크기 이상에서 가장 작은 것을 고른다.
+  Gravatar 헤더 이미지 같은 프로필 확장은 이 범위 밖이다.
+- 픽스처: `users.fixture.json`에 `listEdit`(roles·username 포함)·`getEdit`·`roleTotals`를 추가한다. 첫 안은 GUI가 쓴다.
+
+### Comments 세부(Users 구현 뒤 확정)
+
+- `wp_comments_list`도 `context`를 받지 않는다. `status`가 `approve`가 아니면 그 status만 넘기고, 권한이 없으면
+  WordPress가 주는 오류(`rest_forbidden_status` 등)를 그대로 `WpError`로 돌려준다. moderate_comments를 미리 확인하지 않는다
+  (Users와 같은 규칙. 위 "moderate_comments 확인 후 context=edit"은 이 줄로 대체).
+- 목록 `_fields`: `id,post,parent,author,author_name,author_url,date,date_gmt,content,link,status,type,author_avatar_urls`.
+  `get`은 `_fields` 없이 받아 `_links`를 남긴다.
+- `query.post`는 숫자 하나, `parent`·`author`는 배열(쉼표로 이어 보냄). 스레드용으로 GUI는
+  `{post, order:"asc"}`·`perPage 100`으로 페이지를 차례로 받는다. 정렬 기준은 WordPress 기본(date_gmt)을 그대로 둔다.
+- `type`은 거르지 않는다(pingback·trackback도 받은 대로). 표시 여부는 GUI가 정한다.
 
 ## Opus — GUI
 

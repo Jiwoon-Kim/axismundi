@@ -26,7 +26,7 @@
   following·followers = Actor. 컬렉션이 멤버면 폴더처럼 열 수 있지만 부모가 하나라고 가정하지 않는다.
 - **속성 선택 ≠ 멤버 필터.** 서버 순서·페이지·커서는 그대로. `CollectionPage` 는 페이지 리소스이고, `next` 를
   버튼으로 열지 무한 스크롤로 열지는 GUI 가 정한다.
-- **객체 조회는 원문, 컬렉션 항목은 목록용 투영**(소유자). `properties` 는 컬렉션 항목에만 붙인다. 객체를 id 로 여는 길
+- **객체 조회는 원문, 컬렉션 항목은 목록용 투영**(소유자). `itemProperties` 는 컬렉션 항목에만 붙인다. 객체를 id 로 여는 길
   (상세 GET · proxyUrl · `objects?ids=`)은 항상 원문을 받고 그것만 원문 캐시에 들어간다. 항목 투영은 승격하지 않는다.
 - 서버가 속성 선택을 광고했을 때만 쓴다. 원격 서버는 받은 임베드를 보존하고, 부족한 것만 기존 proxyUrl 로 읽는다.
 - 활동 Actor 는 앱에 하나. 보기와 쓰기 주체를 섞지 않는다.
@@ -61,13 +61,13 @@ Actor 속성 아님  맞팔·승인 대기 = 보는 Actor 기준 관계 정보. 
 ### R1 컬렉션 페이지 읽기: 멤버를 버리지 않는다
 
 ```txt
-명령     ap_collection_page(connection, viewer, url, properties: Option<Vec<String>>)
-         properties 는 세션이 속성 선택 capability 를 광고하고, url 이 그 서버 오리진일 때만 붙인다.  아니면 무시
+명령     ap_collection_page(connection, viewer, url, item_properties: Option<Vec<String>>)
+         itemProperties 는 세션이 속성 선택 capability 를 광고하고, url 이 그 서버 오리진일 때만 붙인다.  아니면 무시
 반환     members: Vec<MemberView>  (기존 items 는 4a 화면용으로 유지)
          first · next · prev · partOf (받은 URL 그대로, 조립 금지) · totalItems(없으면 None — "모름")
 MemberView = Reference { id }                       IRI, 또는 id 만 있는 객체
            | Link { href, name?, mediaType? }       Link 자신의 id 는 대상이 아니다(AS2 Core 4.2)
-           | Embedded { partial: bool, view }       partial = properties 로 받은 것 → 원문 캐시 금지
+           | Embedded { partial: bool, view }       partial = itemProperties 로 받은 것 → 원문 캐시 금지
 view       id · types(전부) · name/nameMap · preferredUsername · summary/summaryMap · icon/image(4e mediaRefs) · url(Link 배열)
            Activity 멤버면 추가로 actor · object · published (다음 슬라이스에서 넓힌다)
 ```
@@ -91,8 +91,8 @@ view       id · types(전부) · name/nameMap · preferredUsername · summary/s
 
 ### R 완료 조건
 
-- fixture: properties 응답(부분 Actor) · IRI 만 · Link 멤버 · Mastodon 류 임베드 · 컬렉션 멤버(폴더) · totalItems 없음
-- 세션이 광고하지 않으면 properties 를 붙이지 않는다. 다른 오리진 url 에도 붙이지 않는다
+- fixture: itemProperties 응답(부분 Actor) · IRI 만 · Link 멤버 · Mastodon 류 임베드 · 컬렉션 멤버(폴더) · totalItems 없음
+- 세션이 광고하지 않으면 itemProperties 를 붙이지 않는다. 다른 오리진 url 에도 붙이지 않는다
 - partial 항목이 원문 캐시에 들어가지 않는다(상세 GET 은 네트워크로 간다)
 - 같은 preferredUsername 다른 id → 멤버 둘, 병합 없음
 - `cargo test`, 기존 4a~4g 테스트 그대로
@@ -100,7 +100,7 @@ view       id · types(전부) · name/nameMap · preferredUsername · summary/s
 ## G — GUI (Opus)
 
 - 층: **Layout**(어디에: list-detail 이번, feed·deck·grid·thread 다음) ⊥ **Profile**(무엇을: 위 Actor 목록 프로필) ⊥
-  **Renderer**(어떻게). Profile 이 선언한 속성 집합이 곧 R1 의 `properties` 다. 규칙표는 TS 데이터로 — 나중에 사용자
+  **Renderer**(어떻게). Profile 이 선언한 속성 집합이 곧 R1 의 `itemProperties` 다. 규칙표는 TS 데이터로 — 나중에 사용자
   레이아웃 데이터가 된다.
 - M3 canonical: [list-detail](https://m3.material.io/foundations/layout/canonical-examples/list-detail) 이번,
   [feed](https://m3.material.io/foundations/layout/canonical-examples/feed) 는 inbox 슬라이스,

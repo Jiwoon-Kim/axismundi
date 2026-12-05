@@ -14,6 +14,7 @@ pub mod drafts;
 pub mod submission;
 mod proxy;
 mod view;
+pub mod reader;
 pub use proxy::ProxyDocument;
 pub use view::ResourceView;
 pub mod pre_fep;

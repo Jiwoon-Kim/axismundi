@@ -51,6 +51,14 @@ fn compact_session_member<'a>(terms: &Terms, value: &'a Value, term: &str) -> Op
     terms.member(value, &format!("{SESSION_VOCAB}{term}"))
 }
 
+pub fn advertises_item_properties(document: &Value) -> bool {
+    matches!(parse_session(document.clone(), context::by_iri),
+        Ok(SessionRead::Supported { session, .. }) if session.capabilities
+            .as_ref()
+            .and_then(|caps| caps.get(super::super::reader::ITEM_PROPERTIES_CAPABILITY))
+            .is_some_and(Value::is_object))
+}
+
 fn parse_session(
     document: Value,
     lookup: impl Fn(&str) -> Option<&'static str>,

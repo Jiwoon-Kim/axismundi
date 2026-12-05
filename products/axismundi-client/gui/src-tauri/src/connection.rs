@@ -60,6 +60,8 @@ impl Connection {
     }
 }
 
+type IdentityRead = Arc<tokio::sync::OnceCell<Result<Value, Option<u16>>>>;
+
 pub(crate) struct Active {
     summary: Connected,
     /// Origin, username and auth method: one live connection per login, whichever services it
@@ -80,6 +82,7 @@ pub(crate) struct Active {
     actor_ids: Vec<String>,
     actor_documents: Mutex<std::collections::BTreeMap<String, Value>>,
     outboxes: Mutex<std::collections::BTreeMap<String, String>>,
+    identity_reads: Mutex<std::collections::BTreeMap<(String, String), IdentityRead>>,
 }
 
 impl Active {
@@ -620,6 +623,108 @@ pub async fn proxy_document(
 }
 
 #[tauri::command]
+pub async fn ap_collection_page(
+    connection_id: u32, viewer: String, url: String, item_properties: Option<Vec<String>>,
+    locales: Option<Vec<String>>, state: tauri::State<'_, Connection>,
+) -> Result<axismundi_client_core::activitypub::reader::CollectionPage, String> {
+    use axismundi_client_core::activitypub::{pre_fep::session::advertises_item_properties, reader};
+    let active = state.current(connection_id)?;
+    active.actor_document_url(&viewer).ok_or("Viewer is not available on this connection.")?;
+    let session = active.ap_session_url.as_deref().ok_or("No approved AP Session.")?;
+    let supported = active.summary.activitypub_document.as_ref().is_some_and(advertises_item_properties);
+    let mut projection = reader::projected_url(session, supported, &url, item_properties.as_deref());
+    if let Some((_, canonical)) = &projection {
+        let actor = actor_document(connection_id, viewer.clone(), state.clone()).await?;
+        // This slice only supports the selected viewer's advertised follow collections.
+        let advertised = ["following", "followers"].iter().any(|key| {
+            actor[*key].as_str().and_then(credential_url).is_some_and(|candidate|
+                candidate.origin() == canonical.origin() && candidate.path() == canonical.path()
+            )
+        });
+        if !advertised { projection = None; }
+    }
+    let partial = projection.is_some();
+    let document = if let Some((target, canonical)) = projection {
+        tauri::async_runtime::spawn_blocking(move || active.client.read_collection_projection(&target, &canonical))
+            .await.map_err(|_| "Collection request did not complete.")?
+            .map_err(|error| failure("ActivityPub collection", &error))?
+    } else {
+        proxy_document(connection_id, viewer, url, state.clone()).await?.document
+    };
+    state.current(connection_id)?;
+    let locales: Vec<_> = locales.iter().flatten().map(String::as_str).collect();
+    reader::collection_page(&document, partial, &locales).map_err(|error| failure("ActivityPub collection", &error))
+}
+
+#[derive(Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum IdentityResult {
+    Available { id: String, host: Option<String>, view: Box<axismundi_client_core::activitypub::reader::ItemView> },
+    Unavailable { id: String, status: Option<u16> },
+}
+
+#[tauri::command]
+pub async fn ap_resolve_identities(
+    connection_id: u32, viewer: String, ids: Vec<String>, locales: Option<Vec<String>>,
+    state: tauri::State<'_, Connection>,
+) -> Result<Vec<IdentityResult>, String> {
+    // This command only uses proxy; each Active owns its cache for the connection lifetime.
+    static LIMIT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+    if ids.len() > 40 { return Err("At most 40 Actor IDs may be resolved.".into()); }
+    let active = state.current(connection_id)?;
+    let actor = Arc::new(actor_document(connection_id, viewer.clone(), state.clone()).await?);
+    let session = active.ap_session_url.clone().ok_or("No approved AP Session.")?;
+    let mut seen = std::collections::BTreeSet::new();
+    let mut tasks = Vec::new();
+    for id in ids.into_iter().filter(|id| seen.insert(id.clone())) {
+        let active = active.clone();
+        let actor = actor.clone();
+        let session = session.clone();
+        let key = (viewer.clone(), id.clone());
+        let slot = active.identity_reads.lock().map_err(|_| "Identity cache unavailable.")?
+            .entry(key.clone()).or_default().clone();
+        tasks.push(tauri::async_runtime::spawn(async move {
+            let result = slot.get_or_init(|| async {
+                let _permit = LIMIT.acquire().await.map_err(|_| None)?;
+                let active = active.clone();
+                let target = id.clone();
+                let response = tauri::async_runtime::spawn_blocking(move || active.client.proxy_document(&session, &actor, &target))
+                    .await.map_err(|_| None)?
+                    .map_err(|error| match error {
+                        Error::Problem { status, .. } | Error::Status { status, .. } => Some(status),
+                        _ => None,
+                    })?;
+                if response.tombstone { return Err(Some(response.status)); }
+                if !axismundi_client_core::activitypub::ResourceView::from_document(&response.document, id.clone()).is_actor {
+                    return Err(None);
+                }
+                Ok(response.document)
+            }).await.clone();
+            if result.is_err() && let Ok(mut cache) = active.identity_reads.lock()
+                && cache.get(&key).is_some_and(|current| Arc::ptr_eq(current, &slot)) {
+                    cache.remove(&key);
+            }
+            (id, result)
+        }));
+    }
+    let locales: Vec<_> = locales.iter().flatten().map(String::as_str).collect();
+    let mut resolved = Vec::new();
+    for task in tasks {
+        let (id, result) = task.await.map_err(|_| "Identity request did not complete.")?;
+        resolved.push(match result {
+            Ok(document) => IdentityResult::Available {
+                host: Url::parse(&id).ok().and_then(|url| url.host_str().map(str::to_owned)),
+                view: Box::new(axismundi_client_core::activitypub::reader::item(&document, &locales)),
+                id,
+            },
+            Err(status) => IdentityResult::Unavailable { id, status },
+        });
+    }
+    state.current(connection_id)?;
+    Ok(resolved)
+}
+
+#[tauri::command]
 pub async fn collection_resource(
     connection_id: u32,
     actor_id: String,
@@ -1025,6 +1130,7 @@ fn connect(
             actor_ids,
             actor_documents: Mutex::new(Default::default()),
             outboxes: Mutex::new(Default::default()),
+            identity_reads: Mutex::new(Default::default()),
     };
     if let Some(session) = active.ap_session_url.as_deref() {
         for id in &active.actor_ids {
@@ -1185,6 +1291,7 @@ mod tests {
             actor_ids: vec![],
             actor_documents: Mutex::new(Default::default()),
             outboxes: Mutex::new(Default::default()),
+            identity_reads: Mutex::new(Default::default()),
         })
     }
 
@@ -1353,6 +1460,7 @@ mod tests {
             actor_ids: vec![id.into()],
             actor_documents: Mutex::new(Default::default()),
             outboxes: Mutex::new(Default::default()),
+            identity_reads: Mutex::new(Default::default()),
         };
         assert_eq!(active.actor_document_url(id).unwrap().as_str(), id);
         assert!(

@@ -289,6 +289,55 @@ fn as2_date_time(value: &str) -> Option<String> {
     Some(normalized)
 }
 
+pub(super) fn resource_terms(entries: &[Value]) -> Option<Terms> {
+    const AS2: &str = "https://www.w3.org/ns/activitystreams";
+    // The server's known extension contexts remain opaque. Never resolve their members.
+    let protected = [
+        "id",
+        "href",
+        "type",
+        "name",
+        "nameMap",
+        "summary",
+        "summaryMap",
+        "content",
+        "contentMap",
+        "mediaType",
+        "published",
+        "rel",
+        "inbox",
+        "outbox",
+        "followers",
+        "liked",
+        "first",
+        "next",
+        "items",
+        "orderedItems",
+        "object",
+        "icon",
+        "image",
+        "attachment",
+        "tag",
+        "preferredUsername",
+        "preview",
+        "url",
+        "as",
+    ];
+    let safe = entries.iter().all(|entry| match entry {
+        Value::String(iri) => url::Url::parse(iri).is_ok(),
+        Value::Object(map) => map.iter().all(|(key, value)| {
+            if key == "@language" {
+                value.is_null() || value.is_string()
+            } else {
+                !key.starts_with('@') && !protected.contains(&key.as_str())
+            }
+        }),
+        _ => false,
+    });
+    safe.then(|| Terms::from_context(&Value::String(AS2.into()), by_iri))
+        .flatten()
+}
+
 impl ResourceView {
     pub fn from_document(document: &Value, id: String) -> Self {
         Self::from_document_for_locale(document, id, None)
@@ -309,52 +358,7 @@ impl ResourceView {
                 .map(Vec::as_slice)
                 .unwrap_or_else(|| std::slice::from_ref(context))
         };
-        // The server's known extension contexts remain opaque. Never resolve their members.
-        let protected = [
-            "id",
-            "href",
-            "type",
-            "name",
-            "nameMap",
-            "summary",
-            "summaryMap",
-            "content",
-            "contentMap",
-            "mediaType",
-            "published",
-            "rel",
-            "inbox",
-            "outbox",
-            "followers",
-            "liked",
-            "first",
-            "next",
-            "items",
-            "orderedItems",
-            "object",
-            "icon",
-            "image",
-            "attachment",
-            "tag",
-            "preferredUsername",
-            "preview",
-            "url",
-            "as",
-        ];
-        let safe = entries.iter().all(|entry| match entry {
-            Value::String(iri) => url::Url::parse(iri).is_ok(),
-            Value::Object(map) => map.iter().all(|(key, value)| {
-                if key == "@language" {
-                    value.is_null() || value.is_string()
-                } else {
-                    !key.starts_with('@') && !protected.contains(&key.as_str())
-                }
-            }),
-            _ => false,
-        });
-        let terms = safe
-            .then(|| Terms::from_context(&Value::String(AS2.into()), by_iri))
-            .flatten();
+        let terms = resource_terms(entries);
         let member = |key: &str| {
             let iri = if key == "inbox" {
                 "http://www.w3.org/ns/ldp#inbox".into()

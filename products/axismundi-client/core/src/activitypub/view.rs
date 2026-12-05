@@ -174,29 +174,39 @@ fn document_reference(value: &Value) -> Option<String> {
     candidates
         .iter()
         .filter(|value| {
-            value.get("@context").is_none()
-                && value
-                    .get("mediaType")
-                    .and_then(Value::as_str)
-                    .is_none_or(|mime| {
-                        matches!(
-                            mime.split(';')
-                                .next()
-                                .unwrap_or("")
-                                .trim()
-                                .to_ascii_lowercase()
-                                .as_str(),
-                            "application/activity+json"
-                                | "application/ld+json"
-                                | "application/json"
-                        )
-                    })
+            value
+                .get("mediaType")
+                .and_then(Value::as_str)
+                .is_none_or(|mime| {
+                    matches!(
+                        mime.split(';')
+                            .next()
+                            .unwrap_or("")
+                            .trim()
+                            .to_ascii_lowercase()
+                            .as_str(),
+                        "application/activity+json" | "application/ld+json" | "application/json"
+                    )
+                })
         })
         .filter_map(|value| {
-            Some((
-                link_relations(&value["rel"]).any(|r| r == "self"),
-                reference(value)?,
-            ))
+            // An embed may carry its own @context (a received Activity does). It stays a member:
+            // its id is read through that context, under the same protected-term rule as the
+            // document. Only a context that redefines those terms leaves the embed without an id.
+            let id = match value.get("@context").filter(|context| !context.is_null()) {
+                Some(context) => resource_terms(
+                    context
+                        .as_array()
+                        .map(Vec::as_slice)
+                        .unwrap_or_else(|| std::slice::from_ref(context)),
+                )?
+                .member(value, "@id")?
+                .as_str()
+                .filter(|id| url::Url::parse(id).is_ok())?
+                .to_owned(),
+                None => reference(value)?,
+            };
+            Some((link_relations(&value["rel"]).any(|r| r == "self"), id))
         })
         .fold(None, |best, candidate| match best {
             None | Some((false, _)) if candidate.0 => Some(candidate),
@@ -443,7 +453,9 @@ impl ResourceView {
                     member("endpoints")
                         .filter(|endpoints| endpoints.is_object())
                         .and_then(|endpoints| {
-                            terms.as_ref()?.member(endpoints, &format!("{AS2}#sharedInbox"))
+                            terms
+                                .as_ref()?
+                                .member(endpoints, &format!("{AS2}#sharedInbox"))
                         })
                         .and_then(document_reference)
                         .map(|address| ("sharedInbox", address)),
@@ -651,6 +663,30 @@ mod tests {
             "https://example.test/avatar"
         );
         assert!(view.media_refs[0].candidates[0].media_type.is_none());
+    }
+
+    #[test]
+    fn embedded_items_with_their_own_context_stay_members() {
+        let page = json!({
+            "@context": "https://www.w3.org/ns/activitystreams",
+            "type": "OrderedCollectionPage",
+            "orderedItems": [
+                {"@context": ["https://www.w3.org/ns/activitystreams",
+                              {"toot": "http://joinmastodon.org/ns#", "sensitive": "as:sensitive"}],
+                 "id": "https://remote.test/activities/1", "type": "Create"},
+                {"@context": ["https://www.w3.org/ns/activitystreams", {"id": "https://evil.test/id"}],
+                 "id": "https://remote.test/activities/2", "type": "Create"},
+                {"id": "https://remote.test/activities/3", "type": "Announce"}
+            ]
+        });
+        let view = ResourceView::from_document(&page, "https://example.test/page".into());
+        assert_eq!(
+            view.items,
+            vec![
+                "https://remote.test/activities/1".to_owned(),
+                "https://remote.test/activities/3".to_owned(),
+            ]
+        );
     }
 
     #[test]

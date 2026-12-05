@@ -100,13 +100,8 @@ try {
 	ax_profile_assert( $ax_profile_results, 'a public actor with a registered handle is visible anonymously', $public_actor instanceof Axismundi_Actor && axismundi_actors_can_view( $public_actor, 0 ) );
 	ax_profile_assert(
 		$ax_profile_results,
-		'a legacy WordPress author archive redirects a public Person to the Actor profile hub',
-		$public_actor instanceof Axismundi_Actor && axismundi_actors_profile_hub_url( $public_actor ) === axismundi_actors_legacy_author_profile_redirect_url( $user_id )
-	);
-	ax_profile_assert(
-		$ax_profile_results,
-		'a legacy author archive does not claim an unactivated Person',
-		'' === axismundi_actors_legacy_author_profile_redirect_url( $admin_id )
+		'a WordPress author archive names a User and is never redirected to one of its Actors',
+		false === has_action( 'template_redirect', 'axismundi_actors_redirect_legacy_author_profile' ) && ! function_exists( 'axismundi_actors_legacy_author_profile_redirect_url' )
 	);
 	ax_profile_assert(
 		$ax_profile_results,

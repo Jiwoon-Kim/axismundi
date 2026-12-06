@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::Value;
 
-use super::submission::{Submission, note_submission};
+use super::submission::{Submission, outbox_submission};
 
 const AS2_MEDIA_TYPE: &str = "application/activity+json";
 
@@ -189,8 +189,8 @@ impl DraftStore {
             .optional()
             .map_err(storage_error)?
             .ok_or("Draft no longer exists.")?;
-        if !note_submission(&raw) {
-            return Err("This composer can submit Notes and Create(Note) only.".into());
+        if !outbox_submission(&raw) {
+            return Err("This composer can submit Notes, Create(Note) and plain Likes only.".into());
         }
         let changed = tx
             .execute(

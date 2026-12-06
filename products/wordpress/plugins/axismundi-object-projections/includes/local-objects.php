@@ -1,6 +1,7 @@
 <?php
 /** OP-owned current local Object bodies. No WP_Post, remote cache or history store. */
 defined( 'ABSPATH' ) || exit;
+require_once __DIR__ . '/local-object-members.php';
 
 function axismundi_op_local_objects_table() : string {
 	global $wpdb;
@@ -12,6 +13,10 @@ function axismundi_op_install_local_objects() : bool {
 	require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 	$table = axismundi_op_local_objects_table();
 	$charset = $wpdb->get_charset_collate();
+	$columns = $wpdb->get_col( $wpdb->prepare( 'SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s', $table ) );
+	if ( in_array( 'attributed_to_uri', $columns, true ) && ! in_array( 'authority_uri', $columns, true ) ) {
+		if ( false === $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i CHANGE attributed_to_uri authority_uri text NOT NULL, CHANGE attributed_to_uri_hash authority_uri_hash char(64) NOT NULL', $table ) ) ) { return false; }
+	}
 	dbDelta( "CREATE TABLE {$table} (
 		id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
 		local_uuid char(36) NOT NULL,
@@ -19,8 +24,8 @@ function axismundi_op_install_local_objects() : bool {
 		object_uri_hash char(64) NOT NULL,
 		object_type varchar(64) NOT NULL,
 		object_status varchar(12) NOT NULL DEFAULT 'active',
-		attributed_to_uri text NOT NULL,
-		attributed_to_uri_hash char(64) NOT NULL,
+		authority_uri text NOT NULL,
+		authority_uri_hash char(64) NOT NULL,
 		document_json longtext NOT NULL,
 		document_hash char(64) NOT NULL,
 		version bigint(20) unsigned NOT NULL DEFAULT 1,
@@ -32,21 +37,33 @@ function axismundi_op_install_local_objects() : bool {
 		PRIMARY KEY  (id),
 		UNIQUE KEY local_uuid (local_uuid),
 		UNIQUE KEY object_uri_hash (object_uri_hash),
-		KEY author_status (attributed_to_uri_hash,object_status,id)
+		KEY author_status (authority_uri_hash,object_status,id)
 	) ENGINE=InnoDB {$charset};" );
 	$columns = $wpdb->get_col( "SHOW COLUMNS FROM {$table}" );
 	$engine = $wpdb->get_var( $wpdb->prepare( 'SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s', $table ) );
 	$keys = $wpdb->get_results( "SHOW INDEX FROM {$table}", ARRAY_A );
 	$unique = array();
 	foreach ( $keys ?? array() as $key ) { if ( 0 === (int) $key['Non_unique'] ) { $unique[ $key['Key_name'] ][] = $key['Column_name']; } }
-	$valid = is_array( $columns ) && ! array_diff( array( 'id', 'local_uuid', 'object_uri', 'object_uri_hash', 'object_type', 'object_status', 'attributed_to_uri', 'attributed_to_uri_hash', 'document_json', 'document_hash', 'version', 'publicly_readable', 'published_at', 'created_at', 'updated_at', 'deleted_at' ), $columns ) && 'InnoDB' === $engine
+	$valid = is_array( $columns ) && ! array_diff( array( 'id', 'local_uuid', 'object_uri', 'object_uri_hash', 'object_type', 'object_status', 'authority_uri', 'authority_uri_hash', 'document_json', 'document_hash', 'version', 'publicly_readable', 'published_at', 'created_at', 'updated_at', 'deleted_at' ), $columns ) && 'InnoDB' === $engine
 		&& array( 'id' ) === ( $unique['PRIMARY'] ?? array() ) && array( 'local_uuid' ) === ( $unique['local_uuid'] ?? array() ) && array( 'object_uri_hash' ) === ( $unique['object_uri_hash'] ?? array() );
-	if ( $valid ) { update_option( 'ax_op_local_objects_schema', '1', false ); }
+	if ( $valid ) { $valid = Axismundi_OP_Local_Members::install( $charset ); }
+	if ( $valid ) { update_option( 'ax_op_local_objects_schema', '2', false ); }
 	return $valid;
 }
-add_action( 'plugins_loaded', static function () : void {
-	if ( '1' !== get_option( 'ax_op_local_objects_schema', '' ) ) { axismundi_op_install_local_objects(); }
-} );
+// Audience backfill resolves legacy collection URLs; WordPress rewrite is ready at init.
+add_action( 'init', static function () : void {
+	global $wpdb;
+	if ( '2' === get_option( 'ax_op_local_objects_schema', '' ) ) { return; }
+	$lock = 'ax_op_local_objects_' . md5( DB_NAME . ':' . axismundi_op_local_objects_table() );
+	if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) ) { return; }
+	try {
+		wp_cache_delete( 'notoptions', 'options' );
+		wp_cache_delete( 'ax_op_local_objects_schema', 'options' );
+		if ( '2' !== get_option( 'ax_op_local_objects_schema', '' ) ) { axismundi_op_install_local_objects(); }
+	} finally {
+		$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+	}
+}, 1 );
 
 /** Whether a row from the local Object store has been deleted. */
 function axismundi_op_local_object_is_deleted( array $row ) : bool {
@@ -59,7 +76,7 @@ function axismundi_op_local_object_uri( string $uuid ) : string {
 
 function axismundi_op_get_local_object( string $uri ) : ?array {
 	global $wpdb;
-	if ( '1' !== get_option( 'ax_op_local_objects_schema', '' ) ) { return null; }
+	if ( '2' !== get_option( 'ax_op_local_objects_schema', '' ) ) { return null; }
 	$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE object_uri_hash=%s AND object_uri=%s', axismundi_op_local_objects_table(), hash( 'sha256', $uri ), $uri ), ARRAY_A );
 	if ( ! is_array( $row ) ) { return null; }
 	$row['document'] = json_decode( $row['document_json'], true );
@@ -154,10 +171,12 @@ function axismundi_op_prepare_local_document( array $input, Axismundi_Actor $act
 	if ( ! is_string( $type ) || ! in_array( $type, $types, true ) || 'object' !== ( axismundi_op_vocabulary_type( $type )['category'] ?? null ) ) {
 		return new WP_Error( 'ax_op_local_type', 'This authoring operation does not support that Object type.', array( 'status' => 422 ) );
 	}
-	// This C2S Note slice stays single-Actor; WP post/attachment joint attribution is a separate source contract.
-	if ( isset( $input['attributedTo'] ) && $input['attributedTo'] !== $actor->get_uri() ) { return new WP_Error( 'ax_op_local_author', 'Object attribution conflicts with the outbox Actor.', array( 'status' => 403 ) ); }
+	$attributions = Axismundi_OP_Local_Members::attributions( $input['attributedTo'] ?? $actor->get_uri() );
+	if ( ! in_array( $actor->get_uri(), $attributions, true ) || ( array_key_exists( 'attributedTo', $input ) && null === $input['attributedTo'] ) ) {
+		return new WP_Error( 'ax_op_local_author', 'Object attribution must include the outbox Actor.', array( 'status' => 403 ) );
+	}
 	foreach ( axismundi_op_local_note_server_set() as $owned ) { unset( $input[ $owned ] ); }
-	$input['attributedTo'] = $actor->get_uri();
+	$input['attributedTo'] = count( $attributions ) === 1 ? $actor->get_uri() : $attributions;
 	if ( isset( $input['sensitive'] ) && ! is_bool( $input['sensitive'] ) ) { return new WP_Error( 'ax_op_local_sensitive', 'Sensitive must be a boolean.', array( 'status' => 400 ) ); }
 	foreach ( array( 'content', 'summary', 'name' ) as $field ) {
 		$clean = 'name' === $field ? 'sanitize_text_field' : 'axismundi_op_clean_html';
@@ -191,21 +210,26 @@ function axismundi_op_prepare_local_document( array $input, Axismundi_Actor $act
 }
 
 /** SQL participant only: caller owns the transaction, schema and post-commit effects. */
-function axismundi_op_write_local_object( array $document, string $uuid ) {
+function axismundi_op_write_local_object( array $document, string $uuid, ?string $authority = null ) {
 	global $wpdb;
 	$uri = axismundi_op_local_object_uri( $uuid );
 	$now = current_time( 'mysql', true );
 	$json = wp_json_encode( $document, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+	$authority ??= is_string( $document['attributedTo'] ?? null ) ? $document['attributedTo'] : '';
+	if ( ! in_array( $authority, Axismundi_OP_Local_Members::attributions( $document['attributedTo'] ?? null ), true ) ) {
+		return new WP_Error( 'ax_op_local_author', 'Object attribution must include its authority.', array( 'status' => 403 ) );
+	}
 	if ( ! is_string( $json ) || ( $document['id'] ?? '' ) !== $uri ) { return new WP_Error( 'ax_op_local_document', 'Invalid allocated Object document.' ); }
 	$ok = $wpdb->insert( axismundi_op_local_objects_table(), array(
 		'local_uuid' => $uuid, 'object_uri' => $uri, 'object_uri_hash' => hash( 'sha256', $uri ), 'object_type' => $document['type'],
-		'attributed_to_uri' => $document['attributedTo'], 'attributed_to_uri_hash' => hash( 'sha256', $document['attributedTo'] ),
+		'authority_uri' => $authority, 'authority_uri_hash' => hash( 'sha256', $authority ),
 		'document_json' => $json, 'document_hash' => hash( 'sha256', $json ), 'publicly_readable' => (int) axismundi_op_local_document_public( $document ),
 		'published_at' => $now, 'created_at' => $now, 'updated_at' => $now,
 	) );
 	if ( false === $ok ) { return new WP_Error( 'ax_op_local_write', 'Local Object insert failed.' ); }
 	$row = axismundi_op_get_local_object( $uri );
-	$index = axismundi_op_register_object( array( 'canonical_uri' => $uri, 'origin' => 'local', 'source_owner' => 'axismundi-object-projections', 'source_kind' => 'local-object', 'source_ref' => (int) $row['id'], 'as2_type' => $document['type'], 'attributed_to_uri' => $document['attributedTo'] ) );
+	if ( ! $row || ! Axismundi_OP_Local_Members::write( (int) $row['id'], $authority, $document ) ) { return new WP_Error( 'ax_op_local_members', 'Local Object members could not be stored.' ); }
+	$index = axismundi_op_register_object( array( 'canonical_uri' => $uri, 'origin' => 'local', 'source_owner' => 'axismundi-object-projections', 'source_kind' => 'local-object', 'source_ref' => (int) $row['id'], 'as2_type' => $document['type'], 'attributed_to_uri' => $authority ) );
 	if ( is_wp_error( $index ) ) { return $index; }
 	return axismundi_op_project_local_object( $row ) ? $row : new WP_Error( 'ax_op_local_projection', 'Local Object projection failed.' );
 }
@@ -213,6 +237,9 @@ function axismundi_op_write_local_object( array $document, string $uuid ) {
 /** Replace the current body inside the caller's transaction. */
 function axismundi_op_update_local_object( array $row, array $document ) {
 	global $wpdb;
+	if ( ! in_array( $row['authority_uri'], Axismundi_OP_Local_Members::attributions( $document['attributedTo'] ?? null ), true ) ) {
+		return new WP_Error( 'ax_op_local_author', 'Object attribution must include its authority.', array( 'status' => 403 ) );
+	}
 	$json = wp_json_encode( $document, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
 	if ( ! is_string( $json ) || strlen( $json ) > 900000 ) { return new WP_Error( 'ax_op_local_size', 'Object exceeds the local body limit.', array( 'status' => 413 ) ); }
 	$row['publicly_readable'] = (int) axismundi_op_local_document_public( $document );
@@ -225,6 +252,7 @@ function axismundi_op_update_local_object( array $row, array $document ) {
 	), array( 'id' => $row['id'], 'version' => $row['version'], 'object_status' => 'active' ) );
 	if ( false === $updated ) { return new WP_Error( 'ax_op_local_write', 'Local Object update failed.', array( 'status' => 500 ) ); }
 	if ( 1 !== $updated ) { return new WP_Error( 'ax_op_local_version', 'Object version changed.', array( 'status' => 409 ) ); }
+	if ( ! Axismundi_OP_Local_Members::write( (int) $row['id'], $row['authority_uri'], $document ) ) { return new WP_Error( 'ax_op_local_members', 'Local Object members could not be stored.' ); }
 	$row['document'] = $document;
 	return axismundi_op_project_local_object( $row ) ? true : new WP_Error( 'ax_op_local_projection', 'Local Object projection failed.', array( 'status' => 500 ) );
 }
@@ -252,7 +280,7 @@ function axismundi_op_project_local_object( array $row ) : bool {
 	}
 	if ( ! axismundi_op_replace_in_reply_to_relations( $uri, $active ? ( $document['inReplyTo'] ?? array() ) : array(), true, 'c2s', false )
 		|| ! axismundi_op_replace_object_mentions( $uri, array( 'explicit' => $mentions ), false )
-		|| ! axismundi_op_index_quote_relations( array( 'object_uri' => $uri, 'attributed_to_uri' => $row['attributed_to_uri'], 'payload' => $document, '_relation_observation_complete' => true ), false ) ) { return false; }
+		|| ! axismundi_op_index_quote_relations( array( 'object_uri' => $uri, 'attributed_to_uri' => $row['authority_uri'], 'payload' => $document, '_relation_observation_complete' => true ), false ) ) { return false; }
 	if ( ! $active ) {
 		foreach ( array( axismundi_op_tag_references_table(), axismundi_op_term_usage_table() ) as $table ) {
 			if ( false === $wpdb->delete( $table, array( 'source_uri' => $uri, 'source_uri_hash' => hash( 'sha256', $uri ) ) ) ) { return false; }
@@ -271,13 +299,13 @@ function axismundi_op_project_local_object( array $row ) : bool {
 	}
 	$parent = $active ? ( axismundi_op_primary_in_reply_to_relation( $uri ) ?? '' ) : '';
 	if ( $active && ! axismundi_op_record_thread_edge( $uri, $parent ) ) { return false; }
-	return axismundi_op_write_object_listing_projection( $uri, array( 'payload' => $document, 'object_status' => $row['object_status'], 'listing_source' => 'local', 'listing_publicly_listable' => $active && ! empty( $row['publicly_readable'] ), 'listing_attributed_to_uri' => $row['attributed_to_uri'], 'listing_is_reply' => ! empty( $document['inReplyTo'] ) ) );
+	return axismundi_op_write_object_listing_projection( $uri, array( 'payload' => $document, 'object_status' => $row['object_status'], 'listing_source' => 'local', 'listing_publicly_listable' => $active && ! empty( $row['publicly_readable'] ), 'listing_attributed_to_uri' => $row['authority_uri'], 'listing_is_reply' => ! empty( $document['inReplyTo'] ) ) );
 }
 
 /** Tombstone current body using CAS, never rewrite Activity history or delete shared binaries. */
 function axismundi_op_tombstone_local_object( array $row, string $actor_uri ) {
 	global $wpdb;
-	if ( ! hash_equals( $row['attributed_to_uri'], $actor_uri ) ) { return new WP_Error( 'ax_op_local_delete_actor', 'Only the recorded author may delete this Object.', array( 'status' => 403 ) ); }
+	if ( ! hash_equals( $row['authority_uri'], $actor_uri ) ) { return new WP_Error( 'ax_op_local_delete_actor', 'Only the Object authority may delete this Object.', array( 'status' => 403 ) ); }
 	if ( axismundi_op_local_object_is_deleted( $row ) ) { return true; }
 	$now = current_time( 'mysql', true );
 	$document = array( 'id' => $row['object_uri'], 'type' => 'Tombstone', 'formerType' => $row['object_type'], 'deleted' => gmdate( 'c', strtotime( $now . ' UTC' ) ) );
@@ -289,7 +317,7 @@ function axismundi_op_tombstone_local_object( array $row, string $actor_uri ) {
 	$done = $wpdb->update( axismundi_op_local_objects_table(), array( 'object_status' => 'tombstone', 'document_json' => $json, 'document_hash' => hash( 'sha256', $json ), 'version' => (int) $row['version'] + 1, 'updated_at' => $now, 'deleted_at' => $now ), array( 'id' => $row['id'], 'version' => $row['version'], 'object_status' => 'active' ) );
 	if ( 1 !== $done ) { return new WP_Error( 'ax_op_local_version', 'Object version changed.', array( 'status' => 409 ) ); }
 	$updated = axismundi_op_get_local_object( $row['object_uri'] );
-	$index = axismundi_op_register_object( array( 'canonical_uri' => $row['object_uri'], 'origin' => 'local', 'source_owner' => 'axismundi-object-projections', 'source_kind' => 'local-object', 'source_ref' => (int) $row['id'], 'as2_type' => 'Tombstone', 'attributed_to_uri' => $row['attributed_to_uri'] ) );
+	$index = axismundi_op_register_object( array( 'canonical_uri' => $row['object_uri'], 'origin' => 'local', 'source_owner' => 'axismundi-object-projections', 'source_kind' => 'local-object', 'source_ref' => (int) $row['id'], 'as2_type' => 'Tombstone', 'attributed_to_uri' => $row['authority_uri'] ) );
 	if ( is_wp_error( $index ) ) { return $index; }
 	return axismundi_op_project_local_object( $updated ) ? true : new WP_Error( 'ax_op_local_delete_projection', 'Tombstone projection failed.' );
 }
@@ -331,6 +359,7 @@ function axismundi_op_local_body_view( $source ) : ?array {
 	unset( $payload['bto'], $payload['bcc'] );
 	// Reuse the established document-to-view normalization, not the remote cache storage.
 	$row['payload'] = $payload;
+	$row['attributed_to_uri'] = $row['authority_uri'];
 	$row['is_sensitive'] = ! empty( $payload['sensitive'] );
 	$row['remote_updated_at'] = $row['updated_at'];
 	$row['name'] = ''; $row['content'] = ''; $row['summary'] = '';

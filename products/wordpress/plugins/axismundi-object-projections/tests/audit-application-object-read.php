@@ -48,7 +48,9 @@ try {
 	$assert( ! is_wp_error( $remote ), 'Private remote cache fixture stored' );
 	$remote_index = axismundi_op_get_object_by_uri( $remote_uri );
 	$read = axismundi_op_read_application_object( $remote_index['id'] );
-	$assert( is_array( $read ) && ! str_contains( $read['content'], '<script' ), 'Addressed remote cache read sanitized' );
+	// The application JSON reader returns raw HTML, like the public JSON reader.
+	// Rendering, not transport, is responsible for sanitization.
+	$assert( is_array( $read ) && '<p>Cached<script>bad()</script></p>' === $read['content'], 'Addressed remote cache read preserves the stored JSON body' );
 	$assert( is_wp_error( axismundi_op_read_object_jsonld( $remote_index['id'] ) ), 'Private remote remains absent from public reader' );
 	$followers = axismundi_actors_get_endpoint( $operator, 'followers' );
 	if ( '' === $followers ) {

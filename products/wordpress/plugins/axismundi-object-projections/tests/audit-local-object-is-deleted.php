@@ -14,7 +14,7 @@ $assert( ! axismundi_op_local_object_is_deleted( array() ), 'Missing lifecycle d
 $plugins = dirname( __DIR__, 2 );
 $paths = array(
 	'axismundi-object-projections' => array( 'local-objects', 'application-object-read', 'activitystreams-api',
-		'local-object-route', 'renderer', 'replies-collection', 'integrations/actors', 'admin' ),
+		'versionless-resources', 'proxy', 'renderer', 'replies-collection', 'integrations/actors', 'admin' ),
 	'axismundi-activities' => array( 'c2s-local-object', 'c2s-outbox', 'admin-workflows', 'community-replies', 'community-posts' ),
 	'axismundi-actors' => array( 'featured' ),
 	'axismundi-media-library' => array( 'relations' ),
@@ -28,6 +28,8 @@ foreach ( $paths as $plugin => $files ) {
 			if ( ! str_contains( $line, 'object_status' ) || ! str_contains( $line, "'tombstone'" ) ) { continue; }
 			// The predicate, SQL transition, and remote cache checks are not local read sites.
 			if ( 'local-objects' === $file && ( str_starts_with( trim( $line ), "return 'tombstone' ===" ) || str_contains( $line, '$wpdb->update(' ) ) ) { continue; }
+			// SQL list predicates are not single-row lifecycle checks.
+			if ( 'application-object-read' === $file && str_contains( $line, "o.object_status='tombstone'" ) ) { continue; }
 			if ( 'featured' === $file && str_contains( $line, '$cached[' ) && ! str_contains( $line, '$local[' ) ) { continue; }
 			throw new RuntimeException( "Raw local deletion check in $path: " . trim( $line ) );
 		}

@@ -289,9 +289,16 @@ final class Axismundi_Act_CMS {
 			$item += self::memberships( $row, $actor, $context, $admin, $actors, $detail, $selected );
 		}
 		if ( $detail && 'edit' === $context ) {
+			$show_blind = $admin || ( $actor && axismundi_actors_can_act_as( $actor, get_current_user_id() ) );
+			$audience_fields = array( 'to', 'cc', 'audience' );
+			$display_payload = $admin ? $payload : axismundi_act_omit_blind_addresses( $payload );
+			if ( $show_blind ) {
+				array_push( $audience_fields, 'bto', 'bcc' );
+				$display_payload += array_intersect_key( $payload, array( 'bto' => true, 'bcc' => true ) );
+			}
 			$item += array(
-				'audience' => array_intersect_key( $activity->get_audience(), array_flip( array( 'to', 'cc', 'audience' ) ) ),
-				'payload' => axismundi_act_omit_blind_addresses( $payload ),
+				'audience' => array_intersect_key( $activity->get_audience(), array_flip( $audience_fields ) ),
+				'payload' => $display_payload,
 				'created_at' => self::date( $row['created_at'] ), 'updated_at' => self::date( $row['updated_at'] ),
 			);
 		}

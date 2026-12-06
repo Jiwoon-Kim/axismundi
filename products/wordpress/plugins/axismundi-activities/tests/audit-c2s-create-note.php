@@ -30,7 +30,7 @@ try {
 		foreach ( $effect_tables as $table ) { $result[$table] = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', $table ) ); }
 		return $result;
 	};
-	foreach ( array( 'foreign-scalar' => 'https://example.test/other-author', 'singleton-array' => array( $actor->get_uri() ), 'joint-array' => array( $actor->get_uri(), 'https://example.test/collaborator' ) ) as $case => $attribution ) {
+	foreach ( array( 'foreign-scalar' => 'https://example.test/other-author', 'foreign-array' => array( 'https://example.test/collaborator' ), 'empty-array' => array() ) as $case => $attribution ) {
 		$counts = $count_effects(); $event_count = count( $recorded ); $writes = array();
 		$watch_writes = static function ( $sql ) use ( &$writes, $effect_tables ) {
 			if ( preg_match( '/^\s*(INSERT|REPLACE|UPDATE|DELETE)\b/i', $sql ) ) {
@@ -111,8 +111,13 @@ try {
 	$assert( $updated['document']['to'] === $row['document']['to'] && $updated['document']['tag'] === $row['document']['tag'] && $updated['document']['contentMap'] === $row['document']['contentMap'], 'Partial Update preserves omitted audience, tags and translations' );
 	$retry = axismundi_act_submit_outbox( $user, $actor, $patch, 'update-note' );
 	$assert( $retry instanceof Axismundi_Activity && $update->get_uri() === $retry->get_uri() && $updated['version'] === axismundi_op_get_local_object( $uri )['version'], 'Update retry does not write a second version' );
-	$patch['object']['to'] = array();
-	$assert( is_wp_error( axismundi_act_submit_outbox( $user, $actor, $patch ) ), 'Update rejects audience edits' );
+	$patch['object']['bcc'] = array();
+	$patch['object']['attributedTo'] = array( 'https://example.test/collaborator', $actor->get_uri() );
+	$acl_update = axismundi_act_submit_outbox( $user, $actor, $patch );
+	$acl_row = axismundi_op_get_local_object( $uri );
+	$assert( $acl_update instanceof Axismundi_Activity && $acl_row['authority_uri'] === $actor->get_uri()
+		&& $patch['object']['attributedTo'] === $acl_row['document']['attributedTo']
+		&& ! isset( Axismundi_OP_Local_Members::addressing( (int) $acl_row['id'] )['bcc'] ), 'Update changes attribution and addressing without transferring authority' );
 	$deleted = axismundi_act_submit_outbox( $user, $actor, array( 'type' => 'Delete', 'actor' => $actor->get_uri(), 'object' => $uri ) );
 	$tombstone = axismundi_op_get_local_object( $uri );
 	$assert( $deleted instanceof Axismundi_Activity && 'tombstone' === $tombstone['object_status']

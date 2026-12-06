@@ -185,19 +185,12 @@ function axismundi_op_proxy_read_local_object( string $id, string $uuid, Axismun
 		return $missing;
 	}
 	$deleted = axismundi_op_local_object_is_deleted( $row );
-	// A Tombstone keeps no recipients; who may still read it is who could before, taken
-	// from the Create that published the Object rather than from the replaced body.
 	$basis = (array) $row['document'];
-	if ( $deleted && function_exists( 'axismundi_act_first_outbound_create_row' ) ) {
-		$create = axismundi_act_first_outbound_create_row( $id );
-		if ( is_array( $create ) && $create ) {
-			$basis = (array) axismundi_act_hydrate( $create )->get_payload();
-		}
-	}
+	if ( $deleted ) { $basis = Axismundi_OP_Local_Members::addressing( (int) $row['id'] ); }
 	if ( ! empty( $row['publicly_readable'] ) ) {
 		// The same public projection `objects/{uuid}` serves.
 		$document = axismundi_op_transform_object( new Axismundi_OP_Local_Source( $row ) );
-	} elseif ( axismundi_op_application_actor_can_read( $basis, (string) ( $row['attributed_to_uri'] ?? '' ), $viewer )
+	} elseif ( axismundi_op_application_actor_can_read( $basis, $row['authority_uri'], $viewer, true )
 		&& ( 'active' === ( $row['object_status'] ?? '' ) || $deleted ) ) {
 		// The public projection refuses a private source; the stored document is the record.
 		$document = (array) $row['document'];
@@ -210,8 +203,9 @@ function axismundi_op_proxy_read_local_object( string $id, string $uuid, Axismun
 	if ( $deleted ) {
 		return $document;
 	}
-	$blind = axismundi_op_application_blind_members( (array) $row['document'], 'attributedTo', $viewer->get_uri() );
-	return axismundi_op_read_document_addresses( $document + $blind, ! empty( $blind ) );
+	$blind = $row['authority_uri'] === $viewer->get_uri()
+		? array_intersect_key( $basis, array( 'bto' => true, 'bcc' => true ) ) : array();
+	return axismundi_op_read_document_addresses( $document + $blind, (bool) $blind );
 }
 
 /** A WordPress post by its `?p=` id, exactly as content negotiation serves it: public only. */

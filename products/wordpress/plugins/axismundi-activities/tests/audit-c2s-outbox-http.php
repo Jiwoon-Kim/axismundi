@@ -256,7 +256,7 @@ try {
 } finally {
 	foreach ( $actors as $actor ) {
 		$uri = $actor->get_uri();
-		foreach ( $wpdb->get_col( $wpdb->prepare( 'SELECT object_uri FROM %i WHERE attributed_to_uri=%s', axismundi_op_local_objects_table(), $uri ) ) as $object_uri ) {
+		foreach ( $wpdb->get_col( $wpdb->prepare( 'SELECT object_uri FROM %i WHERE authority_uri=%s', axismundi_op_local_objects_table(), $uri ) ) as $object_uri ) {
 			if ( function_exists( 'axismundi_media_relations_table' ) ) { $wpdb->delete( axismundi_media_relations_table(), array( 'subject_uri' => $object_uri, 'provider' => 'ax-op-local' ) ); }
 			foreach ( array( axismundi_op_local_objects_table() => 'object_uri', axismundi_op_objects_table() => 'canonical_uri', axismundi_op_object_relations_table() => 'source_object_uri', axismundi_op_object_mentions_table() => 'source_object_uri', axismundi_op_tag_references_table() => 'source_uri', axismundi_op_term_usage_table() => 'source_uri', axismundi_op_thread_edges_table() => 'child_uri' ) as $table => $column ) { $wpdb->delete( $table, array( $column => $object_uri ) ); }
 			$wpdb->delete( axismundi_op_object_index_table(), array( 'object_uri_hash' => hash( 'sha256', $object_uri ) ) );

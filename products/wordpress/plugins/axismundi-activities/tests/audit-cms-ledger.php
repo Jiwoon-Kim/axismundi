@@ -39,6 +39,7 @@ try {
 			$request->set_body( wp_json_encode( array(
 				'@context' => 'https://www.w3.org/ns/activitystreams',
 				'type' => 'Create', 'actor' => $actor->get_uri(), 'to' => array( $recipient ),
+				'bcc' => 0 === $i ? array( $recipient ) : array(),
 				'object' => array( 'type' => 'Note', 'content' => 'CMS ledger audit ' . $token ),
 			) ) );
 			return rest_do_request( $request );
@@ -67,7 +68,7 @@ try {
 				&& array( 'outbox', 'inbox' ) === array_column( $summary['collections'], 'kind' )
 				&& array( $actor->get_uuid() ) === array_unique( array_column( $summary['collections'], 'actor' ) )
 				&& ! array_key_exists( 'payload', $summary ), 'Actor-scoped list includes only that Actor two memberships and no payload' );
-			$check( false === strpos( wp_json_encode( $detail->get_data() ), '"bcc"' ), 'CMS detail omits blind addresses' );
+			$check( array( $actor->get_uri() ) === $detail->get_data()['audience']['bcc'], 'Administrator sees top-level blind addresses' );
 		}
 	}
 	$remote = $remote_actor->get_uri() . '/audit-activities/' . $token;
@@ -86,7 +87,7 @@ try {
 	$remote_detail = $read( $base . '/activities/' . $remote_uuid, array( 'context' => 'edit' ) );
 	$check( 200 === $remote_detail->get_status() && $remote === $remote_detail->get_data()['id']
 		&& ! isset( $remote_detail->get_data()['_links']['alternate'] )
-		&& ! isset( $remote_detail->get_data()['payload']['object']['bcc'] ), 'Remote CMS detail preserves identity, omits AP alternate and strips nested blind addresses' );
+		&& 'https://example.test/blind' === ( $remote_detail->get_data()['payload']['object']['bcc'] ?? null ), 'Administrator sees the unmodified remote snapshot, without a local AP alternate' );
 	$large_object = $remote_object . '/large';
 	for ( $i = 0; $i < 25; ++$i ) {
 		$id = $remote . '/large/' . $i;
@@ -117,6 +118,10 @@ try {
 	$check( ! current_user_can( 'manage_options' ) && axismundi_actors_can_act_as( $actor, get_current_user_id() ), 'Actor authority without administrator access' );
 	$check( 200 === $read( $base . '/activities/' . $private_uuid, array( 'context' => 'edit' ) )->get_status()
 		&& 200 === $read( $base . '/activities/' . $remote_uuid, array( 'context' => 'edit' ) )->get_status(), 'Actor authority grants private Outbox and Inbox reads' );
+	$own = $read( $base . '/activities/' . $private_uuid, array( 'context' => 'edit' ) )->get_data();
+	$inbox = $read( $base . '/activities/' . $remote_uuid, array( 'context' => 'edit' ) )->get_data();
+	$check( array( $actor->get_uri() ) === ( $own['audience']['bcc'] ?? null ) && isset( $own['payload']['bcc'] ), 'Non-admin sender sees own blind recipients' );
+	$check( ! isset( $inbox['audience']['bcc'] ) && ! isset( $inbox['payload']['object']['bcc'] ), 'Inbox receipt does not grant blind recipient disclosure' );
 	remove_filter( 'user_has_cap', $without_admin );
 	wp_set_current_user( 0 );
 	$view = $read( $base . '/activities', array( 'context' => 'view', 'object' => $objects[0] ) );

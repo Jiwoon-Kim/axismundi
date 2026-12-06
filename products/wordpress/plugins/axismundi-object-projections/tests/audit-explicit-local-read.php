@@ -91,12 +91,11 @@ try {
 	$unknown = $request( $uri_route, $a->get_uri(), array( 'ids' => 'https://example.test/unknown' ) );
 	$assert( 200 === $unknown->get_status() && array() === $unknown->get_data()['orderedItems'], 'Unknown Object URI is not fetched or separately reported' );
 	$assert( ! array_key_exists( 'bcc', $request( $route, $b->get_uri() )->get_data() ), 'Follower response does not disclose blind recipients' );
-	$assert( $doc['bcc'] === ( $request( $route, $a->get_uri() )->get_data()['bcc'] ?? null ), 'Explicit author sees the stored top-level blind recipients' );
+	$assert( $doc['bcc'] === ( $request( $route, $a->get_uri() )->get_data()['bcc'] ?? null ), 'Authority can read its own blind recipients' );
 	$coauthored = $doc;
 	$coauthored['attributedTo'] = array( $a->get_uri(), array( 'id' => $b->get_uri() ) );
-	$json = wp_json_encode( $coauthored );
-	$assert( 1 === $wpdb->update( axismundi_op_local_objects_table(), array( 'document_json' => $json, 'document_hash' => hash( 'sha256', $json ) ), array( 'object_uri' => $uri ) ), 'Read-only fixture has multiple authors but unchanged first-author index' );
-	$assert( $doc['bcc'] === ( $request( $route, $b->get_uri() )->get_data()['bcc'] ?? null ), 'Second credited Actor sees blind recipients after passing existing audience checks' );
+	$assert( true === axismundi_op_update_local_object( axismundi_op_get_local_object( $uri ), $coauthored ), 'Fixture has multiple authors and unchanged authority' );
+	$assert( ! array_key_exists( 'bcc', $request( $route, $b->get_uri() )->get_data() ), 'Coauthor response does not disclose blind recipients' );
 	$activity = $snapshot->get_payload();
 	$activity['actor'] = array( $a->get_uri(), array( 'id' => $b->get_uri() ) );
 	$activity['bcc'] = $doc['bcc'];
@@ -125,10 +124,12 @@ try {
 	$batch = $request( $uri_route, $c->get_uri(), array( 'ids' => $uri . ',https://example.test/unknown,' . $public_uri ) );
 	$assert( 200 === $batch->get_status() && array( $public_uri ) === array_column( $batch->get_data()['orderedItems'], 'id' ), 'Mixed Object batch omits inaccessible and unknown members alike' );
 	$list = array( 'type' => 'Note', 'attributedTo' => $a->get_uri() );
-	$own_list = $request( $uri_route, $a->get_uri(), $list );
-	$follower_list = $request( $uri_route, $b->get_uri(), $list );
+	$own_list = $request( $uri_route, null, $list );
+	wp_set_current_user( $users[1] );
+	$outsider_list = $request( $uri_route, null, $list );
+	wp_set_current_user( $users[0] );
 	$assert( array( $public_uri, $uri ) === array_column( $own_list->get_data()['orderedItems'], 'id' ), 'Owner-filtered listing includes their readable restricted Object' );
-	$assert( array( $public_uri ) === array_column( $follower_list->get_data()['orderedItems'], 'id' ), 'Follower listing is public-only even when the restricted Object can be read by ID' );
+	$assert( array( $public_uri ) === array_column( $outsider_list->get_data()['orderedItems'], 'id' ), 'Attribution does not grant a different user access' );
 	$remote_uri = 'https://lookup-audit.example/articles/' . wp_generate_uuid4() . '?one=1&two=2';
 	$assert( ! is_wp_error( axismundi_op_store_remote_object( array(
 		'id' => $remote_uri, 'type' => 'Article', 'to' => array( 'https://www.w3.org/ns/activitystreams#Public' ), 'content' => 'Cached fixture',
@@ -137,7 +138,7 @@ try {
 	$batch = $request( $uri_route, $a->get_uri(), $ids_query );
 	$assert( array( $public_uri, $remote_uri ) === array_column( $batch->get_data()['orderedItems'], 'id' ), 'Encoded batch resolves both local and cached remote Objects through the same registry' );
 	$assert( $doc['bcc'] === ( $request( '/axismundi/v1/objects/' . $public_id, $a->get_uri() )->get_data()['bcc'] ?? null )
-		&& ! isset( axismundi_op_read_object_jsonld( $public_id )['bcc'] ), 'Public body has blind recipients only in explicit author response' );
+		&& ! isset( axismundi_op_read_object_jsonld( $public_id )['bcc'] ), 'Public body discloses blind recipients only to its authority' );
 	$assert( is_wp_error( axismundi_op_read_object_jsonld( (int) $object['id'] ) ), 'Public read still conceals restricted Object' );
 	wp_set_current_user( $users[1] );
 	$assert( 403 === $request( $route, $a->get_uri() )->get_status(), 'Another login cannot impersonate author' );

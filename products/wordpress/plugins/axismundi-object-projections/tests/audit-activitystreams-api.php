@@ -110,7 +110,7 @@ try {
 } finally {
 	if ( '' !== $uri ) {
 		$row = axismundi_op_get_local_object( $uri );
-		if ( $row ) { axismundi_op_tombstone_local_object( $row, $row['attributed_to_uri'] ); }
+		if ( $row ) { axismundi_op_tombstone_local_object( $row, $row['authority_uri'] ); }
 		$wpdb->delete( axismundi_act_activities_table(), array( 'object_uri' => $uri ) );
 	}
 	wp_set_current_user( $before );

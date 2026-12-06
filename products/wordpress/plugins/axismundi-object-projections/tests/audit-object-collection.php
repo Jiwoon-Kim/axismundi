@@ -44,9 +44,9 @@ try {
 	) ) ), 'Remote Article stored under exact URI' );
 	$result = $read( array( 'type' => 'Article' ) );
 	$ids = array_column( $result->get_data()['orderedItems'] ?? array(), 'id' );
-	$assert( 200 === $result->get_status() && in_array( $local, $ids, true ) && in_array( $remote, $ids, true ), 'Public listing includes live Core and remote Articles' );
+	$assert( 200 === $result->get_status() && ! in_array( $local, $ids, true ) && ! in_array( $remote, $ids, true ), 'Local Object listing excludes Core and remote Articles' );
 	$filtered = $read( array( 'type' => 'Article', 'attributedTo' => $author ) );
-	$assert( array( $remote ) === array_column( $filtered->get_data()['orderedItems'] ?? array(), 'id' ), 'Attribution filter matches only explicit attribution' );
+	$assert( 200 === $filtered->get_status() && array() === $filtered->get_data()['orderedItems'], 'Attribution filtering does not add remote Articles to the local store' );
 	$parts = array();
 	parse_str( http_build_query( array( 'ids' => $remote ), '', '&', PHP_QUERY_RFC3986 ), $parts );
 	$assert( $remote === $parts['ids'] && $remote === axismundi_op_read_object_jsonld( $parts['ids'] )['id'], 'Encoded URI preserves multiple query parameters and resolves exact cache key' );

@@ -51,7 +51,7 @@ function axismundi_op_activitystreams_local_object( WP_REST_Request $request ) {
 		return new WP_Error( 'ax_op_edit_forbidden', 'The principal cannot act as this Actor.', array( 'status' => 403 ) );
 	}
 	if ( ! function_exists( 'axismundi_act_submission_lock' ) || ! function_exists( 'axismundi_act_first_outbound_create_row' )
-		|| ! function_exists( 'axismundi_act_has_outbound_delete' ) || '1' !== get_option( 'ax_op_local_objects_schema', '' ) ) {
+		|| ! function_exists( 'axismundi_act_has_outbound_delete' ) || '2' !== get_option( 'ax_op_local_objects_schema', '' ) ) {
 		return new WP_Error( 'ax_op_edit_unavailable', 'Local editing or publication history is unavailable.', array( 'status' => 503 ) );
 	}
 	$uri = axismundi_op_local_object_uri( $request->get_url_params()['uuid'] );
@@ -70,7 +70,7 @@ function axismundi_op_activitystreams_local_object( WP_REST_Request $request ) {
 		}
 		$row = axismundi_op_get_local_object( $uri );
 		if ( ! $row ) { return new WP_Error( 'ax_op_edit_missing', 'Local Object not found.', array( 'status' => 404 ) ); }
-		if ( $row['attributed_to_uri'] !== $actor->get_uri() ) {
+		if ( $row['authority_uri'] !== $actor->get_uri() ) {
 			return new WP_Error( 'ax_op_edit_forbidden', 'Only the attributed Actor may edit this Object.', array( 'status' => 403 ) );
 		}
 		$first = axismundi_act_first_outbound_create_row( $uri );

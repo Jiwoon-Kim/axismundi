@@ -49,19 +49,18 @@ Create.object의 귀속·영구 권한·공동저자 동의가 자동으로 증�
 
 ## local-note-attribution
 
-이 첫 운영 등록은 이미 존재하는 `axismundi_op_prepare_local_note()`의 정책을
-기록한다. 함수의 입력 검사나 허용 범위를 바꾸지 않는다.
+이 등록은 `axismundi_op_prepare_local_note()`의 귀속 정책을 기록한다.
 
 - 대상은 OP의 로컬 Note 작성 슬라이스다. WordPress post/attachment 공동귀속과 별개다.
-- attributedTo가 생략되거나 null이면 기존 동작대로 outbox Actor URI를 넣는다.
-- 명시 값은 outbox Actor URI와 정확히 같은 문자열이어야 한다.
-- 다른 URI 또는 배열은 현재 슬라이스에서 `ax_op_local_author`, HTTP 403으로 거부한다.
-  singleton 배열 거부도 현재 로컬 계약의 기록이지 AS2 일반 규칙이 아니다.
+- attributedTo가 생략되면 outbox Actor URI를 넣는다.
+- 명시 값은 outbox Actor URI를 포함하는 단일 값 또는 배열이어야 한다. 명시적 null,
+  빈 집합, outbox Actor를 포함하지 않는 값은 `ax_op_local_author`, HTTP 403으로 거부한다.
+- 귀속은 읽기 권한의 근거가 될 수 있지만 수정·삭제 권한은 원장에 기록한 outbox Actor에만 있다.
 - C2S Create 정상 명령은 Note와 Activity를 저장한다. 위반은 준비 단계에서 끊겨 Object,
   Activity, 색인, 수신 기록, 배송 기록 쓰기와 commit 이벤트가 없어야 한다.
-- 감사는 `axismundi-activities/tests/audit-c2s-create-note.php`다. 정상 명령에 명시적
-  동일 귀속을 넣고, 잘못된 scalar·singleton 배열·공동귀속 배열이 구체 오류 코드로
-  거부되는지 및 해당 테이블 쓰기/행 수/commit 이벤트를 검증한다.
+- 감사는 `axismundi-activities/tests/audit-c2s-create-note.php`와
+  `tests/audit-local-object-members.php`다. 잘못된 귀속을 거부할 때 쓰기가 없고,
+  복수 귀속과 주소가 바뀌어도 권위 Actor가 바뀌지 않는지 검사한다.
 
 이 정책은 OWL에서 새로 도출한 강제가 아니며, 레지스트리 기록과 기존 동작의
 일치를 증명하기 위한 것이다. subject의 입력 정책은 Relationship 작성 경로가

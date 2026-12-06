@@ -20,7 +20,7 @@ function axismundi_act_submit_local_object( int $user, Axismundi_Actor $actor, a
 	// The option survives deactivating Object Projections, so it does not say the store's
 	// functions are loaded. Measured 2026-11-14: option '1', every axismundi_op_local_*
 	// undefined. Everything below calls them, so both conditions are one unavailability.
-	if ( '1' !== get_option( 'ax_op_local_objects_schema', '' ) || ! function_exists( 'axismundi_op_local_update_types' ) ) { return new WP_Error( 'ax_c2s_store_unavailable', 'Local storage is unavailable.', array( 'status' => 503 ) ); }
+	if ( '2' !== get_option( 'ax_op_local_objects_schema', '' ) || ! function_exists( 'axismundi_op_local_update_types' ) ) { return new WP_Error( 'ax_c2s_store_unavailable', 'Local storage is unavailable.', array( 'status' => 503 ) ); }
 	$note = null;
 	$delete_row = null;
 	if ( 'Create' === $type ) {
@@ -37,10 +37,7 @@ function axismundi_act_submit_local_object( int $user, Axismundi_Actor $actor, a
 	} elseif ( 'Update' === $type ) {
 		$note = $input['object'] ?? null;
 		// Note and Video currently share the same Outbox Update policy.
-		$editable = axismundi_op_local_editable_properties( 'Note' );
-		// Same policy as before; the refusal now names what it refused. A composer cannot place a
-		// blanket error on an input, and cannot tell a property the server owns from one the author
-		// misspelled. Nothing here widens what is accepted.
+		$editable = array_merge( axismundi_op_local_editable_properties( 'Note' ), axismundi_op_local_addressing_properties(), array( 'attributedTo' ) );
 		//
 		// Keys are qualified because an Update carries two documents: `to` on the Object and `to`
 		// on the Activity are different inputs. Unqualified, a composer cannot tell which field to
@@ -77,7 +74,7 @@ function axismundi_act_submit_local_object( int $user, Axismundi_Actor $actor, a
 		if ( ! $delete_row ) {
 			return new WP_Error( 'ax_c2s_delete_target', 'Delete requires a local Object URI; the effect of a recorded Activity is withdrawn with Undo.', array( 'status' => 422 ) );
 		}
-		if ( $delete_row['attributed_to_uri'] !== $actor->get_uri() ) {
+		if ( $delete_row['authority_uri'] !== $actor->get_uri() ) {
 			return new WP_Error( 'ax_c2s_delete_actor', 'The Actor cannot delete this Object.', array( 'status' => 403 ) );
 		}
 		/*
@@ -128,8 +125,8 @@ function axismundi_act_submit_local_object( int $user, Axismundi_Actor $actor, a
 		if ( 'Update' === $type ) {
 			$uri = $note['id'];
 			$update_row = axismundi_op_get_local_object( $uri );
-			if ( ! $update_row || $update_row['attributed_to_uri'] !== $actor->get_uri() ) {
-				return new WP_Error( 'ax_c2s_update_actor', 'Only the recorded author may update this Object.', array( 'status' => 403 ) );
+			if ( ! $update_row || $update_row['authority_uri'] !== $actor->get_uri() ) {
+				return new WP_Error( 'ax_c2s_update_actor', 'Only the Object authority may update this Object.', array( 'status' => 403 ) );
 			}
 			// The URI keeps its authored type; deletion changes the served representation, not the type of the source.
 			if ( 'active' !== $update_row['object_status'] || ! in_array( $update_row['object_type'], axismundi_op_local_update_types(), true )
@@ -185,7 +182,7 @@ function axismundi_act_submit_local_object( int $user, Axismundi_Actor $actor, a
 		$participant = static function () use ( $type, $document, $uuid, $uri, $actor, $update_row ) {
 			try {
 				if ( 'Create' === $type ) {
-					$result = axismundi_op_write_local_object( $document, $uuid );
+					$result = axismundi_op_write_local_object( $document, $uuid, $actor->get_uri() );
 				} elseif ( 'Update' === $type ) {
 					$result = axismundi_op_update_local_object( $update_row, $document );
 				} else {

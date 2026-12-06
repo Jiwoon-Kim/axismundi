@@ -18,11 +18,12 @@ function axismundi_op_application_recipient_uris( $value ) : array {
 }
 
 /** A current Actor must be an author, an explicit recipient, or an accepted follower. */
-function axismundi_op_application_actor_can_read( array $document, string $author_uri, Axismundi_Actor $viewer ) : bool {
+function axismundi_op_application_actor_can_read( array $document, string $author_uri, Axismundi_Actor $viewer, bool $local = false ) : bool {
 	$viewer_uri = $viewer->get_uri();
 	if ( '' !== $author_uri && $author_uri === $viewer_uri ) { return true; }
+	if ( $local && in_array( $viewer_uri, Axismundi_OP_Local_Members::attributions( $document['attributedTo'] ?? null ), true ) ) { return true; }
 	$recipients = array();
-	foreach ( array( 'to', 'cc', 'bto', 'bcc' ) as $field ) {
+	foreach ( $local ? axismundi_op_local_addressing_properties() : array( 'to', 'cc', 'bto', 'bcc' ) as $field ) {
 		$recipients = array_merge( $recipients, axismundi_op_application_recipient_uris( $document[ $field ] ?? null ) );
 	}
 	if ( in_array( $viewer_uri, $recipients, true ) ) { return true; }
@@ -57,11 +58,11 @@ function axismundi_op_read_application_object( int $id, ?Axismundi_Actor $viewer
 		if ( ! $row || (int) $row['id'] !== (int) $object['source_ref'] ) { return $public; }
 		$document = $row['document'];
 		$public_tombstone = axismundi_op_local_object_is_deleted( $row ) && ! empty( $row['publicly_readable'] );
-		if ( $explicit && ! axismundi_op_local_object_is_deleted( $row ) && axismundi_actors_can_act_as( $viewer, get_current_user_id() ) ) {
-			$blind = axismundi_op_application_blind_members( $document, 'attributedTo', $viewer->get_uri() );
+		if ( $viewer && $row['authority_uri'] === $viewer->get_uri() && axismundi_actors_can_act_as( $viewer, get_current_user_id() ) ) {
+			$blind = array_intersect_key( $document, array( 'bto' => true, 'bcc' => true ) );
 		}
 		if ( ! is_wp_error( $public ) ) {
-			return axismundi_op_read_document_addresses( $public + $blind, ! empty( $blind ) );
+			return axismundi_op_read_document_addresses( $public + $blind, (bool) $blind );
 		}
 	} elseif ( null === $viewer && 'remote' === $object['origin'] && 'axismundi-object-projections' === $object['source_owner'] && 'remote-object-cache' === $object['source_kind'] ) {
 		$source = axismundi_op_load_registered_remote_source( $object, $object );
@@ -85,7 +86,8 @@ function axismundi_op_read_application_object( int $id, ?Axismundi_Actor $viewer
 		} elseif ( ! axismundi_actors_can_act_as( $viewer, get_current_user_id() ) ) {
 			return $public;
 		}
-		if ( ! axismundi_op_application_actor_can_read( $document, (string) ( $row['attributed_to_uri'] ?? '' ), $viewer ) ) { return $public; }
+		$basis = $local && axismundi_op_local_object_is_deleted( $row ) ? Axismundi_OP_Local_Members::addressing( (int) $row['id'] ) : $document;
+		if ( ! axismundi_op_application_actor_can_read( $basis, (string) ( $row[ $local ? 'authority_uri' : 'attributed_to_uri' ] ?? '' ), $viewer, $local ) ) { return $public; }
 	}
 	if ( $local ) {
 		if ( 'active' !== $row['object_status'] && ! axismundi_op_local_object_is_deleted( $row ) ) { return $public; }
@@ -96,7 +98,7 @@ function axismundi_op_read_application_object( int $id, ?Axismundi_Actor $viewer
 	if ( ( $document['id'] ?? '' ) !== $uri || ( $document['type'] ?? '' ) !== $object['as2_type'] ) {
 		return new WP_Error( 'ax_op_object_read_mismatch', 'The source contradicts its registered identity or type.', array( 'status' => 409 ) );
 	}
-	return axismundi_op_read_document_addresses( $document + $blind, ! empty( $blind ) );
+	return axismundi_op_read_document_addresses( $document, (bool) $blind );
 }
 
 /** Authenticate application reads before resolving any protected identities. */
@@ -180,6 +182,9 @@ function axismundi_op_application_collection_response( string $resource, array $
 function axismundi_op_application_object_collection( WP_REST_Request $request ) {
 	global $wpdb;
 	$query = $request->get_query_params();
+	if ( array_diff( array_keys( $query ), array( 'type', 'attributedTo', 'cursor', 'rest_route' ) ) ) {
+		return new WP_Error( 'ax_op_object_list_arguments', 'Use type, attributedTo and cursor for the Object list.', array( 'status' => 400 ) );
+	}
 	$types = array();
 	if ( array_key_exists( 'type', $query ) ) {
 		$types = is_string( $query['type'] ) ? explode( ',', $query['type'], 21 ) : array( '' );
@@ -196,48 +201,29 @@ function axismundi_op_application_object_collection( WP_REST_Request $request ) 
 	if ( null !== $cursor && ( ! is_string( $cursor ) || ! ctype_digit( $cursor ) || (int) $cursor < 1 || (string) (int) $cursor !== $cursor ) ) {
 		return new WP_Error( 'ax_op_object_list_cursor', 'Invalid Object collection cursor.', array( 'status' => 400 ) );
 	}
-	$viewer = array_key_exists( 'actor', $query ) ? axismundi_op_application_explicit_actor( $request ) : null;
-	if ( is_wp_error( $viewer ) ) { return $viewer; }
-	$own = null !== $viewer && $viewer->get_uri() === $attributed;
-	$where = "status = 'public' AND NOT (source_owner = 'wordpress-core' AND source_kind NOT IN ('post','attachment'))";
-	$args = array( axismundi_op_objects_table() );
-	if ( null !== $cursor ) {
-		$where .= ' AND id < %d';
-		$args[] = (int) $cursor;
-	}
+	if ( '2' !== get_option( 'ax_op_local_objects_schema', '' ) ) { return new WP_Error( 'ax_op_object_list_unavailable', 'The local Object store is unavailable.', array( 'status' => 503 ) ); }
+	$args = array( axismundi_op_local_objects_table() );
+	$actors = function_exists( 'axismundi_actors_acting_actor_options' ) ? axismundi_actors_acting_actor_options( get_current_user_id() ) : array();
+	$where = Axismundi_OP_Local_Members::visible( $actors, $args ) . " AND (o.object_status='active' OR (o.object_status='tombstone' AND o.publicly_readable=1))";
+	if ( null !== $cursor ) { $where .= ' AND o.id<%d'; $args[] = (int) $cursor; }
 	if ( null !== $attributed ) {
-		$where .= ' AND attributed_to_uri_hash = %s AND attributed_to_uri = %s';
-		array_push( $args, hash( 'sha256', $attributed ), $attributed );
+		$where .= ' AND EXISTS (SELECT 1 FROM %i m WHERE m.local_object_id=o.id AND m.actor_uri_hash=%s AND BINARY m.actor_uri=BINARY %s)';
+		array_push( $args, Axismundi_OP_Local_Members::table(), hash( 'sha256', $attributed ), $attributed );
 	}
 	if ( $types ) {
-		$where .= ' AND as2_type IN (' . implode( ', ', array_fill( 0, count( $types ), '%s' ) ) . ')';
+		$where .= " AND (CASE WHEN o.object_status='tombstone' THEN 'Tombstone' ELSE o.object_type END) IN (" . implode( ',', array_fill( 0, count( $types ), '%s' ) ) . ')';
 		array_push( $args, ...$types );
 	}
-	// Bound work even when most candidates are stale. Continue after the last examined row.
-	$ids = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM %i WHERE {$where} ORDER BY id DESC LIMIT 101", $args ) );
-	if ( $wpdb->last_error ) {
-		return new WP_Error( 'ax_op_object_list_failed', 'Could not query the Object registry.', array( 'status' => 500 ) );
-	}
+	$rows = $wpdb->get_results( $wpdb->prepare( "SELECT o.* FROM %i o WHERE {$where} ORDER BY o.id DESC LIMIT 21", $args ), ARRAY_A );
+	if ( $wpdb->last_error ) { return new WP_Error( 'ax_op_object_list_failed', 'Could not query the local Object store.', array( 'status' => 500 ) ); }
 	$items = array();
-	$examined = 0;
-	$last = null;
-	foreach ( $ids as $id ) {
-		if ( $examined >= 100 || count( $items ) >= 20 ) { break; }
-		++$examined;
-		$last = $id;
-		$document = $own ? axismundi_op_read_application_object( (int) $id, $viewer ) : axismundi_op_read_object_jsonld( (int) $id );
-		if ( ! is_array( $document ) || 'Tombstone' === ( $document['type'] ?? '' )
-			|| ( $types && ! in_array( $document['type'] ?? null, $types, true ) )
-			|| ( null !== $attributed && ! in_array( $attributed, axismundi_op_application_recipient_uris( $document['attributedTo'] ?? null ), true ) ) ) {
-			continue;
-		}
-		$items[] = $document;
+	foreach ( array_slice( $rows, 0, 20 ) as $row ) {
+		$row['document'] = json_decode( $row['document_json'], true );
+		if ( ! is_array( $row['document'] ) ) { return new WP_Error( 'ax_op_object_list_document', 'Could not read a local Object document.', array( 'status' => 500 ) ); }
+		$items[] = axismundi_op_read_document_addresses( axismundi_op_transform_local_body( new Axismundi_OP_Local_Source( $row ) ) );
 	}
-	$next = null;
-	if ( $examined < count( $ids ) ) {
-		$filters = array_intersect_key( $query, array_flip( array( 'type', 'attributedTo', 'actor' ) ) );
-		$next = add_query_arg( array_map( 'rawurlencode', $filters + array( 'cursor' => (string) $last ) ), axismundi_ap_rest_url( '/objects' ) );
-	}
+	$next = count( $rows ) > 20 ? add_query_arg( array_map( 'rawurlencode', array_intersect_key( $query, array_flip( array( 'type', 'attributedTo' ) ) )
+		+ array( 'cursor' => (string) $rows[19]['id'] ) ), axismundi_ap_rest_url( '/objects' ) ) : null;
 	return axismundi_op_application_collection_response( 'objects', $items, $next );
 }
 

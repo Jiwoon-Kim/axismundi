@@ -544,13 +544,12 @@ mod tests {
         let remote: Value = serde_json::from_str(include_str!(
             "../../gui/src/app/wordpress/objects/remote-objects.fixture.json"
         )).unwrap();
-        let denied = fixture_refusal("rest_forbidden_context");
         let local_view = fixture_page(&local["listView"]);
-        let local_edit = fixture_page(&local["list"]);
+        let local_list = fixture_page(&local["list"]);
         let local_detail = fixture_response(200, &local["get"]["object"]);
         let remote_edit = fixture_page(&remote["list"]);
         let remote_detail = fixture_response(200, &remote["get"]["object"]);
-        let requests = exchange(&[&denied, &local_view, &local_edit, &local_detail, &remote_edit, &remote_detail], |client, me| {
+        let requests = exchange(&[&local_view, &local_list, &local_detail, &remote_edit, &remote_detail], |client, me| {
             let index = me.join("../../../").unwrap();
             let index = index.as_str();
             let per_page = |fixture: &Value| fixture["perPage"].as_u64().unwrap() as u32;
@@ -558,10 +557,10 @@ mod tests {
                 attributed_to: Some("https://example.test/actors/a".into()),
                 ..Default::default()
             };
-            let view = client.ax_local_objects_list(me, index, 1, per_page(&local["listView"]), local_query(), false).unwrap();
+            let view = client.ax_local_objects_list(me, index, 1, per_page(&local["listView"]), local_query()).unwrap();
             assert_eq!(serde_json::to_value(view).unwrap(), local["listView"]);
-            let edit = client.ax_local_objects_list(me, index, 1, per_page(&local["list"]), local_query(), true).unwrap();
-            assert_eq!(serde_json::to_value(edit).unwrap(), local["list"]);
+            let list = client.ax_local_objects_list(me, index, 1, per_page(&local["list"]), local_query()).unwrap();
+            assert_eq!(serde_json::to_value(list).unwrap(), local["list"]);
             let uuid = local["get"]["object"]["uuid"].as_str().unwrap();
             assert_eq!(serde_json::to_value(client.ax_local_object_get(me, index, uuid).unwrap()).unwrap(), local["get"]);
             let query = RemoteObjectQuery { state: Some("stale".into()), ..Default::default() };
@@ -570,10 +569,11 @@ mod tests {
             let uuid = remote["get"]["object"]["uuid"].as_str().unwrap();
             assert_eq!(serde_json::to_value(client.ax_remote_object_get(me, index, uuid).unwrap()).unwrap(), remote["get"]);
         });
-        assert!(requests[0].0.contains("context=edit"));
+        assert!(requests[0].0.contains("context=view"));
         assert!(requests[1].0.contains("context=view") && requests[1].0.contains("attributedTo="));
-        assert!(requests[4].0.starts_with("GET /site/wp-json/axismundi/activitypub/v1/remote-objects?"));
-        assert!(requests[4].0.contains("state=stale"));
+        assert!(requests[2].0.contains("context=edit"));
+        assert!(requests[3].0.starts_with("GET /site/wp-json/axismundi/activitypub/v1/remote-objects?"));
+        assert!(requests[3].0.contains("state=stale"));
     }
 
     #[test]

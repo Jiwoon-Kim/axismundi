@@ -208,6 +208,10 @@ final class Axismundi_OP_Objects_CMS {
 		$doc = json_decode( $row[ $remote ? 'payload_json' : 'document_json' ], true ) ?: array();
 		$name = axismundi_op_remote_natural_language_value( $doc, 'name' );
 		$summary = axismundi_op_remote_natural_language_value( $doc, 'summary' );
+		if ( ! $detail ) {
+			$name = trim( wp_html_excerpt( $name, 200, '' ) );
+			$summary = trim( wp_html_excerpt( $summary, 300, '' ) );
+		}
 		$content = trim( wp_strip_all_tags( axismundi_op_remote_natural_language_value( $doc, 'content' ) ) );
 		$item = array( 'uuid' => $row[ $remote ? 'uuid' : 'local_uuid' ], 'id' => $row['object_uri'], 'origin' => $remote ? 'remote' : 'local',
 			'type' => $row['object_type'], 'status' => ! $remote && axismundi_op_local_object_is_deleted( $row ) ? 'deleted' : $row['object_status'],

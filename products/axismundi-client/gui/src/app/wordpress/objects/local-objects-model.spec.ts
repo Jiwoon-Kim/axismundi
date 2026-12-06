@@ -22,7 +22,7 @@ test("the Rust fixture reads as the GUI types it: uuid, id and origin; the docum
     assert.equal("document" in row, false, "the list never carries the document");
   }
   assert.ok(fixture.get.object.document !== undefined, "the detail does");
-  assert.equal(fixture.list.edit, true);
+  assert.equal(fixture.list.edit, false);
   assert.equal(fixture.listView.edit, false);
   assert.equal("activity_counts" in fixture.listView.items[0], false, "edit fields stay out of view");
 });
@@ -37,7 +37,7 @@ test("hidden recipients never reach a list row; they are the detail's, for the a
 test("an object with no Create is still an object: it lists, and its visibility is its addressing", () => {
   const [video] = fixture.list.items;
   assert.equal(video.type, "Video");
-  assert.deepEqual(video.activity_counts, {create: 0, update: 0, delete: 0});
+  assert.equal(video.activity_counts, undefined, "view rows do not expose Activity counts");
   assert.equal(video.audience, "direct");
   assert.equal(video.public, false);
 });

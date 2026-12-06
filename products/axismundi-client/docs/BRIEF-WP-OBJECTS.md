@@ -260,7 +260,8 @@ ax_remote_objects_list(connectionId, page, perPage, query{type[], search, host, 
 ax_remote_object_get(connectionId, uuid)                                                         → {object, edit}
 ```
 
-- 응답 한도 안에서 끝나는지 감사(목록에 document 없음).
+- 로컬 목록은 항상 `context=view`로 읽어 공개·수신 객체를 포함한다. 로컬 상세만 `edit`를 먼저 요청하고 권한이 없으면 `view`로 다시 읽는다. 원격 캐시 읽기는 계속 관리자 전용이다.
+- 목록에 document는 없다. 로컬·원격 모두 name(200자)과 summary(300자)는 태그를 벗긴 미리보기이며 상세 원문에는 이 제한을 적용하지 않는다. 큰 요약을 가진 목록으로 응답 한도를 감사한다.
 - fixture: `gui/src/app/wordpress/objects/local-objects.fixture.json`, `remote-objects.fixture.json` — Opus 초안을 Rust가 직렬화한
   실제 응답과 대조한다(Actors·Activities와 같은 방식). 모양이 다르면 Rust 쪽을 맞추거나 이유와 함께 보고.
 

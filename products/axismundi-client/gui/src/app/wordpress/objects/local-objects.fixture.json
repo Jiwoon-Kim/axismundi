@@ -36,16 +36,7 @@
           "duration": "PT42S"
         },
         "published": "2026-12-06T09:00:00Z",
-        "link": null,
-        "activity_counts": {
-          "create": 0,
-          "update": 0,
-          "delete": 0
-        },
-        "version": 1,
-        "created_at": "2026-12-06T09:00:00Z",
-        "updated_at": "2026-12-06T09:00:00Z",
-        "deleted_at": null
+        "link": null
       },
       {
         "uuid": "5a1e0000-0000-4000-8000-000000000002",
@@ -83,23 +74,14 @@
         "excerpt": "Hello, fediverse.",
         "media": null,
         "published": "2026-12-05T08:00:00Z",
-        "link": "https://blog.example/@jiwoon/5a1e0000-0000-4000-8000-000000000002",
-        "activity_counts": {
-          "create": 1,
-          "update": 0,
-          "delete": 0
-        },
-        "version": 1,
-        "created_at": "2026-12-05T08:00:00Z",
-        "updated_at": "2026-12-05T08:00:00Z",
-        "deleted_at": null
+        "link": "https://blog.example/@jiwoon/5a1e0000-0000-4000-8000-000000000002"
       }
     ],
     "total": 2,
     "totalPages": 1,
     "page": 1,
     "perPage": 20,
-    "edit": true
+    "edit": false
   },
   "listView": {
     "items": [

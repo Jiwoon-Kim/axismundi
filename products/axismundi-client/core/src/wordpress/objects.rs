@@ -98,7 +98,6 @@ impl Client {
         page: u32,
         per_page: u32,
         query: LocalObjectQuery,
-        fresh: bool,
     ) -> Result<ObjectPage, WpError> {
         let store = Store::Local;
         let url = store.address(me, index, None)?;
@@ -108,9 +107,7 @@ impl Client {
             ("status", query.status),
             ("audience", query.audience),
         ];
-        self.wp_local_objects_edit_denied.read(fresh, |edit| {
-            self.read_objects(store, url.clone(), page, per_page, filters.clone(), edit)
-        })
+        self.read_objects(store, url, page, per_page, filters, false)
     }
 
     pub fn ax_remote_objects_list(

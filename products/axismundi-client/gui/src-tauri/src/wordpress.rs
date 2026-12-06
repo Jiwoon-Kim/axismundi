@@ -125,9 +125,11 @@ pub(crate) async fn ax_local_objects_list(
     state: State<'_, Connection>, connection_id: u32, page: u32, per_page: u32,
     query: Option<LocalObjectQuery>, fresh: Option<bool>,
 ) -> Result<ObjectPage, WpError> {
+    // The read-only list always requests fresh view data.
+    let _ = fresh;
     run(&state, connection_id, move |active, me| {
         let index = active.wordpress_namespace_index("axismundi/activitypub").map_err(local_error)?;
-        active.client.ax_local_objects_list(me, index, page, per_page, query.unwrap_or_default(), fresh.unwrap_or(false))
+        active.client.ax_local_objects_list(me, index, page, per_page, query.unwrap_or_default())
     }).await
 }
 

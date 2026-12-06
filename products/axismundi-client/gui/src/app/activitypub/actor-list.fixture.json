@@ -6,10 +6,16 @@
       "state": "available",
       "view": {
         "actor": null,
+        "attributedTo": null,
+        "audience": [],
+        "cc": [],
         "content": null,
         "contentLang": null,
         "contentMediaType": null,
+        "deleted": null,
         "id": "https://remote.test/users/c",
+        "inReplyTo": null,
+        "likes": null,
         "mediaRefs": [],
         "name": null,
         "nameLang": null,
@@ -17,13 +23,19 @@
         "object": null,
         "preferredUsername": "bot",
         "published": null,
+        "replies": null,
+        "shares": null,
         "summary": "<p>Hi</p>",
         "summaryLang": null,
         "summaryMap": null,
+        "tags": [],
+        "to": [],
         "types": [
           "Service"
         ],
-        "url": null
+        "updated": null,
+        "url": null,
+        "urls": []
       }
     },
     {
@@ -41,10 +53,16 @@
         "partial": true,
         "view": {
           "actor": null,
+          "attributedTo": null,
+          "audience": [],
+          "cc": [],
           "content": null,
           "contentLang": null,
           "contentMediaType": null,
+          "deleted": null,
           "id": "https://example.test/actors/a",
+          "inReplyTo": null,
+          "likes": null,
           "mediaRefs": [
             {
               "candidates": [
@@ -68,13 +86,19 @@
           "object": null,
           "preferredUsername": "same",
           "published": null,
+          "replies": null,
+          "shares": null,
           "summary": null,
           "summaryLang": null,
           "summaryMap": null,
+          "tags": [],
+          "to": [],
           "types": [
             "Person"
           ],
-          "url": null
+          "updated": null,
+          "url": null,
+          "urls": []
         }
       },
       {
@@ -82,10 +106,16 @@
         "partial": true,
         "view": {
           "actor": null,
+          "attributedTo": null,
+          "audience": [],
+          "cc": [],
           "content": null,
           "contentLang": null,
           "contentMediaType": null,
+          "deleted": null,
           "id": "https://example.test/actors/b",
+          "inReplyTo": null,
+          "likes": null,
           "mediaRefs": [],
           "name": "Group",
           "nameLang": "en",
@@ -96,13 +126,19 @@
           "object": null,
           "preferredUsername": "same",
           "published": null,
+          "replies": null,
+          "shares": null,
           "summary": null,
           "summaryLang": null,
           "summaryMap": null,
+          "tags": [],
+          "to": [],
           "types": [
             "Group"
           ],
-          "url": null
+          "updated": null,
+          "url": null,
+          "urls": []
         }
       },
       {

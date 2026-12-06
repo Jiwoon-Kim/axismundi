@@ -8,8 +8,28 @@ export type ItemView = {
   preferredUsername: string | null;
   content: string | null; contentLang: string | null; contentMediaType: string | null;
   published: string | null; mediaRefs: MediaRef[];
-  url: unknown; actor: string | null; object: string | null;
+  url: unknown;
+  /** Activity fields: resolved Actor ids, and the object as reference, embedded view, list or unreadable. */
+  actor: string[] | null; object: ActivityObject | null;
+  attributedTo: string[] | null; inReplyTo: string[] | null; updated: string | null;
+  /** A Tombstone's deleted time; absent from an older backend. */
+  deleted?: string | null;
+  /** Addressing as given; bto/bcc never reach a list row. */
+  to: string[]; cc: string[]; audience: string[];
+  tags: TagView[];
+  /** `url` as links, in document order. */
+  urls?: string[];
+  /** Collections the Object points at; `totalItems` only when it embeds them (the server's claim). */
+  replies?: CollectionRef | null; likes?: CollectionRef | null; shares?: CollectionRef | null;
 };
+export type CollectionRef = {id: string | null; totalItems: number | null};
+export type ActivityObject =
+  | {form: "reference"; id: string}
+  | {form: "embedded"; view: ItemView; identified: boolean}
+  | {form: "list"; items: ActivityObject[]}
+  | {form: "unreadable"};
+/** One `tag` entry (Mention, Hashtag, Emoji, …); attachments are media refs, not tags. */
+export type TagView = {types: string[]; name: string | null; href: string | null; id: string | null; icon: string | null};
 export type MemberView =
   | {form: "reference"; id: string}
   | {form: "link"; href: string; name: string | null; mediaType: string | null}

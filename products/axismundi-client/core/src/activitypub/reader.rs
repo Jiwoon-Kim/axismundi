@@ -20,6 +20,130 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn item_keeps_authorship_addressing_and_tags_apart_from_attachments() {
+        let view = serde_json::to_value(item(&json!({
+            "@context": ["https://www.w3.org/ns/activitystreams", {"Hashtag": "as:Hashtag"}],
+            "id": "https://a.example/notes/1", "type": "Note",
+            "attributedTo": "https://a.example/users/alice",
+            "inReplyTo": "https://b.example/notes/0",
+            "updated": "2026-12-06T01:02:03Z",
+            "url": ["https://a.example/@alice/1", {"type": "Link", "href": "https://a.example/notes/1.html", "mediaType": "text/html"}],
+            "to": ["as:Public"], "cc": ["https://a.example/users/alice/followers"],
+            "bcc": ["https://c.example/users/hidden"],
+            "replies": {"id": "https://a.example/notes/1/replies", "type": "Collection",
+                "first": {"type": "CollectionPage", "items": []}},
+            "likes": {"id": "https://a.example/notes/1/likes", "type": "Collection", "totalItems": 3},
+            "shares": "https://a.example/notes/1/shares",
+            "tag": [
+                {"type": "Mention", "href": "https://b.example/users/bob", "name": "@bob@b.example"},
+                {"type": "Hashtag", "href": "https://a.example/tags/cats", "name": "#cats"},
+                {"type": "Emoji", "id": "https://a.example/emoji/1", "name": ":blob:",
+                 "icon": {"type": "Image", "url": "https://a.example/emoji/blob.png"}}
+            ],
+            "attachment": [{"type": "Document", "mediaType": "image/png", "url": "https://a.example/m/1.png",
+                "width": 640, "height": 480}]
+        }), &[])).unwrap();
+        assert_eq!(view["attributedTo"], json!(["https://a.example/users/alice"]));
+        assert_eq!(view["inReplyTo"], json!(["https://b.example/notes/0"]));
+        assert_eq!(view["updated"], "2026-12-06T01:02:03Z");
+        assert_eq!(view["replies"], json!({"id": "https://a.example/notes/1/replies", "totalItems": null}));
+        assert_eq!(view["likes"], json!({"id": "https://a.example/notes/1/likes", "totalItems": 3}));
+        assert_eq!(view["shares"], json!({"id": "https://a.example/notes/1/shares", "totalItems": null}));
+        assert_eq!(view["urls"], json!(["https://a.example/@alice/1", "https://a.example/notes/1.html"]));
+        assert_eq!(view["to"], json!([PUBLIC]));
+        assert_eq!(view["cc"], json!(["https://a.example/users/alice/followers"]));
+        assert!(view.get("bcc").is_none());
+        let tags = view["tags"].as_array().unwrap();
+        assert_eq!(tags.len(), 3);
+        assert_eq!(tags[0]["types"], json!(["Mention"]));
+        // `Emoji` is not in the pinned context: no type, so nothing renders it as custom emoji.
+        assert_eq!(tags[2]["types"], json!([]));
+        assert_eq!(tags[2]["icon"], "https://a.example/emoji/blob.png");
+        // The attachment stays a media ref, and takes the attachment's own size onto its url.
+        let attachment = &view["mediaRefs"][0];
+        assert_eq!(attachment["role"], "attachment");
+        assert_eq!(attachment["candidates"][0]["width"], 640);
+        assert_eq!(attachment["candidates"][0]["height"], 480);
+    }
+
+    #[test]
+    fn item_reads_authorship_and_tags_by_iri_not_by_key() {
+        // The term table is pinned AS2 (context.rs): an inline alias stays opaque, it is not read as
+        // authorship. Rendering aliases would need a JSON-LD processor; this reader is not one.
+        let aliased = serde_json::to_value(item(&json!({
+            "@context": ["https://www.w3.org/ns/activitystreams", {"author": "as:attributedTo"}],
+            "id": "https://a.example/notes/2", "type": "Note", "author": "https://a.example/users/alice"
+        }), &[])).unwrap();
+        assert_eq!(aliased["attributedTo"], Value::Null);
+        // A standard key rebound to another IRI makes the document unreadable as AS2, not misread.
+        let foreign = serde_json::to_value(item(&json!({
+            "@context": ["https://www.w3.org/ns/activitystreams",
+                {"attributedTo": "https://other.example/ns#attributedTo", "tag": "https://other.example/ns#tag"}],
+            "id": "https://a.example/notes/3", "type": "Note", "attributedTo": "https://a.example/users/alice",
+            "tag": [{"type": "Mention", "href": "https://b.example/users/bob"}]
+        }), &[])).unwrap();
+        assert_eq!(foreign["attributedTo"], Value::Null);
+        assert_eq!(foreign["tags"], json!([]));
+    }
+
+    #[test]
+    fn embedded_members_read_new_fields_through_the_parent_context() {
+        let page = json!({
+            "@context": ["https://www.w3.org/ns/activitystreams", {"Hashtag": "as:Hashtag"}],
+            "id": "https://a.example/liked?page=1", "type": "OrderedCollectionPage",
+            "orderedItems": [{"id": "https://a.example/notes/4", "type": "Note", "attributedTo": "https://a.example/users/alice",
+                "to": "as:Public", "tag": [{"type": "Hashtag", "href": "https://a.example/tags/cats", "name": "#cats"}]}]
+        });
+        let page = serde_json::to_value(collection_page(&page, false, &[]).unwrap()).unwrap();
+        let view = &page["members"][0]["view"];
+        assert_eq!(view["attributedTo"], json!(["https://a.example/users/alice"]));
+        assert_eq!(view["to"], json!([PUBLIC]));
+        // `Hashtag` is not defined by the pinned AS2 context: the tag keeps its href and name, no type.
+        assert_eq!(view["tags"][0]["types"], json!([]));
+        assert_eq!(view["tags"][0]["href"], "https://a.example/tags/cats");
+    }
+
+    #[test]
+    fn an_item_context_adds_to_the_parent_context_instead_of_replacing_it() {
+        let page = json!({
+            "@context": ["https://www.w3.org/ns/activitystreams", {"@language": "ko"}],
+            "id": "https://a.example/liked?page=1", "type": "OrderedCollectionPage",
+            "orderedItems": [{"@context": {"Hashtag": "as:Hashtag"},
+                "id": "https://a.example/notes/5", "type": "Note", "attributedTo": "https://a.example/users/alice",
+                "to": "as:Public", "content": "hi", "tag": [{"type": "Mention", "href": "https://a.example/users/bob"}]}]
+        });
+        let page = serde_json::to_value(collection_page(&page, false, &[]).unwrap()).unwrap();
+        let view = &page["members"][0]["view"];
+        // `as:` and the AS2 terms come from the parent; the item's own context only extends it.
+        assert_eq!(view["attributedTo"], json!(["https://a.example/users/alice"]));
+        assert_eq!(view["to"], json!([PUBLIC]));
+        assert_eq!(view["content"], "hi");
+        assert_eq!(view["contentLang"], "ko");
+        assert_eq!(view["tags"][0]["types"], json!(["Mention"]));
+
+        // An item context that rebinds a protected term still makes the item unreadable as AS2.
+        let page = json!({
+            "@context": "https://www.w3.org/ns/activitystreams",
+            "id": "https://a.example/liked?page=1", "type": "OrderedCollectionPage",
+            "orderedItems": [{"@context": {"attributedTo": "https://other.example/ns#author"},
+                "id": "https://a.example/notes/6", "type": "Note", "attributedTo": "https://a.example/users/alice"}]
+        });
+        let page = serde_json::to_value(collection_page(&page, false, &[]).unwrap()).unwrap();
+        assert_ne!(page["members"][0]["view"]["attributedTo"], json!(["https://a.example/users/alice"]));
+    }
+
+    #[test]
+    fn an_embedded_tombstone_keeps_its_deleted_time() {
+        let view = serde_json::to_value(item(&json!({
+            "@context": "https://www.w3.org/ns/activitystreams",
+            "id": "https://a.example/notes/7", "type": "Tombstone", "formerType": "Note",
+            "deleted": "2026-12-06T04:05:06Z"
+        }), &[])).unwrap();
+        assert_eq!(view["types"], json!(["Tombstone"]));
+        assert_eq!(view["deleted"], "2026-12-06T04:05:06Z");
+    }
+
+    #[test]
     fn projection_reads_are_spaced_and_serialized() {
         use std::io::{BufRead, BufReader, Write};
         use std::net::TcpListener;
@@ -226,6 +350,104 @@ pub struct ItemView {
     url: Option<Value>,
     actor: Option<Vec<String>>,
     object: Option<ActivityObject>,
+    attributed_to: Option<Vec<String>>,
+    in_reply_to: Option<Vec<String>>,
+    updated: Option<String>,
+    /// A Tombstone's `deleted`; null on every other type.
+    deleted: Option<String>,
+    /// Addressing as given (`to`, `cc`, `audience`); `bto`/`bcc` are never shown in a list row.
+    to: Vec<String>,
+    cc: Vec<String>,
+    audience: Vec<String>,
+    tags: Vec<TagView>,
+    /// `url` as links (each an IRI or a Link's href, read through the context), in document order.
+    urls: Vec<String>,
+    replies: Option<CollectionRef>,
+    likes: Option<CollectionRef>,
+    shares: Option<CollectionRef>,
+}
+
+/// A collection an Object points at (`replies`, `likes`, `shares`): its id, and its `totalItems`
+/// when the Object embeds it. A count is the server's claim; the collection is read by id.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CollectionRef {
+    id: Option<String>,
+    total_items: Option<u64>,
+}
+
+fn collection_ref(value: &Value, parent: &Value) -> Option<CollectionRef> {
+    if !value.is_object() {
+        return http_id(value).map(|id| CollectionRef { id: Some(id), total_items: None });
+    }
+    let document = scoped_document(value, parent);
+    let terms = terms(&document)?;
+    let id = terms.member(&document, "@id").and_then(http_id);
+    let total_items = terms.member(&document, &format!("{AS2}totalItems")).and_then(Value::as_u64);
+    (id.is_some() || total_items.is_some()).then_some(CollectionRef { id, total_items })
+}
+
+/// One `tag` entry. Kept apart from `attachment`: a tag names what the Object refers to
+/// (Mention, Hashtag, Emoji, …), an attachment is content the Object carries.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagView {
+    types: Vec<String>,
+    name: Option<String>,
+    href: Option<String>,
+    id: Option<String>,
+    /// An Emoji's image (its `icon.url`).
+    icon: Option<String>,
+}
+
+const PUBLIC: &str = "https://www.w3.org/ns/activitystreams#Public";
+
+/// An addressing value read through the document's context: an id, a Link's href, or a compact IRI or
+/// term (`as:Public`, `Public`) expanded by the context, never by spelling.
+fn address(value: &Value, parent: &Value, terms: Option<&super::context::Terms>) -> Option<String> {
+    match (value.as_str(), terms) {
+        (Some(text), Some(terms)) => http_id(&Value::String(terms.expand(text))),
+        _ => target_id(value, parent),
+    }
+}
+
+/// One `tag` entry, read through its scoped context like any embedded node: a key that only looks
+/// like `href` but maps to another IRI is not read as one.
+fn tag_view(value: &Value, parent: &Value) -> Option<TagView> {
+    if !value.is_object() {
+        return None;
+    }
+    let document = scoped_document(value, parent);
+    let terms = terms(&document)?;
+    let get = |name: &str| terms.member(&document, &format!("{AS2}{name}"));
+    let id = |value: Option<&Value>| value.and_then(Value::as_str).and_then(|text| http_id(&Value::String(text.into())));
+    let icon = get("icon").and_then(|icon| match icon {
+        Value::String(_) => id(Some(icon)),
+        _ => {
+            let icon = scoped_document(icon, &document);
+            let url = terms.member(&icon, &format!("{AS2}url"))?;
+            id(Some(url)).or_else(|| target_id(url, &icon))
+        }
+    });
+    Some(TagView {
+        types: terms.member(&document, "@type").map(values).unwrap_or(&[]).iter()
+            .filter_map(Value::as_str)
+            .filter_map(|kind| {
+                // Only types the context defines: AS2 by short name, others by expanded IRI. An
+                // undefined term (Mastodon's `Emoji` and `Hashtag` without their context) is
+                // dropped, so no reader can interpret it by spelling; the tag stays a plain Link.
+                let iri = terms.expand(kind);
+                match iri.strip_prefix(AS2) {
+                    Some(short) => Some(short.to_owned()),
+                    None => url::Url::parse(&iri).is_ok().then_some(iri),
+                }
+            })
+            .collect(),
+        name: get("name").and_then(Value::as_str).map(str::to_owned),
+        href: id(get("href")),
+        id: id(terms.member(&document, "@id")),
+        icon,
+    })
 }
 
 #[derive(Serialize)]
@@ -308,6 +530,25 @@ fn item_at_depth(document: &Value, locales: &[&str], expand_object: bool) -> Ite
                 .filter_map(|value| target_id(value, document))
                 .collect()
         }),
+        attributed_to: member("attributedTo").map(|value| {
+            values(value).iter().filter_map(|value| target_id(value, document)).collect()
+        }),
+        in_reply_to: member("inReplyTo").map(|value| {
+            values(value).iter().filter_map(|value| target_id(value, document)).collect()
+        }),
+        updated: member("updated").and_then(Value::as_str).and_then(super::view::as2_date_time),
+        deleted: member("deleted").and_then(Value::as_str).and_then(super::view::as2_date_time),
+        to: member("to").map(values).unwrap_or(&[]).iter()
+            .filter_map(|value| address(value, document, terms.as_ref())).collect(),
+        cc: member("cc").map(values).unwrap_or(&[]).iter()
+            .filter_map(|value| address(value, document, terms.as_ref())).collect(),
+        audience: member("audience").map(values).unwrap_or(&[]).iter()
+            .filter_map(|value| address(value, document, terms.as_ref())).collect(),
+        tags: member("tag").map(values).unwrap_or(&[]).iter().filter_map(|tag| tag_view(tag, document)).collect(),
+        urls: member("url").map(values).unwrap_or(&[]).iter().filter_map(|value| target_id(value, document)).collect(),
+        replies: member("replies").and_then(|value| collection_ref(value, document)),
+        likes: member("likes").and_then(|value| collection_ref(value, document)),
+        shares: member("shares").and_then(|value| collection_ref(value, document)),
         object: member("object")
             .filter(|_| expand_object)
             .and_then(|object| {
@@ -324,14 +565,24 @@ fn item_at_depth(document: &Value, locales: &[&str], expand_object: bool) -> Ite
     }
 }
 
+/// An embedded node reads in its parent's active context; its own `@context`, if any, is processed after the parent's
+/// (JSON-LD context processing is cumulative), so an item-level extension adds to AS2 instead of replacing it.
 fn scoped_document(value: &Value, parent: &Value) -> Value {
     let mut document = value.clone();
-    if document.get("@context").is_none()
-        && let Some(context) = parent.get("@context")
-    {
-        document["@context"] = context.clone();
+    let Some(inherited) = parent.get("@context") else { return document };
+    let mut context = context_entries(inherited);
+    if let Some(own) = document.get("@context") {
+        context.extend(context_entries(own));
     }
+    document["@context"] = Value::Array(context);
     document
+}
+
+fn context_entries(context: &Value) -> Vec<Value> {
+    match context {
+        Value::Array(entries) => entries.clone(),
+        other => vec![other.clone()],
+    }
 }
 
 fn http_id(value: &Value) -> Option<String> {

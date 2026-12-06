@@ -1,0 +1,169 @@
+<section class="feed-pane" [attr.aria-label]="target().role">
+  <header class="pane-header">
+    <p class="meta" role="status">{{ totalLabel() }}</p>
+  </header>
+  @if (batchError(); as error) {
+    <p class="error" role="alert">Objects: {{ readStatus(error) }}</p>
+    <button matButton type="button" (click)="retryObjects()">Retry</button>
+  }
+
+  <ul class="feed">
+    @for (row of rows(); track row.id) {
+      <li>
+        <article class="card" [attr.aria-label]="row.view?.name || objectKind(row.view) || row.id">
+          <!-- avatar · name over handle · type over date · more -->
+          @let author = row.view?.attributedTo?.[0] ?? null;
+          @let label = author ? authorLabel(author) : null;
+          @let date = cardDate(row);
+          <header class="card-header">
+            @if (author && label) {
+              <a class="author-icon" [href]="author" tabindex="-1" aria-hidden="true"
+                (click)="$event.preventDefault(); visit(author)">{{ label.initial }}
+                @if (label.icon; as icon) { <app-ap-image [url]="icon" [followRedirects]="true" [connectionId]="target().connectionId" /> }
+              </a>
+              <a class="author" [href]="author" (click)="$event.preventDefault(); visit(author)">
+                <span class="author-name" dir="auto">{{ label.name }}</span>
+                <span class="handle">{{ label.handle }}{{ (row.view?.attributedTo?.length ?? 0) > 1 ? " +" + ((row.view?.attributedTo?.length ?? 1) - 1) : "" }}</span>
+              </a>
+            } @else {
+              <span class="author-icon" aria-hidden="true">{{ (row.host || "?").charAt(0).toUpperCase() }}</span>
+              <span class="author"><span class="author-name">{{ row.host }}</span><span class="handle">{{ row.id }}</span></span>
+            }
+            <span class="facts">
+              <span class="kind">{{ objectKind(row.view) || (row.state === "tombstone" ? "Tombstone" : "") }}</span>
+              @if (date) { <time [attr.datetime]="date.value" [title]="date.label + ' ' + date.value">{{ date.value | date:'medium' }}</time> }
+            </span>
+            <button matIconButton type="button" class="more" [matMenuTriggerFor]="more" aria-label="More">
+              <mat-icon>more_vert</mat-icon>
+            </button>
+            <mat-menu #more="matMenu">
+              <button mat-menu-item type="button" (click)="open(row.id)">Open</button>
+              <button mat-menu-item type="button" (click)="open(row.id, true)">Raw</button>
+              @for (url of row.view?.urls ?? []; track url) {
+                <button mat-menu-item type="button" (click)="external(url)"><span class="menu-url">{{ url }}</span></button>
+              }
+            </mat-menu>
+          </header>
+
+          @switch (row.state) {
+            @case ("pending") { <p class="meta">Loading…</p> }
+            @case ("failed") { <p class="error">Couldn't load this Object.</p> }
+            @case ("tombstone") {
+              <p class="meta">Deleted{{ row.deleted ? " · " : "" }}@if (row.deleted) {<time [attr.datetime]="row.deleted">{{ row.deleted | date:'medium' }}</time>}</p>
+            }
+            @case ("unavailable") {
+              <p class="error">Unavailable{{ row.status ? " (HTTP " + row.status + ")" : "" }}</p>
+            }
+            @case ("ready") {
+              @let view = row.view!;
+              @let mode = textMode(view);
+              @let shown = mode !== "warning" || revealed().has(row.id);
+              @if (view.inReplyTo?.length) {
+                <p class="meta">Reply to
+                  @for (parent of view.inReplyTo; track parent) {
+                    <a [href]="parent" (click)="$event.preventDefault(); open(parent)">{{ parent }}</a>
+                  }
+                </p>
+              }
+              @if (view.name) { <h3 dir="auto" [attr.lang]="view.nameLang">{{ view.name }}</h3> }
+              @if (mode === "article") {
+                @if (view.summary) { <p class="summary" dir="auto" [attr.lang]="view.summaryLang">{{ view.summary }}</p> }
+              } @else if (mode === "warning") {
+                <p class="warning" dir="auto" [attr.lang]="view.summaryLang">{{ view.summary }}</p>
+                <button matButton type="button" [attr.aria-expanded]="revealed().has(row.id)"
+                  (click)="toggle(revealed, row.id)">{{ revealed().has(row.id) ? "Hide content" : "Show content" }}</button>
+              }
+              @if (mode !== "article" && shown) {
+                @if (view.content) {
+                  @let long = isLong(row);
+                  <div class="body" [class.clamped]="long && !expanded().has(row.id)">
+                    <app-activitypub-body [text]="view.content" [mediaType]="view.contentMediaType" [language]="view.contentLang"
+                      [allowImage]="allowImage" policyKey="declared"
+                      [followRedirects]="true" [connectionId]="target().connectionId" />
+                  </div>
+                  @if (long) {
+                    <button matButton type="button" [attr.aria-expanded]="expanded().has(row.id)"
+                      (click)="toggle(expanded, row.id)">{{ expanded().has(row.id) ? "Show less" : "Show more" }}</button>
+                  }
+                } @else if (!view.name) {
+                  <p class="meta">Body not included in the list. Open to read it.</p>
+                }
+              }
+              <!-- attachment: content the Object carries. Outside the clamp; shaped by its declared size first. -->
+              @if (mode !== "article" && shown && attachments(row).length) {
+                <ul class="attachments" aria-label="Attachments">
+                  @for (attachment of attachments(row); track $index) {
+                    <li class="attachment" [class.sized]="ratio(attachment)" [style.aspect-ratio]="ratio(attachment)">
+                      <span class="placeholder">{{ attachment.mediaType || attachment.kind }}{{ attachment.width && attachment.height ? " · " + attachment.width + "×" + attachment.height : "" }}</span>
+                      @if (attachment.load; as url) {
+                        <app-ap-image [url]="url" [alt]="attachment.name || ''" [followRedirects]="true" [connectionId]="target().connectionId" />
+                      } @else {
+                        <a class="attachment-link" [href]="attachment.href" (click)="$event.preventDefault(); external(attachment.href)">{{ attachment.name || attachment.href }}</a>
+                      }
+                    </li>
+                  }
+                </ul>
+              }
+              <!-- tag: what the Object refers to. Kept apart from attachments. -->
+              @let tagged = tags(row);
+              @if (tagged.mentions.length || tagged.links.length) {
+                <div class="tags" aria-label="Tags">
+                  @for (tag of tagged.mentions; track $index) {
+                    <a [href]="tag.href" (click)="$event.preventDefault(); tag.href && visit(tag.href)">{{ tag.name || tag.href }}</a>
+                  }
+                  @for (tag of tagged.links; track $index) {
+                    @if (tag.href) { <a [href]="tag.href" (click)="$event.preventDefault(); external(tag.href)">{{ tag.name || tag.href }}</a> }
+                    @else { <span>{{ tag.name || tag.id }}</span> }
+                  }
+                </div>
+              }
+              <!-- Addressing as links for now; chips later. -->
+              @let addressing = addressingOf(view);
+              @if (addressing.length) {
+                <dl class="addressing">
+                  @for (field of addressing; track field[0]) {
+                    @if (field[1].length) {
+                      <dt>{{ field[0] }}</dt>
+                      <dd>
+                        @for (address of field[1]; track address) {
+                          @if (address === public) { <span>Public</span> }
+                          @else { <a [href]="address" (click)="$event.preventDefault(); open(address)">{{ address }}</a> }
+                        }
+                      </dd>
+                    }
+                  }
+                </dl>
+              }
+            }
+          }
+          <!-- replies · likes · shares. A Like action joins this row later; opening lives in the header menu. -->
+          @if (counters(row.view); as counts) {
+            @if (counts.length) {
+              <footer class="counters">
+                @for (count of counts; track count.label) {
+                  <button matButton type="button" [disabled]="!count.ref.id" (click)="count.ref.id && open(count.ref.id)"
+                    [attr.aria-label]="count.label + (count.ref.totalItems === null ? '' : ' ' + count.ref.totalItems)">
+                    <mat-icon>{{ count.icon }}</mat-icon>{{ count.ref.totalItems ?? count.label }}
+                  </button>
+                }
+              </footer>
+            }
+          }
+        </article>
+      </li>
+    } @empty {
+      @if (!loading() && !pageError()) { <li class="meta">No Objects in this collection.</li> }
+    }
+  </ul>
+
+  @if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading collection page" /> }
+  @if (pageError(); as error) {
+    <p class="error" role="alert">{{ readStatus(error) }}</p>
+    <button matButton (click)="retry()">Retry</button>
+  } @else if (nextUrl()) {
+    <div #sentinel class="sentinel"></div>
+    <button matButton (click)="next()" [disabled]="loading()">Next page</button>
+  } @else if (rows().length) {
+    <p class="meta">End of collection.</p>
+  }
+</section>

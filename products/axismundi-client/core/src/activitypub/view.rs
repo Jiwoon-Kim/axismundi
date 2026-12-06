@@ -105,6 +105,11 @@ fn media_ref(role: &'static str, value: &Value) -> Option<MediaRef> {
                 if candidate.media_type.is_none() {
                     candidate.media_type = value["mediaType"].as_str().map(str::to_owned);
                 }
+                // Mastodon and Misskey give width/height on the attachment, not on its `url` string.
+                if candidate.width.is_none() && candidate.height.is_none() {
+                    candidate.width = value["width"].as_u64();
+                    candidate.height = value["height"].as_u64();
+                }
                 candidate
             })
             .collect()
@@ -284,7 +289,7 @@ fn natural_text(
         })
 }
 
-fn as2_date_time(value: &str) -> Option<String> {
+pub(crate) fn as2_date_time(value: &str) -> Option<String> {
     let bytes = value.as_bytes();
     if bytes.get(10) != Some(&b'T') || value.contains(['t', 'z', ' ']) {
         return None;
@@ -335,6 +340,17 @@ pub(super) fn resource_terms(entries: &[Value]) -> Option<Terms> {
         "preferredUsername",
         "preview",
         "url",
+        "attributedTo",
+        "inReplyTo",
+        "updated",
+        "to",
+        "cc",
+        "audience",
+        "replies",
+        "likes",
+        "shares",
+        "totalItems",
+        "deleted",
         "as",
     ];
     let safe = entries.iter().all(|entry| match entry {

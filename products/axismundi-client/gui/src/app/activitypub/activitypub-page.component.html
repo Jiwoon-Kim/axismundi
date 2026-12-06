@@ -142,13 +142,16 @@
 @if (document.isLoading()) {
   <mat-progress-bar mode="indeterminate" aria-label="Loading ActivityPub resource" />
 }
-@if (!showDrafts() && !local() && !visit() && !actorList() && !history().length && actorView()) {
+@if (!showDrafts() && !local() && !visit() && !actorListRole() && !history().length && actorView()) {
   <p class="hint" role="status">Choose a collection from the navigation.</p>
 }
   @if (visit()) {
     @if (visitList(); as list) { <app-actor-list [target]="list" (openActor)="visitActor($event)" /> }
+    @if (visitObjects(); as list) { <app-object-list [target]="list" (openObject)="openFromList($event)" (openActor)="visitActor($event)" /> }
   } @else if (actorList(); as list) {
     <app-actor-list [target]="list" (openActor)="visitActor($event)" />
+  } @else if (objectList(); as list) {
+    <app-object-list [target]="list" (openObject)="openFromList($event)" (openActor)="visitActor($event)" />
   }
   @if (showDrafts() ? draftKey() : local() || history().length || (visit()?.docs?.length ?? 0) > 0) {
     <div class="actions">

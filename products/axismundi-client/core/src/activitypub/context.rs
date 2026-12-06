@@ -76,6 +76,17 @@ impl Terms {
         Some(terms)
     }
 
+    /// Expand a term or compact IRI used as a value (`type`, an `@id`-typed value such as `as:Public`).
+    pub(crate) fn expand(&self, value: &str) -> String {
+        if let Some(iri) = self.0.get(value) {
+            return iri.clone();
+        }
+        value
+            .split_once(':')
+            .and_then(|(prefix, suffix)| Some(format!("{}{suffix}", self.0.get(prefix)?)))
+            .unwrap_or_else(|| value.to_owned())
+    }
+
     pub(crate) fn member<'a>(&self, doc: &'a Value, iri: &str) -> Option<&'a Value> {
         let mut values = doc.as_object()?.iter().filter_map(|(term, value)| {
             (self.0.get(term).map(String::as_str).unwrap_or(term) == iri).then_some(value)

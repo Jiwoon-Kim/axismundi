@@ -17,6 +17,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ConnectionService } from "../connection.service";
 import { ActivitypubBodyComponent } from "./activitypub-body.component";
 import { ActorListComponent, type ActorListTarget } from "./actor-list.component";
+import { ObjectListComponent, type ObjectListTarget } from "./object-list.component";
 import { inlineImageSources } from "./activitypub-body.component";
 import { type CollectionResource, type ImagePermission, declaredAttachmentUrls, displayImages, imageRequestAllowed, isDeclaredAttachment, readStatus } from "./collection-resource";
 
@@ -27,11 +28,15 @@ type CollectionRole = CollectionResource["view"]["collections"][number][0];
  * read in it is still made as the acting Actor (proxyUrl or a direct signed read decides how, not the screen).
  */
 type Visit = {actor: string; tab: CollectionRole | null; docs: string[]};
+/** Collections that open as a list of their members rather than as a document. */
+type ListRole = ActorListTarget["role"] | ObjectListTarget["role"];
+const isListRole = (role: string | null | undefined): role is ListRole =>
+  role === "following" || role === "followers" || role === "liked";
 
 @Component({
   selector: "app-activitypub-page",
   imports: [MatButton, MatIconButton, MatIcon, MatSidenav, MatSidenavContainer, MatSidenavContent, MatTooltip, ApImageComponent,
-    MatProgressBar, ActivitypubBodyComponent, ActorListComponent, DatePipe],
+    MatProgressBar, ActivitypubBodyComponent, ActorListComponent, ObjectListComponent, DatePipe],
   templateUrl: "./activitypub-page.component.html",
   styleUrl: "./activitypub-page.component.css",
 })
@@ -161,14 +166,19 @@ export class ActivitypubPageComponent {
   }
   protected readonly history = linkedSignal({source: this.target, computation: (): string[] => []});
   protected readonly local = signal(false);
-  /** Actor collections (AP §5: the role comes from the Actor property) open as an Actor list. */
-  protected readonly actorListRole = linkedSignal({source: this.target, computation: (): ActorListTarget["role"] | null => null});
+  /**
+   * Collections that open straight into their members (AP §5: the role comes from the Actor property): Actor
+   * collections as an Actor list, liked as an Object feed.
+   */
+  protected readonly actorListRole = linkedSignal({source: this.target, computation: (): ListRole | null => null});
   /** Profiles opened from a list, a mention or another route, newest last; Back walks out of them. */
   protected readonly visits = linkedSignal({source: this.target, computation: (): Visit[] => []});
   protected readonly visit = computed(() => this.visits().at(-1) ?? null);
+  /** The visited Actor's id alone, so switching its tabs does not read the Actor document again. */
+  private readonly visitedActor = computed(() => this.visit()?.actor ?? null);
   protected readonly visited = resource({
     params: () => {
-      const target = this.target(), actor = this.visit()?.actor;
+      const target = this.target(), actor = this.visitedActor();
       return target && actor ? {...target, objectId: actor} : undefined;
     },
     loader: async ({params}) => ({params, result: await invoke<CollectionResource>("collection_resource", {...params, locales: navigator.languages})}),
@@ -185,16 +195,33 @@ export class ActivitypubPageComponent {
     return collections.find(([key]) => key === "outbox")?.[0] ?? collections[0]?.[0] ?? null;
   });
   private readonly visitTabUrl = computed(() => this.visitedView()?.collections.find(([key]) => key === this.visitTab())?.[1] ?? null);
-  protected readonly visitList = computed((): ActorListTarget | null => {
+  private readonly visitListTarget = computed(() => {
     const role = this.visitTab(), target = this.target(), url = this.visitTabUrl();
-    return (role === "following" || role === "followers") && target && url && !this.visit()?.docs.length
+    return isListRole(role) && target && url && !this.visit()?.docs.length
       ? {connectionId: target.connectionId, viewer: target.actorId, role, url} : null;
   });
-  protected readonly actorList = computed((): ActorListTarget | null => {
+  protected readonly visitList = computed((): ActorListTarget | null => {
+    const list = this.visitListTarget();
+    return list && list.role !== "liked" ? {...list, role: list.role} : null;
+  });
+  protected readonly visitObjects = computed((): ObjectListTarget | null => {
+    const list = this.visitListTarget();
+    return list?.role === "liked" ? {...list, role: list.role} : null;
+  });
+  private readonly ownListTarget = computed(() => {
     const role = this.actorListRole();
     const target = this.target();
     const url = this.actorView()?.collections.find(([key]) => key === role)?.[1];
     return role && target && url ? {connectionId: target.connectionId, viewer: target.actorId, role, url} : null;
+  });
+  protected readonly actorList = computed((): ActorListTarget | null => {
+    const list = this.ownListTarget();
+    return list && list.role !== "liked" ? {...list, role: list.role} : null;
+  });
+  /** An Object opened from the feed replaces it until Back (the drawer history holds that Object). */
+  protected readonly objectList = computed((): ObjectListTarget | null => {
+    const list = this.history().length ? null : this.ownListTarget();
+    return list?.role === "liked" ? {...list, role: list.role} : null;
   });
   protected readonly showDrafts = signal(false);
   protected readonly draftKey = signal<string | null>(null);
@@ -218,7 +245,7 @@ export class ActivitypubPageComponent {
   protected readonly shownId = computed(() => {
     const visit = this.visit();
     if (!visit) return this.history().at(-1) ?? null;
-    return visit.docs.at(-1) ?? (this.visitList() ? null : this.visitTabUrl());
+    return visit.docs.at(-1) ?? (this.visitListTarget() ? null : this.visitTabUrl());
   });
   protected readonly document = resource({
     params: () => {
@@ -298,7 +325,7 @@ export class ActivitypubPageComponent {
     this.closeOverDrawer();
     this.visits.set([]);
     const role = this.actorView()?.collections.find(([, address]) => address === id)?.[0];
-    if (role === "following" || role === "followers") {
+    if (isListRole(role)) {
       this.local.set(false);
       this.showDrafts.set(false);
       this.history.set([]);
@@ -337,6 +364,11 @@ export class ActivitypubPageComponent {
       return;
     }
     this.history.update(history => history.at(-1) === id ? history : [...history, id]);
+  }
+  /** An Object chosen in a list: its view, or Raw (the same proxy single read, shown as received). */
+  protected openFromList({id, raw}: {id: string; raw: boolean}): void {
+    this.open(id);
+    if (raw) this.raw.set(true);
   }
   /** Show an Actor's profile. The acting Actor is not visited: its profile is the page's own header. */
   protected visitActor(id: string): void {

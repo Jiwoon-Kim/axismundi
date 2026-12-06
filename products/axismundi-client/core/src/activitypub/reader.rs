@@ -1,6 +1,7 @@
 //! Collection list projections, separate from the raw resource reader.
 use serde::Serialize;
 use serde_json::Value;
+use std::time::{Duration, Instant};
 use url::Url;
 
 use super::{ResourceView, view::resource_terms};
@@ -17,6 +18,44 @@ const AS2: &str = "https://www.w3.org/ns/activitystreams#";
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn projection_reads_are_spaced_and_serialized() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let canonical = Url::parse(&format!("{origin}/collections/one?page=1")).unwrap();
+        let body = json!({"id": canonical.as_str(), "type": "OrderedCollectionPage"}).to_string();
+        let server = std::thread::spawn(move || {
+            let mut arrivals = Vec::new();
+            for _ in 0..3 {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(&mut socket);
+                loop {
+                    let mut line = String::new();
+                    assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                    if line.trim().is_empty() { break; }
+                }
+                arrivals.push(Instant::now());
+                write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            }
+            arrivals
+        });
+        let client = Client::new(crate::http::Credentials { user: "test".into(), secret: "test".into() });
+        let target = Url::parse(&format!("{canonical}&itemProperties=name")).unwrap();
+        client.read_collection_projection(&target, &canonical).unwrap();
+        // Two at once still reach the server one after the other, each spaced from the last.
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| client.read_collection_projection(&target, &canonical).unwrap());
+            }
+        });
+        let arrivals = server.join().unwrap();
+        for pair in arrivals.windows(2) {
+            assert!(pair[1] - pair[0] >= PROJECTION_SPACING, "{:?}", pair[1] - pair[0]);
+        }
+    }
 
     #[test]
     fn collection_members_keep_form_order_and_distinct_actor_ids() {
@@ -507,15 +546,43 @@ pub fn projected_url(
     Some((url, canonical))
 }
 
+/// Gap between direct collection projection reads (see `read_collection_projection`).
+const PROJECTION_SPACING: Duration = Duration::from_millis(350);
+
 impl Client {
     pub fn read_collection_projection(&self, url: &Url, canonical: &Url) -> Result<Value, Error> {
+        // Measured 2026-12-06 on a WP.com Atomic host: an authenticated read sent right after (or
+        // alongside) the previous one is refused with 429 in ~200 ms, before WordPress answers;
+        // 300 ms apart, every read succeeded. So these reads go one at a time, spaced from the
+        // previous one's end. Paced up front rather than retried, so a refusal stays visible.
+        let mut last = self.ap_projection_last.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(wait) = last.and_then(|at| PROJECTION_SPACING.checked_sub(at.elapsed())) {
+            std::thread::sleep(wait);
+        }
         let response = self
             .agent
             .get(url.as_str())
             .header("Accept", "application/activity+json")
             .header("Authorization", self.authorization())
             .call()
-            .map_err(|error| Error::Transport(error.to_string()))?;
+            .map_err(|error| Error::Transport(error.to_string()));
+        *last = Some(Instant::now());
+        drop(last);
+        let response = response?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            // Diagnostics while the cause of that refusal is unknown (root vs `first` page, which
+            // layer answered). Headers only: never the Authorization header or the response body.
+            let header = |name| response.headers().get(name).and_then(|value| value.to_str().ok());
+            eprintln!(
+                "collection projection: HTTP {status} direct GET {} page={} retry-after={:?} server={:?} x-ac={:?}",
+                canonical.path(),
+                canonical.query_pairs().any(|(key, _)| key == "page"),
+                header("Retry-After"),
+                header("Server"),
+                header("X-ac"),
+            );
+        }
         let document: Value = serde_json::from_str(&Self::read(response)?)
             .map_err(|error| Error::Shape(error.to_string()))?;
         if document["id"].as_str() != Some(canonical.as_str()) {

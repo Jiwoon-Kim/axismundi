@@ -305,8 +305,11 @@ async fn add_connection(
     let login = (plan.origin(), credentials.user.clone(), crate::saved::PASSWORD);
     let epoch = {
         let state = state.lock()?;
-        if state.connections.values().any(|active| active.login == login) {
-            return Err("This login is already connected. Switch to it instead.".into());
+        if let Some(active) = state.connections.values().find(|active| active.login == login) {
+            // A typed password is checked over the network first, never taken on trust.
+            if persist.is_none() || !restores(active, still_saved.as_ref()) {
+                return already_connected(active, still_saved.as_ref());
+            }
         }
         state.epoch
     };
@@ -314,6 +317,35 @@ async fn add_connection(
         .await
         .map_err(|_| "Sign-in did not complete")??;
     finish_sign_in(state, epoch, active, connected, persist, still_saved, secrets)
+}
+
+/// Whether a restore of `still_saved` is for the saved entry `active` was signed in with.
+fn restores(active: &Active, still_saved: Option<&(std::path::PathBuf, String)>) -> bool {
+    matches!((still_saved, &active.saved), (Some((_, key)), Some(saved)) if key == saved)
+}
+
+/// The same login is live already. Restoring the saved entry it was signed in with answers with
+/// that connection: two restores can overlap (a page reloaded while a restart was still signing
+/// saved connections in), and the later one must not leave the entry looking signed out. Any
+/// other second sign-in of the login is refused. Only a restore with the stored secret gets here
+/// with a match; one with a typed password signs in first (see [`finish_sign_in`]).
+fn already_connected(active: &Active, still_saved: Option<&(std::path::PathBuf, String)>) -> Result<Connected, String> {
+    if restores(active, still_saved) {
+        Ok(active.summary.clone())
+    } else {
+        Err("This login is already connected. Switch to it instead.".into())
+    }
+}
+
+/// Stores a sign-in's secret and its list entry, or neither.
+fn save_sign_in(Persist { dir, entry, secret }: Persist, secrets: &dyn crate::saved::Secrets) -> Result<String, String> {
+    let key = entry.key.clone();
+    secrets.put(&key, &secret).and_then(|()| {
+        crate::saved::upsert(&dir, entry).inspect_err(|_| {
+            let _ = secrets.delete(&key); // no secret without its list entry
+        })
+    })?;
+    Ok(key)
 }
 
 /// Decides a finished sign-in under the connection lock, which every sign-out also holds, so the
@@ -344,26 +376,26 @@ fn finish_sign_in(
         active.saved = Some(key.clone());
         connected.saved_key = Some(key.clone());
     }
-    if state.connections.values().any(|other| other.login == active.login) {
-        return Err("This login is already connected. Switch to it instead.".into());
-    }
-    if let Some(Persist { dir, entry, secret }) = persist {
-        let key = entry.key.clone();
-        let saved = secrets.put(&key, &secret).and_then(|()| {
-            crate::saved::upsert(&dir, entry).inspect_err(|_| {
-                let _ = secrets.delete(&key); // no secret without its list entry
-            })
-        });
-        match saved {
-            Ok(()) => {
+    // A password typed for the saved entry that is already live has just signed in: it takes over
+    // that connection's id, so the next request on it uses the new secret, not the old one.
+    let replaces = match state.connections.values().find(|other| other.login == active.login) {
+        Some(other) if persist.is_some() && restores(other, still_saved.as_ref()) => Some(other.summary.id),
+        Some(other) => return already_connected(other, still_saved.as_ref()),
+        None => None,
+    };
+    if let Some(persist) = persist {
+        match save_sign_in(persist, secrets) {
+            Ok(key) => {
                 active.saved = Some(key.clone());
                 connected.saved_key = Some(key);
             }
             Err(reason) => connected.errors.push(format!("Not saved on this device: {reason}.")),
         }
     }
-    state.next_id += 1;
-    connected.id = state.next_id;
+    connected.id = replaces.unwrap_or_else(|| {
+        state.next_id += 1;
+        state.next_id
+    });
     active.summary = connected.clone();
     state.connections.insert(connected.id, Arc::new(active));
     Ok(connected)
@@ -1535,6 +1567,72 @@ mod tests {
         assert!(state.lock().unwrap().connections.is_empty());
         assert!(crate::saved::list(&dir).unwrap().is_empty());
         assert_eq!(secrets.get("conn-a").unwrap(), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Two restores of one saved entry overlap: the later one answers with the connection the
+    /// first admitted instead of an error, and admits nothing new. A fresh sign-in is still refused.
+    #[test]
+    fn an_overlapping_restore_answers_with_the_live_connection() {
+        let (state, dir, secrets) = (Connection::default(), scratch("overlap"), FakeSecrets::default());
+        let epoch = state.lock().unwrap().epoch;
+        let first = finish_sign_in(&state, epoch, unwrap(offline("alice")), Connected::default(), Some(persist(&dir, "conn-a")), None, &secrets).unwrap();
+        let again = finish_sign_in(&state, epoch, unwrap(offline("alice")), Connected::default(), None, Some((dir.clone(), "conn-a".into())), &secrets).unwrap();
+        assert_eq!(again.id, first.id);
+        assert_eq!(again.saved_key.as_deref(), Some("conn-a"));
+        assert_eq!(state.lock().unwrap().connections.len(), 1);
+        let fresh = finish_sign_in(&state, epoch, unwrap(offline("alice")), Connected::default(), None, None, &secrets);
+        assert_eq!(fresh.err().as_deref(), Some("This login is already connected. Switch to it instead."));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A password typed for a saved entry that is already live, once its own sign-in succeeded,
+    /// replaces that connection under the same id: the stored secret is the new one, and so is
+    /// the authorization the next request on that id sends.
+    #[test]
+    fn a_typed_password_over_a_live_restore_takes_over_the_same_connection_id() {
+        use std::io::{BufRead, BufReader, Write};
+        let (state, dir, secrets) = (Connection::default(), scratch("typed-live"), FakeSecrets::default());
+        let epoch = state.lock().unwrap().epoch;
+        let first = finish_sign_in(&state, epoch, unwrap(offline("alice")), Connected::default(), Some(persist(&dir, "conn-a")), None, &secrets).unwrap();
+        let mut typed = persist(&dir, "conn-a");
+        typed.secret = "typed-again".into();
+        let mut fresh = unwrap(offline("alice"));
+        fresh.client = Client::without_redirects(Credentials { user: "alice".into(), secret: "typed-again".into() });
+        let again = finish_sign_in(&state, epoch, fresh, Connected::default(), Some(typed), Some((dir.clone(), "conn-a".into())), &secrets).unwrap();
+        assert_eq!(again.id, first.id);
+        assert_eq!(again.saved_key.as_deref(), Some("conn-a"));
+        assert!(again.errors.is_empty());
+        assert_eq!(state.lock().unwrap().connections.len(), 1);
+        assert_eq!(secrets.get("conn-a").unwrap().as_deref(), Some("typed-again"));
+
+        // The next request on that id carries the new secret.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(&mut socket);
+            let mut authorization = String::new();
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line.trim().is_empty() { break; }
+                if let Some(value) = line.strip_prefix("Authorization: ").or_else(|| line.strip_prefix("authorization: ")) {
+                    authorization = value.trim().to_owned();
+                }
+            }
+            let body = "{}";
+            write!(socket, "HTTP/1.1 200 OK
+Content-Length: {}
+Connection: close
+
+{body}", body.len()).unwrap();
+            authorization
+        });
+        let url = url::Url::parse(&format!("{origin}/c?page=1")).unwrap();
+        let _ = state.current(again.id).unwrap().client.read_collection_projection(&url, &url);
+        // Basic base64("alice:typed-again")
+        assert_eq!(server.join().unwrap(), "Basic YWxpY2U6dHlwZWQtYWdhaW4=");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

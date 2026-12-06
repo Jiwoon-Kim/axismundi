@@ -140,7 +140,8 @@ export class ConnectionService {
       const added = await invoke<Connected>("restore_connection", {key, password: password ?? null});
       const unsaved = added.errors.find(message => message.startsWith("Not saved on this device"));
       if (unsaved) this.notice.set(unsaved);
-      this.connections.update(list => [...list, added]);
+      // An overlapping restore answers with the connection already live; keep one row per id.
+      this.connections.update(list => [...list.filter(item => item.id !== added.id), added]);
       // A restart signs saved connections in one by one: the one shown before takes over when it arrives.
       if (this.activeId() === null || (!this.chosenThisRun && findShown([added], this.remembered))) this.activeId.set(added.id);
       this.saved.update(list => list.filter(item => item.key !== key));

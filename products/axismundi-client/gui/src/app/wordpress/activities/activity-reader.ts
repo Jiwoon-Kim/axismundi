@@ -64,7 +64,12 @@ export class ActivityReader {
     });
   });
   protected readonly collections = computed(() => this.allCollections().slice(0, SHOWN));
-  protected readonly moreCollections = computed(() => Math.max(0, this.allCollections().length - SHOWN));
+  /** The server lists the first twenty and counts all of them: the rest are "N more". */
+  protected readonly moreCollections = computed(() => {
+    const counts = this.activity()?.collection_counts;
+    const total = counts ? counts.outbox + counts.inbox : this.allCollections().length;
+    return Math.max(0, total - this.collections().length);
+  });
   protected readonly link = computed(() => webUrl(this.activity()?.link));
   protected readonly payload = computed(() => {
     const payload = this.activity()?.payload;

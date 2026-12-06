@@ -34,7 +34,10 @@ export interface WpActivity {
   published?: string | null;
   received?: string | null;
   link?: string | null;
+  /** List: only the filtered Actor's (at most two). Detail (edit): the first twenty. */
   collections?: ActivityCollection[];
+  /** How many outboxes and inboxes this session may see the row in: the whole count, however many are listed. */
+  collection_counts?: {outbox: number; inbox: number};
   audience?: {to?: string[]; cc?: string[]; audience?: string[]};
   payload?: unknown;
   created_at?: string | null;
@@ -170,15 +173,17 @@ export function statusLabel(status: string | undefined): string | null {
  * thousands: the list never names them. With an Actor in focus, only that Actor's collections; otherwise "Outbox" when
  * a local Actor sent it and "Inbox" or "N inboxes" for where it arrived.
  */
-export function collectionSummary(activity: Pick<WpActivity, "collections">, focus = ""): string[] {
+export function collectionSummary(activity: Pick<WpActivity, "collections" | "collection_counts">, focus = ""): string[] {
   const outboxes = new Set<string>(), inboxes = new Set<string>();
   for (const entry of activity.collections ?? []) {
     if (focus && entry.actor !== focus) continue;
     (entry.kind === "inbox" ? inboxes : outboxes).add(entry.actor);
   }
+  // Without a focus the server's counts are the whole truth; the listed collections may be a slice or absent.
+  const counts = !focus && activity.collection_counts ? activity.collection_counts : {outbox: outboxes.size, inbox: inboxes.size};
   const labels: string[] = [];
-  if (outboxes.size) labels.push(outboxes.size === 1 ? "Outbox" : `${outboxes.size} outboxes`);
-  if (inboxes.size) labels.push(inboxes.size === 1 ? "Inbox" : `${inboxes.size} inboxes`);
+  if (counts.outbox) labels.push(counts.outbox === 1 ? "Outbox" : `${counts.outbox} outboxes`);
+  if (counts.inbox) labels.push(counts.inbox === 1 ? "Inbox" : `${counts.inbox} inboxes`);
   return labels;
 }
 

@@ -49,7 +49,11 @@ test("one row can sit in an outbox and an inbox at once (self-addressing): each 
   assert.deepEqual(collectionSummary(self, ME), ["Outbox", "Inbox"]);
   assert.deepEqual(collectionSummary(self, "someone-else"), [], "focus shows only that Actor's collections");
   assert.deepEqual(collectionSummary(fixture.list.items[0]), ["Inbox"]);
-  assert.deepEqual(collectionSummary(fixture.listView.items[0]), [], "view says nothing about collections");
+  assert.deepEqual(collectionSummary(fixture.listView.items[0]), ["Outbox"], "view lists no collections but counts them");
+  // The list sends counts and no collections without a filter: the counts are summarized, not the (absent) list.
+  assert.deepEqual(collectionSummary({collection_counts: {outbox: 1, inbox: 4200}}), ["Outbox", "4200 inboxes"]);
+  for (const row of [...fixture.list.items, ...fixture.listView.items]) assert.equal("payload" in row, false, "the list never carries payloads");
+  assert.ok(fixture.get.activity.payload !== undefined, "the detail does");
   // A shared-inbox delivery at Mastodon scale: counted, never listed.
   const fanout = {collections: Array.from({length: 3000}, (_, n) => ({actor: `a${n}`, kind: "inbox" as const}))};
   assert.deepEqual(collectionSummary(fanout), ["3000 inboxes"]);

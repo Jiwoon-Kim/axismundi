@@ -101,6 +101,61 @@ function axismundi_op_read_application_object( int $id, ?Axismundi_Actor $viewer
 	return axismundi_op_read_document_addresses( $document, (bool) $blind );
 }
 
+/** Read one exact URI for the authenticated Object batch without a registry lookup. */
+function axismundi_op_read_application_object_uri( string $uri, Axismundi_Actor $viewer ) {
+	$row = axismundi_op_get_local_object( $uri );
+	if ( $row ) {
+		$document = $row['document'];
+		$deleted = axismundi_op_local_object_is_deleted( $row );
+		$type = $deleted ? 'Tombstone' : $row['object_type'];
+		if ( ! is_array( $document ) || ( $document['id'] ?? null ) !== $uri || ( $document['type'] ?? null ) !== $type ) {
+			return new WP_Error( 'ax_op_object_read_mismatch', 'The source contradicts its stored identity or type.', array( 'status' => 409 ) );
+		}
+		$may_act = axismundi_actors_can_act_as( $viewer, get_current_user_id() );
+		$authority = $may_act && $row['authority_uri'] === $viewer->get_uri();
+		if ( ! empty( $row['publicly_readable'] ) ) {
+			$public = axismundi_op_read_document_addresses( $document );
+			return $authority
+				? axismundi_op_read_document_addresses( $public + array_intersect_key( $document, array( 'bto' => true, 'bcc' => true ) ), true )
+				: $public;
+		}
+		$basis = $deleted ? Axismundi_OP_Local_Members::addressing( (int) $row['id'] ) : $document;
+		if ( ! $may_act || ! axismundi_op_application_actor_can_read( $basis, $row['authority_uri'], $viewer, true ) ) { return null; }
+		return axismundi_op_read_document_addresses( $document, $authority );
+	}
+	$query = wp_parse_url( $uri, PHP_URL_QUERY );
+	if ( is_string( $query ) ) {
+		parse_str( $query, $parts );
+		foreach ( array( 'p', 'page_id', 'attachment_id' ) as $key ) {
+			if ( ! isset( $parts[ $key ] ) || ! is_string( $parts[ $key ] ) || ! ctype_digit( $parts[ $key ] ) ) { continue; }
+			$post = get_post( (int) $parts[ $key ] );
+			$profile = $post instanceof WP_Post ? axismundi_op_local_object_profile( $post ) : null;
+			if ( ! $profile || $uri !== ( $profile['uri'] ?? null ) ) { continue; }
+			$result = axismundi_op_read_local_jsonld_source( $post, array(), array() );
+			if ( is_wp_error( $result ) ) { return 404 === ( $result->get_error_data()['status'] ?? null ) ? null : $result; }
+			$document = $result['document'] ?? null;
+			return is_array( $document ) && $uri === ( $document['id'] ?? null ) && $profile['type'] === ( $document['type'] ?? null )
+				? axismundi_op_read_document_addresses( $document )
+				: new WP_Error( 'ax_op_object_read_mismatch', 'The source contradicts its profile identity or type.', array( 'status' => 409 ) );
+		}
+	}
+	$row = axismundi_op_get_remote_object( $uri, false );
+	if ( $row && $uri === $row['object_uri'] && axismundi_op_cached_object_publicly_viewable( $row ) ) {
+		$source = new Axismundi_Op_Remote_Source( $row );
+		$document = axismundi_op_read_remote_jsonld_source( $source, array(), array() )['document'];
+		$type = 'tombstone' === $row['object_status'] ? 'Tombstone' : $row['object_type'];
+		return is_array( $document ) && $uri === ( $document['id'] ?? null ) && $type === ( $document['type'] ?? null )
+			? axismundi_op_read_document_addresses( $document )
+			: new WP_Error( 'ax_op_object_read_mismatch', 'The cached source contradicts its identity or type.', array( 'status' => 409 ) );
+	}
+	// Extension-owned identities (for example Note permalinks) still need their resolver
+	// migrated before the registry can be retired.
+	$object = axismundi_op_get_object_by_uri( $uri );
+	if ( ! $object || in_array( $object['source_owner'], array( 'wordpress-core', 'axismundi-object-projections' ), true ) ) { return null; }
+	$result = axismundi_op_read_application_object( (int) $object['id'], $viewer );
+	return is_wp_error( $result ) && 404 === ( $result->get_error_data()['status'] ?? null ) ? null : $result;
+}
+
 /** Authenticate application reads before resolving any protected identities. */
 function axismundi_op_application_read_user( WP_REST_Request $request ) {
 	$user = get_current_user_id();
@@ -328,12 +383,7 @@ add_action( 'rest_api_init', static function () : void {
 			}
 			$viewer = axismundi_op_application_explicit_actor( $request );
 			if ( is_wp_error( $viewer ) ) { return $viewer; }
-			return axismundi_op_application_id_collection( $request, 'objects', static function ( string $uri ) use ( $viewer ) {
-				$object = axismundi_op_get_object_by_uri( $uri );
-				if ( ! $object ) { return null; }
-				$result = axismundi_op_read_application_object( (int) $object['id'], $viewer );
-				return is_wp_error( $result ) && 404 === ( $result->get_error_data()['status'] ?? null ) ? null : $result;
-			} );
+			return axismundi_op_application_id_collection( $request, 'objects', static fn( string $uri ) => axismundi_op_read_application_object_uri( $uri, $viewer ) );
 		},
 	) );
 	register_rest_route( 'axismundi/v1', '/objects/(?P<id>[1-9][0-9]*)', array(

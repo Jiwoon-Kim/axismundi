@@ -29,6 +29,22 @@ $item = static function ( WP_REST_Response $response ) use ( $uri ) {
 	}
 	return null;
 };
+$compare_batch = static function ( int $user, Axismundi_Actor $viewer, array $ids, string $label ) use ( $check ) {
+	wp_set_current_user( $user );
+	$request = new WP_REST_Request( 'GET', '/' . AXISMUNDI_AP_ID_NAMESPACE . '/objects' );
+	$request->set_query_params( array( 'ids' => implode( ',', $ids ), 'actor' => $viewer->get_uri() ) );
+	$request->set_header( 'X-WP-Nonce', wp_create_nonce( 'wp_rest' ) );
+	$legacy = axismundi_op_application_id_collection( $request, 'objects', static function ( string $id ) use ( $viewer ) {
+		$object = axismundi_op_get_object_by_uri( $id );
+		if ( ! $object ) { return null; }
+		$result = axismundi_op_read_application_object( (int) $object['id'], $viewer );
+		return is_wp_error( $result ) && 404 === ( $result->get_error_data()['status'] ?? null ) ? null : $result;
+	} );
+	$direct = rest_do_request( $request );
+	$check( 200 === $direct->get_status() && $legacy->get_status() === $direct->get_status() &&
+		wp_json_encode( $legacy->get_data() ) === wp_json_encode( $direct->get_data() ), $label );
+	return $direct->get_data()['orderedItems'];
+};
 $before = get_current_user_id();
 $wpdb->query( 'START TRANSACTION' );
 try {
@@ -55,6 +71,8 @@ try {
 	$owner_read = axismundi_op_read_application_object( (int) $rest['id'], $actors[0] );
 	$proxy_read = axismundi_op_proxy_read_local_object( $uri, $uuid, $actors[0] );
 	$check( $doc['bcc'] === ( $owner_read['bcc'] ?? null ) && $doc['bcc'] === ( $proxy_read['bcc'] ?? null ), 'Authority can read its own bcc by ID and through proxy' );
+	$compare_batch( $users[0], $actors[0], array( $uri ), 'Private authority batch JSON matches registry bytes' );
+	$compare_batch( $users[2], $actors[2], array( $uri ), 'Private recipient batch JSON matches registry bytes' );
 	unset( $doc['bcc'] );
 	$check( true === axismundi_op_update_local_object( $row, $doc ), 'Update replaces the audience' );
 	$check( null === $item( $list( $users[2], $by ) )
@@ -70,6 +88,32 @@ try {
 	$check( null === $item( $list( $users[2], $by ) ), 'Pending follower cannot list the Object' );
 	axismundi_act_write_relation( 'follow', $recipient, $authority, 'outbound', 'accepted', null, null );
 	$check( null !== $item( $list( $users[2], $by ) ), 'Accepted follower can list the addressed Object' );
+	$public = 'https://www.w3.org/ns/activitystreams#Public';
+	$public_uuid = wp_generate_uuid4();
+	$public_uri = axismundi_op_local_object_uri( $public_uuid );
+	$public_doc = array( 'id' => $public_uri, 'type' => 'Note', 'bcc' => array( $recipient ), 'to' => array( $public ), 'attributedTo' => $authority, 'content' => 'Public fixture' );
+	$public_row = axismundi_op_write_local_object( $public_doc, $public_uuid );
+	$check( is_array( $public_row ), 'Public local Object stored' );
+	$remote = 'https://object-batch.example/' . wp_generate_uuid4() . '?one=1&two=2';
+	$check( ! is_wp_error( axismundi_op_store_remote_object( array( 'id' => $remote, 'type' => 'Article', 'to' => array( $public ), 'content' => '<p>Raw</p>' ) ) ), 'Exact query-bearing remote Object stored' );
+	$remote_private = $remote . '&private=1';
+	$remote_deleted = $remote . '&deleted=1';
+	$check( is_array( axismundi_op_store_remote_object( array( 'id' => $remote_private, 'type' => 'Article', 'to' => array( $authority ), 'content' => 'Restricted cache' ) ) )
+		&& is_array( axismundi_op_store_remote_object( array( 'id' => $remote_deleted, 'type' => 'Tombstone' ) ) ), 'Private and deleted remote comparison fixtures stored' );
+	$wpdb->insert( $wpdb->posts, array( 'post_type' => 'post', 'post_status' => 'publish', 'post_author' => $users[0], 'post_title' => 'Object batch audit', 'post_content' => 'Core fixture', 'post_date' => current_time( 'mysql' ), 'post_date_gmt' => current_time( 'mysql', true ) ) );
+	$post = get_post( (int) $wpdb->insert_id );
+	$registered = axismundi_op_register_local_post_object( $post );
+	$check( is_array( $registered ), 'Core post registered for comparison' );
+	$post_uri = axismundi_op_post_object_uri( $post );
+	$items = $compare_batch( $users[0], $actors[0], array( $post_uri, $public_uri, $remote, $public_uri, 'https://object-batch.example/missing' ), 'Core post, public local and remote batch JSON matches registry bytes' );
+	$check( array( $post_uri, $public_uri, $remote ) === array_column( $items, 'id' ), 'Batch keeps URI order, deduplicates and skips unknown IDs' );
+	$items = $compare_batch( $users[0], $actors[0], array( $remote_private, $remote_deleted ), 'Private and deleted remote batch JSON matches registry bytes' );
+	$check( array( $remote_deleted ) === array_column( $items, 'id' ) && 'Tombstone' === $items[0]['type'], 'Batch omits private remote cache and preserves its public Tombstone shape' );
+	$canonical = new WP_REST_Request( 'GET', '/' . AXISMUNDI_AP_ID_NAMESPACE . '/objects/' . $public_uuid );
+	$check( 200 === rest_do_request( $canonical )->get_status(), 'Canonical local Object GET returns 200' );
+	$check( true === axismundi_op_tombstone_local_object( $public_row, $authority ), 'Public local Object deleted' );
+	$check( 410 === rest_do_request( $canonical )->get_status(), 'Canonical deleted local Object GET returns 410' );
+	$compare_batch( $users[0], $actors[0], array( $public_uri ), 'Tombstone batch JSON matches registry bytes' );
 } finally {
 	$wpdb->query( 'ROLLBACK' );
 	wp_set_current_user( $before );

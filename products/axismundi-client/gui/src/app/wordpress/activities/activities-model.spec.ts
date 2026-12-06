@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { type ActivityDetail, type ActivityPage, activitiesRequest, activitiesViewParams, activityActorName, activityTime,
-  activityVerb, collectionSummary, objectLabel, readActivitiesView, sameActivitiesView, statusLabel } from "./activities-model.ts";
+import { ACTIVITY_TYPES, type ActivityDetail, type ActivityPage, activitiesRequest, activitiesViewParams, activityActorName, activityTime,
+  MAX_TYPES, activityVerb, collectionSummary, objectLabel, readActivitiesView, sameActivitiesView, statusLabel } from "./activities-model.ts";
 
 // The IPC contract: Rust serializes real core answers and compares them with this file (BRIEF-WP-ACTIVITIES.md).
 const fixture: {list: ActivityPage; listView: ActivityPage; get: ActivityDetail} =
@@ -75,4 +75,13 @@ test("the view round-trips through the URL; origin and actor/collection are inde
   assert.deepEqual(activitiesViewParams({actor: ""}), {actor: null, collection: null}, "dropping the Actor drops its collection");
   assert.deepEqual(activitiesViewParams({actor: ME, collection: "outbox"}), {actor: ME, collection: "outbox"});
   assert.ok(!sameActivitiesView(view, {...view, origin: "remote"}));
+});
+
+test("the view keeps to what the server takes: at most MAX_TYPES types, and pages past 1000", () => {
+  const all = ACTIVITY_TYPES.join(",");
+  const view = readActivitiesView(key => ({type: all, page: "1001"} as Record<string, string>)[key] ?? null);
+  assert.equal(view.types.length, MAX_TYPES);
+  assert.equal(view.page, 1001, "next from page 1000 is page 1001, not page 1");
+  assert.equal(activitiesViewParams({types: [...ACTIVITY_TYPES]}).type!.split(",").length, MAX_TYPES);
+  assert.equal(readActivitiesView(key => (key === "page" ? "1e400" : null)).page, 1);
 });

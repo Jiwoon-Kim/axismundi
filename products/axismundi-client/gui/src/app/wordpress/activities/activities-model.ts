@@ -62,7 +62,8 @@ export interface ActivitiesView {
   page: number;
   perPage: number;
 }
-const MAX_PAGE = 1000;
+/** The server takes at most this many types in one request (cms-ledger.php); the URL and the chips keep to it. */
+export const MAX_TYPES = 10;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** The screen's state from the URL: actor, collection, origin, type (comma), status, page. Defaults are left out. */
@@ -79,9 +80,10 @@ export function readActivitiesView(get: (key: string) => string | null, perPage 
     // A collection belongs to an Actor: without one it is not asked.
     collection: validActor && (collection === "inbox" || collection === "outbox") ? collection : "",
     origin: origin === "local" || origin === "remote" ? origin : "",
-    types: ACTIVITY_TYPES.filter(type => types.includes(type)),
+    types: ACTIVITY_TYPES.filter(type => types.includes(type)).slice(0, MAX_TYPES),
     status: (ACTIVITY_STATUSES as readonly string[]).includes(status) && status !== "active" ? status : "",
-    page: Number.isInteger(page) && page >= 1 && page <= MAX_PAGE ? page : 1,
+    // No upper bound here: the server and core page as far as the ledger goes (25,000+ rows is page 1001+).
+    page: Number.isSafeInteger(page) && page >= 1 ? page : 1,
     perPage,
   };
 }
@@ -100,7 +102,7 @@ export function activitiesViewParams(change: Partial<Omit<ActivitiesView, "perPa
   }
   if (change.collection !== undefined) params["collection"] = change.collection || null;
   if (change.origin !== undefined) params["origin"] = change.origin || null;
-  if (change.types !== undefined) params["type"] = change.types.length ? ACTIVITY_TYPES.filter(type => change.types!.includes(type)).join(",") : null;
+  if (change.types !== undefined) params["type"] = change.types.length ? ACTIVITY_TYPES.filter(type => change.types!.includes(type)).slice(0, MAX_TYPES).join(",") : null;
   if (change.status !== undefined) params["status"] = change.status && change.status !== "active" ? change.status : null;
   if (change.page !== undefined) params["page"] = change.page > 1 ? String(change.page) : null;
   return params;

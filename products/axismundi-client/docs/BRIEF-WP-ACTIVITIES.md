@@ -186,6 +186,23 @@ GUI는 규모 대응을 먼저 넣었다: Actor 필터 = 서버 검색 dialog(`a
 1. **서버 — 목록 응답 크기.** `cms-ledger.php` 목록이 행마다 전체 `payload`와 `collections`를 싣는다. Activity 하나가
    최대 1 MiB, Rust 응답 한도 8 MiB(`core/src/wordpress.rs`)라 정상 데이터로도 한 페이지를 못 읽는다.
    목록: 소속 개수(outbox·inbox)와 `actor` 필터의 그 Actor 소속만, payload 없음. 상세: payload, 소속은 페이지로.
-2. **GUI — 타입 칩 10개 상한.** 서버는 `type` 최대 10개. 칩 선택과 URL 파서(`readActivitiesView`)에 같은 상한.
-3. **GUI — 페이지 상한 제거.** `readActivitiesView`가 page>1000을 1로 바꾼다(25,000건 넘으면 다음 페이지가 1로).
-   서버·Rust는 허용하므로 GUI 상한을 없앤다.
+2. ~~GUI — 타입 칩 10개 상한~~ 완료(2026-12-06): `MAX_TYPES=10`, 파서·`activitiesViewParams`가 10개로 자르고 11번째 칩은 disabled.
+3. ~~GUI — 페이지 상한~~ 완료(2026-12-06): `readActivitiesView`는 안전한 정수면 상한 없이 받는다(page 1001 spec).
+
+### 1번 서버 작업 지시 (Codex)
+
+목록(`GET /activities?context=view|edit`)과 상세의 모양을 나눈다. 행 구조와 `uuid · id · origin`은 그대로.
+
+```txt
+목록 행 (edit)
+  payload            넣지 않는다
+  collections        actor 필터가 있으면 그 Actor 의 소속만(최대 2: outbox·inbox), 없으면 넣지 않는다
+  collection_counts  {outbox: n, inbox: n}  — 이 세션이 볼 수 있는 소속의 수
+상세 (edit)
+  payload            지금처럼
+  collections        앞 20개 + collection_counts (나머지는 나중에 페이지 API, 이번엔 안 만든다)
+```
+
+- 목록 응답이 Rust 한도(8 MiB) 안에 들어오는지 감사에 넣는다: 1 MiB payload 행 25개 페이지가 수 KB 안에서 끝나야 한다.
+- fixture(`gui/src/app/wordpress/activities/activities.fixture.json`)와 Rust 타입을 같이 바꾼다. GUI `collectionSummary`는
+  `collection_counts`를 먼저 읽게 내가(Opus) 고친다 — Codex는 GUI를 건드리지 않는다.

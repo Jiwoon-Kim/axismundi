@@ -12,3 +12,6 @@
 .private { inline-size: 16px; block-size: 16px; font-size: 16px; }
 .collection { padding: 0 6px; border-radius: var(--mat-sys-corner-extra-small); background: var(--mat-sys-surface-container-highest); }
 .row { align-items: start; }
+/* M3 disabled chip: the eleventh type cannot be added (the server takes ten). */
+.filter-chip:disabled { cursor: default; opacity: 0.38; }
+.filter-chip:disabled:hover { background: none; }

@@ -17,7 +17,7 @@ import { type ActorPick, type ActorPickerInput, ActorPickerDialog } from "../act
 import { errorText } from "../media/media-model";
 import { politely } from "../politely";
 import { WordPressSite } from "../wordpress-site";
-import { ACTIVITY_TYPES, type ActivityCollectionKind, type ActivityOrigin, type ActivityPage, type WpActivity, activitiesRequest,
+import { ACTIVITY_TYPES, MAX_TYPES, type ActivityCollectionKind, type ActivityOrigin, type ActivityPage, type WpActivity, activitiesRequest,
   activitiesViewParams, activityActorName, activityTime, activityVerb, collectionSummary, objectLabel, readActivitiesView,
   sameActivitiesView, statusLabel } from "./activities-model";
 
@@ -65,6 +65,8 @@ export class ActivitiesPage {
   });
 
   protected readonly types = ACTIVITY_TYPES;
+  /** A type chip that cannot be added: the request already names as many types as the server takes. */
+  protected readonly typeFull = computed(() => this.view().types.length >= MAX_TYPES);
   protected readonly originOptions: {value: ActivityOrigin; label: string}[] = [{value: "", label: "All origins"},
     {value: "local", label: "Local"}, {value: "remote", label: "Remote"}];
   protected readonly statusOptions = [{value: "", label: "Active"}, {value: "undone", label: "Undone"}, {value: "any", label: "Any status"}];
@@ -148,6 +150,7 @@ export class ActivitiesPage {
   protected chooseStatus(status: string): void { this.setQuery(activitiesViewParams({status, page: 1})); }
   protected toggleType(type: string): void {
     const types = this.view().types;
+    if (!types.includes(type) && types.length >= MAX_TYPES) return;
     this.setQuery(activitiesViewParams({types: types.includes(type) ? types.filter(item => item !== type) : [...types, type], page: 1}));
   }
   protected refresh(): void {

@@ -39,7 +39,7 @@
       <div class="chip-group" role="group" aria-label="Type">
         @for (type of types; track type) {
           <button type="button" class="filter-chip" [class.selected]="view().types.includes(type)"
-            [attr.aria-pressed]="view().types.includes(type)" (click)="toggleType(type)">
+            [attr.aria-pressed]="view().types.includes(type)" [disabled]="typeFull() && !view().types.includes(type)" (click)="toggleType(type)">
             @if (view().types.includes(type)) { <mat-icon aria-hidden="true">check</mat-icon> } {{ type }}
           </button>
         }

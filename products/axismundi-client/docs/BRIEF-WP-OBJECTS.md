@@ -49,7 +49,7 @@ CMS 화면     Posts · Local Objects · Remote Objects 를 각각 원본에서 
 `attributedTo`는 스칼라가 아니다("one or more", Functional 아님, 배열은 순서 없음). 지금 원장은 `attributed_to_uri` 한 열이
 권위 자리를 겸하고, C2S는 배열을 거절한다(Codex 확인 1(b): `local-objects.php` 152, `c2s-local-object.php` 128). 나눈다.
 원칙은 이미 정해져 있다(복수 귀속 결정, 2026-11-09): **권위는 하나 — Create 의 actor = id 를 발급한 outbox 의 Actor,
-귀속은 집합 — 객체의 attributedTo. 공동저자에게 수정권은 없다.**
+귀속은 집합 — 객체의 attributedTo.** 공동저자의 수정은 2026-12-06 결정으로 바뀌었다 → 아래 "공동저자 Update".
 
 ```txt
 wp_ax_local_objects
@@ -68,6 +68,7 @@ wp_ax_local_object_attributions            ← 새 테이블.  attributedTo 집�
 - 읽는 자리는 질문으로 가른다 — 기계적 치환 금지. 권위 질문(권한·발행자) → `authority_uri`. 집합 질문("X 가 저자인가",
   `attributedTo=` 필터) → 귀속 테이블. 첫 원소·스칼라 캐스트로 권위를 읽지 않는다.
 - `attributed_to_uri`를 쓰는 곳을 bare-token rg 로 모두 찾아 위 기준으로 하나씩 옮긴다(호출 목록을 보고에 남긴다).
+- 문서 안 순서 정규화와 공동저자 Update 는 **후속 슬라이스**(아래 "후속 — 공동저자"). 이번 슬라이스는 지금 동작(공동저자 Update 거절)을 바꾸지 않는다.
 
 **수신자 색인** — 비공개 객체의 열람 조건에 addressing 이 들어가므로(아래 §1), 목록 SQL 이 거를 수 있게 꺼내 둔다:
 
@@ -115,8 +116,10 @@ attributedTo 없음            Public 이거나 위 조건을 만족하는 것 �
 - **attributedTo 는 필터이지 권한이 아니다.** 여는 것은 위 조건뿐이고, 값을 보냈다는 것만으로는 아무것도 열리지 않는다.
 - SQL: `publicly_readable = 1 OR EXISTS(귀속 ∈ 내 Actor 들) OR EXISTS(수신자 ∈ 내 Actor 들) OR (followers 조건)`.
   followers 조건은 수신자 색인의 권위 followers URI + 팔로우 관계 조인. 문서 단계에서 버리는 행이 없게 한다 — 조인이 무거우면 보고.
-- **읽기와 쓰기는 다르다.** 공동저자·수신자·팔로워는 일반 목록·상세(AP, CMS view)를 읽을 수 있을 뿐이다. 그 이유만으로 관리용
-  `context=edit`(원문·삭제 기록)나 C2S Update·Delete 권한을 얻지 않는다. edit 는 manage_options 또는 권위 Actor, 쓰기는 권위 Actor 만(§0).
+- **읽기와 쓰기는 다르다.** 수신자·팔로워는 일반 목록·상세(AP, CMS view)를 읽을 수 있을 뿐이다. 그 이유만으로 관리용
+  `context=edit`(원문·삭제 기록)나 C2S Update·Delete 권한을 얻지 않는다. edit 는 manage_options 또는 권위 Actor.
+  쓰기: Delete·`attributedTo` 변경은 권위 Actor 만, Update 는 귀속 집합 전원(§0 "공동저자 Update").
+  공동저자도 bto·bcc 는 아래 규칙대로 — 권위 Actor 자격이 아니면 보이지 않는다.
 - **숨은 수신자(`bto`·`bcc`)는 자기 것을 그 Actor 자격으로 읽을 때만 보인다**(소유자 결정):
   WordPress 라우트에서는 권위 Actor 로 행동할 수 있는 사용자, ActivityPub 라우트에서는 proxyUrl 로 권위 Actor 로서 자기 객체를
   읽을 때. 그 밖의 사람(공동저자·수신자·팔로워, 권위 Actor 로 행동할 수 없는 관리자의 view)에게는 내보내지 않는다 —
@@ -167,7 +170,7 @@ GET /objects?ids=<URI,…>&actor=…        지금처럼 권한 있는 읽기.  
 | `admin-publishing-filters.php` 274 | 색인 조인(wp-admin 필터) | `wp_posts` 조건으로 |
 | `integrations/activities.php` 27·35 | 등록 | 제거 |
 | `axismundi-actors/includes/featured.php` 60·91 | URI 조회 | §2의 URI 분기 |
-| `axismundi/v1/objects/{id}` 라우트 | 색인 숫자 id | 클라이언트에서 쓰는 곳 없음(rg 확인). 제거하되 보고에 명시 |
+| `axismundi/v1/objects/{id}` 라우트 | 색인 숫자 id | Desktop IPC는 쓰지 않고 WordPress Capstone(`includes/assets.php`·`src/apps/frontend/app.js`)만 쓴다. **소유자 결정(2026-12-06): Capstone의 `/objects/{숫자 id}` 화면과 그 REST 호출을 걷어낸다**(JSON을 보여 주는 정도라 색인을 붙잡아 둘 이유가 못 된다). URI 기반으로 옮기지 않는다 — Capstone은 나중에 클라이언트 구조에 맞춰 다시 손본다. 그때도 앱 화면 주소와 조회할 AP IRI를 분리한다(원격 URL 전체를 경로에 넣지 않는다). 기존 AP id와 `?ids=&actor=`는 그대로. Capstone 화면 제거 → 숫자 라우트 제거 → 색인 제거 순서 |
 | `axismundi/v1/objects/read?uri=\|id=` 라우트 (`object-read-api.php` 156) | 색인 전용 단건 읽기("Registry-only Object reads"), 원격 캐시도 색인 경유 | 클라이언트에서 쓰는 곳 없음. `id=`(색인 id)는 색인과 함께 없앤다. `uri=`는 서버 안 호출처를 rg로 찾아 보고 — 없으면 라우트째 제거, 있으면 §2 URI 분기로 |
 
 - `wp_ax_remote_objects`에 `uuid char(36)` 열을 더하고 **색인의 uuid를 그대로 옮긴다**(이미 나간 CMS 링크가 있다면 유지).
@@ -228,6 +231,9 @@ GET /axismundi/activitypub/v1/remote-objects?context=view|edit        manage_opt
 GET /axismundi/activitypub/v1/remote-objects/{uuid}?context=view|edit
 ```
 
+`state` 판정은 GUI `cacheState()`(remote-objects-model.ts)와 같은 순서여야 한다 — 다르면 필터 결과와 행의 칩이 어긋난다:
+`failure_count > 0` → failed. 아니면 `COALESCE(next_refresh_at, expires_at) <= now` → stale(같은 시각도 stale). 둘 다 NULL이면 fresh.
+
 항목:
 
 ```txt
@@ -279,6 +285,44 @@ ax_remote_object_get(connectionId, uuid)                                        
    Update 로 to 에서 C 를 빼면 C 의 사용자에게서 바로 사라진다. C 는 읽을 수 있어도 context=edit 는 거절된다.
 5. `wp_ax_objects` 참조 0(bare-token rg, tests 포함), 테이블 drop, `wp_ax_remote_objects.uuid`가 옛 색인 uuid와 같다.
 6. CMS 목록 4종(local view/edit, remote view/edit) fixture 대조 통과.
+
+## 후속 — 공동저자 (이번 슬라이스 아님, 소유자 2026-12-06)
+
+클라이언트 Objects 화면(§1~§5 + 코어/GUI)이 먼저다. 지금 다저자 객체를 만드는 UI 가 없어(편집 UI 미노출) 미뤄도 데이터가 쌓이지 않는다.
+**다저자를 노출하는 UI·C2S 클라이언트보다 순서 정규화가 먼저** 들어가야 한다.
+
+- **문서 안 순서는 정규화한다: 권위를 맨 앞, 나머지는 받은 순서.** AS2 배열은 순서가 없으니 재배열은 스펙 위반이 아니고,
+  구현은 첫 원소를 저자로 읽는다(원본 측정 2026-12-06 — Misskey `getOneApId()` = `value[0]`, inbox Create 는
+  `attributedTo[0] !== actor.uri`면 거부. Mastodon fetch 경로 `first_of_value()` = `value.first`, 그 host ≠ 객체 id host 면 버림).
+  지금은 클라이언트 순서 그대로 저장하므로 `[B, A]`를 A 의 outbox 에 보내면 Misskey 가 Create 를 거부한다. 생성·Update 둘 다
+  쓰는 자리에서 정규화하고, 기존 행은 한 번 backfill(문서만 바뀌고 집합은 그대로). 집합 1명이면 지금처럼 스칼라.
+
+**공동저자 Update (소유자 결정, 2026-12-06)** — 객체 id 의 권위가 우리 서버에 있으니, 귀속 집합의 누구든 객체를 바꿀 수 있다.
+연합 쪽 전달은 서버가 권위 이름으로 한 번 더 보내 맞춘다. 로컬과 원격에서 영향받는 인스턴스가 다를 수 있는 것은 페디버스의
+원래 성질이라 받아들인다.
+
+```txt
+누가            경로                              허용
+권위 Actor       C2S Update / Delete              지금 그대로
+로컬 공동저자     자기 outbox 로 C2S Update          허용. Delete 는 불가(권위만)
+원격 공동저자     S2S Update → 우리 inbox            허용(서명 Actor ∈ 귀속 집합, 객체 id 가 로컬). Delete 불가
+```
+
+- 공동저자 판정은 `authority_uri`가 아니라 귀속 테이블(서명·인증된 Actor URI 정확 일치). 버전 충돌은 지금의 409 그대로.
+- `attributedTo`와 addressing(`to`·`cc`·`bto`·`bcc`·`audience`) 변경은 권위만. 공동저자의 Update 에 그 필드가 있으면
+  422 `object.<field>: authority_only`. 권위 제거·타인 추가를 공동저자가 못 하게 하고, 공동저자는 bto·bcc 를 볼 수 없으니
+  (§1 숨은 수신자) 보지 못한 수신자를 덮어쓰지 않게 한다. 공동저자 자기 탈퇴는 나중에 따로.
+- 공동저자의 Update 는 그 Actor 의 활동으로 원장에 남는다(actor = 공동저자). 연합으로는 보내지 않는다 — 아래 재발행만 나간다.
+- **전달용 재발행**: 공동저자 Update 로 문서가 바뀌면, 같은 트랜잭션 뒤에 서버가 actor = 권위 Actor 인 Update 를 하나 더 만들어
+  객체의 현재 addressing 으로 보낸다(Activity 원장에 권위 Actor 의 것으로 기록 — id 가 있어야 역참조된다). 이유(원본 측정):
+  Mastodon `update.rb`는 `Status.find_by(uri: object_uri, account_id: @account.id)`라 공동저자 actor 의 Update 를 거부도 없이
+  무시한다. 어느 공동저자 Update 가 이 재발행을 일으켰는지는 원장에 기록하되, 내보내는 JSON 에 비표준 필드를 넣지 않는다.
+- 원격 공동저자 S2S Update 수용은 그 다음 작업(절차만 정해 둔다). 후속 슬라이스의 첫 범위는 순서 정규화 → 로컬 공동저자 C2S Update + 재발행.
+- **기록과 전달을 가른다**(Codex 검토 반영): 공동저자의 Update 는 실제 수정자의 활동으로 원장에 남기고, 연합에는 권위 Actor 명의의
+  서버 생성 Update 만 보낸다. 전달본은 커밋된 객체 버전으로 만들고, 같은 수정이 재시도돼도(Idempotency-Key) 재발행은 한 번만 기록한다.
+  우리 서버 안에서 수정자와 전달 주체를 구분해 추적할 수 있어야 한다.
+- 받아들이는 기준(그때): `[B, A]`로 만들면 `[A, B]`로 저장, B 의 C2S Update 로 content 변경 + actor=A 재발행 1건(재시도해도 1건),
+  B 의 Update 에 attributedTo·addressing 이 있으면 422 `authority_only`, B 의 Delete 403.
 
 ## 범위 밖
 

@@ -17,17 +17,40 @@ pub struct ActivityQuery {
     pub order: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
-pub struct ActivityPage {
+#[derive(Debug, Deserialize, Serialize)]
+struct CollectionCounts {
+    outbox: u64,
+    inbox: u64,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct ActivityRow {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    collection_counts: Option<CollectionCounts>,
     #[serde(flatten)]
-    page: WpPage,
+    fields: serde_json::Map<String, Value>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityPage {
+    items: Vec<ActivityRow>,
+    total: u64,
+    total_pages: u64,
+    page: u32,
+    per_page: u32,
     edit: bool,
 }
 
 #[derive(Debug, Serialize)]
 pub struct ActivityDetail {
-    activity: Value,
+    activity: ActivityRow,
     edit: bool,
+}
+
+fn activity_row(value: Value) -> Result<ActivityRow, WpError> {
+    serde_json::from_value(value)
+        .map_err(|_| WpError::new("invalid_response", "Invalid Activity ledger row.", None))
 }
 
 fn address(me: &Url, index: &str, uuid: Option<&str>) -> Result<Url, WpError> {
@@ -81,7 +104,24 @@ impl Client {
                     .into_iter()
                     .chain([("context", Some(if edit { "edit" } else { "view" }.into()))]),
             )?;
-            Ok(ActivityPage { page, edit })
+            let WpPage {
+                items,
+                total,
+                total_pages,
+                page,
+                per_page,
+            } = page;
+            Ok(ActivityPage {
+                items: items
+                    .into_iter()
+                    .map(activity_row)
+                    .collect::<Result<_, _>>()?,
+                total,
+                total_pages,
+                page,
+                per_page,
+                edit,
+            })
         })
     }
 
@@ -108,7 +148,10 @@ impl Client {
                     None,
                 ));
             }
-            Ok(ActivityDetail { activity, edit })
+            Ok(ActivityDetail {
+                activity: activity_row(activity)?,
+                edit,
+            })
         };
         match read(true) {
             Err(error) if error.code == "rest_forbidden_context" => read(false),

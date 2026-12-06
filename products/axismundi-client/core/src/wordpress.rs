@@ -542,30 +542,28 @@ mod tests {
         let denied = fixture_refusal("rest_forbidden_context");
         let view = fixture_page(&fixture["listView"]);
         let edit = fixture_page(&fixture["list"]);
+        let unscoped = fixture_page(&fixture["listUnscoped"]);
         let detail = fixture_response(200, &fixture["get"]["activity"]);
         let page = fixture["list"]["perPage"].as_u64().unwrap() as u32;
-        let requests = exchange(&[&denied, &view, &view, &detail, &edit], |client, me| {
+        let requests = exchange(&[&denied, &view, &view, &detail, &edit, &unscoped], |client, me| {
             let root = me.join("../../../").unwrap();
-            let list = |fresh| {
+            let list = |fresh, scoped: bool| {
                 let query = ActivityQuery {
-                    actor: Some("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".into()),
-                    collection: Some("inbox".into()),
-                    origin: Some("remote".into()),
+                    actor: scoped.then(|| "0b0c6f9e-1111-4a2b-9c3d-000000000001".into()),
                     ..Default::default()
                 };
                 serde_json::to_value(client.ax_activities_list(me, root.as_str(), 1, page, query, fresh).unwrap()).unwrap()
             };
-            assert_eq!(list(false), fixture["listView"]);
-            assert_eq!(list(false), fixture["listView"]);
+            assert_eq!(list(false, false), fixture["listView"]);
+            assert_eq!(list(false, false), fixture["listView"]);
             let uuid = fixture["get"]["activity"]["uuid"].as_str().unwrap();
             let get = client.ax_activity_get(me, root.as_str(), uuid).unwrap();
             assert_eq!(serde_json::to_value(get).unwrap(), fixture["get"]);
-            assert_eq!(list(true), fixture["list"]);
+            assert_eq!(list(true, true), fixture["list"]);
+            assert_eq!(list(false, false), fixture["listUnscoped"]);
         });
-        for index in [0, 1, 2, 4] {
-            assert!(requests[index].0.contains("collection=inbox"));
-            assert!(requests[index].0.contains("origin=remote"));
-        }
+        assert!(requests[4].0.contains("actor=0b0c6f9e-1111-4a2b-9c3d-000000000001"));
+        assert!(!requests[5].0.contains("actor="));
         assert!(requests[0].0.contains("context=edit"));
         assert!(requests[2].0.contains("context=view"));
         assert!(requests[3].0.contains("context=edit"));

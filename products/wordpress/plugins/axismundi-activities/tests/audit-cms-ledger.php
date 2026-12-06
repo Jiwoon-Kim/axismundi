@@ -62,6 +62,11 @@ try {
 			$check( 200 === $detail->get_status() && $uri === $detail->get_data()['id'], 'CMS detail uses the ledger UUID' );
 			$inbox = $read( $base . '/activities', array( 'context' => 'edit', 'actor' => $actor->get_uuid(), 'collection' => 'inbox', 'origin' => 'local', 'object' => end( $objects ) ) );
 			$check( 200 === $inbox->get_status() && array( $uuid ) === array_column( $inbox->get_data(), 'uuid' ), 'Local Inbox and Outbox refer to the same ledger row' );
+			$summary = $inbox->get_data()[0];
+			$check( array( 'outbox' => 1, 'inbox' => 1 ) === $summary['collection_counts']
+				&& array( 'outbox', 'inbox' ) === array_column( $summary['collections'], 'kind' )
+				&& array( $actor->get_uuid() ) === array_unique( array_column( $summary['collections'], 'actor' ) )
+				&& ! array_key_exists( 'payload', $summary ), 'Actor-scoped list includes only that Actor two memberships and no payload' );
 			$check( false === strpos( wp_json_encode( $detail->get_data() ), '"bcc"' ), 'CMS detail omits blind addresses' );
 		}
 	}
@@ -82,6 +87,28 @@ try {
 	$check( 200 === $remote_detail->get_status() && $remote === $remote_detail->get_data()['id']
 		&& ! isset( $remote_detail->get_data()['_links']['alternate'] )
 		&& ! isset( $remote_detail->get_data()['payload']['object']['bcc'] ), 'Remote CMS detail preserves identity, omits AP alternate and strips nested blind addresses' );
+	$large_object = $remote_object . '/large';
+	for ( $i = 0; $i < 25; ++$i ) {
+		$id = $remote . '/large/' . $i;
+		$activities[] = $id;
+		$record = axismundi_act_record_activity( array(
+			'id' => $id, 'type' => 'Create', 'actor' => $remote_actor->get_uri(),
+			'object' => array( 'id' => $large_object, 'type' => 'Note', 'content' => str_repeat( 'x', AXISMUNDI_ACT_PAYLOAD_MAX - 1024 ) ),
+			'to' => array( $actor->get_uri() ),
+		), 'inbound', array( $actor->get_identity_id() ), 'actor' );
+		$check( $record instanceof Axismundi_Activity && strlen( wp_json_encode( $record->get_payload() ) ) > AXISMUNDI_ACT_PAYLOAD_MAX - 1024, 'Large fixture stored: ' . $i );
+	}
+	$large = $read( $base . '/activities', array( 'context' => 'edit', 'object' => $large_object, 'per_page' => 25 ) );
+	$bytes = strlen( wp_json_encode( $large->get_data() ) );
+	$check( 200 === $large->get_status() && 25 === count( $large->get_data() )
+		&& $bytes < 64 * 1024, '25 large rows produce a small list response: ' . $bytes . ' bytes' );
+	foreach ( $large->get_data() as $summary ) {
+		if ( array_key_exists( 'payload', $summary ) || array_key_exists( 'collections', $summary ) || array( 'outbox' => 0, 'inbox' => 1 ) !== $summary['collection_counts'] ) {
+			throw new RuntimeException( 'Unscoped list must include only collection counts.' );
+		}
+	}
+	$large_detail = $read( $base . '/activities/' . $large->get_data()[0]['uuid'], array( 'context' => 'edit' ) );
+	$check( 200 === $large_detail->get_status() && AXISMUNDI_ACT_PAYLOAD_MAX - 1024 === strlen( $large_detail->get_data()['payload']['object']['content'] ?? '' ), 'Detail retains the full large content' );
 	$without_admin = static function ( $caps ) {
 		unset( $caps['manage_options'] );
 		return $caps;

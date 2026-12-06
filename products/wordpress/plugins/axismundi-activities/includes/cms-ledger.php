@@ -179,7 +179,7 @@ final class Axismundi_Act_CMS {
 			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT a.* FROM %i a WHERE {$where} ORDER BY a.feed_sort_at {$sort},a.id {$sort} LIMIT %d OFFSET %d", array_merge( $args, array( $limit, $skip ) ) ), ARRAY_A );
 		}
 		if ( $wpdb->last_error ) { return $failed; }
-		return self::response( array_map( static fn( $row ) => self::item( $row, $context, $admin, $actors ), $rows ), array(
+		return self::response( array_map( static fn( $row ) => self::item( $row, $context, $admin, $actors, false, $selected ), $rows ), array(
 			'X-WP-Total' => (int) $total, 'X-WP-TotalPages' => (int) ceil( (int) $total / $limit ),
 		) );
 	}
@@ -211,11 +211,51 @@ final class Axismundi_Act_CMS {
 			if ( 'edit' === $context && self::find( $uuid, 'view', $admin, $actors ) ) { return self::forbidden(); }
 			return self::error( 'ax_ap_resource_not_found', 'Activity not found.', 404 );
 		}
-		return self::response( self::item( $row, $context, $admin, $actors ) );
+		return self::response( self::item( $row, $context, $admin, $actors, true ) );
 	}
 
-	private static function item( array $row, string $context, bool $admin, array $actors ) : array {
+	private static function memberships( array $row, ?Axismundi_Actor $sender, string $context, bool $admin, array $actors, bool $detail, ?Axismundi_Actor $selected ) : array {
 		global $wpdb;
+		$owned = array();
+		foreach ( $actors as $actor ) { $owned[ $actor->get_identity_id() ] = true; }
+		$counts = array( 'outbox' => 0, 'inbox' => 0 );
+		$collections = array();
+		if ( 'local' === $row['origin'] && $sender && ( $admin || isset( $owned[ $sender->get_identity_id() ] )
+			|| ( 'view' === $context && $row['has_public_audience'] && 'active' === $row['effective_status']
+				&& axismundi_actors_is_public_profile( $sender ) && self::public_outbox_member( $row ) ) ) ) {
+			$counts['outbox'] = 1;
+			if ( $detail || ( $selected && $selected->get_identity_id() === $sender->get_identity_id() ) ) {
+				$collections[] = array( 'actor' => $sender->get_uuid(), 'kind' => 'outbox' );
+			}
+		}
+		if ( $admin || $owned ) {
+			$args = array( axismundi_act_inbox_table(), axismundi_actors_actors_table(), $row['id'] );
+			$from = 'FROM %i m JOIN %i a ON a.id=m.actor_identity_id AND a.identity_id=a.id WHERE m.activity_id=%d';
+			if ( ! $admin ) {
+				$from .= ' AND m.actor_identity_id IN (' . implode( ',', array_fill( 0, count( $owned ), '%d' ) ) . ')';
+				array_push( $args, ...array_keys( $owned ) );
+			}
+			$counts['inbox'] = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) {$from}", $args ) );
+			if ( $counts['inbox'] && ( $detail || $selected ) ) {
+				if ( ! $detail ) {
+					$from .= ' AND m.actor_identity_id=%d';
+					$args[] = $selected->get_identity_id();
+				}
+				$args[] = $detail ? 20 - count( $collections ) : 1;
+				$receipts = $wpdb->get_results( $wpdb->prepare( "SELECT a.uuid, m.received_via {$from} ORDER BY m.id LIMIT %d", $args ), ARRAY_A );
+				foreach ( $receipts as $receipt ) {
+					$entry = array( 'actor' => $receipt['uuid'], 'kind' => 'inbox' );
+					if ( '' !== $receipt['received_via'] ) { $entry['received_via'] = $receipt['received_via']; }
+					$collections[] = $entry;
+				}
+			}
+		}
+		$result = array( 'collection_counts' => $counts );
+		if ( $detail || $selected ) { $result['collections'] = $collections; }
+		return $result;
+	}
+
+	private static function item( array $row, string $context, bool $admin, array $actors, bool $detail, ?Axismundi_Actor $selected = null ) : array {
 		$activity = axismundi_act_hydrate( $row );
 		$payload = $activity->get_payload();
 		$actor = axismundi_actors_get_by_uri( $activity->get_actor_uri() );
@@ -245,25 +285,11 @@ final class Axismundi_Act_CMS {
 			'target' => $activity->get_target_uri(), 'instrument' => $activity->get_instrument_uri(), 'reaction' => $row['reaction_raw'],
 			'published' => self::date( $row['published_at'] ), 'received' => self::date( $row['received_at'] ), 'link' => $link, '_links' => $links,
 		);
-		if ( 'edit' === $context ) {
-			$owned = array();
-			foreach ( $actors as $own ) { $owned[ $own->get_identity_id() ] = $own->get_uuid(); }
-			$collections = array();
-			if ( 'local' === $row['origin'] && $actor && ( $admin || isset( $owned[ $actor->get_identity_id() ] ) ) ) {
-				$collections[] = array( 'actor' => $actor->get_uuid(), 'kind' => 'outbox' );
-			}
-			$inbox = $wpdb->get_results( $wpdb->prepare( 'SELECT actor_identity_id, received_via FROM %i WHERE activity_id=%d ORDER BY id', axismundi_act_inbox_table(), $activity->get_id() ), ARRAY_A );
-			foreach ( $inbox as $receipt ) {
-				$uuid = $owned[ $receipt['actor_identity_id'] ] ?? null;
-				if ( ! $uuid && $admin ) { $uuid = axismundi_actors_get_by_identity( (int) $receipt['actor_identity_id'] )?->get_uuid(); }
-				if ( $uuid ) {
-					$entry = array( 'actor' => $uuid, 'kind' => 'inbox' );
-					if ( '' !== $receipt['received_via'] ) { $entry['received_via'] = $receipt['received_via']; }
-					$collections[] = $entry;
-				}
-			}
+		if ( ! $detail || 'edit' === $context ) {
+			$item += self::memberships( $row, $actor, $context, $admin, $actors, $detail, $selected );
+		}
+		if ( $detail && 'edit' === $context ) {
 			$item += array(
-				'collections' => $collections,
 				'audience' => array_intersect_key( $activity->get_audience(), array_flip( array( 'to', 'cc', 'audience' ) ) ),
 				'payload' => axismundi_act_omit_blind_addresses( $payload ),
 				'created_at' => self::date( $row['created_at'] ), 'updated_at' => self::date( $row['updated_at'] ),

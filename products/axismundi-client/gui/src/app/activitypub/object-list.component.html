@@ -1,6 +1,6 @@
 <section class="feed-pane" [attr.aria-label]="target().role">
   <header class="pane-header">
-    <p class="meta" role="status">{{ totalLabel() }}</p>
+    @if (!pager.countOnly()) { <p class="meta" role="status">{{ totalLabel() }}</p> }
   </header>
   @if (batchError(); as error) {
     <p class="error" role="alert">Objects: {{ readStatus(error) }}</p>
@@ -141,7 +141,7 @@
             @if (counts.length) {
               <footer class="counters">
                 @for (count of counts; track count.label) {
-                  <button matButton type="button" [disabled]="!count.ref.id" (click)="count.ref.id && open(count.ref.id)"
+                  <button matButton type="button" [disabled]="!count.ref.id" (click)="showCollection(row, count.role, count.ref)"
                     [attr.aria-label]="count.label + (count.ref.totalItems === null ? '' : ' ' + count.ref.totalItems)">
                     <mat-icon>{{ count.icon }}</mat-icon>{{ count.ref.totalItems ?? count.label }}
                   </button>
@@ -152,17 +152,19 @@
         </article>
       </li>
     } @empty {
-      @if (!loading() && !pageError()) { <li class="meta">No Objects in this collection.</li> }
+      @if (pager.countOnly()) {
+        <li class="meta">{{ pager.total() }} {{ target().role }}. This server shows the count only.</li>
+      } @else if (!pager.loading() && !pager.pageError()) { <li class="meta">No Objects in this collection.</li> }
     }
   </ul>
 
-  @if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading collection page" /> }
-  @if (pageError(); as error) {
+  @if (pager.loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading collection page" /> }
+  @if (pager.pageError(); as error) {
     <p class="error" role="alert">{{ readStatus(error) }}</p>
-    <button matButton (click)="retry()">Retry</button>
-  } @else if (nextUrl()) {
+    <button matButton (click)="pager.retry()">Retry</button>
+  } @else if (pager.nextUrl()) {
     <div #sentinel class="sentinel"></div>
-    <button matButton (click)="next()" [disabled]="loading()">Next page</button>
+    <button matButton (click)="pager.next()" [disabled]="pager.loading()">Next page</button>
   } @else if (rows().length) {
     <p class="meta">End of collection.</p>
   }

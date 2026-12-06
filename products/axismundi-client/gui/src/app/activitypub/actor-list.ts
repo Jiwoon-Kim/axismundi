@@ -1,4 +1,5 @@
 import type { MediaRef } from "./collection-resource";
+import type { ObjectResult } from "./object-list";
 
 /** Mirrors core `reader::ItemView`: a list projection, never the raw document. */
 export type ItemView = {
@@ -54,8 +55,14 @@ export const ACTOR_PROFILES: Record<Presentation, readonly string[]> = {
   grid: ["id", "type", "icon", "image", "name", "nameMap", "preferredUsername"],
 };
 
-/** One row per Actor id. Identity is the id alone; labels never merge rows. */
+/**
+ * One row per collection member. In an Actor collection the member is the Actor (`key` = `id`); in an Activity
+ * collection (likes, shares) it is the Activity, shown by its `actor`, so `key` is the Activity id and the same
+ * Actor can appear on several rows. Identity is the id alone; labels never merge rows.
+ */
 export type ActorRow = {
+  key: string;
+  /** The Actor id; until an Activity is read, the Activity id. */
   id: string;
   host: string | null;
   view: ItemView | null;
@@ -85,7 +92,7 @@ export function appendRows(rows: readonly ActorRow[], members: readonly MemberVi
     if (!id || seen.has(id)) continue;
     seen.add(id);
     const view = member.form === "embedded" ? member.view : null;
-    next.push({id, host: hostOf(id), view, state: view ? "ready" : "pending", status: null});
+    next.push({key: id, id, host: hostOf(id), view, state: view ? "ready" : "pending", status: null});
   }
   return next;
 }
@@ -102,7 +109,50 @@ export function applyIdentities(rows: readonly ActorRow[], results: readonly Ide
 }
 
 export function pendingIds(rows: readonly ActorRow[], limit = 40): string[] {
-  return rows.filter(row => row.state === "pending").slice(0, limit).map(row => row.id);
+  return [...new Set(rows.filter(row => row.state === "pending").map(row => row.id))].slice(0, limit);
+}
+
+/**
+ * Activity collection members (likes, shares) as Actor rows, in server order, one per Activity. An embedded Activity
+ * names its actor; a referenced one is read first (`activities`). The Activity's object is the card the collection
+ * was opened from, so it is never shown or read again here.
+ */
+export function activityActorRows(members: readonly MemberView[], activities: ReadonlyMap<string, ObjectResult>,
+  identities: ReadonlyMap<string, IdentityResult>): ActorRow[] {
+  const seen = new Set<string>();
+  const rows: ActorRow[] = [];
+  for (const member of members) {
+    const key = memberId(member);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const result = member.form === "embedded" ? null : activities.get(key);
+    const activity = member.form === "embedded" ? member.view : result?.state === "available" ? result.view : null;
+    if (!activity) {
+      const status = result?.state === "unavailable" ? result.status : null;
+      const state = !result && member.form !== "link" ? "pending" : "unavailable";
+      rows.push({key, id: key, host: hostOf(key), view: null, state, status});
+      continue;
+    }
+    const actor = activity.actor?.[0] ?? null;
+    if (!actor) { rows.push({key, id: key, host: hostOf(key), view: null, state: "unavailable", status: null}); continue; }
+    const identity = identities.get(actor);
+    rows.push(identity?.state === "available"
+      ? {key, id: actor, host: identity.host ?? hostOf(actor), view: identity.view, state: "ready", status: null}
+      : {key, id: actor, host: hostOf(actor), view: null, state: identity ? "unavailable" : "pending",
+        status: identity?.state === "unavailable" ? identity.status : null});
+  }
+  return rows;
+}
+
+/** Referenced Activities not read yet, for one resolve call. */
+export function pendingActivityIds(members: readonly MemberView[], activities: ReadonlyMap<string, ObjectResult>, limit = 20): string[] {
+  return [...new Set(members.filter(member => member.form === "reference").map(member => member.id))]
+    .filter(id => !activities.has(id)).slice(0, limit);
+}
+
+/** Actors of read Activities whose identity is not resolved yet. */
+export function pendingActorIds(rows: readonly ActorRow[], limit = 40): string[] {
+  return [...new Set(rows.filter(row => row.state === "pending" && row.id !== row.key).map(row => row.id))].slice(0, limit);
 }
 
 export function handle(row: ActorRow): string | null {
@@ -122,7 +172,8 @@ export function disambiguators(rows: readonly ActorRow[]): Map<string, string> {
   }
   const result = new Map<string, string>();
   for (const group of groups.values()) {
-    if (group.length < 2) continue;
+    // The same Actor on several rows (an Activity collection) is one identity, not an ambiguity.
+    if (new Set(group.map(row => row.id)).size < 2) continue;
     for (const row of group) {
       const url = URL.parse(row.id);
       result.set(row.id, url ? url.host + url.pathname : row.id);

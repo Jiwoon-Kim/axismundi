@@ -1,4 +1,5 @@
-import { Component, DestroyRef, ElementRef, computed, effect, inject, input, linkedSignal, output, resource, signal, viewChild } from "@angular/core";
+import { Component, ElementRef, computed, effect, input, linkedSignal, output, resource, viewChild } from "@angular/core";
+import { collectionPager } from "./collection-pager";
 import { DatePipe } from "@angular/common";
 import { MatButton, MatIconButton } from "@angular/material/button";
 import { MatIcon } from "@angular/material/icon";
@@ -8,12 +9,14 @@ import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ApImageComponent } from "./ap-image.component";
 import { ActivitypubBodyComponent } from "./activitypub-body.component";
-import { type CollectionPage, type CollectionRef, type IdentityResult, type ItemView, hostOf, totalLabel } from "./actor-list";
+import { type CollectionRef, type IdentityResult, type ItemView, hostOf, totalLabel } from "./actor-list";
 import { displayImages, imageRequestAllowed, readStatus } from "./collection-resource";
 import { type AttachmentView, CLAMP_AT, type ObjectResult, type ObjectRow, PUBLIC, type TagGroups, appendObjectRows, applyObjects,
   attachmentsOf, objectKind, pendingObjectIds, tagGroups, textMode } from "./object-list";
 
-export type ObjectListTarget = {connectionId: number; viewer: string; role: "liked"; url: string};
+export type ObjectListTarget = {connectionId: number; viewer: string; role: "liked" | "replies"; url: string};
+/** A collection an Object card points at, to be read in place (a dialog), not navigated to. */
+export type CollectionOpen = {role: "replies" | "likes" | "shares"; of: string; ref: CollectionRef};
 
 /**
  * One Object collection (liked) as a feed column of cards. Members, order and cursor come from the server. A card is
@@ -35,19 +38,11 @@ export class ObjectListComponent {
   /** Read the Object by id (proxy single read), as its view or as Raw. */
   readonly openObject = output<{id: string; raw: boolean}>();
   readonly openActor = output<string>();
+  /** A counter: read that collection (replies as cards, likes and shares as Actors). Never a Like action. */
+  readonly openCollection = output<CollectionOpen>();
 
-  private readonly pageUrls = linkedSignal({source: this.target, computation: target => [target.url]});
-  private readonly pages = linkedSignal({source: this.target, computation: (): CollectionPage[] => []});
-  private readonly loadingIndex = computed(() => this.pages().length < this.pageUrls().length ? this.pages().length : null);
-  private readonly pageRequest = resource({
-    params: () => {
-      const index = this.loadingIndex();
-      return index === null ? undefined : {target: this.target(), index, url: this.pageUrls()[index]};
-    },
-    loader: async ({params}) => ({params, page: await invoke<CollectionPage>("ap_collection_page", {
-      connectionId: params.target.connectionId, viewer: params.target.viewer, url: params.url, locales: navigator.languages,
-    })}),
-  });
+  private readonly sentinel = viewChild<ElementRef<HTMLElement>>("sentinel");
+  protected readonly pager = collectionPager({target: this.target, sentinel: this.sentinel});
   private readonly resolved = linkedSignal({source: this.target, computation: (): ObjectResult[] => []});
   /**
    * Ids whose resolve call failed as a whole (IPC or network, not a per-Object status). They leave the pending queue so
@@ -57,21 +52,11 @@ export class ObjectListComponent {
   protected readonly batchError = linkedSignal({source: this.target, computation: (): unknown => null});
   protected readonly rows = computed((): ObjectRow[] => {
     const failed = this.failed();
-    return applyObjects(this.pages().reduce((rows, page) => appendObjectRows(rows, page.members), [] as ObjectRow[]),
-      this.resolved()).map(row => row.state === "pending" && failed.has(row.id) ? {...row, state: "failed"} : row);
+    return applyObjects(appendObjectRows([], this.pager.members()), this.resolved()).map(row => row.state === "pending" && failed.has(row.id) ? {...row, state: "failed"} : row);
   });
-  private readonly lastPage = computed(() => this.pages().at(-1));
-  /** A collection root without members points at its first page. */
-  protected readonly nextUrl = computed(() => {
-    const page = this.lastPage();
-    return page ? (page.members.length || !page.first ? page.next : page.first) : null;
-  });
-  protected readonly total = computed(() => this.pages().find(page => page.totalItems !== null)?.totalItems ?? null);
-  protected readonly totalLabel = computed(() => totalLabel(this.total(), this.rows().length));
-  protected readonly loading = computed(() => this.pageRequest.isLoading() || this.loadingIndex() !== null && !this.pageRequest.error());
-  protected readonly pageError = computed(() => this.pageRequest.error());
+  protected readonly totalLabel = computed(() => totalLabel(this.pager.total(), this.rows().length));
 
-  private readonly objectBatch = computed(() => this.pageRequest.isLoading() ? [] : pendingObjectIds(this.rows()));
+  private readonly objectBatch = computed(() => this.pager.pageLoading() ? [] : pendingObjectIds(this.rows()));
   private readonly objects = resource({
     params: () => {
       const ids = this.objectBatch();
@@ -122,7 +107,7 @@ export class ObjectListComponent {
   private readonly authorBatch = computed(() => {
     const known = new Set(this.authorResults().map(result => result.id));
     const ids = [...new Set(this.rows().flatMap(row => row.view?.attributedTo ?? []))].filter(id => !known.has(id));
-    return this.objects.isLoading() || this.pageRequest.isLoading() ? [] : ids.slice(0, 20);
+    return this.objects.isLoading() || this.pager.pageLoading() ? [] : ids.slice(0, 20);
   });
   private readonly authorResults = linkedSignal({source: this.target, computation: (): IdentityResult[] => []});
   private readonly authorRequest = resource({
@@ -157,18 +142,7 @@ export class ObjectListComponent {
 
   protected readonly allowImage = (url: string, declared: boolean) => imageRequestAllowed(url, "declared", () => declared);
 
-  private readonly sentinel = viewChild<ElementRef<HTMLElement>>("sentinel");
-  private readonly autoNext = signal(false);
-
   constructor() {
-    effect(() => {
-      if (!this.pageRequest.hasValue()) return;
-      const {params, page} = this.pageRequest.value();
-      if (params.target !== this.target() || params.index !== this.pages().length) return;
-      this.pages.update(pages => [...pages, page]);
-      const next = page.members.length || !page.first ? null : page.first;
-      if (next) this.pageUrls.update(urls => urls.length === params.index + 1 ? [...urls, next] : urls);
-    });
     effect(() => {
       if (!this.authorRequest.hasValue()) return;
       const {params, results} = this.authorRequest.value();
@@ -186,26 +160,8 @@ export class ObjectListComponent {
         this.resolved.update(previous => [...previous, ...results]);
       }
     });
-    const observer = new IntersectionObserver(entries => this.autoNext.set(entries.some(entry => entry.isIntersecting)));
-    effect(() => {
-      this.pages().length;
-      observer.disconnect();
-      this.autoNext.set(false);
-      const element = this.sentinel()?.nativeElement;
-      if (element) observer.observe(element);
-    });
-    effect(() => { if (this.autoNext() && !this.loading()) this.next(); });
-    inject(DestroyRef).onDestroy(() => observer.disconnect());
   }
 
-  protected next(): void {
-    const url = this.nextUrl();
-    if (!url || this.loading()) return;
-    this.pageUrls.update(urls => urls.includes(url) ? urls : [...urls, url]);
-  }
-  protected retry(): void {
-    this.pageRequest.reload();
-  }
   /** Failed Objects go back to pending and are requested again. */
   protected retryObjects(): void {
     this.batchError.set(null);
@@ -222,10 +178,14 @@ export class ObjectListComponent {
     this.openObject.emit({id, raw});
   }
   /** replies · likes · shares, in that order, for the ones the Object names. */
-  protected counters(view: ItemView | null): {label: string; icon: string; ref: CollectionRef}[] {
-    const entries: [string, string, CollectionRef | null | undefined][] =
-      [["Replies", "chat_bubble", view?.replies], ["Likes", "favorite", view?.likes], ["Shares", "repeat", view?.shares]];
-    return entries.flatMap(([label, icon, ref]) => ref ? [{label, icon, ref}] : []);
+  protected counters(view: ItemView | null): {role: CollectionOpen["role"]; label: string; icon: string; ref: CollectionRef}[] {
+    const entries: [CollectionOpen["role"], string, string, CollectionRef | null | undefined][] = [
+      ["replies", "Replies", "chat_bubble", view?.replies], ["likes", "Likes", "favorite", view?.likes],
+      ["shares", "Shares", "repeat", view?.shares]];
+    return entries.flatMap(([role, label, icon, ref]) => ref ? [{role, label, icon, ref}] : []);
+  }
+  protected showCollection(row: ObjectRow, role: CollectionOpen["role"], ref: CollectionRef): void {
+    if (ref.id) this.openCollection.emit({role, of: row.id, ref});
   }
   /** The date a card shows: deleted, else updated, else published. */
   protected cardDate(row: ObjectRow): {value: string; label: string} | null {

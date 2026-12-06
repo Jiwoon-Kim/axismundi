@@ -1,19 +1,21 @@
 <section class="list-pane" [attr.aria-label]="target().role">
   <header class="pane-header">
-    <p class="meta" role="status">{{ totalLabel() }}</p>
+    @if (!pager.countOnly()) { <p class="meta" role="status">{{ totalLabel() }}</p> }
+    @if (!activityRows()) {
     <mat-button-toggle-group hideSingleSelectionIndicator aria-label="Presentation"
       [value]="presentation()" (change)="setPresentation($event.value)">
       <mat-button-toggle value="list">List</mat-button-toggle>
       <mat-button-toggle value="grid">Grid</mat-button-toggle>
     </mat-button-toggle-group>
+    }
   </header>
   @if (identityError(); as error) { <p class="error" role="alert">Profiles: {{ readStatus(error) }}</p> }
 
   <ul class="actors" [class.grid]="presentation() === 'grid'">
-    @for (row of rows(); track row.id) {
+    @for (row of rows(); track row.key) {
       @let images = rowImages(row);
       <li>
-        <button type="button" class="actor" (click)="select(row.id)">
+        <button type="button" class="actor" [disabled]="row.id === row.key && activityRows()" (click)="select(row.id)">
           @if (presentation() === "grid") {
             <span class="banner">
               @if (images.banner; as banner) { <app-ap-image [url]="banner" [followRedirects]="true" [connectionId]="target().connectionId" /> }
@@ -30,7 +32,7 @@
             <span class="handle">{{ handle(row) || row.host }}</span>
             @if (labels().get(row.id); as tail) { <span class="handle">{{ tail }}</span> }
             @switch (row.state) {
-              @case ("pending") { <span class="handle">Loading profile…</span> }
+              @case ("pending") { <span class="handle">{{ row.id === row.key && activityRows() ? "Loading activity…" : "Loading profile…" }}</span> }
               @case ("unavailable") { <span class="error">Unavailable{{ row.status ? " (HTTP " + row.status + ")" : "" }}</span> }
             }
           </span>
@@ -38,17 +40,19 @@
         </button>
       </li>
     } @empty {
-      @if (!loading() && !pageError()) { <li class="meta">No Actors in this collection.</li> }
+      @if (pager.countOnly()) {
+        <li class="meta">{{ pager.total() }} {{ target().role }}. This server shows the count only, not who.</li>
+      } @else if (!pager.loading() && !pager.pageError()) { <li class="meta">No Actors in this collection.</li> }
     }
   </ul>
 
-  @if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading collection page" /> }
-  @if (pageError(); as error) {
+  @if (pager.loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading collection page" /> }
+  @if (pager.pageError(); as error) {
     <p class="error" role="alert">{{ readStatus(error) }}</p>
-    <button matButton (click)="retry()">Retry</button>
-  } @else if (nextUrl()) {
+    <button matButton (click)="pager.retry()">Retry</button>
+  } @else if (pager.nextUrl()) {
     <div #sentinel class="sentinel"></div>
-    <button matButton (click)="next()" [disabled]="loading()">Next page</button>
+    <button matButton (click)="pager.next()" [disabled]="pager.loading()">Next page</button>
   } @else if (rows().length) {
     <p class="meta">End of collection.</p>
   }

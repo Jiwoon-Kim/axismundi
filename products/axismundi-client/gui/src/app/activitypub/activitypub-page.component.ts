@@ -17,7 +17,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { ConnectionService } from "../connection.service";
 import { ActivitypubBodyComponent } from "./activitypub-body.component";
 import { ActorListComponent, type ActorListTarget } from "./actor-list.component";
-import { ObjectListComponent, type ObjectListTarget } from "./object-list.component";
+import { type CollectionOpen, ObjectListComponent, type ObjectListTarget } from "./object-list.component";
+import { openCollectionDialog } from "./collection-dialog.component";
 import { inlineImageSources } from "./activitypub-body.component";
 import { type CollectionResource, type ImagePermission, declaredAttachmentUrls, displayImages, imageRequestAllowed, isDeclaredAttachment, readStatus } from "./collection-resource";
 
@@ -29,7 +30,7 @@ type CollectionRole = CollectionResource["view"]["collections"][number][0];
  */
 type Visit = {actor: string; tab: CollectionRole | null; docs: string[]};
 /** Collections that open as a list of their members rather than as a document. */
-type ListRole = ActorListTarget["role"] | ObjectListTarget["role"];
+type ListRole = "following" | "followers" | "liked";
 const isListRole = (role: string | null | undefined): role is ListRole =>
   role === "following" || role === "followers" || role === "liked";
 
@@ -369,6 +370,16 @@ export class ActivitypubPageComponent {
   protected openFromList({id, raw}: {id: string; raw: boolean}): void {
     this.open(id);
     if (raw) this.raw.set(true);
+  }
+  /** A card's replies, likes or shares, read in a dialog as the acting Actor; where the reader goes from there lands here. */
+  protected openCollection(open: CollectionOpen): void {
+    const target = this.target();
+    if (!target) return;
+    openCollectionDialog(this.dialogs, {connectionId: target.connectionId, viewer: target.actorId, open})
+      .afterClosed().subscribe(result => {
+        if (result && "actor" in result) this.visitActor(result.actor);
+        else if (result) this.openFromList(result.object);
+      });
   }
   /** Show an Actor's profile. The acting Actor is not visited: its profile is the page's own header. */
   protected visitActor(id: string): void {

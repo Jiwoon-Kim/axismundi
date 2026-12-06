@@ -1,11 +1,14 @@
-import { Component, DestroyRef, ElementRef, computed, effect, inject, input, linkedSignal, output, resource, signal, viewChild } from "@angular/core";
+import { Component, ElementRef, computed, effect, input, linkedSignal, output, resource, viewChild } from "@angular/core";
+import { collectionPager } from "./collection-pager";
 import { MatButton } from "@angular/material/button";
 import { MatButtonToggle, MatButtonToggleGroup } from "@angular/material/button-toggle";
 import { MatProgressBar } from "@angular/material/progress-bar";
 import { ApImageComponent } from "./ap-image.component";
 import { invoke } from "@tauri-apps/api/core";
 import { displayImages, readStatus } from "./collection-resource";
-import { ACTOR_PROFILES, type ActorRow, type CollectionPage, type IdentityResult, type Presentation, actorKind, appendRows, applyIdentities, disambiguators, handle, pendingIds, totalLabel } from "./actor-list";
+import { ACTOR_PROFILES, type ActorRow, type IdentityResult, type Presentation, activityActorRows, actorKind, appendRows, applyIdentities,
+  disambiguators, handle, pendingActivityIds, pendingActorIds, pendingIds, totalLabel } from "./actor-list";
+import type { ObjectResult } from "./object-list";
 
 function rowImages(row: ActorRow): {icon: string | null; banner: string | null} {
   const images = displayImages(row.view?.mediaRefs ?? []);
@@ -15,12 +18,16 @@ function rowImages(row: ActorRow): {icon: string | null; banner: string | null} 
   };
 }
 
-export type ActorListTarget = {connectionId: number; viewer: string; role: "following" | "followers"; url: string};
+export type ActorListTarget = {connectionId: number; viewer: string; role: "following" | "followers" | "likes" | "shares"; url: string};
+
+/** Collections whose members are Activities shown by their actor. */
+const ACTIVITY_ROLES = new Set<ActorListTarget["role"]>(["likes", "shares"]);
 
 /**
- * One Actor collection (following, followers) as a list or grid. Members, order and cursor come from the server;
- * the presentation only changes which item properties are requested. Choosing a row means "show me that Actor":
- * the page visits its profile (openActor), it is not a contact card beside the list.
+ * Actors as a list or grid: an Actor collection (following, followers), or an Activity collection (an Object's likes,
+ * shares) shown by each Activity's actor, one row per Activity. Members, order and cursor come from the server; the
+ * presentation only changes which item properties an Actor collection requests. Choosing a row means "show me that
+ * Actor": the page visits its profile (openActor), it is not a contact card beside the list.
  */
 @Component({
   selector: "app-actor-list",
@@ -39,39 +46,37 @@ export class ActorListComponent {
   });
   protected readonly presentation = computed(() => this.state().presentation);
 
+  private readonly sentinel = viewChild<ElementRef<HTMLElement>>("sentinel");
   /** Page URLs as the server gave them; a presentation change reloads the same URLs. */
-  private readonly pageUrls = linkedSignal({source: this.target, computation: target => [target.url]});
-  private readonly pages = linkedSignal({source: () => [this.target(), this.presentation()],
-    computation: (): CollectionPage[] => []});
-  private readonly loadingIndex = computed(() => this.pages().length < this.pageUrls().length ? this.pages().length : null);
-  private readonly pageRequest = resource({
-    params: () => {
-      const index = this.loadingIndex();
-      const target = this.target();
-      return index === null ? undefined : {target, index, url: this.pageUrls()[index], presentation: this.presentation()};
-    },
-    loader: async ({params}) => ({params, page: await invoke<CollectionPage>("ap_collection_page", {
-      connectionId: params.target.connectionId, viewer: params.target.viewer, url: params.url,
-      itemProperties: ACTOR_PROFILES[params.presentation], locales: navigator.languages,
-    })}),
-  });
+  protected readonly activityRows = computed(() => ACTIVITY_ROLES.has(this.target().role));
+  protected readonly pager = collectionPager({target: this.target, sentinel: this.sentinel,
+    // Profiles name Actor properties; an Activity collection's members are Activities, so it asks for none.
+    itemProperties: () => this.activityRows() ? undefined : ACTOR_PROFILES[this.presentation()]});
   /** R2 results for this target; they survive a presentation change (Rust caches them too). */
   private readonly resolved = linkedSignal({source: this.target, computation: (): IdentityResult[] => []});
-  protected readonly rows = computed((): ActorRow[] => applyIdentities(
-    this.pages().reduce((rows, page) => appendRows(rows, page.members), [] as ActorRow[]), this.resolved()));
-  protected readonly lastPage = computed(() => this.pages().at(-1));
-  /** A collection root without members points at its first page. */
-  protected readonly nextUrl = computed(() => {
-    const page = this.lastPage();
-    return page ? (page.members.length || !page.first ? page.next : page.first) : null;
-  });
-  protected readonly total = computed(() => this.pages().find(page => page.totalItems !== null)?.totalItems ?? null);
-  protected readonly totalLabel = computed(() => totalLabel(this.total(), this.rows().length));
-  protected readonly loading = computed(() => this.pageRequest.isLoading() || this.loadingIndex() !== null && !this.pageRequest.error());
-  protected readonly pageError = computed(() => this.pageRequest.error());
+  /** Referenced Activities read by id (an Activity collection only). */
+  private readonly activities = linkedSignal({source: this.target, computation: (): ObjectResult[] => []});
+  private readonly activityMap = computed(() => new Map(this.activities().map(result => [result.id, result])));
+  protected readonly rows = computed((): ActorRow[] => this.activityRows()
+    ? activityActorRows(this.pager.members(), this.activityMap(), new Map(this.resolved().map(result => [result.id, result])))
+    : applyIdentities(appendRows([], this.pager.members()), this.resolved()));
+  protected readonly totalLabel = computed(() => totalLabel(this.pager.total(), this.rows().length));
   protected readonly labels = computed(() => disambiguators(this.rows()));
 
-  private readonly identityBatch = computed(() => this.pageRequest.isLoading() ? [] : pendingIds(this.rows()));
+  private readonly activityBatch = computed(() => !this.activityRows() || this.pager.pageLoading() ? []
+    : pendingActivityIds(this.pager.members(), this.activityMap()));
+  private readonly activityRequest = resource({
+    params: () => {
+      const ids = this.activityBatch();
+      return ids.length ? {target: this.target(), ids} : undefined;
+    },
+    // A failed call marks its ids unavailable instead of leaving rows loading.
+    loader: async ({params}) => ({params, results: await invoke<ObjectResult[]>("ap_resolve_objects", {
+      connectionId: params.target.connectionId, viewer: params.target.viewer, ids: params.ids, locales: navigator.languages,
+    }).catch((): ObjectResult[] => params.ids.map(id => ({state: "unavailable", id, status: null})))}),
+  });
+  private readonly identityBatch = computed(() => this.pager.pageLoading() || this.activityRequest.isLoading() ? []
+    : this.activityRows() ? pendingActorIds(this.rows()) : pendingIds(this.rows()));
   private readonly identities = resource({
     params: () => {
       const ids = this.identityBatch();
@@ -88,19 +93,12 @@ export class ActorListComponent {
   protected readonly rowImages = rowImages;
   protected readonly readStatus = readStatus;
 
-  private readonly sentinel = viewChild<ElementRef<HTMLElement>>("sentinel");
-  private readonly autoNext = signal(false);
-
   constructor() {
-    // Each completed page joins the accumulated list; a stale response is dropped.
     effect(() => {
-      if (!this.pageRequest.hasValue()) return;
-      const {params, page} = this.pageRequest.value();
-      if (params.target !== this.target() || params.presentation !== this.presentation()
-        || params.index !== this.pages().length) return;
-      this.pages.update(pages => [...pages, page]);
-      const next = page.members.length || !page.first ? null : page.first;
-      if (next) this.pageUrls.update(urls => urls.length === params.index + 1 ? [...urls, next] : urls);
+      if (!this.activityRequest.hasValue()) return;
+      const {params, results} = this.activityRequest.value();
+      if (params.target !== this.target()) return;
+      this.activities.update(previous => [...previous, ...results]);
     });
     effect(() => {
       if (!this.identities.hasValue()) return;
@@ -108,29 +106,8 @@ export class ActorListComponent {
       if (params.target !== this.target()) return;
       this.resolved.update(previous => [...previous, ...results]);
     });
-    const observer = new IntersectionObserver(entries => this.autoNext.set(entries.some(entry => entry.isIntersecting)));
-    // Re-observe after every page: the first callback reports the sentinel in the new layout, so a
-    // visibility reading from before the rows were drawn never loads one more page.
-    effect(() => {
-      this.pages().length;
-      observer.disconnect();
-      this.autoNext.set(false);
-      const element = this.sentinel()?.nativeElement;
-      if (element) observer.observe(element);
-    });
-    // Infinite scroll and the button open the same `next`.
-    effect(() => { if (this.autoNext() && !this.loading()) this.next(); });
-    inject(DestroyRef).onDestroy(() => observer.disconnect());
   }
 
-  protected next(): void {
-    const url = this.nextUrl();
-    if (!url || this.loading()) return;
-    this.pageUrls.update(urls => urls.includes(url) ? urls : [...urls, url]);
-  }
-  protected retry(): void {
-    this.pageRequest.reload();
-  }
   protected setPresentation(presentation: Presentation): void {
     this.state.update(state => ({...state, presentation}));
   }

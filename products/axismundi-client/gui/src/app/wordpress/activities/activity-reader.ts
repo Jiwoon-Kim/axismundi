@@ -19,7 +19,7 @@ const SHOWN = 20;
 /**
  * One Activity ledger row (docs/BRIEF-WP-ACTIVITIES.md): uuid (this site's row), id (the Activity IRI) and origin
  * apart; who did what to what; and in edit, the collections it sits in for this session, its addressing (bto and bcc
- * are never sent) and the immutable payload, folded. The Actor opens in the Actors ledger when it has a row there;
+ * only when this session may act as the Activity's actor) and the immutable payload, folded. The Actor opens in the Actors ledger when it has a row there;
  * the Activity and its object open on the ActivityPub route by id.
  */
 @Component({
@@ -78,7 +78,7 @@ export class ActivityReader {
   protected readonly addressing = computed(() => {
     const audience = this.activity()?.audience;
     if (!audience) return [];
-    return ([["To", audience.to], ["Cc", audience.cc], ["Audience", audience.audience]] as const)
+    return ([["To", audience.to], ["Cc", audience.cc], ["Bto", audience.bto], ["Bcc", audience.bcc], ["Audience", audience.audience]] as const)
       .filter(([, list]) => list && list.length).map(([label, list]) => ({label, list: list!}));
   });
   private generation = 0;

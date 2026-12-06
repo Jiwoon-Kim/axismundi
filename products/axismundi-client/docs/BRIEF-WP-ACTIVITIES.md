@@ -206,3 +206,10 @@ GUI는 규모 대응을 먼저 넣었다: Actor 필터 = 서버 검색 dialog(`a
 - 목록 응답이 Rust 한도(8 MiB) 안에 들어오는지 감사에 넣는다: 1 MiB payload 행 25개 페이지가 수 KB 안에서 끝나야 한다.
 - fixture(`gui/src/app/wordpress/activities/activities.fixture.json`)와 Rust 타입을 같이 바꾼다. GUI `collectionSummary`는
   `collection_counts`를 먼저 읽게 내가(Opus) 고친다 — Codex는 GUI를 건드리지 않는다.
+
+### 숨은 수신자 (2026-12-06, 소유자 결정 — Objects 와 같은 규칙)
+
+`cms-ledger.php` 293행이 audience 를 `to`·`cc`·`audience`로만 잘라 낸다. 자기 Activity 를 그 Actor 자격으로 읽을 때는 `bto`·`bcc`도
+보여야 한다: WordPress 라우트에서는 그 Activity 의 actor 로 행동할 수 있는 사용자(edit), ActivityPub 라우트에서는 proxyUrl 로
+그 Actor 로서 자기 Activity 를 읽을 때. 그 밖의 사람에게는 내보내지 않는다. manage_options 의 edit 는 원문 그대로라 포함.
+fixture 에 bto·bcc 예시를 넣는다(GUI 는 이미 표시한다).

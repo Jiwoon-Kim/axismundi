@@ -78,7 +78,7 @@ wp_ax_local_object_audience
 ```
 
 - 생성·Update 때 문서의 addressing 으로 다시 쓴다(`publicly_readable` 계산과 같은 자리, 같은 트랜잭션). 마이그레이션 때 기존 행을 채운다.
-- `bto`·`bcc`도 넣는다 — 서버는 누가 볼 수 있는지 알아야 한다. 응답에는 지금처럼 내보내지 않는다.
+- `bto`·`bcc`도 넣는다 — 서버는 누가 볼 수 있는지 알아야 한다. 응답에 내보내는 조건은 §1의 "숨은 수신자" 규칙.
 - `publicly_readable`은 그대로(`to`·`cc`의 Public). Public 은 이 테이블로 판정하지 않는다.
 
 ### 1. `/objects` 목록 = 로컬 객체 원장
@@ -117,7 +117,11 @@ attributedTo 없음            Public 이거나 위 조건을 만족하는 것 �
   followers 조건은 수신자 색인의 권위 followers URI + 팔로우 관계 조인. 문서 단계에서 버리는 행이 없게 한다 — 조인이 무거우면 보고.
 - **읽기와 쓰기는 다르다.** 공동저자·수신자·팔로워는 일반 목록·상세(AP, CMS view)를 읽을 수 있을 뿐이다. 그 이유만으로 관리용
   `context=edit`(원문·삭제 기록)나 C2S Update·Delete 권한을 얻지 않는다. edit 는 manage_options 또는 권위 Actor, 쓰기는 권위 Actor 만(§0).
-- **`bto`·`bcc`는 서버 안 판정에만 쓴다.** 객체를 읽을 수 있는 사람에게도(저자 포함, edit 포함) 숨은 수신자 목록은 내보내지 않는다.
+- **숨은 수신자(`bto`·`bcc`)는 자기 것을 그 Actor 자격으로 읽을 때만 보인다**(소유자 결정):
+  WordPress 라우트에서는 권위 Actor 로 행동할 수 있는 사용자, ActivityPub 라우트에서는 proxyUrl 로 권위 Actor 로서 자기 객체를
+  읽을 때. 그 밖의 사람(공동저자·수신자·팔로워, 권위 Actor 로 행동할 수 없는 관리자의 view)에게는 내보내지 않는다 —
+  판정에만 쓴다. 지금 단건 읽기의 blind members(`axismundi_op_application_blind_members`)가 이 동작이다: 없애지 않는다(§2 대조 대상).
+  manage_options 의 `context=edit`(관리용 원문)는 원문 그대로이므로 포함한다.
 - **주소가 바뀌면 원문과 수신자 색인을 같은 트랜잭션에서 갱신한다.** 주소에서 빠진 Actor 는 다른 근거(저자·남은 주소·팔로워)가
   없으면 그 즉시 목록·상세에서 보이지 않아야 한다. 캐시된 목록 응답이 이걸 늦추지 않게 한다.
 - 작성자 판정(행동 가능 여부)은 목록과 상세가 같은 함수를 쓴다.
@@ -271,7 +275,7 @@ ax_remote_object_get(connectionId, uuid)                                        
 4. 복수 귀속: `attributedTo: [A, B]`로 만든 객체가 B 로 `attributedTo=<B>` 목록에 나오고, B 로는 Update 가 거절되며,
    A(권위)로는 된다. 기존 행은 귀속 1행씩 채워져 있다.
    비공개 객체(to: [C], Public 없음)가 C 로 행동하는 사용자에게는 목록에 나오고 D 에게는 안 나온다. bcc 수신자도 보지만
-   응답에 bcc 는 없다. followers 주소 객체는 팔로우 중인 Actor 의 사용자에게만 나온다.
+   그 응답에 bcc 는 없다. 권위 Actor 로 행동하는 사용자(WordPress)와 proxyUrl 의 권위 Actor 에게는 bto·bcc 가 있다. followers 주소 객체는 팔로우 중인 Actor 의 사용자에게만 나온다.
    Update 로 to 에서 C 를 빼면 C 의 사용자에게서 바로 사라진다. C 는 읽을 수 있어도 context=edit 는 거절된다.
 5. `wp_ax_objects` 참조 0(bare-token rg, tests 포함), 테이블 drop, `wp_ax_remote_objects.uuid`가 옛 색인 uuid와 같다.
 6. CMS 목록 4종(local view/edit, remote view/edit) fixture 대조 통과.

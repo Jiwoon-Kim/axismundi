@@ -38,7 +38,8 @@ export interface WpActivity {
   collections?: ActivityCollection[];
   /** How many outboxes and inboxes this session may see the row in: the whole count, however many are listed. */
   collection_counts?: {outbox: number; inbox: number};
-  audience?: {to?: string[]; cc?: string[]; audience?: string[]};
+  /** bto and bcc come only when this session may act as the Activity's actor (its own hidden recipients). */
+  audience?: {to?: string[]; cc?: string[]; bto?: string[]; bcc?: string[]; audience?: string[]};
   payload?: unknown;
   created_at?: string | null;
   updated_at?: string | null;

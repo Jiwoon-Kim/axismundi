@@ -1,0 +1,174 @@
+{
+  "list": {
+    "items": [
+      {
+        "uuid": "7e30a000-0000-4000-8000-000000000001",
+        "id": "https://social.example/users/alice/statuses/1",
+        "origin": "remote",
+        "type": "Note",
+        "status": "active",
+        "attributed_to": {
+          "uuid": "0b0c6f9e-1111-4a2b-9c3d-000000000002",
+          "id": "https://social.example/users/alice",
+          "name": "Alice"
+        },
+        "name": null,
+        "summary": null,
+        "excerpt": "A reply from Alice.",
+        "media": null,
+        "sensitive": false,
+        "published": "2026-12-04T10:00:00Z",
+        "updated": null,
+        "url": "https://social.example/@alice/1",
+        "host": "social.example",
+        "cache": {
+          "fetched_at": "2026-12-06T01:00:00Z",
+          "last_success_at": "2026-12-06T01:00:00Z",
+          "next_refresh_at": "2026-12-07T01:00:00Z",
+          "expires_at": "2026-12-13T01:00:00Z",
+          "last_accessed_at": "2026-12-06T02:00:00Z",
+          "failure_count": 0,
+          "last_error_code": null,
+          "etag": "\"abc\"",
+          "last_modified": null
+        },
+        "in_reply_to": "https://blog.example/wp-json/axismundi/activitypub/objects/5a1e0000-0000-4000-8000-000000000002",
+        "created_at": "2026-12-06T01:00:00Z",
+        "updated_at": "2026-12-06T01:00:00Z"
+      },
+      {
+        "uuid": "7e30a000-0000-4000-8000-000000000002",
+        "id": "https://gone.example/notes/9",
+        "origin": "remote",
+        "type": "Note",
+        "status": "active",
+        "attributed_to": {
+          "id": "https://gone.example/users/bob"
+        },
+        "name": null,
+        "summary": null,
+        "excerpt": "",
+        "media": null,
+        "sensitive": true,
+        "published": null,
+        "updated": null,
+        "url": null,
+        "host": "gone.example",
+        "cache": {
+          "fetched_at": "2026-12-01T00:00:00Z",
+          "last_success_at": "2026-12-01T00:00:00Z",
+          "next_refresh_at": "2026-12-02T00:00:00Z",
+          "expires_at": "2026-12-08T00:00:00Z",
+          "last_accessed_at": null,
+          "failure_count": 3,
+          "last_error_code": "http_410",
+          "etag": null,
+          "last_modified": null
+        },
+        "in_reply_to": null,
+        "created_at": "2026-12-01T00:00:00Z",
+        "updated_at": "2026-12-05T00:00:00Z"
+      }
+    ],
+    "total": 2,
+    "totalPages": 1,
+    "page": 1,
+    "perPage": 20,
+    "edit": true
+  },
+  "listView": {
+    "items": [
+      {
+        "uuid": "7e30a000-0000-4000-8000-000000000001",
+        "id": "https://social.example/users/alice/statuses/1",
+        "origin": "remote",
+        "type": "Note",
+        "status": "active",
+        "attributed_to": {
+          "uuid": "0b0c6f9e-1111-4a2b-9c3d-000000000002",
+          "id": "https://social.example/users/alice",
+          "name": "Alice"
+        },
+        "name": null,
+        "summary": null,
+        "excerpt": "A reply from Alice.",
+        "media": null,
+        "sensitive": false,
+        "published": "2026-12-04T10:00:00Z",
+        "updated": null,
+        "url": "https://social.example/@alice/1",
+        "host": "social.example"
+      },
+      {
+        "uuid": "7e30a000-0000-4000-8000-000000000002",
+        "id": "https://gone.example/notes/9",
+        "origin": "remote",
+        "type": "Note",
+        "status": "active",
+        "attributed_to": {
+          "id": "https://gone.example/users/bob"
+        },
+        "name": null,
+        "summary": null,
+        "excerpt": "",
+        "media": null,
+        "sensitive": true,
+        "published": null,
+        "updated": null,
+        "url": null,
+        "host": "gone.example"
+      }
+    ],
+    "total": 2,
+    "totalPages": 1,
+    "page": 1,
+    "perPage": 20,
+    "edit": false
+  },
+  "get": {
+    "object": {
+      "uuid": "7e30a000-0000-4000-8000-000000000001",
+      "id": "https://social.example/users/alice/statuses/1",
+      "origin": "remote",
+      "type": "Note",
+      "status": "active",
+      "attributed_to": {
+        "uuid": "0b0c6f9e-1111-4a2b-9c3d-000000000002",
+        "id": "https://social.example/users/alice",
+        "name": "Alice"
+      },
+      "name": null,
+      "summary": null,
+      "excerpt": "A reply from Alice.",
+      "media": null,
+      "sensitive": false,
+      "published": "2026-12-04T10:00:00Z",
+      "updated": null,
+      "url": "https://social.example/@alice/1",
+      "host": "social.example",
+      "cache": {
+        "fetched_at": "2026-12-06T01:00:00Z",
+        "last_success_at": "2026-12-06T01:00:00Z",
+        "next_refresh_at": "2026-12-07T01:00:00Z",
+        "expires_at": "2026-12-13T01:00:00Z",
+        "last_accessed_at": "2026-12-06T02:00:00Z",
+        "failure_count": 0,
+        "last_error_code": null,
+        "etag": "\"abc\"",
+        "last_modified": null
+      },
+      "in_reply_to": "https://blog.example/wp-json/axismundi/activitypub/objects/5a1e0000-0000-4000-8000-000000000002",
+      "created_at": "2026-12-06T01:00:00Z",
+      "updated_at": "2026-12-06T01:00:00Z",
+      "document": {
+        "@context": "https://www.w3.org/ns/activitystreams",
+        "id": "https://social.example/users/alice/statuses/1",
+        "type": "Note",
+        "attributedTo": "https://social.example/users/alice",
+        "inReplyTo": "https://blog.example/wp-json/axismundi/activitypub/objects/5a1e0000-0000-4000-8000-000000000002",
+        "content": "<p>A reply from Alice.</p>"
+      }
+    },
+    "edit": true
+  }
+}

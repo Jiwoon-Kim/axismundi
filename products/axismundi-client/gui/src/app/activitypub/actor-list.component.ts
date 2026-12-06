@@ -1,10 +1,10 @@
-import { Component, DestroyRef, ElementRef, computed, effect, inject, input, linkedSignal, resource, signal, viewChild } from "@angular/core";
+import { Component, DestroyRef, ElementRef, computed, effect, inject, input, linkedSignal, output, resource, signal, viewChild } from "@angular/core";
 import { MatButton } from "@angular/material/button";
 import { MatButtonToggle, MatButtonToggleGroup } from "@angular/material/button-toggle";
 import { MatProgressBar } from "@angular/material/progress-bar";
 import { ApImageComponent } from "./ap-image.component";
 import { invoke } from "@tauri-apps/api/core";
-import { type CollectionResource, displayImages, readStatus } from "./collection-resource";
+import { displayImages, readStatus } from "./collection-resource";
 import { ACTOR_PROFILES, type ActorRow, type CollectionPage, type IdentityResult, type Presentation, actorKind, appendRows, applyIdentities, disambiguators, handle, pendingIds, totalLabel } from "./actor-list";
 
 function rowImages(row: ActorRow): {icon: string | null; banner: string | null} {
@@ -18,26 +18,26 @@ function rowImages(row: ActorRow): {icon: string | null; banner: string | null} 
 export type ActorListTarget = {connectionId: number; viewer: string; role: "following" | "followers"; url: string};
 
 /**
- * M3 list-detail over one Actor collection. Members, order and cursor come from the server;
- * the presentation only changes which item properties are requested.
+ * One Actor collection (following, followers) as a list or grid. Members, order and cursor come from the server;
+ * the presentation only changes which item properties are requested. Choosing a row means "show me that Actor":
+ * the page visits its profile (openActor), it is not a contact card beside the list.
  */
 @Component({
   selector: "app-actor-list",
   imports: [MatButton, MatButtonToggle, MatButtonToggleGroup, MatProgressBar, ApImageComponent],
   templateUrl: "./actor-list.component.html",
   styleUrl: "./actor-list.component.css",
-  host: {"[class.has-detail]": "selected() !== null"},
 })
 export class ActorListComponent {
   readonly target = input.required<ActorListTarget>();
+  readonly openActor = output<string>();
 
   /** Navigation state kept in one object so tabs and splits can hold several later. */
   protected readonly state = linkedSignal({
     source: this.target,
-    computation: () => ({presentation: "list" as Presentation, selected: null as string | null, raw: false}),
+    computation: () => ({presentation: "list" as Presentation}),
   });
   protected readonly presentation = computed(() => this.state().presentation);
-  protected readonly selected = computed(() => this.state().selected);
 
   /** Page URLs as the server gave them; a presentation change reloads the same URLs. */
   private readonly pageUrls = linkedSignal({source: this.target, computation: target => [target.url]});
@@ -82,20 +82,6 @@ export class ActorListComponent {
     })}),
   });
   protected readonly identityError = computed(() => this.identities.error());
-
-  protected readonly detail = resource({
-    params: () => {
-      const id = this.selected();
-      const target = this.target();
-      return id ? {connectionId: target.connectionId, actorId: target.viewer, objectId: id} : undefined;
-    },
-    loader: async ({params}) => ({id: params.objectId, result: await invoke<CollectionResource>("collection_resource", {...params, locales: navigator.languages})}),
-  });
-  protected readonly detailView = computed(() => {
-    const value = this.detail.hasValue() ? this.detail.value() : undefined;
-    return value?.id === this.selected() ? value?.result : undefined;
-  });
-  protected readonly selectedRow = computed(() => this.rows().find(row => row.id === this.selected()) ?? null);
 
   protected readonly handle = handle;
   protected readonly actorKind = actorKind;
@@ -149,12 +135,6 @@ export class ActorListComponent {
     this.state.update(state => ({...state, presentation}));
   }
   protected select(id: string): void {
-    this.state.update(state => ({...state, selected: id, raw: false}));
-  }
-  protected toggleRaw(): void {
-    this.state.update(state => ({...state, raw: !state.raw}));
-  }
-  protected back(): void {
-    this.state.update(state => ({...state, selected: null}));
+    this.openActor.emit(id);
   }
 }

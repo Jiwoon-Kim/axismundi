@@ -20,6 +20,14 @@ import { ActorListComponent, type ActorListTarget } from "./actor-list.component
 import { inlineImageSources } from "./activitypub-body.component";
 import { type CollectionResource, type ImagePermission, declaredAttachmentUrls, displayImages, imageRequestAllowed, isDeclaredAttachment, readStatus } from "./collection-resource";
 
+type CollectionRole = CollectionResource["view"]["collections"][number][0];
+/**
+ * A visit to another Actor's profile: who, which of its collections is open (null = its default) and the documents
+ * opened from there. The drawer stays the acting Actor's space; a visit only changes the content area, and every
+ * read in it is still made as the acting Actor (proxyUrl or a direct signed read decides how, not the screen).
+ */
+type Visit = {actor: string; tab: CollectionRole | null; docs: string[]};
+
 @Component({
   selector: "app-activitypub-page",
   imports: [MatButton, MatIconButton, MatIcon, MatSidenav, MatSidenavContainer, MatSidenavContent, MatTooltip, ApImageComponent,
@@ -58,6 +66,22 @@ export class ActivitypubPageComponent {
     const pick = (role: string) => images.find(image => image.role === role)?.url ?? null;
     return {icon: pick("icon"), banner: pick("image")};
   });
+  protected readonly visitImages = computed(() => {
+    const images = displayImages(this.visitedView()?.mediaRefs ?? []);
+    const pick = (role: string) => images.find(image => image.role === role)?.url ?? null;
+    return {icon: pick("icon"), banner: pick("image")};
+  });
+  protected readonly visitHandle = computed(() => {
+    const view = this.visitedView(), id = this.visit()?.actor;
+    const host = URL.parse(view?.id ?? id ?? "")?.host;
+    return view?.preferredUsername ? `@${view.preferredUsername}${host ? "@" + host : ""}` : null;
+  });
+  /** Whose collection a tab belongs to, for the content's label. */
+  protected readonly visitName = computed(() => {
+    const view = this.visitedView();
+    return view?.name || view?.preferredUsername || this.visit()?.actor || "";
+  });
+  protected readonly noImages = () => false;
   protected readonly profileHandle = computed(() => {
     const view = this.actorView();
     const host = view && URL.parse(view.id)?.host;
@@ -65,7 +89,7 @@ export class ActivitypubPageComponent {
   });
   /** The drawer item that matches what the content shows. */
   protected readonly activeTab = computed(() => {
-    if (this.showDrafts() || this.local()) return null;
+    if (this.showDrafts() || this.local() || this.visit()) return null;
     if (this.actorListRole()) return this.actorListRole();
     const root = this.history()[0];
     return this.actorView()?.collections.find(([, url]) => url === root)?.[0] ?? null;
@@ -77,6 +101,7 @@ export class ActivitypubPageComponent {
     sharedInbox: {label: "Shared inbox", icon: "move_to_inbox"},
   };
   protected openDrafts(): void {
+    this.visits.set([]);
     this.actorListRole.set(null);
     this.local.set(false);
     this.showDrafts.set(true);
@@ -114,8 +139,22 @@ export class ActivitypubPageComponent {
         this.showDrafts.set(false);
         this.local.set(false);
         this.actorListRole.set(null);
+        this.visits.set([]);
         this.history.set([id]);
         void router.navigate([], {relativeTo: route, queryParams: {open: null}, queryParamsHandling: "merge", replaceUrl: true});
+      });
+    });
+    // A document that turns out to be an Actor opens as its profile, not as a JSON-ish page — whether it came from a
+    // link, a mention or another route. The acting Actor itself stays in its own header; Raw keeps the document view.
+    effect(() => {
+      const result = this.currentDocument(), shown = this.shownId(), target = this.target();
+      if (!result?.view.isActor || result.tombstone || this.raw() || this.showDrafts() || this.local() || !shown || !target) return;
+      if (result.view.id !== shown && result.view.id !== URL.parse(shown)?.href) return;
+      untracked(() => {
+        if (this.visit()) this.visits.update(visits => visits.map((visit, index) =>
+          index === visits.length - 1 ? {...visit, docs: visit.docs.slice(0, -1)} : visit));
+        else this.history.update(history => history.slice(0, -1));
+        this.visitActor(result.view.id);
       });
     });
     inject(DestroyRef).onDestroy(() => this.scaffold.appBar.set(null));
@@ -124,6 +163,33 @@ export class ActivitypubPageComponent {
   protected readonly local = signal(false);
   /** Actor collections (AP §5: the role comes from the Actor property) open as an Actor list. */
   protected readonly actorListRole = linkedSignal({source: this.target, computation: (): ActorListTarget["role"] | null => null});
+  /** Profiles opened from a list, a mention or another route, newest last; Back walks out of them. */
+  protected readonly visits = linkedSignal({source: this.target, computation: (): Visit[] => []});
+  protected readonly visit = computed(() => this.visits().at(-1) ?? null);
+  protected readonly visited = resource({
+    params: () => {
+      const target = this.target(), actor = this.visit()?.actor;
+      return target && actor ? {...target, objectId: actor} : undefined;
+    },
+    loader: async ({params}) => ({params, result: await invoke<CollectionResource>("collection_resource", {...params, locales: navigator.languages})}),
+  });
+  protected readonly visitedView = computed(() => {
+    const value = this.visited.hasValue() ? this.visited.value() : undefined;
+    return value && value.params.objectId === this.visit()?.actor ? value.result.view : undefined;
+  });
+  /** The open tab: the chosen one, else the outbox (a profile shows what the Actor did), else the first advertised. */
+  protected readonly visitTab = computed((): CollectionRole | null => {
+    const visit = this.visit(), collections = this.visitedView()?.collections ?? [];
+    if (!visit) return null;
+    if (visit.tab) return visit.tab;
+    return collections.find(([key]) => key === "outbox")?.[0] ?? collections[0]?.[0] ?? null;
+  });
+  private readonly visitTabUrl = computed(() => this.visitedView()?.collections.find(([key]) => key === this.visitTab())?.[1] ?? null);
+  protected readonly visitList = computed((): ActorListTarget | null => {
+    const role = this.visitTab(), target = this.target(), url = this.visitTabUrl();
+    return (role === "following" || role === "followers") && target && url && !this.visit()?.docs.length
+      ? {connectionId: target.connectionId, viewer: target.actorId, role, url} : null;
+  });
   protected readonly actorList = computed((): ActorListTarget | null => {
     const role = this.actorListRole();
     const target = this.target();
@@ -145,13 +211,19 @@ export class ActivitypubPageComponent {
     loader: () => invoke<CollectionResource>("local_collection_fixture", {locales: navigator.languages}),
   });
   protected readonly raw = linkedSignal({
-    source: () => [this.local(), this.history(), this.showDrafts(), this.draftKey()],
+    source: () => [this.local(), this.history(), this.showDrafts(), this.draftKey(), this.visits()],
     computation: () => false,
+  });
+  /** The document the content area shows: the visit's last opened document or its tab, else the drawer's history. */
+  protected readonly shownId = computed(() => {
+    const visit = this.visit();
+    if (!visit) return this.history().at(-1) ?? null;
+    return visit.docs.at(-1) ?? (this.visitList() ? null : this.visitTabUrl());
   });
   protected readonly document = resource({
     params: () => {
       const target = this.target();
-      const objectId = this.history().at(-1);
+      const objectId = this.shownId();
       return !this.showDrafts() && !this.local() && target && objectId ? {...target, objectId} : undefined;
     },
     loader: async ({params}) => ({params, result: await invoke<CollectionResource>("collection_resource", {...params, locales: navigator.languages})}),
@@ -165,7 +237,7 @@ export class ActivitypubPageComponent {
     const value = this.document.hasValue() ? this.document.value() : undefined;
     const target = this.target();
     return target && value?.params.connectionId === target.connectionId
-      && value.params.actorId === target.actorId && value.params.objectId === this.history().at(-1)
+      && value.params.actorId === target.actorId && value.params.objectId === this.shownId()
       ? value.result : undefined;
   });
 
@@ -195,6 +267,7 @@ export class ActivitypubPageComponent {
   protected readonly readStatus = readStatus;
   protected openFixture(): void {
     this.closeOverDrawer();
+    this.visits.set([]);
     this.actorListRole.set(null);
     this.showDrafts.set(false);
     this.local.set(true);
@@ -223,6 +296,7 @@ export class ActivitypubPageComponent {
   }
   protected chooseCollection(id: string): void {
     this.closeOverDrawer();
+    this.visits.set([]);
     const role = this.actorView()?.collections.find(([, address]) => address === id)?.[0];
     if (role === "following" || role === "followers") {
       this.local.set(false);
@@ -238,8 +312,16 @@ export class ActivitypubPageComponent {
       this.history.set([id]);
     }
   }
+  /** Leave any visited profiles and show the acting Actor's own, on its default tab (Outbox, else the first). */
+  protected openProfile(): void {
+    const collections = this.actorView()?.collections ?? [];
+    const tab = collections.find(([role]) => role === "outbox") ?? collections[0];
+    if (tab) this.chooseCollection(tab[1]);
+    else { this.closeOverDrawer(); this.visits.set([]); }
+  }
   protected openActorDocument(): void {
     this.closeOverDrawer();
+    this.visits.set([]);
     this.actorListRole.set(null);
     const actor = this.actorView();
     if (!actor) return;
@@ -249,7 +331,25 @@ export class ActivitypubPageComponent {
     this.raw.set(true);
   }
   protected open(id: string): void {
+    if (this.visit()) {
+      this.visits.update(visits => visits.map((visit, index) => index === visits.length - 1 && visit.docs.at(-1) !== id
+        ? {...visit, docs: [...visit.docs, id]} : visit));
+      return;
+    }
     this.history.update(history => history.at(-1) === id ? history : [...history, id]);
+  }
+  /** Show an Actor's profile. The acting Actor is not visited: its profile is the page's own header. */
+  protected visitActor(id: string): void {
+    if (id === this.target()?.actorId) {
+      this.visits.set([]);
+      return;
+    }
+    this.showDrafts.set(false);
+    this.local.set(false);
+    this.visits.update(visits => visits.at(-1)?.actor === id ? visits : [...visits, {actor: id, tab: null, docs: []}]);
+  }
+  protected chooseVisitTab(tab: CollectionRole): void {
+    this.visits.update(visits => visits.map((visit, index) => index === visits.length - 1 ? {...visit, tab, docs: []} : visit));
   }
   protected openMention(id: string): void {
     if (!this.target()) return;
@@ -258,6 +358,13 @@ export class ActivitypubPageComponent {
     this.open(id);
   }
   protected back(): void {
+    const visit = this.visit();
+    if (visit) {
+      this.visits.update(visits => visit.docs.length
+        ? visits.map((entry, index) => index === visits.length - 1 ? {...entry, docs: entry.docs.slice(0, -1)} : entry)
+        : visits.slice(0, -1));
+      return;
+    }
     if (this.showDrafts()) {
       this.draftKey.set(null);
       return;

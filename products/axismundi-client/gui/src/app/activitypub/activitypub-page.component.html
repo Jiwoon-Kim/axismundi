@@ -10,6 +10,10 @@
     <nav aria-label="ActivityPub">
       <button matButton="tonal" class="compose" (click)="startDraft()"><mat-icon>edit</mat-icon>Compose</button>
       @if (actorView(); as profile) {
+        <!-- A shortcut back to the acting Actor's own profile; its Outbox item carries the current-page mark. -->
+        <button type="button" class="nav-item" (click)="openProfile()">
+          <mat-icon>account_circle</mat-icon><span>Profile</span>
+        </button>
         <div class="nav-heading">Collections</div>
         @for (entry of profile.collections; track entry[0]) {
           <button type="button" class="nav-item" [attr.aria-current]="activeTab() === entry[0] ? 'page' : null"
@@ -48,6 +52,43 @@
       <span>ActivityPub</span>
     </div>
   }
+@if (visit(); as current) {
+<header class="profile visiting">
+  @if (visited.isLoading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading profile" /> }
+  @if (visited.error(); as error) { <p class="error" role="alert">{{ readStatus(error) }}</p> }
+  @let other = visitedView();
+  @let otherImages = visitImages();
+  <div class="banner">
+    <button matIconButton type="button" class="visit-back" aria-label="Back" matTooltip="Back" (click)="back()"><mat-icon>arrow_back</mat-icon></button>
+    @if (otherImages.banner; as banner) { <app-ap-image [url]="banner" [followRedirects]="true" [connectionId]="profileConnection()" /> }
+  </div>
+  <div class="identity">
+    <span class="avatar" aria-hidden="true">
+      {{ (other?.name || other?.preferredUsername || "?").charAt(0).toUpperCase() }}
+      @if (otherImages.icon; as icon) { <app-ap-image [url]="icon" [followRedirects]="true" [connectionId]="profileConnection()" /> }
+    </span>
+    <div class="names">
+      <h1 dir="auto" [attr.lang]="other?.nameLang">{{ other?.name || other?.preferredUsername || current.actor }}</h1>
+      <p class="handle">{{ visitHandle() || current.actor }}</p>
+    </div>
+  </div>
+  @if (other?.summary) {
+    <div class="summary">
+      <app-activitypub-body [text]="other!.summary" mediaType="text/html" [language]="other!.summaryLang"
+        [allowImage]="noImages" policyKey="blocked" [mentions]="other!.mentions" (mentionOpen)="openMention($event)" />
+    </div>
+  }
+  <p class="uri">{{ current.actor }}</p>
+  @if (other) {
+    <nav class="profile-tabs" [attr.aria-label]="visitName() + ' collections'">
+      @for (entry of other.collections; track entry[0]) {
+        <button type="button" class="profile-tab" [attr.aria-current]="visitTab() === entry[0] ? 'page' : null"
+          (click)="chooseVisitTab(entry[0])"><mat-icon>{{ tabLabels[entry[0]].icon }}</mat-icon>{{ tabLabels[entry[0]].label }}</button>
+      } @empty { <span class="nav-note">No collections advertised.</span> }
+    </nav>
+  }
+</header>
+} @else {
 <header class="profile">
   @if (!actorId()) {
     <h1>ActivityPub</h1>
@@ -74,8 +115,9 @@
     <p class="uri">{{ actorId() }}</p>
   }
 </header>
+}
 
-<section class="content" [attr.aria-label]="activeTab() ? tabLabels[activeTab()!].label : 'Content'">
+<section class="content" [attr.aria-label]="visit() && visitTab() ? visitName() + ' — ' + tabLabels[visitTab()!].label : activeTab() ? tabLabels[activeTab()!].label : 'Content'">
 @if (showDrafts()) {
   <section aria-label="Local drafts">
     <h2>Drafts</h2>
@@ -100,13 +142,15 @@
 @if (document.isLoading()) {
   <mat-progress-bar mode="indeterminate" aria-label="Loading ActivityPub resource" />
 }
-@if (!showDrafts() && !local() && !actorList() && !history().length && actorView()) {
+@if (!showDrafts() && !local() && !visit() && !actorList() && !history().length && actorView()) {
   <p class="hint" role="status">Choose a collection from the navigation.</p>
 }
-  @if (actorList(); as list) {
-    <app-actor-list [target]="list" />
+  @if (visit()) {
+    @if (visitList(); as list) { <app-actor-list [target]="list" (openActor)="visitActor($event)" /> }
+  } @else if (actorList(); as list) {
+    <app-actor-list [target]="list" (openActor)="visitActor($event)" />
   }
-  @if (showDrafts() ? draftKey() : local() || history().length) {
+  @if (showDrafts() ? draftKey() : local() || history().length || (visit()?.docs?.length ?? 0) > 0) {
     <div class="actions">
       <button matButton (click)="back()">Back</button>
       @if (currentDocument()) {

@@ -97,3 +97,18 @@ pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* A visited Actor: the same header grammar, with Back over the banner and its collections as tabs below. */
+.visit-back { position: absolute; inset-block-start: 8px; inset-inline-start: 8px; z-index: 1;
+  background: color-mix(in srgb, var(--mat-sys-surface) 72%, transparent); }
+.summary app-activitypub-body { display: block; }
+.profile-tabs { display: flex; gap: 4px; overflow-x: auto; margin: 16px 16px 0; scrollbar-width: thin; }
+.profile-tab {
+  all: unset; box-sizing: border-box; flex: none; display: inline-flex; align-items: center; gap: 8px;
+  block-size: 40px; padding-inline: 16px; border-radius: var(--mat-sys-corner-full);
+  font: var(--mat-sys-label-large); color: var(--mat-sys-on-surface-variant); cursor: pointer;
+}
+.profile-tab mat-icon { inline-size: 18px; block-size: 18px; font-size: 18px; }
+.profile-tab:hover { background: color-mix(in srgb, var(--mat-sys-on-surface) 8%, transparent); }
+.profile-tab:focus-visible { outline: 3px solid var(--mat-sys-primary); outline-offset: -3px; }
+.profile-tab[aria-current="page"] { background: var(--mat-sys-secondary-container); color: var(--mat-sys-on-secondary-container); }

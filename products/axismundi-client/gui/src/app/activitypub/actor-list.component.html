@@ -13,8 +13,7 @@
     @for (row of rows(); track row.id) {
       @let images = rowImages(row);
       <li>
-        <button type="button" class="actor" [attr.aria-current]="row.id === selected() ? 'true' : null"
-          (click)="select(row.id)">
+        <button type="button" class="actor" (click)="select(row.id)">
           @if (presentation() === "grid") {
             <span class="banner">
               @if (images.banner; as banner) { <app-ap-image [url]="banner" [followRedirects]="true" [connectionId]="target().connectionId" /> }
@@ -54,30 +53,3 @@
     <p class="meta">End of collection.</p>
   }
 </section>
-
-@if (selected(); as id) {
-  <section class="detail-pane" aria-label="Actor detail">
-    <div class="pane-header">
-      <button matButton (click)="back()">Back</button>
-      @if (detailView()) {
-        <button matButton (click)="toggleRaw()" [attr.aria-pressed]="state().raw">Raw</button>
-      }
-    </div>
-    @if (detail.isLoading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading Actor" /> }
-    @if (detail.error(); as error) { <p class="error" role="alert">{{ readStatus(error) }}</p> }
-    @if (detailView(); as result) {
-      @let view = result.view;
-      <h3 dir="auto" [attr.lang]="view.nameLang">{{ result.tombstone ? "Deleted" : (view.name || view.preferredUsername || view.id) }}</h3>
-      @if (selectedRow(); as row) { <p class="handle">{{ handle(row) }}</p> }
-      <p class="meta">{{ view.id }}</p>
-      @if (state().raw) {
-        <pre>{{ result.raw }}</pre>
-      } @else if (!result.tombstone) {
-        @if (view.summary) { <p dir="auto" [attr.lang]="view.summaryLang">{{ view.summary }}</p> }
-        <p class="meta">Collections:
-          @for (entry of view.collections; track entry[0]) { {{ entry[0] }} } @empty { none advertised }
-        </p>
-      }
-    }
-  </section>
-}

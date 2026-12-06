@@ -81,6 +81,20 @@ export const routes: Routes = [
           {path: ":uuid", loadComponent: () => import("./wordpress/activities/activity-reader").then(m => m.ActivityReader)},
         ],
       },
+      {
+        path: "objects",
+        loadComponent: () => import("./wordpress/objects/local-objects-page").then(m => m.LocalObjectsPage),
+        children: [
+          {path: ":uuid", loadComponent: () => import("./wordpress/objects/local-object-reader").then(m => m.LocalObjectReader)},
+        ],
+      },
+      {
+        path: "remote-objects",
+        loadComponent: () => import("./wordpress/objects/remote-objects-page").then(m => m.RemoteObjectsPage),
+        children: [
+          {path: ":uuid", loadComponent: () => import("./wordpress/objects/remote-object-reader").then(m => m.RemoteObjectReader)},
+        ],
+      },
     ],
   },
   {

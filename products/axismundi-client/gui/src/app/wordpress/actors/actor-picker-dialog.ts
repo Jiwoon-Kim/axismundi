@@ -13,7 +13,8 @@ import { type ActorOrigin, type ActorPage, type WpActor, actorHandle, actorKind,
 
 export interface ActorPickerInput {connectionId: number; origin: ActorOrigin; selected: string; title: string}
 /** The chosen Actor; `{uuid: ""}` clears the choice; closing without a result keeps it. */
-export interface ActorPick {uuid: string; name: string}
+/** `id` is the Actor URI (absent on "clear"): filters keyed by URI, such as attributedTo, need it. */
+export interface ActorPick {uuid: string; name: string; id?: string}
 
 const PER_PAGE = 20;
 
@@ -81,8 +82,8 @@ export class ActorPickerDialog {
     return (this.chosen()?.uuid ?? this.data.selected) === actor.uuid;
   }
 
-  protected choose(actor: WpActor): void { this.chosen.set({uuid: actor.uuid, name: actorName(actor)}); }
+  protected choose(actor: WpActor): void { this.chosen.set({uuid: actor.uuid, name: actorName(actor), id: actor.id}); }
   protected confirm(): void { const pick = this.chosen(); if (pick) this.dialog.close(pick); }
-  protected confirmWith(actor: WpActor): void { this.dialog.close({uuid: actor.uuid, name: actorName(actor)}); }
+  protected confirmWith(actor: WpActor): void { this.dialog.close({uuid: actor.uuid, name: actorName(actor), id: actor.id}); }
   protected clear(): void { this.dialog.close({uuid: "", name: ""}); }
 }

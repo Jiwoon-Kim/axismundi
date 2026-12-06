@@ -1,0 +1,106 @@
+<div class="bar">
+  @if (single()) {
+    <a matIconButton routerLink="/wordpress/objects" [queryParams]="listQuery()" aria-label="Back to the list">
+      <mat-icon>arrow_back</mat-icon>
+    </a>
+  }
+  <span class="spacer"></span>
+  @if (object(); as item) {
+    <a matButton="outlined" routerLink="/activitypub" [queryParams]="{open: item.id}"><mat-icon>public</mat-icon> Open in ActivityPub</a>
+  }
+  @if (link()) {
+    <button matButton="tonal" type="button" (click)="open(link())"><mat-icon>open_in_new</mat-icon> View on site</button>
+  }
+</div>
+@if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading" /> }
+<article class="body">
+  @if (error()) {
+    <p class="state" role="alert">{{ error() }}</p>
+  } @else if (object(); as item) {
+    <header class="profile">
+      <span class="type-tile" aria-hidden="true"><mat-icon>{{ icon() }}</mat-icon></span>
+      <div>
+        <h2 dir="auto">{{ title() }}</h2>
+        <p class="meta">
+          <span>{{ item.type }}</span>
+          <span class="audience"><mat-icon aria-hidden="true">{{ audienceIcon(item.audience) }}</mat-icon>{{ audienceLabel(item.audience) }}</span>
+          @if (status(); as label) { <span class="badge">{{ label }}</span> }
+        </p>
+      </div>
+    </header>
+    @if (item.media; as media) {
+      @if (mediaUrl(); as url) {
+        @if (media.media_type?.startsWith("video/") || (!media.media_type && item.type === "Video")) {
+          <video class="media-preview" [src]="url" controls preload="metadata" [attr.aria-label]="title()"></video>
+        } @else if (media.media_type?.startsWith("image/") || (!media.media_type && item.type === "Image")) {
+          <img class="media-preview" [src]="url" [alt]="item.name ?? ''" />
+        } @else if (media.media_type?.startsWith("audio/")) {
+          <audio [src]="url" controls preload="metadata" [attr.aria-label]="title()"></audio>
+        }
+      }
+    }
+    @if (item.summary) { <p class="excerpt" dir="auto">{{ item.summary }}</p> }
+    @if (item.excerpt && item.excerpt !== title()) { <p class="excerpt" dir="auto">{{ item.excerpt }}</p> }
+    <section aria-labelledby="object-authors">
+      <h3 id="object-authors">Authors</h3>
+      <dl class="facts">
+        <dt>Authority</dt>
+        <dd>
+          @if (actorLink(item.authority); as target) { <a [routerLink]="target">{{ actorName(item.authority) }}</a> } @else { {{ actorName(item.authority) }} }
+          <br><span class="via">The outbox Actor: only it updates or deletes this object.</span>
+        </dd>
+        @if (coAuthors(); as others) {
+          @if (others.length) {
+            <dt>Co-authors</dt>
+            <dd><ul class="addresses">@for (actor of others; track actor.id) {
+              <li>@if (actorLink(actor); as target) { <a [routerLink]="target">{{ actorName(actor) }}</a> } @else { {{ actorName(actor) }} }</li>
+            }</ul></dd>
+          }
+        } @else {
+          <dt>Co-authors</dt>
+          <dd class="failed" role="alert">The attribution does not include the authority. The ledger entry is inconsistent.</dd>
+        }
+        @if (item.published) { <dt>Published</dt><dd><time [attr.datetime]="item.published">{{ item.published | date: "medium" }}</time></dd> }
+      </dl>
+    </section>
+    <section aria-labelledby="object-identity">
+      <h3 id="object-identity">Identity</h3>
+      <dl class="facts">
+        <dt>ActivityPub id</dt><dd><code>{{ item.id }}</code></dd>
+        <dt>Ledger uuid</dt><dd><code>{{ item.uuid }}</code></dd>
+        <dt>Origin</dt><dd>Local — this site issued the id</dd>
+      </dl>
+    </section>
+    @if (detail()?.edit) {
+      <section aria-labelledby="object-ledger">
+        <h3 id="object-ledger">Ledger</h3>
+        <dl class="facts">
+          @for (entry of addressing(); track entry.label) {
+            <dt>{{ entry.label }}</dt>
+            <dd><ul class="addresses">@for (address of entry.list; track address) {
+              <li>@if (publicAddress(address)) { <span class="badge">Public</span> } @else { <code>{{ address }}</code> }</li>
+            }</ul></dd>
+          }
+          @if (item.activity_counts; as counts) {
+            <dt>Activities</dt>
+            <dd>{{ counts.create }} Create · {{ counts.update }} Update · {{ counts.delete }} Delete
+              @if (!counts.create) { <br><span class="via">No local Create carries it yet. Its visibility is its addressing either way.</span> }</dd>
+          }
+          @if (item.version) { <dt>Version</dt><dd>{{ item.version }}</dd> }
+          @if (item.created_at) { <dt>Recorded</dt><dd><time [attr.datetime]="item.created_at">{{ item.created_at | date: "medium" }}</time></dd> }
+          @if (item.updated_at && item.updated_at !== item.created_at) {
+            <dt>Updated</dt><dd><time [attr.datetime]="item.updated_at">{{ item.updated_at | date: "medium" }}</time></dd>
+          }
+          @if (item.deleted_at) { <dt>Deleted</dt><dd><time [attr.datetime]="item.deleted_at">{{ item.deleted_at | date: "medium" }}</time></dd> }
+        </dl>
+        @if (document(); as json) {
+          <details class="payload">
+            <summary>Stored document</summary>
+            <pre>{{ json }}</pre>
+          </details>
+        }
+      </section>
+    }
+    @if (linkFailed()) { <p class="state" role="alert">The link could not be opened.</p> }
+  }
+</article>

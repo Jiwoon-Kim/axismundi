@@ -166,7 +166,7 @@ export function audienceIcon(audience: ObjectAudience): string { return AUDIENCE
 
 /** A Material Symbol for the row: the media's kind when it has one, else the object type's. */
 export function objectIcon(item: Pick<WpLocalObject, "type" | "media" | "status">): string {
-  if (item.status === "deleted") return "delete";
+  if (item.status === "deleted" || item.status === "tombstone" || item.type === "Tombstone") return "delete";
   const media = item.media?.media_type ?? "";
   if (media.startsWith("video/") || item.type === "Video") return "movie";
   if (media.startsWith("image/") || item.type === "Image") return "image";
@@ -177,5 +177,5 @@ export function objectIcon(item: Pick<WpLocalObject, "type" | "media" | "status"
 
 /** A status chip only for what is not plainly active. */
 export function objectStatusLabel(status: string | undefined): string | null {
-  return !status || status === "active" ? null : status === "deleted" ? "Deleted" : status;
+  return !status || status === "active" ? null : status === "deleted" ? "Deleted" : status === "tombstone" ? "Tombstone" : status;
 }

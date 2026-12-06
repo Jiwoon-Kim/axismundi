@@ -1,0 +1,17 @@
+/* Objects reuse the Posts list, the Actors row grid and the Activities filter bar; the leading cell is a type tile. */
+.type-tile { display: grid; place-items: center; inline-size: 40px; block-size: 40px; border-radius: var(--mat-sys-corner-medium);
+  background: var(--mat-sys-surface-container-highest); color: var(--mat-sys-on-surface-variant); }
+.row.selected .type-tile { background: var(--mat-sys-surface-container-lowest); }
+.title { font: var(--mat-sys-title-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.author { font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.selected .author { color: inherit; }
+.co { font: var(--mat-sys-label-medium); }
+.audience { display: inline-flex; align-items: center; gap: 2px; }
+.audience mat-icon, .state-chip mat-icon { inline-size: 16px; block-size: 16px; font-size: 16px; }
+.state-chip { display: inline-flex; align-items: center; gap: 2px; }
+.state-chip.failed { color: var(--mat-sys-error); }
+.row.selected .state-chip.failed { color: inherit; }
+.search { display: flex; align-items: center; gap: 8px; flex: 1 1 0; min-inline-size: 0; }
+.search input { flex: 1 1 0; min-inline-size: 0; block-size: 40px; padding: 0 12px; border: 1px solid var(--mat-sys-outline);
+  border-radius: var(--mat-sys-corner-extra-small); background: transparent; color: inherit; font: var(--mat-sys-body-large); }
+.search input:focus-visible { outline: 2px solid var(--mat-sys-primary); outline-offset: -1px; }

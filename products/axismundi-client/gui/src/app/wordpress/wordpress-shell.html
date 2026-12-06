@@ -42,6 +42,16 @@
         <mat-icon matListItemIcon aria-hidden="true">swap_horiz</mat-icon>
         <span matListItemTitle>Activities</span>
       </a>
+      <a mat-list-item routerLink="objects" routerLinkActive="active" #objects="routerLinkActive"
+        [attr.aria-current]="objects.isActive ? 'page' : null">
+        <mat-icon matListItemIcon aria-hidden="true">data_object</mat-icon>
+        <span matListItemTitle>Objects</span>
+      </a>
+      <a mat-list-item routerLink="remote-objects" routerLinkActive="active" #remoteObjects="routerLinkActive"
+        [attr.aria-current]="remoteObjects.isActive ? 'page' : null">
+        <mat-icon matListItemIcon aria-hidden="true">cloud_sync</mat-icon>
+        <span matListItemTitle>Remote objects</span>
+      </a>
     </mat-nav-list>
     @if (site.typesError(); as error) { <p class="note" role="status">Post types could not be read: {{ error }}</p> }
   </mat-sidenav>

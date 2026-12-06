@@ -1,0 +1,92 @@
+<div class="panes" [class.single]="!sidePane()">
+  <section class="list" [hidden]="!sidePane() && openUuid() !== null" aria-label="Local objects">
+    <div class="list-head">
+      @if (!site.large()) {
+        <button matIconButton type="button" aria-label="WordPress sections" [attr.aria-expanded]="site.navOpen()"
+          (click)="site.navOpen.set(true)"><mat-icon>menu</mat-icon></button>
+      }
+      <h1>Objects</h1>
+      @if (listing(); as shown) { <span class="count">{{ shown.total }}</span> }
+      <span class="spacer"></span>
+      <button matIconButton type="button" aria-label="Refresh" matTooltip="Refresh" (click)="refresh()"><mat-icon>refresh</mat-icon></button>
+    </div>
+    <div class="filters">
+      <span class="actor-pick">
+        <button matButton="outlined" type="button" class="actor-button" aria-haspopup="dialog" (click)="pickActor()"
+          [attr.aria-label]="view().attributedTo ? 'Attributed to ' + filterActorName() + '. Change' : 'Choose an author'">
+          <mat-icon>person_search</mat-icon><span class="actor-text">{{ view().attributedTo ? filterActorName() : "All authors" }}</span>
+        </button>
+        @if (view().attributedTo) {
+          <button matIconButton type="button" aria-label="Show all authors" matTooltip="All authors" (click)="chooseActor('')">
+            <mat-icon>close</mat-icon></button>
+        }
+      </span>
+    </div>
+    <div class="filter-bar">
+      <div class="chip-group" role="radiogroup" aria-label="Audience">
+        @for (option of audienceOptions; track option.value) {
+          <button type="button" class="filter-chip" role="radio" [class.selected]="view().audience === option.value"
+            [attr.aria-checked]="view().audience === option.value" (click)="chooseAudience(option.value)">{{ option.label }}</button>
+        }
+      </div>
+      <span class="bar-divider" aria-hidden="true"></span>
+      <div class="chip-group" role="group" aria-label="Type">
+        @for (type of types; track type) {
+          <button type="button" class="filter-chip" [class.selected]="view().types.includes(type)"
+            [attr.aria-pressed]="view().types.includes(type)" [disabled]="typeFull() && !view().types.includes(type)" (click)="toggleType(type)">
+            @if (view().types.includes(type)) { <mat-icon aria-hidden="true">check</mat-icon> } {{ type }}
+          </button>
+        }
+      </div>
+      <span class="bar-divider" aria-hidden="true"></span>
+      <div class="chip-group" role="radiogroup" aria-label="Status">
+        @for (option of statusOptions; track option.value) {
+          <button type="button" class="filter-chip" role="radio" [class.selected]="view().status === option.value"
+            [attr.aria-checked]="view().status === option.value" (click)="chooseStatus(option.value)">{{ option.label }}</button>
+        }
+      </div>
+    </div>
+    @if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading objects" /> }
+    <div class="rows">
+      @if (error()) {
+        <p class="state" role="alert">{{ error() }} <button matButton type="button" (click)="refresh()">Retry</button></p>
+      } @else if (listing() && !listing()!.items.length) {
+        <p class="state">{{ view().attributedTo || view().audience || view().types.length || view().status ? "Nothing matches." : "No objects are listed." }}</p>
+      }
+      <ul aria-label="Objects">
+        @for (item of listing()?.items ?? []; track item.uuid) {
+          <li>
+            <a class="row" [class.selected]="item.uuid === openUuid()" [routerLink]="['/wordpress/objects', item.uuid]"
+              [queryParams]="currentQuery()" [attr.aria-current]="item.uuid === openUuid() ? 'page' : null">
+              <span class="type-tile" aria-hidden="true"><mat-icon>{{ icon(item) }}</mat-icon></span>
+              <span class="text">
+                <span class="title" dir="auto">{{ title(item) }}</span>
+                <span class="author" dir="auto">{{ actorName(item.authority) }}
+                  @if (others(item); as count) { <span class="co">+ {{ count }} {{ count === 1 ? "co-author" : "co-authors" }}</span> }</span>
+                <span class="meta">
+                  <span>{{ item.type }}</span>
+                  @if (item.published) { <time [attr.datetime]="item.published">{{ item.published | date: "medium" }}</time> }
+                  <span class="audience"><mat-icon aria-hidden="true">{{ audienceIcon(item.audience) }}</mat-icon>{{ audienceLabel(item.audience) }}</span>
+                  @if (item.activity_counts && !item.activity_counts.create) { <span class="collection" matTooltip="No local Create carries this object yet">No Create</span> }
+                  @if (statusLabel(item.status); as label) { <span class="badge">{{ label }}</span> }
+                </span>
+              </span>
+            </a>
+          </li>
+        }
+      </ul>
+    </div>
+    @if (listing(); as shown) {
+      @if (shown.totalPages > 1) {
+        <mat-paginator [length]="shown.total" [pageSize]="view().perPage" [pageIndex]="view().page - 1" [hidePageSize]="true"
+          (page)="changePage($event)" aria-label="Object pages" />
+      }
+    }
+  </section>
+  @if (sidePane()) { <div class="divider" aria-hidden="true"></div> }
+  @if (sidePane() || openUuid() !== null) {
+    <section class="reader">
+      @if (openUuid() !== null) { <router-outlet /> } @else { <p class="state empty-reader">Select an object to see its ledger entry.</p> }
+    </section>
+  }
+</div>

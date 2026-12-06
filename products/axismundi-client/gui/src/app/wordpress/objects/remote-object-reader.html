@@ -1,0 +1,87 @@
+<div class="bar">
+  @if (single()) {
+    <a matIconButton routerLink="/wordpress/remote-objects" [queryParams]="listQuery()" aria-label="Back to the list">
+      <mat-icon>arrow_back</mat-icon>
+    </a>
+  }
+  <span class="spacer"></span>
+  @if (object(); as item) {
+    <a matButton="outlined" routerLink="/activitypub" [queryParams]="{open: item.id}"><mat-icon>public</mat-icon> Open in ActivityPub</a>
+  }
+  @if (human()) {
+    <button matButton="tonal" type="button" (click)="open(human())"><mat-icon>open_in_new</mat-icon> View original</button>
+  }
+</div>
+@if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading" /> }
+<article class="body">
+  @if (error()) {
+    <p class="state" role="alert">{{ error() }}</p>
+  } @else if (object(); as item) {
+    <header class="profile">
+      <span class="type-tile" aria-hidden="true"><mat-icon>{{ icon() }}</mat-icon></span>
+      <div>
+        <h2 dir="auto">{{ title() }}</h2>
+        <p class="meta">
+          <span>{{ item.type }}</span>
+          <span>{{ item.host }}</span>
+          @if (item.sensitive) { <span class="badge">Sensitive</span> }
+          @if (state(); as cache) { <span [class.failed]="cache === 'failed'">{{ stateLabel(cache) }}</span> }
+        </p>
+      </div>
+    </header>
+    @if (item.summary) { <p class="excerpt" dir="auto">{{ item.summary }}</p> }
+    @if (item.excerpt && item.excerpt !== title()) { <p class="excerpt" dir="auto">{{ item.excerpt }}</p> }
+    <section aria-labelledby="remote-object-what">
+      <h3 id="remote-object-what">Object</h3>
+      <dl class="facts">
+        <dt>Attributed to</dt>
+        @if (item.attributed_to; as actor) {
+          <dd>
+            @if (actor.uuid) { <a [routerLink]="['/wordpress/actors', actor.uuid]">{{ actorName(actor) }}</a> } @else { {{ actorName(actor) }} }
+            <br><code>{{ actor.id }}</code>
+          </dd>
+        } @else { <dd class="via">None recorded</dd> }
+        @if (item.in_reply_to) {
+          <dt>In reply to</dt>
+          <dd><a routerLink="/activitypub" [queryParams]="{open: item.in_reply_to}"><code>{{ item.in_reply_to }}</code></a></dd>
+        }
+        @if (item.published) { <dt>Published</dt><dd><time [attr.datetime]="item.published">{{ item.published | date: "medium" }}</time></dd> }
+        @if (item.updated) { <dt>Updated</dt><dd><time [attr.datetime]="item.updated">{{ item.updated | date: "medium" }}</time></dd> }
+      </dl>
+    </section>
+    <section aria-labelledby="remote-object-identity">
+      <h3 id="remote-object-identity">Identity</h3>
+      <dl class="facts">
+        <dt>ActivityPub id</dt><dd><code>{{ item.id }}</code></dd>
+        <dt>Cache uuid</dt><dd><code>{{ item.uuid }}</code></dd>
+        <dt>Origin</dt><dd>Remote — {{ item.host }} issued the id</dd>
+      </dl>
+    </section>
+    @if (item.cache; as cache) {
+      <section aria-labelledby="remote-object-cache">
+        <h3 id="remote-object-cache">Cache</h3>
+        <dl class="facts">
+          @if (cache.fetched_at) { <dt>Fetched</dt><dd><time [attr.datetime]="cache.fetched_at">{{ cache.fetched_at | date: "medium" }}</time></dd> }
+          @if (cache.last_success_at) { <dt>Last success</dt><dd><time [attr.datetime]="cache.last_success_at">{{ cache.last_success_at | date: "medium" }}</time></dd> }
+          @if (cache.next_refresh_at) { <dt>Next refresh</dt><dd><time [attr.datetime]="cache.next_refresh_at">{{ cache.next_refresh_at | date: "medium" }}</time></dd> }
+          @if (cache.expires_at) { <dt>Expires</dt><dd><time [attr.datetime]="cache.expires_at">{{ cache.expires_at | date: "medium" }}</time></dd> }
+          @if (cache.last_accessed_at) { <dt>Last read</dt><dd><time [attr.datetime]="cache.last_accessed_at">{{ cache.last_accessed_at | date: "medium" }}</time></dd> }
+          @if (cache.failure_count) {
+            <dt>Failures</dt>
+            <dd class="failed">{{ cache.failure_count }}@if (cache.last_error_code) { · <code>{{ cache.last_error_code }}</code> }</dd>
+          }
+          @if (cache.etag) { <dt>ETag</dt><dd><code>{{ cache.etag }}</code></dd> }
+          @if (cache.last_modified) { <dt>Last-Modified</dt><dd>{{ cache.last_modified }}</dd> }
+          @if (item.created_at) { <dt>Recorded</dt><dd><time [attr.datetime]="item.created_at">{{ item.created_at | date: "medium" }}</time></dd> }
+        </dl>
+        @if (document(); as json) {
+          <details class="payload">
+            <summary>Cached payload</summary>
+            <pre>{{ json }}</pre>
+          </details>
+        }
+      </section>
+    }
+    @if (linkFailed()) { <p class="state" role="alert">The link could not be opened.</p> }
+  }
+</article>

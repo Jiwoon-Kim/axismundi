@@ -31,7 +31,8 @@ export interface WpRemoteObject {
   origin: "remote";
   type: string;
   status: string;
-  attributed_to: ObjectActor;
+  /** Null when the cached document names no Actor the cache could keep (a Tombstone, a malformed attribution). */
+  attributed_to: ObjectActor | null;
   name?: string | null;
   summary?: string | null;
   excerpt?: string | null;

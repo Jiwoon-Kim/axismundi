@@ -109,9 +109,10 @@
 표현을 연합에도 똑같이 주므로, 우리 컬렉션을 읽는 상대가 URI와 임베드 객체가 섞인 `orderedItems`를 받아도 되는지
 먼저 본다. 확인할 것:
 
-- 우리 Followers를 실제로 읽는 소비자가 있는지. Bridge는 공식 ActivityPub 플러그인의 `Collection_Sync`(FEP-8fcf)를
-  쓰는데(`axismundi-s2s-bridge-for-activitypub/includes/composition.php:30,108`), 상대가 동기화 때 읽는 컬렉션이
-  **우리 OP의 Followers인지, 공식 플러그인의 다른 URL인지** 코드로 확인한다.
+- wp-env의 공식 ActivityPub 플러그인은 FEP-8fcf 헤더에 공식 플러그인 네임스페이스의 숫자 Actor 경로
+  `actors/{id}/followers`를 collectionId로, `actors/{id}/followers/sync?authority=…`를 읽을 URL로 넣는다
+  (`Followers::generate_sync_header()`). 둘 다 OP의 UUID 컬렉션과 다르다. Bridge 합성 모드에서는 공식
+  `Collection_Sync`의 수신·송신 훅과 reconciliation 스케줄러를 해제한다(`composition.php`).
 - 우리 Followers를 읽는 쪽이 있으면, Mastodon과 Misskey가 객체 멤버를 `id`로 읽는지 그 구현을 확인한다(추측 금지).
 - 문제가 확인되면 그 소비자 경로만 따로 다룬다(예: 동기화용 URL은 URI 목록 유지). 기본 표현을 둘로 나누지 않는다.
 
@@ -150,3 +151,18 @@
   수신자로 풀릴 때만 보인다(직접 지정, 지정된 우리 컬렉션의 멤버, 공개). 우리 쪽 주소(`to`·`cc`의 로컬 Actor·
   Followers 컬렉션)는 서버가 멤버로 풀어 판단한다. `bto`·`bcc`는 `axismundi_act_omit_blind_addresses()`로 뺀다.
   로컬 발급 Activity는 Inbox에 있어도 Outbox와 같은 필터.
+- **원격 객체 캐시의 획득 경로 기록** (소유자, 2026-12-06 — proxyUrl에 서버 캐시를 붙일 때 다시 본다):
+  지금 `wp_ax_op_remote_objects`를 채우는 길은 inbox 임베드(`inbox-observations.php:37`, actor = attributedTo 확인),
+  inbox Delete → Tombstone, inbox Announce URI의 백그라운드 익명 fetch(`remote-fetch.php:232`), 관리자 수동 fetch다.
+  **proxyUrl(`axismundi_op_proxy_remote()`)은 캐시에 쓰지 않는다**(통과만). 클라이언트 브라우징으로 서버 캐시를 채우게
+  되면, "inbox로 들어와 캐시됨"과 "proxyUrl 브라우징으로 캐시됨"을 나눠 기록해야 한다. 이유:
+  - 노출: proxy GET은 `axismundi_op_proxy_request_args`로 viewer 서명이 붙을 수 있어 그 Actor에게만 보이는 사본일 수 있다.
+    URI당 한 행인 공용 캐시에 섞으면 다른 Actor·익명 요청에 재사용된다. inbox 사본은 그 Activity의 addressing이 정한다.
+  - 목록: `axismundi_op_get_observed_actor_objects()`(피드 fallback)·listing projection이 캐시 행을 후보로 본다.
+    한 사용자의 탐색이 공개 목록을 바꾸면 안 된다.
+  - 보존: 브라우징 캐시는 `last_accessed_at` 만료로 충분하고, inbox 사본은 Activity 원장과 수명을 같이한다.
+  - 권위: 어느 쪽도 원격 권위를 주지 않는다(둘 다 사본). 신뢰 근거만 다르다(보낸 사람의 사본 vs 원 서버 fetch).
+  형태 후보: 캐시 행의 출처 컬럼 하나는 마지막 경로가 덮어쓰므로 쓰지 않고, 관측 기록을 따로 둔다 —
+  `object_uri_hash · channel(inbox | inbox-delete | announce-fetch | proxy | admin) · viewer_actor_id(서명 fetch일 때)
+  · activity_id(inbox일 때) · first_at · last_at`, UNIQUE(hash, channel, viewer). 공개 목록은 inbox·announce 관측만,
+  서명 proxy 관측은 그 viewer에게만, 익명 proxy 관측은 공개로 확인될 때만 공용.

@@ -102,7 +102,7 @@ function axismundi_op_read_application_object( int $id, ?Axismundi_Actor $viewer
 }
 
 /** Read one exact URI for the authenticated Object batch without a registry lookup. */
-function axismundi_op_read_application_object_uri( string $uri, Axismundi_Actor $viewer ) {
+function axismundi_op_read_application_object_uri( string $uri, ?Axismundi_Actor $viewer, bool $local_only = false ) {
 	$row = axismundi_op_get_local_object( $uri );
 	if ( $row ) {
 		$document = $row['document'];
@@ -111,7 +111,7 @@ function axismundi_op_read_application_object_uri( string $uri, Axismundi_Actor 
 		if ( ! is_array( $document ) || ( $document['id'] ?? null ) !== $uri || ( $document['type'] ?? null ) !== $type ) {
 			return new WP_Error( 'ax_op_object_read_mismatch', 'The source contradicts its stored identity or type.', array( 'status' => 409 ) );
 		}
-		$may_act = axismundi_actors_can_act_as( $viewer, get_current_user_id() );
+		$may_act = $viewer && axismundi_actors_can_act_as( $viewer, get_current_user_id() );
 		$authority = $may_act && $row['authority_uri'] === $viewer->get_uri();
 		if ( ! empty( $row['publicly_readable'] ) ) {
 			$public = axismundi_op_read_document_addresses( $document );
@@ -139,6 +139,7 @@ function axismundi_op_read_application_object_uri( string $uri, Axismundi_Actor 
 				: new WP_Error( 'ax_op_object_read_mismatch', 'The source contradicts its profile identity or type.', array( 'status' => 409 ) );
 		}
 	}
+	if ( $local_only ) { return null; }
 	$row = axismundi_op_get_remote_object( $uri, false );
 	if ( $row && $uri === $row['object_uri'] && axismundi_op_cached_object_publicly_viewable( $row ) ) {
 		$source = new Axismundi_Op_Remote_Source( $row );

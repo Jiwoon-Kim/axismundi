@@ -258,7 +258,7 @@ function axismundi_op_proxy_local( string $id, string $path, Axismundi_Actor $vi
 		$document = axismundi_op_proxy_read_local_activity( $id, $viewer );
 		return axismundi_op_proxy_local_answer( axismundi_op_proxy_status_of( $document ), is_wp_error( $document ) ? null : $document, $id );
 	}
-	if ( preg_match( '#^(actors|collections)/[0-9a-f-]{36}(\?.*)?$#', $path ) ) {
+	if ( preg_match( '#^(?:(?:actors|collections)/[0-9a-f-]{36}|actors/[0-9a-f-]{36}/(?:liked|following|followers))(\?.*)?$#', $path ) ) {
 		list( $status, $document ) = axismundi_op_proxy_dispatch( $route, $query, $viewer );
 		return axismundi_op_proxy_local_answer( $status, $document, $id );
 	}

@@ -771,6 +771,23 @@ function axismundi_op_follow_item_projection( array $collection, $requested ) {
 	return $collection;
 }
 
+/** Embed only public Actor documents whose IDs were issued by this site. */
+function axismundi_op_follow_default_members( array $collection ) : array {
+	$keys = array_flip( array( 'id', 'type', 'name', 'nameMap', 'preferredUsername', 'icon', 'image' ) );
+	$changed = false;
+	foreach ( $collection['orderedItems'] ?? array() as $index => $id ) {
+		if ( ! is_string( $id ) ) { continue; }
+		$member = axismundi_actors_get_by_uri( $id );
+		if ( ! $member || ! $member->is_local() || 'public' !== $member->get_status() || ! axismundi_op_actor_visible( $member ) ) { continue; }
+		$document = axismundi_op_transform_object( $member );
+		if ( ! is_array( $document ) || $id !== ( $document['id'] ?? null ) || empty( $document['type'] ) ) { continue; }
+		$collection['orderedItems'][ $index ] = axismundi_op_read_document_addresses( array_intersect_key( $document, $keys ) );
+		$changed = true;
+	}
+	if ( $changed ) { $collection['@context'] = axismundi_op_jsonld_context( $collection ); }
+	return $collection;
+}
+
 /** Serve one followers or following collection. */
 function axismundi_op_get_actor_followers( WP_REST_Request $request ) {
 	$actor  = axismundi_actors_get_by_uuid( strtolower( (string) $request['uuid'] ) );
@@ -795,6 +812,8 @@ function axismundi_op_get_actor_followers( WP_REST_Request $request ) {
 	if ( $projected ) {
 		$collection = axismundi_op_follow_item_projection( $collection, $query['itemProperties'] );
 		if ( is_wp_error( $collection ) ) { return $collection; }
+	} elseif ( ! array_key_exists( 'itemProperties', $query ) ) {
+		$collection = axismundi_op_follow_default_members( $collection );
 	}
 	$response = rest_ensure_response( $collection );
 	$response->header( 'Content-Type', 'application/activity+json; charset=' . get_option( 'blog_charset' ) );

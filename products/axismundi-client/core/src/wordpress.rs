@@ -12,6 +12,8 @@ mod actors;
 pub use actors::{ActorDetail, ActorImport, ActorPage, ActorQuery};
 mod activities;
 pub use activities::{ActivityDetail, ActivityPage, ActivityQuery};
+mod objects;
+pub use objects::{LocalObjectQuery, ObjectDetail, ObjectPage, RemoteObjectQuery};
 
 impl Client {
     /// Read and validate the discovered WordPress users/me response.
@@ -533,6 +535,46 @@ mod tests {
         thread,
         time::Duration,
     };
+
+    #[test]
+    fn object_stores_match_gui_fixtures() {
+        let local: Value = serde_json::from_str(include_str!(
+            "../../gui/src/app/wordpress/objects/local-objects.fixture.json"
+        )).unwrap();
+        let remote: Value = serde_json::from_str(include_str!(
+            "../../gui/src/app/wordpress/objects/remote-objects.fixture.json"
+        )).unwrap();
+        let denied = fixture_refusal("rest_forbidden_context");
+        let local_view = fixture_page(&local["listView"]);
+        let local_edit = fixture_page(&local["list"]);
+        let local_detail = fixture_response(200, &local["get"]["object"]);
+        let remote_edit = fixture_page(&remote["list"]);
+        let remote_detail = fixture_response(200, &remote["get"]["object"]);
+        let requests = exchange(&[&denied, &local_view, &local_edit, &local_detail, &remote_edit, &remote_detail], |client, me| {
+            let index = me.join("../../../").unwrap();
+            let index = index.as_str();
+            let per_page = |fixture: &Value| fixture["perPage"].as_u64().unwrap() as u32;
+            let local_query = || LocalObjectQuery {
+                attributed_to: Some("https://example.test/actors/a".into()),
+                ..Default::default()
+            };
+            let view = client.ax_local_objects_list(me, index, 1, per_page(&local["listView"]), local_query(), false).unwrap();
+            assert_eq!(serde_json::to_value(view).unwrap(), local["listView"]);
+            let edit = client.ax_local_objects_list(me, index, 1, per_page(&local["list"]), local_query(), true).unwrap();
+            assert_eq!(serde_json::to_value(edit).unwrap(), local["list"]);
+            let uuid = local["get"]["object"]["uuid"].as_str().unwrap();
+            assert_eq!(serde_json::to_value(client.ax_local_object_get(me, index, uuid).unwrap()).unwrap(), local["get"]);
+            let query = RemoteObjectQuery { state: Some("stale".into()), ..Default::default() };
+            let list = client.ax_remote_objects_list(me, index, 1, per_page(&remote["list"]), query).unwrap();
+            assert_eq!(serde_json::to_value(list).unwrap(), remote["list"]);
+            let uuid = remote["get"]["object"]["uuid"].as_str().unwrap();
+            assert_eq!(serde_json::to_value(client.ax_remote_object_get(me, index, uuid).unwrap()).unwrap(), remote["get"]);
+        });
+        assert!(requests[0].0.contains("context=edit"));
+        assert!(requests[1].0.contains("context=view") && requests[1].0.contains("attributedTo="));
+        assert!(requests[4].0.starts_with("GET /site/wp-json/axismundi/activitypub/v1/remote-objects?"));
+        assert!(requests[4].0.contains("state=stale"));
+    }
 
     #[test]
     fn activity_ledger_fixture_with_edit_fallback() {

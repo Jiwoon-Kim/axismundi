@@ -372,6 +372,9 @@ add_action( 'rest_api_init', static function () : void {
 		'permission_callback' => '__return_true',
 		'callback' => static function ( WP_REST_Request $request ) {
 			$query = $request->get_query_params();
+			if ( array_key_exists( 'context', $query ) ) {
+				return Axismundi_OP_Objects_CMS::listing( $request, false );
+			}
 			if ( ! array_key_exists( 'ids', $query ) ) {
 				if ( array_key_exists( 'id', $query ) || array_key_exists( 'object', $query ) ) {
 					return new WP_Error( 'ax_op_read_invalid_ids', 'Use ids to look up Object URIs.', array( 'status' => 400 ) );

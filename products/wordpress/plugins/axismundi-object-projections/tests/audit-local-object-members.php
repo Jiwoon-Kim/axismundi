@@ -71,6 +71,22 @@ try {
 	$owner_read = axismundi_op_read_application_object( (int) $rest['id'], $actors[0] );
 	$proxy_read = axismundi_op_proxy_read_local_object( $uri, $uuid, $actors[0] );
 	$check( $doc['bcc'] === ( $owner_read['bcc'] ?? null ) && $doc['bcc'] === ( $proxy_read['bcc'] ?? null ), 'Authority can read its own bcc by ID and through proxy' );
+	$cms_detail = static function ( int $user, string $path, string $context ) {
+		wp_set_current_user( $user );
+		$request = new WP_REST_Request( 'GET', $path );
+		$request->set_query_params( array( 'context' => $context ) );
+		return rest_do_request( $request );
+	};
+	$cms_path = '/' . AXISMUNDI_AP_ID_NAMESPACE . '/objects/' . $uuid;
+	$check( 404 === $cms_detail( 0, $cms_path, 'view' )->get_status(), 'CMS anonymous detail does not reveal private objects' );
+	$reader = $cms_detail( $users[2], $cms_path, 'view' );
+	$check( 200 === $reader->get_status() && ! isset( $reader->get_data()['document'] ), 'CMS recipient can read view but not the original document' );
+	$check( 403 === $cms_detail( $users[2], $cms_path, 'edit' )->get_status(), 'CMS recipient cannot read edit' );
+	$owner = $cms_detail( $users[0], $cms_path, 'edit' );
+	$check( 200 === $owner->get_status() && $doc['bcc'] === ( $owner->get_data()['document']->bcc ?? null ), 'CMS authority can read the original document and bcc' );
+	$cms_list = $list( $users[0], array( 'context' => 'edit', 'attributedTo' => $author, 'audience' => 'direct' ) );
+	$check( 200 === $cms_list->get_status() && array( $uri ) === array_column( $cms_list->get_data(), 'id' )
+		&& 1 === (int) $cms_list->get_headers()['X-WP-Total'] && ! isset( $cms_list->get_data()[0]['document'] ), 'CMS edit list filters by coauthor and audience without returning the original document' );
 	$compare_batch( $users[0], $actors[0], array( $uri ), 'Private authority batch JSON matches registry bytes' );
 	$compare_batch( $users[2], $actors[2], array( $uri ), 'Private recipient batch JSON matches registry bytes' );
 	unset( $doc['bcc'] );
@@ -100,6 +116,24 @@ try {
 	$remote_deleted = $remote . '&deleted=1';
 	$check( is_array( axismundi_op_store_remote_object( array( 'id' => $remote_private, 'type' => 'Article', 'to' => array( $authority ), 'content' => 'Restricted cache' ) ) )
 		&& is_array( axismundi_op_store_remote_object( array( 'id' => $remote_deleted, 'type' => 'Tombstone' ) ) ), 'Private and deleted remote comparison fixtures stored' );
+	$remote_row = axismundi_op_get_remote_object( $remote );
+	$remote_path = '/' . AXISMUNDI_AP_API_NAMESPACE . '/remote-objects';
+	$check( wp_is_uuid( $remote_row['uuid'], 4 ) && axismundi_op_get_object_by_uri( $remote )['uuid'] === $remote_row['uuid'], 'Remote cache uses its stable UUID' );
+	$check( 403 === $cms_detail( $users[2], $remote_path, 'view' )->get_status(), 'Remote cache CMS denies non-admin reads' );
+	$remote_detail = $cms_detail( $users[0], $remote_path . '/' . $remote_row['uuid'], 'edit' );
+	$check( 200 === $remote_detail->get_status() && $remote === $remote_detail->get_data()['document']->id, 'Remote cache edit detail returns the stored document by UUID' );
+	$request = new WP_REST_Request( 'GET', $remote_path );
+	$request->set_query_params( array( 'context' => 'edit', 'host' => 'object-batch.example', 'search' => $remote, 'state' => 'fresh' ) );
+	$recent = rest_do_request( $request );
+	$check( 200 === $recent->get_status() && in_array( $remote, array_column( $recent->get_data(), 'id' ), true )
+		&& ! array_filter( $recent->get_data(), static fn( $row ) => isset( $row['document'] ) ), 'Remote cache list filters by host, search and state without documents' );
+	$wpdb->update( axismundi_op_remote_objects_table(), array( 'next_refresh_at' => current_time( 'mysql', true ) ), array( 'id' => $remote_row['id'] ) );
+	$request->set_query_params( array( 'context' => 'edit', 'host' => 'object-batch.example', 'state' => 'stale' ) );
+	$check( in_array( $remote, array_column( rest_do_request( $request )->get_data(), 'id' ), true ), 'A cache row due now is stale' );
+	$wpdb->update( axismundi_op_remote_objects_table(), array( 'failure_count' => 1 ), array( 'id' => $remote_row['id'] ) );
+	$check( ! in_array( $remote, array_column( rest_do_request( $request )->get_data(), 'id' ), true ), 'Failed state takes precedence over stale' );
+	$request->set_query_params( array( 'context' => 'edit', 'host' => 'object-batch.example', 'state' => 'failed' ) );
+	$check( in_array( $remote, array_column( rest_do_request( $request )->get_data(), 'id' ), true ), 'Failed filter includes the same row' );
 	$wpdb->insert( $wpdb->posts, array( 'post_type' => 'post', 'post_status' => 'publish', 'post_author' => $users[0], 'post_title' => 'Object batch audit', 'post_content' => 'Core fixture', 'post_date' => current_time( 'mysql' ), 'post_date_gmt' => current_time( 'mysql', true ) ) );
 	$post = get_post( (int) $wpdb->insert_id );
 	$registered = axismundi_op_register_local_post_object( $post );

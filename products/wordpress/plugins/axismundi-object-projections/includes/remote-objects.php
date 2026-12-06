@@ -12,7 +12,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-const AXISMUNDI_OP_DB_VERSION            = '17';
+const AXISMUNDI_OP_DB_VERSION            = '18';
 const AXISMUNDI_OP_DB_VERSION_OPTION     = 'ax_object_projections_db_version';
 const AXISMUNDI_OP_DELETE_RECONCILE_OPTION = 'ax_object_projections_pending_delete_reconcile';
 const AXISMUNDI_OP_REMOTE_PAYLOAD_MAX    = 1048576;
@@ -369,6 +369,7 @@ function axismundi_op_install() : bool {
 		"CREATE TABLE {$table} (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
 			identity_id bigint(20) unsigned DEFAULT NULL,
+			uuid char(36) DEFAULT NULL,
 			object_uri text NOT NULL,
 			object_uri_hash char(64) NOT NULL,
 			object_type varchar(64) NOT NULL,
@@ -402,6 +403,7 @@ function axismundi_op_install() : bool {
 			updated_at datetime NOT NULL,
 			PRIMARY KEY  (id),
 			UNIQUE KEY object_uri_hash (object_uri_hash),
+			UNIQUE KEY uuid (uuid),
 			KEY identity_id (identity_id),
 			KEY attributed_to_uri_hash (attributed_to_uri_hash),
 			KEY attributed_identity_id (attributed_identity_id),
@@ -483,6 +485,9 @@ function axismundi_op_install() : bool {
 	}
 	if ( $valid && version_compare( $previous_version, '17', '<' ) ) {
 		update_option( 'ax_op_object_publication_rebuild', '1', false );
+	}
+	if ( $valid && version_compare( $previous_version, '18', '<' ) ) {
+		$valid = Axismundi_OP_Objects_CMS::install_remote_keys();
 	}
 	if ( $valid ) {
 		update_option( AXISMUNDI_OP_DB_VERSION_OPTION, AXISMUNDI_OP_DB_VERSION, false );
@@ -775,7 +780,7 @@ function axismundi_op_store_remote_object( array $payload, array $fetch = array(
 
 	$ok = is_array( $existing )
 		? false !== $wpdb->update( $table, array_merge( $normalized, array( 'updated_at' => $now ) ), array( 'id' => (int) $existing['id'] ) )
-		: false !== $wpdb->insert( $table, array_merge( $normalized, array( 'created_at' => $now, 'updated_at' => $now ) ) );
+		: false !== $wpdb->insert( $table, array_merge( $normalized, array( 'uuid' => wp_generate_uuid4(), 'created_at' => $now, 'updated_at' => $now ) ) );
 	if ( ! $ok ) {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- rollback custom repository transaction.
 		$wpdb->query( 'ROLLBACK' );
@@ -806,9 +811,10 @@ function axismundi_op_store_remote_object( array $payload, array $fetch = array(
 			array(
 				'identity_id'            => (int) $object['identity_id'],
 				'attributed_identity_id' => $object['attributed_identity_id'],
+				'uuid'                   => $existing['uuid'] ?? $object['uuid'],
 			),
 			array( 'id' => $source_ref ),
-			array( '%d', '%d' ),
+			array( '%d', '%d', '%s' ),
 			array( '%d' )
 		);
 		if ( ! $shadow_written ) {

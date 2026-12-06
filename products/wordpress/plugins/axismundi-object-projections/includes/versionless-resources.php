@@ -37,6 +37,9 @@ final class Axismundi_OP_Staged_AP_Resources {
 				if ( ! $activity || $uuid !== $activity->get_local_uuid() ) { return self::missing(); }
 				return self::response( axismundi_op_read_activity_jsonld( $uri ) );
 			case 'objects':
+				if ( array_key_exists( 'context', $request->get_query_params() ) ) {
+					return Axismundi_OP_Objects_CMS::detail( $request, false );
+				}
 				$row = axismundi_op_get_local_object( $uri );
 				if ( ! $row || $uuid !== $row['local_uuid'] || empty( $row['publicly_readable'] ) ) { return self::missing(); }
 				$status = axismundi_op_local_object_is_deleted( $row ) ? 410 : 200;

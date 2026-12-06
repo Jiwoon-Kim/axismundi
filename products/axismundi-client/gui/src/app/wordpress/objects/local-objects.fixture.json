@@ -8,13 +8,22 @@
         "type": "Video",
         "status": "active",
         "public": false,
-        "attributed_to": {
+        "authority": {
           "uuid": "0b0c6f9e-1111-4a2b-9c3d-000000000001",
           "id": "https://blog.example/wp-json/axismundi/activitypub/actors/0b0c6f9e-1111-4a2b-9c3d-000000000001",
           "name": "Kim Jiwoon",
           "preferred_username": "jiwoon",
           "icon": "https://blog.example/avatars/jiwoon.png"
         },
+        "attributed_to": [
+          {
+            "uuid": "0b0c6f9e-1111-4a2b-9c3d-000000000001",
+            "id": "https://blog.example/wp-json/axismundi/activitypub/actors/0b0c6f9e-1111-4a2b-9c3d-000000000001",
+            "name": "Kim Jiwoon",
+            "preferred_username": "jiwoon",
+            "icon": "https://blog.example/avatars/jiwoon.png"
+          }
+        ],
         "audience": "direct",
         "name": "Harbor at dusk",
         "summary": null,
@@ -45,13 +54,29 @@
         "type": "Note",
         "status": "active",
         "public": true,
-        "attributed_to": {
+        "authority": {
           "uuid": "0b0c6f9e-1111-4a2b-9c3d-000000000001",
           "id": "https://blog.example/wp-json/axismundi/activitypub/actors/0b0c6f9e-1111-4a2b-9c3d-000000000001",
           "name": "Kim Jiwoon",
           "preferred_username": "jiwoon",
           "icon": "https://blog.example/avatars/jiwoon.png"
         },
+        "attributed_to": [
+          {
+            "uuid": "0b0c6f9e-1111-4a2b-9c3d-000000000001",
+            "id": "https://blog.example/wp-json/axismundi/activitypub/actors/0b0c6f9e-1111-4a2b-9c3d-000000000001",
+            "name": "Kim Jiwoon",
+            "preferred_username": "jiwoon",
+            "icon": "https://blog.example/avatars/jiwoon.png"
+          },
+          {
+            "uuid": "0b0c6f9e-1111-4a2b-9c3d-000000000003",
+            "id": "https://blog.example/wp-json/axismundi/activitypub/actors/0b0c6f9e-1111-4a2b-9c3d-000000000003",
+            "name": "Second Person",
+            "preferred_username": "second",
+            "icon": null
+          }
+        ],
         "audience": "public",
         "name": null,
         "summary": null,
@@ -85,13 +110,29 @@
         "type": "Note",
         "status": "active",
         "public": true,
-        "attributed_to": {
+        "authority": {
           "uuid": "0b0c6f9e-1111-4a2b-9c3d-000000000001",
           "id": "https://blog.example/wp-json/axismundi/activitypub/actors/0b0c6f9e-1111-4a2b-9c3d-000000000001",
           "name": "Kim Jiwoon",
           "preferred_username": "jiwoon",
           "icon": "https://blog.example/avatars/jiwoon.png"
         },
+        "attributed_to": [
+          {
+            "uuid": "0b0c6f9e-1111-4a2b-9c3d-000000000001",
+            "id": "https://blog.example/wp-json/axismundi/activitypub/actors/0b0c6f9e-1111-4a2b-9c3d-000000000001",
+            "name": "Kim Jiwoon",
+            "preferred_username": "jiwoon",
+            "icon": "https://blog.example/avatars/jiwoon.png"
+          },
+          {
+            "uuid": "0b0c6f9e-1111-4a2b-9c3d-000000000003",
+            "id": "https://blog.example/wp-json/axismundi/activitypub/actors/0b0c6f9e-1111-4a2b-9c3d-000000000003",
+            "name": "Second Person",
+            "preferred_username": "second",
+            "icon": null
+          }
+        ],
         "audience": "public",
         "name": null,
         "summary": null,
@@ -115,13 +156,29 @@
       "type": "Note",
       "status": "active",
       "public": true,
-      "attributed_to": {
+      "authority": {
         "uuid": "0b0c6f9e-1111-4a2b-9c3d-000000000001",
         "id": "https://blog.example/wp-json/axismundi/activitypub/actors/0b0c6f9e-1111-4a2b-9c3d-000000000001",
         "name": "Kim Jiwoon",
         "preferred_username": "jiwoon",
         "icon": "https://blog.example/avatars/jiwoon.png"
       },
+      "attributed_to": [
+        {
+          "uuid": "0b0c6f9e-1111-4a2b-9c3d-000000000001",
+          "id": "https://blog.example/wp-json/axismundi/activitypub/actors/0b0c6f9e-1111-4a2b-9c3d-000000000001",
+          "name": "Kim Jiwoon",
+          "preferred_username": "jiwoon",
+          "icon": "https://blog.example/avatars/jiwoon.png"
+        },
+        {
+          "uuid": "0b0c6f9e-1111-4a2b-9c3d-000000000003",
+          "id": "https://blog.example/wp-json/axismundi/activitypub/actors/0b0c6f9e-1111-4a2b-9c3d-000000000003",
+          "name": "Second Person",
+          "preferred_username": "second",
+          "icon": null
+        }
+      ],
       "audience": "public",
       "name": null,
       "summary": null,
@@ -142,7 +199,10 @@
         "@context": "https://www.w3.org/ns/activitystreams",
         "id": "https://blog.example/wp-json/axismundi/activitypub/objects/5a1e0000-0000-4000-8000-000000000002",
         "type": "Note",
-        "attributedTo": "https://blog.example/wp-json/axismundi/activitypub/actors/0b0c6f9e-1111-4a2b-9c3d-000000000001",
+        "attributedTo": [
+          "https://blog.example/wp-json/axismundi/activitypub/actors/0b0c6f9e-1111-4a2b-9c3d-000000000001",
+          "https://blog.example/wp-json/axismundi/activitypub/actors/0b0c6f9e-1111-4a2b-9c3d-000000000003"
+        ],
         "content": "<p>Hello, fediverse.</p>",
         "to": [
           "https://www.w3.org/ns/activitystreams#Public"

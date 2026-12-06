@@ -44,6 +44,43 @@ CMS 화면     Posts · Local Objects · Remote Objects 를 각각 원본에서 
 
 ## 서버
 
+### 0. 로컬 객체 원장 — 복수 귀속 (소유자 결정, 2026-12-06)
+
+`attributedTo`는 스칼라가 아니다("one or more", Functional 아님, 배열은 순서 없음). 지금 원장은 `attributed_to_uri` 한 열이
+권위 자리를 겸하고, C2S는 배열을 거절한다(Codex 확인 1(b): `local-objects.php` 152, `c2s-local-object.php` 128). 나눈다.
+원칙은 이미 정해져 있다(복수 귀속 결정, 2026-11-09): **권위는 하나 — Create 의 actor = id 를 발급한 outbox 의 Actor,
+귀속은 집합 — 객체의 attributedTo. 공동저자에게 수정권은 없다.**
+
+```txt
+wp_ax_local_objects
+  authority_uri · authority_uri_hash      ← 지금 attributed_to_uri(·_hash) 를 이름만 바꿔 옮긴다.  NOT NULL.  outbox 의 Actor.
+                                            Update·Delete 권한, "누가 발행했나"는 이것만 본다
+wp_ax_local_object_attributions            ← 새 테이블.  attributedTo 집합
+  local_object_id · actor_uri · actor_uri_hash
+  PRIMARY KEY (local_object_id, actor_uri_hash) · KEY actor_uri_hash
+```
+
+- 불변식: 권위 Actor ∈ 귀속 집합(`as:actor` ⊂ `as:attributedTo`). 집합은 비지 않는다(작성자를 없앨 수 없다).
+- 마이그레이션: 기존 행마다 귀속 1행(= 권위)을 채운다. 문서(`document_json`)는 바꾸지 않는다.
+- C2S 생성: `attributedTo` 없음 → [outbox Actor]. 스칼라·배열 모두 받고, outbox Actor 가 들어 있어야 한다(없으면 지금처럼 거절).
+  다른 Actor 를 함께 적는 것은 저장한다 — 동의 기구는 없으므로 편집 UI 에는 노출하지 않는다(2026-11-09 결정 그대로).
+- C2S Update 로 `attributedTo`가 바뀌면 집합을 다시 쓴다. 권위는 바뀌지 않는다(바꾸는 것은 CMS 편집 슬라이스, 범위 밖).
+- 읽는 자리는 질문으로 가른다 — 기계적 치환 금지. 권위 질문(권한·발행자) → `authority_uri`. 집합 질문("X 가 저자인가",
+  `attributedTo=` 필터) → 귀속 테이블. 첫 원소·스칼라 캐스트로 권위를 읽지 않는다.
+- `attributed_to_uri`를 쓰는 곳을 bare-token rg 로 모두 찾아 위 기준으로 하나씩 옮긴다(호출 목록을 보고에 남긴다).
+
+**수신자 색인** — 비공개 객체의 열람 조건에 addressing 이 들어가므로(아래 §1), 목록 SQL 이 거를 수 있게 꺼내 둔다:
+
+```txt
+wp_ax_local_object_audience
+  local_object_id · field(to|cc|bto|bcc|audience) · recipient_uri · recipient_uri_hash
+  PRIMARY KEY (local_object_id, field, recipient_uri_hash) · KEY recipient_uri_hash
+```
+
+- 생성·Update 때 문서의 addressing 으로 다시 쓴다(`publicly_readable` 계산과 같은 자리, 같은 트랜잭션). 마이그레이션 때 기존 행을 채운다.
+- `bto`·`bcc`도 넣는다 — 서버는 누가 볼 수 있는지 알아야 한다. 응답에는 지금처럼 내보내지 않는다.
+- `publicly_readable`은 그대로(`to`·`cc`의 Public). Public 은 이 테이블로 판정하지 않는다.
+
 ### 1. `/objects` 목록 = 로컬 객체 원장
 
 ```txt
@@ -55,25 +92,40 @@ GET /axismundi/activitypub/objects            (AP, context 없음)
               페이지가 줄지 않게.  (지금의 "100행 훑고 20개" 예산은 걸러진 후보에만 쓴다)
 ```
 
-**보이는 범위 (AP)** — Create 가 있든 없든 같다. 목록은 "누구의 객체인가"(attributedTo)로만 가른다:
+**보이는 범위** — Create 가 있든 없든 같다. AP 목록과 CMS(§4)가 같은 규칙을 쓴다.
+"비공개"는 addressing(`to`·`cc`)에 Public 이 없는 것이다(`publicly_readable = 0`). 비공개 객체를 볼 수 있는 Actor X 는:
 
 ```txt
-요청                                         결과
-attributedTo=<A>, 인증된 사용자가 A 로 행동 가능   A 의 객체 전부 (주소 없음·followers·명시 수신자·Public)  ← 컴포저 목록
-attributedTo=<A>, 그 외(익명 포함)               A 의 Public 객체만
-attributedTo 없음                              Public 객체만
-삭제(tombstone)                                publicly_readable 이면 Tombstone 으로 (지금 규칙)
+X ∈ attributedTo 집합                                         (저자는 본다)
+X ∈ addressing (to · cc · bto · bcc · audience 의 URI)          (수신자는 본다)
+권위 Actor 의 followers 컬렉션 ∈ addressing, 그리고 X 가 권위 Actor 를 팔로우 중(accepted)   (지금 actor_can_read 규칙)
 ```
 
-- **attributedTo 는 필터이지 권한이 아니다.** 앱 비밀번호로 인증된 사용자가 그 Actor 로 행동할 수 있는지(`axismundi_actors_can_act_as`)를
-  서버가 확인한 뒤에만 비공개까지 연다. 값을 보냈다는 것만으로는 아무것도 열리지 않는다.
-- 다른 Actor 의 비공개 객체를 팔로워·수신자 자격으로 읽는 것은 목록의 일이 아니다 — 단건 조회(§2 `?ids=`)와 inbox 의 일이다.
-  그래서 목록 SQL 은 `attributed_to_uri_hash = A [AND publicly_readable = 1]` 로 끝나고, 수신자 색인은 필요 없다.
+세션은 WordPress 사용자(앱 비밀번호)다. 사용자가 행동할 수 있는 Actor 들(`axismundi_actors_can_act_as`) 중 하나라도 X 이면 보인다.
+`attributedTo=<A>`는 그 위에 거는 필터("A 에게 귀속된 객체 — 공동저자 포함")다:
+
+```txt
+요청                       결과
+attributedTo=<A>            A 에게 귀속된 객체 중 Public 이거나 위 조건을 만족하는 것   ← 컴포저 목록(A 로 행동하면 A 의 것 전부)
+attributedTo 없음            Public 이거나 위 조건을 만족하는 것 전부
+익명                         Public 만
+삭제(tombstone)             publicly_readable 이면 Tombstone 으로 (지금 규칙)
+```
+
+- **attributedTo 는 필터이지 권한이 아니다.** 여는 것은 위 조건뿐이고, 값을 보냈다는 것만으로는 아무것도 열리지 않는다.
+- SQL: `publicly_readable = 1 OR EXISTS(귀속 ∈ 내 Actor 들) OR EXISTS(수신자 ∈ 내 Actor 들) OR (followers 조건)`.
+  followers 조건은 수신자 색인의 권위 followers URI + 팔로우 관계 조인. 문서 단계에서 버리는 행이 없게 한다 — 조인이 무거우면 보고.
+- **읽기와 쓰기는 다르다.** 공동저자·수신자·팔로워는 일반 목록·상세(AP, CMS view)를 읽을 수 있을 뿐이다. 그 이유만으로 관리용
+  `context=edit`(원문·삭제 기록)나 C2S Update·Delete 권한을 얻지 않는다. edit 는 manage_options 또는 권위 Actor, 쓰기는 권위 Actor 만(§0).
+- **`bto`·`bcc`는 서버 안 판정에만 쓴다.** 객체를 읽을 수 있는 사람에게도(저자 포함, edit 포함) 숨은 수신자 목록은 내보내지 않는다.
+- **주소가 바뀌면 원문과 수신자 색인을 같은 트랜잭션에서 갱신한다.** 주소에서 빠진 Actor 는 다른 근거(저자·남은 주소·팔로워)가
+  없으면 그 즉시 목록·상세에서 보이지 않아야 한다. 캐시된 목록 응답이 이걸 늦추지 않게 한다.
 - 작성자 판정(행동 가능 여부)은 목록과 상세가 같은 함수를 쓴다.
 - 원장은 이미 이 모델에 가깝다: `attributed_to_uri NOT NULL`, `publicly_readable`은 저장 때 addressing에서 계산
   (`axismundi_op_local_document_public`), 발행 상태 열은 없다(`published_at`은 AS `published` 시각). 발행 상태를 새로 만들지 않는다.
-- **확인 1**: (a) `publicly_readable`이 Update로 addressing이 바뀔 때도 다시 계산되는지. (b) 복수 귀속(attributedTo 배열)일 때 `attributed_to_uri`
-  한 열이 무엇을 담고, 편집 권한이 귀속된 Actor 전부인지.
+- **확인 1 결과(Codex, 2026-12-06)**: (a) Update 는 `publicly_readable`을 다시 계산한다(`to`·`cc` 기준). (b) 지금은 복수 귀속을
+  저장하지 않는다 → §0 으로 바꾼다. C2S Update 의 "Create 이력 없으면 409"는 쓰기 경로 제약일 뿐 객체 상태가 아니다 — 목록에
+  가져오지 않는다.
 
 ### 2. 단건 조회는 그대로 (끊지 않는다)
 
@@ -112,6 +164,7 @@ GET /objects?ids=<URI,…>&actor=…        지금처럼 권한 있는 읽기.  
 | `integrations/activities.php` 27·35 | 등록 | 제거 |
 | `axismundi-actors/includes/featured.php` 60·91 | URI 조회 | §2의 URI 분기 |
 | `axismundi/v1/objects/{id}` 라우트 | 색인 숫자 id | 클라이언트에서 쓰는 곳 없음(rg 확인). 제거하되 보고에 명시 |
+| `axismundi/v1/objects/read?uri=\|id=` 라우트 (`object-read-api.php` 156) | 색인 전용 단건 읽기("Registry-only Object reads"), 원격 캐시도 색인 경유 | 클라이언트에서 쓰는 곳 없음. `id=`(색인 id)는 색인과 함께 없앤다. `uri=`는 서버 안 호출처를 rg로 찾아 보고 — 없으면 라우트째 제거, 있으면 §2 URI 분기로 |
 
 - `wp_ax_remote_objects`에 `uuid char(36)` 열을 더하고 **색인의 uuid를 그대로 옮긴다**(이미 나간 CMS 링크가 있다면 유지).
   색인 행이 없는 캐시 행은 새로 만든다. 그 다음 `identity_id`를 뗀다.
@@ -133,7 +186,8 @@ GET /axismundi/activitypub/objects/{uuid}?context=view|edit
 
 ```txt
 모든 context   uuid(local_uuid) · id(object_uri) · origin:"local" · type · status(active|deleted)
-               public(publicly_readable) · attributed_to {uuid, id, name, preferred_username, icon} (Actor 원장에서, 없으면 id 만)
+               public(publicly_readable) · authority {uuid, id, name, preferred_username, icon} (권위 Actor, Actor 원장에서, 없으면 id 만)
+               attributed_to [ 같은 모양 … ] (귀속 집합, 권위 포함, 순서 의미 없음)
                name · summary(HTML, 원문) · excerpt(본문 앞 200자 텍스트) · media {url, media_type, width, height, duration}|null
                published(published_at) · link(사람용 URL|null)
 모든 context   audience(public|followers|direct)  — 위 필터와 같은 판정
@@ -148,28 +202,26 @@ edit           activity_counts {create, update, delete} (이 object 를 가진 �
 
 ```txt
 manage_options            전부(주소 없음·비공개·삭제 포함)
-그 외 로그인 사용자         작성 Actor 가 이 사용자가 행동할 수 있는 Actor 중 하나인 객체 전부(axismundi_actors_can_act_as)
-                          + Public 객체
+그 외 로그인 사용자         §1 의 규칙 그대로 — Public, 또는 행동할 수 있는 Actor 가 저자·수신자·(팔로워 주소일 때) 팔로워인 객체
 익명                       Public 객체만 (context=view)
-edit                      manage_options, 또는 그 객체의 작성 Actor 로 행동할 수 있는 사용자.  아니면 rest_forbidden_context
+edit                      manage_options, 또는 그 객체의 권위 Actor 로 행동할 수 있는 사용자.  아니면 rest_forbidden_context
 ```
 
-- 다른 Actor 가 받은 비공개 객체(내 Actor 가 수신자)는 CMS 에 나오지 않는다 — 그건 단건 조회·inbox 의 일이다.
-- 복수 귀속이면 귀속된 Actor 중 하나라도 행동 가능하면 보인다 — 단일 `attributed_to_uri_hash` 열로 이걸 정확히 거를 수 있는지는
-  확인 1(b) 결과를 보고 구현한다(못 거르면 보고 후 귀속 색인 등을 정한다).
 - **`context=edit`는 관리용 읽기다.** 관리자가 원문·삭제 기록을 읽을 수 있다는 것이 C2S 에서 다른 Actor 를 대신해 Update·Delete 를
   보낼 수 있다는 뜻은 아니다. C2S 쓰기 권한은 지금 규칙(그 Actor 로 행동할 수 있는가) 그대로이고, 이 슬라이스는 쓰기를 만들지 않는다.
-- SQL 로 거를 수 있다: `attributed_to_uri_hash IN (행동할 수 있는 Actor 들) OR publicly_readable = 1`. 문서 단계에서 버리는 행이 없다.
+- SQL 은 §1 과 같다(같은 함수로). CMS 라고 해서 범위를 따로 짜지 않는다.
 
 ### 5. Remote Objects — CMS 전용 경로
 
-원격 캐시는 우리가 발행하는 AP 문서가 아니다. AP id 네임스페이스 밖에 둔다.
+원격 캐시는 우리가 발급한 AP id가 아니다. id 네임스페이스(`axismundi/activitypub`, 버전 없음) 밖, AP 클라이언트 응용 API
+네임스페이스(`axismundi/activitypub/v1` — `/session`·`/types`·`/proxy`와 같은 곳)에 둔다. proxy는 읽어서 전달하고 캐시는 저장한다 — 짝이다.
+`axismundi/v1`은 걷어낼 경로(`/objects/{id}`·`/objects/read`)가 모인 옛 네임스페이스라 새 경로를 두지 않는다.
 
 ```txt
-GET /axismundi/v1/remote-objects?context=view|edit        manage_options 만 (캐시는 서버 운영 데이터)
+GET /axismundi/activitypub/v1/remote-objects?context=view|edit        manage_options 만 (캐시는 서버 운영 데이터)
   page · per_page · type · search(name·summary·object_uri) · host · attributedTo=<URI>
   state=fresh|stale|failed|any   (next_refresh_at · expires_at · failure_count 로)
-GET /axismundi/v1/remote-objects/{uuid}?context=view|edit
+GET /axismundi/activitypub/v1/remote-objects/{uuid}?context=view|edit
 ```
 
 항목:
@@ -184,6 +236,8 @@ edit           cache {fetched_at, last_success_at, next_refresh_at, expires_at, 
 상세 edit      document(payload_json, 그대로)
 ```
 
+- **지금 원격 캐시를 목록으로 읽는 REST 경로는 없다.** 이 경로가 처음이다(`objects/read`는 색인 경유 단건 읽기라 §3에서 정리).
+- 원격은 `attributed_to` 하나(객체)다 — 원격 캐시 기록은 단일 귀속일 때만 받는다(2026-11-09 결정).
 - 원격 컬렉션은 없다(proxy는 저장하지 않는다 — `proxy.php` 머리 주석). 목록 대상이 아니다.
 - Refresh(다시 fetch)·Purge는 이번에 만들지 않는다. 다음 슬라이스.
 
@@ -214,8 +268,13 @@ ax_remote_object_get(connectionId, uuid)                                        
 2. 주소 없이 uploadMedia로 만든 Video: 작성 Actor 세션의 `/objects`에 나오고 다른 Actor·익명에는 안 나온다. Create로 보내도
    노출은 그 객체의 addressing이 바뀔 때만 바뀐다(Create 자체는 노출을 바꾸지 않는다).
 3. `?p=123` AP 문서, `/objects/{uuid}`, `?ids=` 응답이 제거 전후 바이트 단위로 같다(감사).
-4. `wp_ax_objects` 참조 0(bare-token rg, tests 포함), 테이블 drop, `wp_ax_remote_objects.uuid`가 옛 색인 uuid와 같다.
-5. CMS 목록 4종(local view/edit, remote view/edit) fixture 대조 통과.
+4. 복수 귀속: `attributedTo: [A, B]`로 만든 객체가 B 로 `attributedTo=<B>` 목록에 나오고, B 로는 Update 가 거절되며,
+   A(권위)로는 된다. 기존 행은 귀속 1행씩 채워져 있다.
+   비공개 객체(to: [C], Public 없음)가 C 로 행동하는 사용자에게는 목록에 나오고 D 에게는 안 나온다. bcc 수신자도 보지만
+   응답에 bcc 는 없다. followers 주소 객체는 팔로우 중인 Actor 의 사용자에게만 나온다.
+   Update 로 to 에서 C 를 빼면 C 의 사용자에게서 바로 사라진다. C 는 읽을 수 있어도 context=edit 는 거절된다.
+5. `wp_ax_objects` 참조 0(bare-token rg, tests 포함), 테이블 drop, `wp_ax_remote_objects.uuid`가 옛 색인 uuid와 같다.
+6. CMS 목록 4종(local view/edit, remote view/edit) fixture 대조 통과.
 
 ## 범위 밖
 

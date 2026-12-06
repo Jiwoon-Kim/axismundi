@@ -60,6 +60,10 @@
   @let otherImages = visitImages();
   <div class="banner">
     <button matIconButton type="button" class="visit-back" aria-label="Back" matTooltip="Back" (click)="back()"><mat-icon>arrow_back</mat-icon></button>
+    <button matIconButton type="button" class="profile-more" aria-label="More" [matMenuTriggerFor]="visitMore"><mat-icon>more_vert</mat-icon></button>
+    <mat-menu #visitMore="matMenu">
+      <button mat-menu-item type="button" [disabled]="!visited.hasValue()" (click)="showActorRaw(visited, current.actor)">Raw</button>
+    </mat-menu>
     @if (otherImages.banner; as banner) { <app-ap-image [url]="banner" [followRedirects]="true" [connectionId]="profileConnection()" /> }
   </div>
   <div class="identity">
@@ -99,6 +103,10 @@
     @let profile = actorView();
     @let images = profileImages();
     <div class="banner">
+      <button matIconButton type="button" class="profile-more" aria-label="More" [matMenuTriggerFor]="ownMore"><mat-icon>more_vert</mat-icon></button>
+      <mat-menu #ownMore="matMenu">
+        <button mat-menu-item type="button" [disabled]="!actor.hasValue()" (click)="showActorRaw(actor, actorId()!)">Raw</button>
+      </mat-menu>
       @if (images.banner; as banner) { <app-ap-image [url]="banner" [followRedirects]="true" [connectionId]="profileConnection()" /> }
     </div>
     <div class="identity">
@@ -189,6 +197,10 @@
         [followRedirects]="true" [connectionId]="imageConnection()" [mentions]="view.mentions"
         (mentionOpen)="openMention($event)"
         [policyKey]="imagePermission()" />
+      @if (documentCollection(); as collection) {
+        <!-- A collection opened by id pages in place: first and next continue this list, not new documents. -->
+        <app-ap-generic-collection [target]="collection" (openResource)="open($event)" />
+      } @else {
       <ul>
         @for (id of view.items; track $index) {
           <li>
@@ -206,6 +218,7 @@
         @if (view.next; as id) { <button matButton (click)="open(id)">Next page</button> }
         @if (view.object; as id) { <button matButton (click)="open(id)">Open object</button> }
       </div> }
+      }
     }
   }
 </section>

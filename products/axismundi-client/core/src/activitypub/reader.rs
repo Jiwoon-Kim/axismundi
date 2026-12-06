@@ -454,6 +454,9 @@ fn tag_view(value: &Value, parent: &Value) -> Option<TagView> {
 #[serde(rename_all = "camelCase")]
 pub struct CollectionPage {
     id: String,
+    /// `collection` (Collection, OrderedCollection) or `page` (CollectionPage, OrderedCollectionPage), as the
+    /// document's own type says through its context. A page type wins when both are present.
+    kind: &'static str,
     members: Vec<MemberView>,
     first: Option<String>,
     next: Option<String>,
@@ -719,20 +722,21 @@ pub fn collection_page(
         .and_then(Value::as_str)
         .ok_or_else(|| Error::Shape("Collection has no ID".into()))?;
     let kinds = terms.member(document, "@type").map(values).unwrap_or(&[]);
-    if !kinds.iter().filter_map(Value::as_str).any(|kind| {
-        matches!(
-            kind.strip_prefix(AS2)
-                .or_else(|| kind.strip_prefix("as:"))
-                .unwrap_or(kind),
-            "Collection" | "OrderedCollection" | "CollectionPage" | "OrderedCollectionPage"
-        )
-    }) {
+    let names: Vec<&str> = kinds.iter().filter_map(Value::as_str)
+        .map(|kind| kind.strip_prefix(AS2).or_else(|| kind.strip_prefix("as:")).unwrap_or(kind))
+        .collect();
+    let kind = if names.iter().any(|name| matches!(*name, "CollectionPage" | "OrderedCollectionPage")) {
+        "page"
+    } else if names.iter().any(|name| matches!(*name, "Collection" | "OrderedCollection")) {
+        "collection"
+    } else {
         return Err(Error::Shape(
             "Expected an ActivityStreams Collection".into(),
         ));
-    }
+    };
     Ok(CollectionPage {
         id: id.to_owned(),
+        kind,
         first: nav("first"),
         next: nav("next"),
         prev: nav("prev"),

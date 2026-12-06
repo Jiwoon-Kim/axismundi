@@ -1,5 +1,6 @@
 import { Component, ElementRef, computed, effect, input, linkedSignal, output, resource, viewChild } from "@angular/core";
 import { collectionPager } from "./collection-pager";
+import { CollectionMoreComponent } from "./collection-more.component";
 import { MatButton } from "@angular/material/button";
 import { MatButtonToggle, MatButtonToggleGroup } from "@angular/material/button-toggle";
 import { MatProgressBar } from "@angular/material/progress-bar";
@@ -31,7 +32,7 @@ const ACTIVITY_ROLES = new Set<ActorListTarget["role"]>(["likes", "shares"]);
  */
 @Component({
   selector: "app-actor-list",
-  imports: [MatButton, MatButtonToggle, MatButtonToggleGroup, MatProgressBar, ApImageComponent],
+  imports: [CollectionMoreComponent, MatButton, MatButtonToggle, MatButtonToggleGroup, MatProgressBar, ApImageComponent],
   templateUrl: "./actor-list.component.html",
   styleUrl: "./actor-list.component.css",
 })

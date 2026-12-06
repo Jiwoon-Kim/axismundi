@@ -1,3 +1,4 @@
+import type { CollectionPage } from "./actor-list";
 export type MediaCandidate = {
   href: string; mediaType: string | null; width: number | null; height: number | null;
   rel: string[]; name: string | null; hreflang: string | null;
@@ -12,6 +13,8 @@ export type DisplayImage = {url: string; alt: string; role: MediaRef["role"]};
 export type CollectionResource = {
   raw: string | null;
   tombstone: boolean;
+  /** The same response as a collection page, when its type is a Collection or CollectionPage. */
+  collection?: CollectionPage | null;
   view: {
     id: string; name: string | null; summary: string | null; content: string | null;
     nameLang: string | null; summaryLang: string | null; contentLang: string | null;

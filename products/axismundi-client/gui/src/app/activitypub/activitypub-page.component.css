@@ -101,6 +101,9 @@ pre {
 /* A visited Actor: the same header grammar, with Back over the banner and its collections as tabs below. */
 .visit-back { position: absolute; inset-block-start: 8px; inset-inline-start: 8px; z-index: 1;
   background: color-mix(in srgb, var(--mat-sys-surface) 72%, transparent); }
+/* Inspection lives behind the profile's more menu: the profile itself stays as it is. */
+.profile-more { position: absolute; inset-block-start: 8px; inset-inline-end: 8px; z-index: 1;
+  background: color-mix(in srgb, var(--mat-sys-surface) 72%, transparent); }
 .summary app-activitypub-body { display: block; }
 .profile-tabs { display: flex; gap: 4px; overflow-x: auto; margin: 16px 16px 0; scrollbar-width: thin; }
 .profile-tab {

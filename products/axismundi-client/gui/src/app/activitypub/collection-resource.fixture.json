@@ -1,26 +1,76 @@
 {
-  "view": {
-    "id": "https://example.test/page",
-    "name": null,
-    "summary": null,
-    "content": null,
-    "nameLang": null,
-    "summaryLang": null,
-    "contentLang": null,
-    "contentMediaType": null,
-    "published": null,
-    "collections": [],
+  "collection": {
     "first": null,
+    "id": "https://example.test/page",
+    "kind": "page",
+    "members": [
+      {
+        "form": "embedded",
+        "partial": false,
+        "view": {
+          "actor": null,
+          "attributedTo": null,
+          "audience": [],
+          "cc": [],
+          "content": null,
+          "contentLang": null,
+          "contentMediaType": null,
+          "deleted": null,
+          "id": "https://example.test/item",
+          "inReplyTo": null,
+          "likes": null,
+          "mediaRefs": [],
+          "name": null,
+          "nameLang": null,
+          "nameMap": null,
+          "object": null,
+          "preferredUsername": null,
+          "published": null,
+          "replies": null,
+          "shares": null,
+          "summary": null,
+          "summaryLang": null,
+          "summaryMap": null,
+          "tags": [],
+          "to": [],
+          "types": [
+            "Create"
+          ],
+          "updated": null,
+          "url": null,
+          "urls": []
+        }
+      }
+    ],
     "next": "https://example.test/next",
-    "items": ["https://example.test/item"],
-    "object": null,
-    "media": [],
-    "mediaRefs": [],
-    "preferredUsername": null,
-    "mentions": [],
-    "followers": null,
-    "isActor": false
+    "partOf": null,
+    "prev": null,
+    "totalItems": null
   },
   "raw": "{\"@context\":\"https://www.w3.org/ns/activitystreams\",\"id\":\"https://example.test/page\",\"type\":\"OrderedCollectionPage\",\"orderedItems\":[{\"id\":\"https://example.test/item\",\"type\":\"Create\"}],\"next\":\"https://example.test/next\",\"publicKey\":{\"owner\":\"ignored\"}}",
-  "tombstone": false
+  "tombstone": false,
+  "view": {
+    "collections": [],
+    "content": null,
+    "contentLang": null,
+    "contentMediaType": null,
+    "first": null,
+    "followers": null,
+    "id": "https://example.test/page",
+    "isActor": false,
+    "items": [
+      "https://example.test/item"
+    ],
+    "media": [],
+    "mediaRefs": [],
+    "mentions": [],
+    "name": null,
+    "nameLang": null,
+    "next": "https://example.test/next",
+    "object": null,
+    "preferredUsername": null,
+    "published": null,
+    "summary": null,
+    "summaryLang": null
+  }
 }

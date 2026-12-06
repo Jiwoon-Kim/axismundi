@@ -1,6 +1,9 @@
 <section class="list-pane" [attr.aria-label]="target().role">
   <header class="pane-header">
     @if (!pager.countOnly()) { <p class="meta" role="status">{{ totalLabel() }}</p> }
+    @if (pager.readDocuments().length) {
+      <app-ap-collection-more [documents]="pager.readDocuments()" [connectionId]="target().connectionId" [viewer]="target().viewer" />
+    }
     @if (!activityRows()) {
     <mat-button-toggle-group hideSingleSelectionIndicator aria-label="Presentation"
       [value]="presentation()" (change)="setPresentation($event.value)">

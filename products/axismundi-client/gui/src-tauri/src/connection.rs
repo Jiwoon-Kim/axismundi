@@ -881,13 +881,21 @@ pub async fn collection_resource(
     use axismundi_client_core::activitypub::ResourceView;
     if let Some(id) = object_id {
         let response = proxy_document(connection_id, actor_id, id.clone(), state).await?;
-        return Ok(CollectionResource::document(&response.document, id, response.raw, response.tombstone, &locales.iter().flatten().map(String::as_str).collect::<Vec<_>>()));
+        let locales: Vec<_> = locales.iter().flatten().map(String::as_str).collect();
+        let mut resource = CollectionResource::document(&response.document, id, response.raw, response.tombstone, &locales);
+        // The same response as a collection page, so a collection opened by id starts from it instead of reading it
+        // again; anything that is not a Collection type stays a plain document.
+        if !response.tombstone {
+            resource.collection = axismundi_client_core::activitypub::reader::collection_page(&response.document, false, &locales).ok();
+        }
+        return Ok(resource);
     }
     let document = actor_document(connection_id, actor_id.clone(), state).await?;
     Ok(CollectionResource {
         view: ResourceView::from_document_for_locales(&document, actor_id, &locales.iter().flatten().map(String::as_str).collect::<Vec<_>>()),
         raw: None,
         tombstone: false,
+        collection: None,
     })
 }
 
@@ -896,6 +904,8 @@ pub struct CollectionResource {
     view: axismundi_client_core::activitypub::ResourceView,
     raw: Option<String>,
     tombstone: bool,
+    /// Set when the document is a Collection or CollectionPage (by its type, through its context).
+    collection: Option<axismundi_client_core::activitypub::reader::CollectionPage>,
 }
 
 impl CollectionResource {
@@ -904,6 +914,7 @@ impl CollectionResource {
             view: axismundi_client_core::activitypub::ResourceView::from_document_for_locales(document, id, locales),
             raw: Some(raw),
             tombstone,
+            collection: None,
         }
     }
 }
@@ -1341,9 +1352,16 @@ mod tests {
             view: ResourceView::from_document(&doc, "https://example.test/page".into()),
             raw: Some(raw.into()),
             tombstone: false,
+            collection: axismundi_client_core::activitypub::reader::collection_page(&doc, false, &[]).ok(),
         };
-        let fixture = include_str!("../../src/app/activitypub/collection-resource.fixture.json");
-        assert_eq!(serde_json::to_value(response).unwrap(), serde_json::from_str::<Value>(fixture).unwrap());
+        let actual = serde_json::to_value(response).unwrap();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/app/activitypub/collection-resource.fixture.json");
+        if std::env::var_os("AXISMUNDI_UPDATE_FIXTURES").is_some() {
+            std::fs::write(&path, serde_json::to_string_pretty(&actual).unwrap() + "
+").unwrap();
+        }
+        let expected: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(actual, expected, "GUI fixture is stale; rerun with AXISMUNDI_UPDATE_FIXTURES=1");
     }
 
     /// The Actor list reads this file; regenerate it with AXISMUNDI_UPDATE_FIXTURES=1.

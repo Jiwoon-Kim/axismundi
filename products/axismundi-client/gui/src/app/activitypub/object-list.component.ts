@@ -1,5 +1,6 @@
 import { Component, ElementRef, computed, effect, input, linkedSignal, output, resource, viewChild } from "@angular/core";
 import { collectionPager } from "./collection-pager";
+import { CollectionMoreComponent } from "./collection-more.component";
 import { DatePipe } from "@angular/common";
 import { MatButton, MatIconButton } from "@angular/material/button";
 import { MatIcon } from "@angular/material/icon";
@@ -28,7 +29,7 @@ export type CollectionOpen = {role: "replies" | "likes" | "shares"; of: string; 
  */
 @Component({
   selector: "app-object-list",
-  imports: [MatButton, MatIconButton, MatIcon, MatMenu, MatMenuItem, MatMenuTrigger, MatProgressBar, ActivitypubBodyComponent,
+  imports: [CollectionMoreComponent, MatButton, MatIconButton, MatIcon, MatMenu, MatMenuItem, MatMenuTrigger, MatProgressBar, ActivitypubBodyComponent,
     ApImageComponent, DatePipe],
   templateUrl: "./object-list.component.html",
   styleUrl: "./object-list.component.css",

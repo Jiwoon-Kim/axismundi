@@ -36,7 +36,10 @@ export type MemberView =
   | {form: "link"; href: string; name: string | null; mediaType: string | null}
   | {form: "embedded"; partial: boolean; view: ItemView};
 export type CollectionPage = {
-  id: string | null; members: MemberView[];
+  id: string | null;
+  /** By the document's own type: a Collection root, or one of its pages. */
+  kind: "collection" | "page";
+  members: MemberView[];
   first: string | null; next: string | null; prev: string | null; partOf: string | null;
   totalItems: number | null;
 };

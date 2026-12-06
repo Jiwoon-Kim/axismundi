@@ -19,6 +19,9 @@ import { ActivitypubBodyComponent } from "./activitypub-body.component";
 import { ActorListComponent, type ActorListTarget } from "./actor-list.component";
 import { type CollectionOpen, ObjectListComponent, type ObjectListTarget } from "./object-list.component";
 import { openCollectionDialog } from "./collection-dialog.component";
+import { openRawDialog } from "./raw-dialog.component";
+import { GenericCollectionComponent } from "./generic-collection.component";
+import { MatMenu, MatMenuItem, MatMenuTrigger } from "@angular/material/menu";
 import { inlineImageSources } from "./activitypub-body.component";
 import { type CollectionResource, type ImagePermission, declaredAttachmentUrls, displayImages, imageRequestAllowed, isDeclaredAttachment, readStatus } from "./collection-resource";
 
@@ -37,7 +40,7 @@ const isListRole = (role: string | null | undefined): role is ListRole =>
 @Component({
   selector: "app-activitypub-page",
   imports: [MatButton, MatIconButton, MatIcon, MatSidenav, MatSidenavContainer, MatSidenavContent, MatTooltip, ApImageComponent,
-    MatProgressBar, ActivitypubBodyComponent, ActorListComponent, ObjectListComponent, DatePipe],
+    MatProgressBar, ActivitypubBodyComponent, ActorListComponent, ObjectListComponent, DatePipe, MatMenu, MatMenuItem, MatMenuTrigger, GenericCollectionComponent],
   templateUrl: "./activitypub-page.component.html",
   styleUrl: "./activitypub-page.component.css",
 })
@@ -370,6 +373,26 @@ export class ActivitypubPageComponent {
   protected openFromList({id, raw}: {id: string; raw: boolean}): void {
     this.open(id);
     if (raw) this.raw.set(true);
+  }
+  /**
+   * A collection or page opened as a document (not an Actor, not a draft or the fixture) is shown in a collection
+   * container read as the acting Actor, so its pages continue in place.
+   */
+  protected readonly documentCollection = computed(() => {
+    const result = this.currentDocument(), target = this.target();
+    if (!result || !target || result.tombstone || this.showDrafts() || this.local()) return null;
+    // Rust decided this from the document's type through its context; GUI heuristics on first/next/items do not.
+    return result.collection
+      ? {connectionId: target.connectionId, viewer: target.actorId, url: result.view.id, initial: result.collection} : null;
+  });
+  /**
+   * The Actor document this header was drawn from, as received: no second read. The acting Actor's own document is
+   * kept parsed, not as bytes, so it is read once by id instead of being re-serialized into something not received.
+   */
+  protected showActorRaw(source: {value(): {result: CollectionResource} | undefined}, id: string): void {
+    const result = source.value()?.result, target = this.target();
+    if (result?.raw != null) openRawDialog(this.dialogs, {title: "Actor", id, raw: result.raw});
+    else if (target) openRawDialog(this.dialogs, {title: "Actor", id, read: {connectionId: target.connectionId, actorId: target.actorId}});
   }
   /** A card's replies, likes or shares, read in a dialog as the acting Actor; where the reader goes from there lands here. */
   protected openCollection(open: CollectionOpen): void {

@@ -47,6 +47,7 @@
   "page": {
     "first": null,
     "id": "https://example.test/collections/1?page=1",
+    "kind": "page",
     "members": [
       {
         "form": "embedded",

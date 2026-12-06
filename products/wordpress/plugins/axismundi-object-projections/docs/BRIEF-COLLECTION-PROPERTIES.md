@@ -1,6 +1,9 @@
 # Brief — 컬렉션 항목 속성 선택 (`itemProperties`)
 
 > 상태: 초안 (2026-12-05). 구현 = Codex. 클라이언트 짝: `axismundi-client/docs/BRIEF-AP-READER.md`.
+> **부분 대체 (2026-12-06)**: [BRIEF-COLLECTION-DEFAULT-MEMBERS.md](BRIEF-COLLECTION-DEFAULT-MEMBERS.md)가 아래
+> 수용 기준의 "itemProperties 없음 → 응답 바이트가 지금과 같다"와 "원격 Actor: 캐시 있음 → 투영"을 대체한다
+> (우리 서버 컬렉션은 기본값부터 로컬 멤버를 임베드하고, 원격 멤버는 캐시가 있어도 URI).
 > 소유자 결정(2026-12-05): 리더의 답은 컬렉션에 있다 — WP DataView, JMAP Mail/Contacts/FileNode, M3 canonical
 > layout(feed · list-detail · supporting pane) 모두 **항목에 필요한 속성을 골라 요청**할 수 있어야 했다.
 

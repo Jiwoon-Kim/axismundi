@@ -803,7 +803,11 @@ WebView 요청(WebView2 = Chromium)은 이 작업 범위 밖
 
 실측(designbusan, 김지운, dev.5 배포 후): 웹에서 누른 `77c65504…` Like 가 클라 기록 없이 Liked+IRI 로 표시,
 로컬 글 `8f749a30…` Like → 웹 경로 Like 가 같은 Activity 반환(행 1개) → 클라 Unlike → Like undone·Undo 1개.
-미측정: 카드에서 직접 눌렀을 때 likes 숫자 재조회(같은 경로를 API로만 확인).
+배치(2026-12-08): 카드·단건 상세 공용 `app-ap-object-reactions` — `12 replies · 20 likes · 3 shares` 는 목록
+다이얼로그를 여는 텍스트 버튼(숫자 모르면 이름만, 0 으로 안 씀), `♡ Like / ♥ Liked` 는 토글. 하트 옆에 숫자를 두지
+않는 이유: 버튼은 내 서버 원장, 숫자는 글 서버의 totalItems 라 원격은 늦게 바뀌거나 안 바뀐다.
+실창(Proxy test, Note B 상세 클릭): Likes 숫자 클릭 → 다이얼로그만 열림(원장 행 변화 없음) → Like → ♥ Liked·"1 like"
+(fresh 재조회) → Unlike → Like·"0 likes", 원장 Like undone + Undo 1. wp_posts 글의 likes 경로는 별건(서버 호환 계층).
 
 ## 검증
 

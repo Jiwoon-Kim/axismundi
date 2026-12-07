@@ -1,0 +1,18 @@
+<!-- "20 likes" opens the collection; "Like / Liked" is this Actor's reaction. A count click never writes. -->
+@if (shown()) {
+  <div class="reactions">
+    @for (count of counters(); track count.role) {
+      <button matButton type="button" class="count" [disabled]="!count.ref.id"
+        (click)="openCollection.emit({role: count.role, ref: count.ref})">{{ count.label }}</button>
+    }
+    @if (likeOffered()) {
+      @let text = likeText();
+      <button matButton type="button" class="like" [attr.aria-pressed]="pressed()"
+        [disabled]="liking() || (pressed() && !text.canUndo)" (click)="toggleLike()">
+        <mat-icon>favorite</mat-icon>{{ liking() ? "Sending…" : text.label }}
+      </button>
+      @if (likeError(); as error) { <span class="like-note" role="alert">{{ error }}</span> }
+      @else if (text.note) { <span class="like-note" role="status">{{ text.note }}</span> }
+    }
+  </div>
+}

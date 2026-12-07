@@ -1,0 +1,6 @@
+:host { display: block; }
+.reactions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-inline-start: -12px; }
+.like { margin-inline-start: auto; }
+/* Outlined heart until pressed, filled once this Actor's Like is in effect. */
+.like[aria-pressed="true"] mat-icon { font-variation-settings: 'FILL' 1; }
+.like-note { flex-basis: 100%; padding-inline-start: 12px; color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-body-small); }

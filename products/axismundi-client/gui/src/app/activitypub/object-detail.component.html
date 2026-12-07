@@ -87,13 +87,5 @@
     <dd>@for (link of links(); track link) { <a [href]="link" (click)="$event.preventDefault(); external(link)">{{ link }}</a> }</dd>
   </dl>
 }
-@if (counters().length) {
-  <div class="counters">
-    @for (count of counters(); track count.label) {
-      <button matButton type="button" [disabled]="!count.ref.id" (click)="openCollection.emit({role: count.role, ref: count.ref})"
-        [attr.aria-label]="count.label + (count.ref.totalItems === null ? '' : ' ' + count.ref.totalItems)">
-        <mat-icon>{{ count.icon }}</mat-icon>{{ count.ref.totalItems ?? count.label }}
-      </button>
-    }
-  </div>
-}
+<app-ap-object-reactions [view]="view" [connectionId]="connectionId()" [actorId]="actorId()"
+  (openCollection)="openCollection.emit($event)" />

@@ -234,7 +234,7 @@
       }
       @if (detail) {
         <!-- An Object on its own: the base layout, with the body (image policy, mentions) projected into it. -->
-        <app-ap-object-detail [view]="detail" [connectionId]="imageConnection()" [allowImage]="allowImage"
+        <app-ap-object-detail [view]="detail" [connectionId]="imageConnection()" [actorId]="imageConnection() === null ? null : target()?.actorId ?? null" [allowImage]="allowImage"
           (openDocument)="openMention($event)" (openActor)="openDetailActor($event)"
           (openCollection)="openCollection({role: $event.role, of: detail.id ?? view.id, ref: $event.ref})">
           <!-- image, attachment and tag have their own places in the layout; the body links mentions inline only. -->

@@ -1,14 +1,12 @@
 import { Component, computed, input, output } from "@angular/core";
 import { DatePipe } from "@angular/common";
-import { MatButton } from "@angular/material/button";
-import { MatIcon } from "@angular/material/icon";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ApImageComponent } from "./ap-image.component";
-import { type CollectionRef, type ItemView } from "./actor-list";
+import { type ItemView } from "./actor-list";
 import { displayImages } from "./collection-resource";
 import { attachmentsOf, tagGroups } from "./object-list";
 import { cardKind, contentMedia } from "./object-card";
-import { type CardCollection } from "./object-card.component";
+import { type CardCollection, ObjectReactionsComponent } from "./object-reactions.component";
 import { ObjectAddressingComponent, ObjectChoicesComponent, ObjectFactsComponent } from "./object-properties.component";
 
 /**
@@ -19,13 +17,15 @@ import { ObjectAddressingComponent, ObjectChoicesComponent, ObjectFactsComponent
  */
 @Component({
   selector: "app-ap-object-detail",
-  imports: [DatePipe, MatButton, MatIcon, ApImageComponent, ObjectFactsComponent, ObjectChoicesComponent, ObjectAddressingComponent],
+  imports: [DatePipe, ApImageComponent, ObjectFactsComponent, ObjectChoicesComponent, ObjectAddressingComponent, ObjectReactionsComponent],
   templateUrl: "./object-detail.component.html",
   styleUrl: "./object-detail.component.css",
 })
 export class ObjectDetailComponent {
   readonly view = input.required<ItemView>();
   readonly connectionId = input<number | null>(null);
+  /** The acting Actor, for the Like button; null draws none (a draft preview). */
+  readonly actorId = input<string | null>(null);
   readonly allowImage = input<(url: string, declared: boolean) => boolean>(() => false);
   readonly openDocument = output<string>();
   readonly openActor = output<string>();
@@ -37,13 +37,6 @@ export class ObjectDetailComponent {
   protected readonly pictures = computed(() => displayImages(this.view().mediaRefs ?? []).filter(image => image.role === "image"));
   protected readonly attachments = computed(() => attachmentsOf(this.view()));
   protected readonly tags = computed(() => tagGroups(this.view()));
-  protected readonly counters = computed(() => {
-    const view = this.view();
-    const entries: [CardCollection["role"], string, string, CollectionRef | null | undefined][] = [
-      ["replies", "Replies", "chat_bubble", view.replies], ["likes", "Likes", "favorite", view.likes],
-      ["shares", "Shares", "repeat", view.shares]];
-    return entries.flatMap(([role, label, icon, ref]) => ref ? [{role, label, icon, ref}] : []);
-  });
 
   protected ratio(item: {width: number | null; height: number | null}): string | null {
     return item.width && item.height ? `${item.width} / ${item.height}` : null;

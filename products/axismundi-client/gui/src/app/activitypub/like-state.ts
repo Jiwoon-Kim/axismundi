@@ -25,3 +25,12 @@ export function likeLabel(state: LikeState | null): {label: string; note: string
     default: return {label: "Like", note: null, canUndo: false};
   }
 }
+
+/**
+ * A reaction collection's text button: "20 likes" when the server gave `totalItems`, else just the name ("Likes").
+ * An unknown count is never shown as 0. The button opens the collection; it never sends a reaction.
+ */
+export function collectionLabel(role: "replies" | "likes" | "shares", total: number | null): string {
+  const [one, many] = {replies: ["reply", "replies"], likes: ["like", "likes"], shares: ["share", "shares"]}[role];
+  return total === null ? many[0].toUpperCase() + many.slice(1) : `${total} ${total === 1 ? one : many}`;
+}

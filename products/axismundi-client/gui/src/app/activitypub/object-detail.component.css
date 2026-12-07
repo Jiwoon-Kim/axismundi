@@ -14,4 +14,3 @@ a { color: var(--mat-sys-primary); overflow-wrap: anywhere; }
 .placeholder { color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-label-small); padding: 8px; }
 .attachment-link { position: relative; padding: 8px; }
 .tags { display: flex; flex-wrap: wrap; gap: 4px 12px; font: var(--mat-sys-body-small); }
-.counters { display: flex; flex-wrap: wrap; gap: 4px; margin-inline-start: -12px; }

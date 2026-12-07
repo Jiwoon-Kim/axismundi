@@ -1,5 +1,4 @@
-import { Component, computed, input, linkedSignal, output, resource, signal } from "@angular/core";
-import { invoke } from "@tauri-apps/api/core";
+import { Component, computed, input, linkedSignal, output } from "@angular/core";
 import { DatePipe } from "@angular/common";
 import { MatButton, MatIconButton } from "@angular/material/button";
 import { MatIcon } from "@angular/material/icon";
@@ -8,27 +7,25 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ActivitypubBodyComponent } from "./activitypub-body.component";
 import { ApImageComponent } from "./ap-image.component";
 import { ObjectAddressingComponent, ObjectChoicesComponent, ObjectFactsComponent } from "./object-properties.component";
-import { type CollectionRef } from "./actor-list";
-import { type CollectionResource, displayImages, imageRequestAllowed } from "./collection-resource";
-import { type LikeState, likeLabel, likePressed } from "./like-state";
+import { displayImages, imageRequestAllowed } from "./collection-resource";
+import { type CardCollection, ObjectReactionsComponent } from "./object-reactions.component";
 import { CLAMP_AT, type ObjectRow, attachmentsOf, objectKind, tagGroups, textMode } from "./object-list";
 import { cardKind, contentMedia } from "./object-card";
 
 export type AuthorLabel = {name: string; handle: string | null; icon: string | null; initial: string};
-export type CardCollection = {role: "replies" | "likes" | "shares"; ref: CollectionRef};
+export type { CardCollection } from "./object-reactions.component";
 
 /**
  * One Object as a card. A card is a list row, not the Object: long bodies clamp, an omitted body says so, and Open reads
  * the Object by id. The body follows the Object's standard AS2 type (Note, Article, Event, Question, Place, Image,
- * Video, Audio, Document, an Actor); an unknown type keeps the text body and its type chip. With an acting Actor it
- * carries a Like button (no vote yet), kept apart from the Likes count: the button is this client's record of its own
- * Like, the count is the Object's `likes.totalItems` as the server last said. Nothing is hidden behind a content warning yet: how `summary` and `sensitive` gate a card is undecided, and
+ * Video, Audio, Document, an Actor); an unknown type keeps the text body and its type chip. Its reactions (counts and,
+ * with an acting Actor, the Like button) are the same component as on the Object's own page. Nothing is hidden behind a content warning yet: how `summary` and `sensitive` gate a card is undecided, and
  * extension terms (`sensitive`, `votersCount`) wait for their context to be supported.
  */
 @Component({
   selector: "app-ap-object-card",
   imports: [MatButton, MatIconButton, MatIcon, MatMenu, MatMenuItem, MatMenuTrigger, ActivitypubBodyComponent, ApImageComponent, DatePipe,
-    ObjectFactsComponent, ObjectChoicesComponent, ObjectAddressingComponent],
+    ObjectFactsComponent, ObjectChoicesComponent, ObjectAddressingComponent, ObjectReactionsComponent],
   templateUrl: "./object-card.component.html",
   styleUrl: "./object-card.component.css",
 })
@@ -62,66 +59,6 @@ export class ObjectCardComponent {
       : view.content ?? "";
     return text.length > CLAMP_AT;
   });
-  /** replies · likes · shares, in that order, for the ones the Object names. */
-  protected readonly counters = computed(() => {
-    const view = this.row().view;
-    const entries: [CardCollection["role"], string, string, CollectionRef | null | undefined][] = [
-      ["replies", "Replies", "chat_bubble", view?.replies], ["likes", "Likes", "favorite", view?.likes],
-      ["shares", "Shares", "repeat", view?.shares]];
-    const total = this.likesTotal();
-    return entries.flatMap(([role, label, icon, ref]) => ref
-      ? [{role, label, icon, ref: role === "likes" && total !== null ? {...ref, totalItems: total} : ref}] : []);
-  });
-  /** What a Like names: an Object, not an Activity (one with an `object`), an Actor or a deleted card. */
-  private readonly likeTarget = computed(() => {
-    const connectionId = this.connectionId(), actorId = this.actorId(), row = this.row(), view = row.view;
-    return connectionId !== null && actorId && view && row.state === "ready" && !view.object && this.kind() !== "actor"
-      ? {connectionId, actorId, objectId: view.id} : undefined;
-  });
-  private readonly likeRecord = resource({
-    params: () => this.likeTarget(),
-    loader: ({params}) => invoke<LikeState>("ap_like_state", params),
-  });
-  /** The answer of this card's last Like or Unlike, until the card shows another Object or Actor. */
-  private readonly likeAnswer = linkedSignal({source: this.likeTarget, computation: (): LikeState | null => null});
-  protected readonly like = computed(() => this.likeTarget()
-    ? this.likeAnswer() ?? (this.likeRecord.hasValue() ? this.likeRecord.value() : null) : null);
-  protected readonly liking = signal(false);
-  protected readonly likeError = linkedSignal({source: this.likeTarget, computation: (): string | null => null});
-  /** `likes.totalItems` read again after this card's own Like or Unlike took effect. */
-  private readonly likesTotal = linkedSignal({source: this.row, computation: (): number | null => null});
-  protected readonly pressed = computed(() => likePressed(this.like()));
-  protected readonly likeText = computed(() => likeLabel(this.like()));
-  protected readonly likeOffered = computed(() => !!this.likeTarget());
-
-  protected async toggleLike(): Promise<void> {
-    const target = this.likeTarget();
-    if (!target || this.liking()) return;
-    this.liking.set(true);
-    this.likeError.set(null);
-    try {
-      const state = await invoke<LikeState>("ap_like", {...target, undo: this.pressed()});
-      this.likeAnswer.set(state);
-      if (state.state === "liked" || state.state === "unliked") await this.rereadLikes(target);
-    } catch (error) {
-      this.likeError.set(String(error));
-    } finally {
-      this.liking.set(false);
-    }
-  }
-
-  /** The server's count replaces the shown one; it is never incremented here. */
-  private async rereadLikes(target: {connectionId: number; actorId: string}): Promise<void> {
-    const id = this.row().view?.likes?.id;
-    if (!id) return;
-    try {
-      const likes = await invoke<CollectionResource>("collection_resource", {connectionId: target.connectionId, actorId: target.actorId,
-        objectId: id, locales: navigator.languages});
-      const total = likes.collection?.totalItems ?? null;
-      if (total !== null) this.likesTotal.set(total);
-    } catch { /* the count stays as it was read */ }
-  }
-
   protected readonly allowImage = (url: string, declared: boolean) => imageRequestAllowed(url, "declared", () => declared);
 
   protected readonly cardDate = computed((): {value: string; label: string} | null => {

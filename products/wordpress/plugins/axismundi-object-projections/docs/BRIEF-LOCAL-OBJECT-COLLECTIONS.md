@@ -58,7 +58,10 @@
 - **원격 Activity 는 URI 만으로 못 읽는다**(Mastodon Like id 는 `…#likes/123` 처럼 역참조 불가). 그래서 멤버는
   URI 가 아니라 **임베드**: 최소 `id`, `type`, `actor`, `object`, `published`. 클라이언트는 임베드된 Activity 의
   `actor` 만 읽어 Actor 행을 만들고 `object` 는 다시 읽지 않는다(행 키 = Activity id).
-- 페이지 크기·커서는 Actor 컬렉션과 같은 방식이면 충분. `totalItems` 는 원장 전체 수.
+- 페이지 크기·커서는 Actor 컬렉션과 같은 방식이면 충분. `totalItems` 는 **멤버와 같은 권한 필터를 통과한 전체
+  수**다(원장 전체 수가 아님 — 위 "기본 공개" 규칙과 충돌하던 문장, 2026-12-08 Codex 지적으로 정정).
+- replies 는 지금처럼 공개 부모·공개 답글만 읽는다. 경로를 `/collections/{uuid}` 로 옮기면서 공개 범위를 넓히지
+  않는다.
 - 기존 wp_posts 의 likes/shares 도 같은 공개 정책을 쓸지는 여기서 같이 정해도 되고(쿼리 id 는 그대로) — 구현이
   한 함수라 같이 바뀌는 게 자연스러우면 같이.
 

@@ -68,7 +68,50 @@ type ProxyRead = Arc<ProxySlot>;
 #[derive(Default)]
 pub(crate) struct ProxySlot {
     started: Option<std::time::Instant>,
-    read: tokio::sync::OnceCell<Result<Arc<axismundi_client_core::activitypub::ProxyDocument>, Option<u16>>>,
+    read: tokio::sync::OnceCell<Result<Arc<axismundi_client_core::activitypub::ProxyDocument>, ProxyFailure>>,
+}
+
+/// Why a proxy read brought no document. `target` is set only when our proxy relayed the target server's own
+/// refusal (`ax_op_proxy_refused`); every other status is about the proxy or the connection, not the resource.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ProxyFailure {
+    pub(crate) status: Option<u16>,
+    pub(crate) target: bool,
+}
+
+impl ProxyFailure {
+    /// The request did not complete: offline, a transport error, or a task that did not finish.
+    const UNREAD: Self = Self { status: None, target: false };
+
+    fn from_error(error: &Error) -> Self {
+        match error {
+            Error::Status { status, body } => Self {
+                status: Some(*status),
+                target: serde_json::from_str::<Value>(body).is_ok_and(|body| body["code"] == "ax_op_proxy_refused"),
+            },
+            Error::Problem { status, .. } => Self { status: Some(*status), target: false },
+            _ => Self::UNREAD,
+        }
+    }
+}
+
+/// What a failed read means for an Actor copy already on disk.
+#[derive(Debug, PartialEq)]
+enum CopyAfterFailure {
+    /// The Actor's own server refused or no longer has it: drop the copy and take it off the screen.
+    Forget,
+    /// Our connection may not act right now (sign-in lapsed, Actor not usable): keep the copy, show none of it.
+    Withhold,
+    /// Offline, rate limited, timed out or a server error: the copy this viewer had is still the best answer.
+    Keep,
+}
+
+fn copy_after_failure(failure: ProxyFailure) -> CopyAfterFailure {
+    match (failure.target, failure.status) {
+        (true, Some(403 | 404 | 410)) => CopyAfterFailure::Forget,
+        (_, Some(401)) | (false, Some(403)) => CopyAfterFailure::Withhold,
+        _ => CopyAfterFailure::Keep,
+    }
 }
 
 /// How long a finished proxy read answers later requests without asking the server again.
@@ -752,7 +795,7 @@ pub async fn ap_resolve_identities<R: tauri::Runtime>(
     let current = |id: &String| !fresh && stored.get(id).is_some_and(|copy| actor_cache::is_current_now(copy.fetched_at));
     let misses: Vec<String> = ids.iter().filter(|id| !current(id)).cloned().collect();
     let reads = if misses.is_empty() { Vec::new() } else { resolve_collection_targets(connection_id, viewer.clone(), misses, fresh, state).await? };
-    let mut read: std::collections::BTreeMap<String, Result<Arc<axismundi_client_core::activitypub::ProxyDocument>, Option<u16>>> =
+    let mut read: std::collections::BTreeMap<String, Result<Arc<axismundi_client_core::activitypub::ProxyDocument>, ProxyFailure>> =
         reads.into_iter().collect();
 
     let fetched_at = actor_cache::now_seconds();
@@ -769,15 +812,12 @@ pub async fn ap_resolve_identities<R: tauri::Runtime>(
                 forget.push(id.clone());
                 IdentityResult::Unavailable { id: id.clone(), status: response.tombstone.then_some(response.status) }
             }
-            // Refused or gone: the old copy must not stand in for it.
-            Some(Err(Some(status))) if (400..500).contains(&status) => {
-                forget.push(id.clone());
-                IdentityResult::Unavailable { id: id.clone(), status: Some(status) }
-            }
-            // Offline or a server error: the copy this viewer already had is still the best answer.
-            Some(Err(status)) => match stored.get(id) {
-                Some(copy) => available(id, &copy.document),
-                None => IdentityResult::Unavailable { id: id.clone(), status },
+            Some(Err(failure)) => match (copy_after_failure(failure), stored.get(id)) {
+                (CopyAfterFailure::Keep, Some(copy)) => available(id, &copy.document),
+                (fate, _) => {
+                    if fate == CopyAfterFailure::Forget { forget.push(id.clone()); }
+                    IdentityResult::Unavailable { id: id.clone(), status: failure.status }
+                }
             },
             None => IdentityResult::Unavailable { id: id.clone(), status: None },
         }
@@ -819,7 +859,7 @@ pub async fn ap_resolve_objects(
 ) -> Result<Vec<ObjectResult>, String> {
     let reads = resolve_collection_targets(connection_id, viewer, ids, fresh.unwrap_or(false), state).await?;
     let locales: Vec<_> = locales.iter().flatten().map(String::as_str).collect();
-    Ok(reads.into_iter().map(|(id, result)| object_result(id, result.as_deref().map_err(|status| *status), &locales)).collect())
+    Ok(reads.into_iter().map(|(id, result)| object_result(id, result.as_deref().map_err(|failure| failure.status), &locales)).collect())
 }
 
 fn object_result(
@@ -849,18 +889,55 @@ fn proxy_reads_join_in_flight_and_expire_when_finished() {
     let first = proxy_slot(&mut cache, &key, false, start);
     // In flight: every caller joins, even one asking for a fresh read.
     assert!(Arc::ptr_eq(&first, &proxy_slot(&mut cache, &key, true, start + Duration::from_secs(600))));
-    first.read.set(Err(Some(503))).unwrap();
+    first.read.set(Err(ProxyFailure { status: Some(503), target: false })).unwrap();
     // Finished and recent: reused, unless the caller refreshes.
     assert!(Arc::ptr_eq(&first, &proxy_slot(&mut cache, &key, false, start + Duration::from_secs(30))));
     let refreshed = proxy_slot(&mut cache, &key, true, start + Duration::from_secs(30));
     assert!(!Arc::ptr_eq(&first, &refreshed));
-    refreshed.read.set(Err(Some(404))).unwrap();
+    refreshed.read.set(Err(ProxyFailure { status: Some(404), target: true })).unwrap();
     // Finished and old: asked again, and other expired reads are dropped.
     let other = ("viewer".to_owned(), "https://example.test/other".to_owned());
-    proxy_slot(&mut cache, &other, false, start).read.set(Err(None)).unwrap();
+    proxy_slot(&mut cache, &other, false, start).read.set(Err(ProxyFailure::UNREAD)).unwrap();
     let later = start + PROXY_READ_REUSE + Duration::from_secs(31);
     assert!(!Arc::ptr_eq(&refreshed, &proxy_slot(&mut cache, &key, false, later)));
     assert!(!cache.contains_key(&other));
+}
+
+#[cfg(test)]
+#[test]
+fn the_same_404_drops_the_copy_only_when_the_target_said_it() {
+    // What axismundi-object-projections/includes/proxy.php sends for each: `ax_op_proxy_refused` comes only from
+    // axismundi_op_proxy_answer, i.e. the id's own origin (a remote server, or this site for its own ids) answered 404.
+    let remote_404 = r#"{"code":"ax_op_proxy_refused","message":"The origin server did not provide this resource.","data":{"origin_status":404,"status":404}}"#;
+    // The proxy route itself missing (plugin off): WordPress's own 404, nothing about the Actor.
+    let proxy_404 = r#"{"code":"rest_no_route","message":"No route was found matching the URL and request method.","data":{"status":404}}"#;
+    let fate = |body: &str| copy_after_failure(ProxyFailure::from_error(&Error::Status { status: 404, body: body.into() }));
+    assert_eq!(fate(remote_404), CopyAfterFailure::Forget);
+    assert_eq!(fate(proxy_404), CopyAfterFailure::Keep);
+}
+
+#[cfg(test)]
+#[test]
+fn only_the_target_servers_refusal_drops_a_stored_actor() {
+    let status = |code: &str, status: u16| ProxyFailure::from_error(&Error::Status {
+        status, body: serde_json::json!({"code": code, "data": {"status": status}}).to_string(),
+    });
+    let fate = |failure| copy_after_failure(failure);
+    // Relayed from the Actor's own server: refused, missing or gone.
+    for code in [403, 404, 410] { assert_eq!(fate(status("ax_op_proxy_refused", code)), CopyAfterFailure::Forget); }
+    // Our side cannot act right now: neither drop the copy nor show it.
+    assert_eq!(fate(status("ax_op_proxy_refused", 401)), CopyAfterFailure::Withhold);
+    assert_eq!(fate(status("rest_not_logged_in", 401)), CopyAfterFailure::Withhold);
+    assert_eq!(fate(status("ax_op_proxy_actor_forbidden", 403)), CopyAfterFailure::Withhold);
+    // Transient, or about the proxy route rather than the Actor: the old copy stands.
+    for (code, value) in [("ax_op_proxy_rate_limited", 429), ("ax_op_proxy_timeout", 504), ("ax_op_proxy_unreachable", 502),
+        ("ax_op_proxy_invalid", 502), ("rest_no_route", 404), ("ax_op_proxy_blocked", 400)] {
+        assert_eq!(fate(status(code, value)), CopyAfterFailure::Keep, "{code}");
+    }
+    assert_eq!(fate(ProxyFailure { status: Some(408), target: false }), CopyAfterFailure::Keep);
+    assert_eq!(fate(ProxyFailure::UNREAD), CopyAfterFailure::Keep);
+    // A body that is not our proxy's JSON is never read as the target's answer.
+    assert_eq!(fate(ProxyFailure::from_error(&Error::Status { status: 404, body: "<html>".into() })), CopyAfterFailure::Keep);
 }
 
 #[cfg(test)]
@@ -884,7 +961,7 @@ fn object_resolution_ipc_distinguishes_available_tombstone_and_refusal() {
     assert_eq!(available["view"]["content"], "current");
 }
 
-type CollectionTarget = (String, Result<Arc<axismundi_client_core::activitypub::ProxyDocument>, Option<u16>>);
+type CollectionTarget = (String, Result<Arc<axismundi_client_core::activitypub::ProxyDocument>, ProxyFailure>);
 
 async fn resolve_collection_targets(
     connection_id: u32, viewer: String, ids: Vec<String>, fresh: bool, state: tauri::State<'_, Connection>,
@@ -907,15 +984,12 @@ async fn resolve_collection_targets(
             &key, fresh, std::time::Instant::now());
         tasks.push(tauri::async_runtime::spawn(async move {
             let result = slot.read.get_or_init(|| async {
-                let _permit = LIMIT.acquire().await.map_err(|_| None)?;
+                let _permit = LIMIT.acquire().await.map_err(|_| ProxyFailure::UNREAD)?;
                 let active = active.clone();
                 let target = id.clone();
                 let response = tauri::async_runtime::spawn_blocking(move || active.client.proxy_document(&session, &actor, &target))
-                    .await.map_err(|_| None)?
-                    .map_err(|error| match error {
-                        Error::Problem { status, .. } | Error::Status { status, .. } => Some(status),
-                        _ => None,
-                    })?;
+                    .await.map_err(|_| ProxyFailure::UNREAD)?
+                    .map_err(|error| ProxyFailure::from_error(&error))?;
                 Ok(Arc::new(response))
             }).await.clone();
             if result.is_err() && let Ok(mut cache) = active.collection_reads.lock()

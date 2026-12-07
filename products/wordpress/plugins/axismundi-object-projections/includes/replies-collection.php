@@ -22,8 +22,55 @@ final class Axismundi_OP_Object_Replies {
 	public function get_page() : int { return $this->page; }
 }
 
+final class Axismundi_OP_Local_Object_Collections {
+	public static function backfill() : void {
+		$option = 'ax_op_object_collection_backfill_v1';
+		$cursor = get_option( $option, '0' );
+		if ( 'done' === $cursor || ! class_exists( 'Axismundi_Act_Collections' )
+			|| '2' !== get_option( 'ax_op_local_objects_schema' ) ) { return; }
+		global $wpdb;
+		$rows = $wpdb->get_results( $wpdb->prepare(
+			'SELECT id, local_uuid FROM %i WHERE id > %d ORDER BY id LIMIT 20',
+			axismundi_op_local_objects_table(), (int) $cursor
+		), ARRAY_A );
+		if ( ! is_array( $rows ) ) { return; }
+		foreach ( $rows as $row ) {
+			foreach ( array( 'replies', 'likes', 'shares' ) as $kind ) {
+				if ( null === Axismundi_Act_Collections::object_path( $row['local_uuid'], $kind, true ) ) { return; }
+			}
+		}
+		update_option( $option, count( $rows ) < 20 ? 'done' : (string) end( $rows )['id'], false );
+	}
+
+	public static function url( string $uri, string $kind ) : ?string {
+		if ( ! class_exists( 'Axismundi_Act_Collections' ) ) { return null; }
+		$row = axismundi_op_get_local_object( $uri );
+		if ( ! $row || axismundi_op_local_object_is_deleted( $row ) ) { return null; }
+		$path = Axismundi_Act_Collections::object_path( $row['local_uuid'], $kind, true );
+		return null === $path ? null : axismundi_ap_rest_url( $path );
+	}
+
+	public static function read( $missing, WP_REST_Request $request, string $uuid, string $kind ) {
+		$callback = array(
+			'replies' => 'axismundi_op_get_object_replies',
+			'likes' => 'axismundi_op_get_object_likes',
+			'shares' => 'axismundi_op_get_object_shares',
+		)[ $kind ] ?? null;
+		if ( ! is_callable( $callback ) ) { return $missing; }
+		$forward = new WP_REST_Request( 'GET', $request->get_route() );
+		$params = array_intersect_key( $request->get_query_params(), array( 'page' => true, 'cursor' => true ) );
+		$params['object'] = axismundi_op_local_object_uri( $uuid );
+		$forward->set_query_params( $params );
+		return $callback( $forward );
+	}
+}
+add_filter( 'axismundi_act_object_collection_read', array( Axismundi_OP_Local_Object_Collections::class, 'read' ), 10, 4 );
+add_action( 'init', array( Axismundi_OP_Local_Object_Collections::class, 'backfill' ), 30 );
+
 /** Stable root representation URI for one Object's replies collection. */
 function axismundi_op_object_replies_url( string $object_uri, int $page = 0 ) : string {
+	$root = Axismundi_OP_Local_Object_Collections::url( $object_uri, 'replies' );
+	if ( null !== $root ) { return $page > 0 ? add_query_arg( 'page', $page, $root ) : $root; }
 	$args = array( 'object' => $object_uri );
 	if ( $page > 0 ) {
 		$args['page'] = $page;

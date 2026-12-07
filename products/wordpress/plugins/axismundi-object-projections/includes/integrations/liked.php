@@ -14,6 +14,7 @@ function axismundi_op_liked_preview( array $document ) : array {
 	$preview = array_intersect_key( $document, array_flip( array(
 		'id', 'type', 'attributedTo', 'name', 'nameMap', 'summary', 'summaryMap', 'content', 'contentMap',
 		'mediaType', 'published', 'updated', 'url', 'sensitive', 'inReplyTo', 'attachment', 'icon', 'image', 'tag',
+		'replies', 'likes', 'shares',
 	) ) );
 	if ( 'Article' === ( $document['type'] ?? null ) ) {
 		unset( $preview['content'], $preview['contentMap'], $preview['attachment'] );
@@ -45,6 +46,13 @@ function axismundi_op_liked_default_members( array $collection, ?Axismundi_Actor
 		if ( ! is_string( $uri ) ) { continue; }
 		$document = axismundi_op_read_application_object_uri( $uri, $viewer, true );
 		if ( ! is_array( $document ) || $uri !== ( $document['id'] ?? null ) || empty( $document['type'] ) ) { continue; }
+		unset( $document['replies'], $document['likes'], $document['shares'] );
+		if ( 'Tombstone' !== $document['type'] && axismundi_op_get_local_object( $uri ) ) {
+			foreach ( array( 'replies', 'likes', 'shares' ) as $kind ) {
+				$link = Axismundi_OP_Local_Object_Collections::url( $uri, $kind );
+				if ( null !== $link ) { $document[ $kind ] = $link; }
+			}
+		}
 		$preview = axismundi_op_liked_preview( $document );
 		$bytes = wp_json_encode( $preview, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
 		if ( ! is_string( $bytes ) ) { continue; }

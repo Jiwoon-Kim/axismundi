@@ -229,6 +229,13 @@ function axismundi_op_write_local_object( array $document, string $uuid, ?string
 	if ( false === $ok ) { return new WP_Error( 'ax_op_local_write', 'Local Object insert failed.' ); }
 	$row = axismundi_op_get_local_object( $uri );
 	if ( ! $row || ! Axismundi_OP_Local_Members::write( (int) $row['id'], $authority, $document ) ) { return new WP_Error( 'ax_op_local_members', 'Local Object members could not be stored.' ); }
+	if ( class_exists( 'Axismundi_Act_Collections' ) ) {
+		foreach ( array( 'replies', 'likes', 'shares' ) as $kind ) {
+			if ( null === Axismundi_Act_Collections::object_path( $uuid, $kind, true ) ) {
+				return new WP_Error( 'ax_op_local_collections', 'Local Object collections could not be registered.' );
+			}
+		}
+	}
 	$index = axismundi_op_register_object( array( 'canonical_uri' => $uri, 'origin' => 'local', 'source_owner' => 'axismundi-object-projections', 'source_kind' => 'local-object', 'source_ref' => (int) $row['id'], 'as2_type' => $document['type'], 'attributed_to_uri' => $authority ) );
 	if ( is_wp_error( $index ) ) { return $index; }
 	return axismundi_op_project_local_object( $row ) ? $row : new WP_Error( 'ax_op_local_projection', 'Local Object projection failed.' );

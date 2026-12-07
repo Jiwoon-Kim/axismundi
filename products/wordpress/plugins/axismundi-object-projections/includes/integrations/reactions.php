@@ -36,7 +36,8 @@ final class Axismundi_OP_Object_Shares {
 
 /** Stable representation URI for an Object's likes collection. */
 function axismundi_op_object_likes_url( string $object_uri ) : string {
-	return add_query_arg( 'object', $object_uri, axismundi_ap_rest_url( '/objects/likes' ) );
+	return Axismundi_OP_Local_Object_Collections::url( $object_uri, 'likes' )
+		?? add_query_arg( 'object', $object_uri, axismundi_ap_rest_url( '/objects/likes' ) );
 }
 
 /** Stable representation URI for an Object's FEP-c0e0 emoji reaction collection. */
@@ -46,7 +47,8 @@ function axismundi_op_object_emoji_reactions_url( string $object_uri ) : string 
 
 /** Stable representation URI for an Object's shares collection. */
 function axismundi_op_object_shares_url( string $object_uri ) : string {
-	return add_query_arg( 'object', $object_uri, axismundi_ap_rest_url( '/objects/shares' ) );
+	return Axismundi_OP_Local_Object_Collections::url( $object_uri, 'shares' )
+		?? add_query_arg( 'object', $object_uri, axismundi_ap_rest_url( '/objects/shares' ) );
 }
 
 /** Attach the likes collection URI to a projected local object. */
@@ -261,9 +263,74 @@ function axismundi_op_register_object_collection_routes() : void {
 }
 add_action( 'rest_api_init', 'axismundi_op_register_object_collection_routes' );
 
+final class Axismundi_OP_Local_Reaction_Collection {
+	public static function read( WP_REST_Request $request, array $row, string $kind ) {
+		$uri = $row['object_uri'];
+		$viewer = axismundi_op_proxy_viewer();
+		$parent = axismundi_op_read_application_object_uri( $uri, $viewer, true );
+		$root = Axismundi_OP_Local_Object_Collections::url( $uri, $kind );
+		if ( ! is_array( $parent ) || null === $root || 'Tombstone' === ( $parent['type'] ?? null ) ) {
+			return new WP_Error( 'ax_ap_resource_not_found', 'ActivityPub collection not found.', array( 'status' => 404 ) );
+		}
+		$type = 'likes' === $kind ? 'Like' : 'Announce';
+		$page = ! empty( $request['page'] );
+		$cursor = (string) $request['cursor'];
+		$past_cursor = '' === $cursor;
+		$seen = array();
+		$items = array();
+		$total = 0;
+		foreach ( Axismundi_Act_Collections::object_reactions( $uri, $type ) as $activity ) {
+			$author = $activity->get_actor_uri();
+			if ( isset( $seen[ $author ] ) ) { continue; }
+			$document = $activity->get_payload();
+			$own = $viewer && $viewer->get_uri() === $author;
+			if ( ! axismundi_act_has_public_audience( $activity ) &&
+				( ! $viewer || ! axismundi_op_application_actor_can_read( $document, $author, $viewer ) ) ) { continue; }
+			$seen[ $author ] = true;
+			++$total;
+			if ( ! $page ) { continue; }
+			if ( ! $past_cursor ) {
+				$past_cursor = hash_equals( hash( 'sha256', $activity->get_uri() ), $cursor );
+				continue;
+			}
+			if ( count( $items ) > 50 ) { continue; }
+			$member = array( 'id' => $activity->get_uri(), 'type' => $type, 'actor' => $author, 'object' => $uri );
+			if ( is_string( $document['published'] ?? null ) ) { $member['published'] = $document['published']; }
+			if ( $own ) { $member += array_intersect_key( $document, array( 'bto' => true, 'bcc' => true ) ); }
+			$items[] = $member;
+		}
+		if ( ! $past_cursor ) {
+			return new WP_Error( 'ax_ap_resource_not_found', 'ActivityPub collection page not found.', array( 'status' => 404 ) );
+		}
+		$id = $page ? add_query_arg( array_filter( array( 'page' => 1, 'cursor' => $cursor ) ), $root ) : $root;
+		$data = array(
+			'@context' => 'https://www.w3.org/ns/activitystreams',
+			'id' => $id,
+			'type' => $page ? 'OrderedCollectionPage' : 'OrderedCollection',
+			'totalItems' => $total,
+		);
+		if ( $page ) {
+			$data['partOf'] = $root;
+			$data['orderedItems'] = array_slice( $items, 0, 50 );
+			if ( count( $items ) > 50 ) {
+				$data['next'] = add_query_arg( array( 'page' => 1, 'cursor' => hash( 'sha256', $items[49]['id'] ) ), $root );
+			}
+		} elseif ( $total > 0 ) {
+			$data['first'] = add_query_arg( 'page', 1, $root );
+		}
+		$response = rest_ensure_response( $data );
+		$response->header( 'Content-Type', 'application/activity+json; charset=' . get_option( 'blog_charset' ) );
+		$response->header( 'Cache-Control', 'private, no-store' );
+		return $response;
+	}
+}
+
 /** Serve one public local Object likes collection. */
 function axismundi_op_get_object_likes( WP_REST_Request $request ) {
 	$uri    = trim( (string) $request['object'] );
+	if ( class_exists( 'Axismundi_Act_Collections' ) && ( $row = axismundi_op_get_local_object( $uri ) ) ) {
+		return Axismundi_OP_Local_Reaction_Collection::read( $request, $row, 'likes' );
+	}
 	$source = axismundi_op_authoritative_source_from_object_uri( $uri );
 	if ( null === $source ) {
 		return new WP_Error( 'ax_op_likes_not_found', __( 'The Object likes collection was not found.', 'axismundi-object-projections' ), array( 'status' => 404 ) );
@@ -298,6 +365,9 @@ function axismundi_op_get_object_emoji_reactions( WP_REST_Request $request ) {
 /** Serve one public local Object shares collection. */
 function axismundi_op_get_object_shares( WP_REST_Request $request ) {
 	$uri    = trim( (string) $request['object'] );
+	if ( class_exists( 'Axismundi_Act_Collections' ) && ( $row = axismundi_op_get_local_object( $uri ) ) ) {
+		return Axismundi_OP_Local_Reaction_Collection::read( $request, $row, 'shares' );
+	}
 	$source = axismundi_op_authoritative_source_from_object_uri( $uri );
 	if ( null === $source ) {
 		return new WP_Error( 'ax_op_shares_not_found', __( 'The Object shares collection was not found.', 'axismundi-object-projections' ), array( 'status' => 404 ) );

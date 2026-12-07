@@ -4,6 +4,7 @@ defined( 'ABSPATH' ) || exit;
 
 final class Axismundi_Act_Collections {
 	private const SCHEMA_OPTION = 'ax_act_ap_collections_schema';
+	private const OBJECT_SLOTS = array( 'replies', 'likes', 'shares' );
 	/**
 	 * The site's shared Inbox is one collection without an owner: GET is a public projection,
 	 * POST is federation intake. It is not attributed to any Actor, so it lives outside the
@@ -30,9 +31,11 @@ final class Axismundi_Act_Collections {
 			actor_identity_id bigint(20) unsigned NOT NULL,
 			kind varchar(24) NOT NULL,
 			fixed_slot varchar(24) DEFAULT NULL,
+			object_uuid char(36) DEFAULT NULL,
 			PRIMARY KEY  (id),
 			UNIQUE KEY collection_uuid (collection_uuid),
-			UNIQUE KEY actor_fixed_slot (actor_identity_id,fixed_slot)
+			UNIQUE KEY actor_fixed_slot (actor_identity_id,fixed_slot),
+			UNIQUE KEY object_kind (object_uuid,kind)
 		) ENGINE=InnoDB {$collate}";
 	}
 
@@ -51,13 +54,17 @@ final class Axismundi_Act_Collections {
 		if ( '' !== $shared && hash_equals( $shared, $uuid ) ) {
 			return array( 'actor' => null, 'kind' => 'shared_inbox' );
 		}
-		if ( '1' !== get_option( self::SCHEMA_OPTION ) ) { return null; }
+		self::install();
+		if ( '2' !== get_option( self::SCHEMA_OPTION ) ) { return null; }
 		global $wpdb;
 		$row = $wpdb->get_row( $wpdb->prepare(
-			'SELECT actor_identity_id, kind FROM %i WHERE collection_uuid=%s',
+			'SELECT actor_identity_id, object_uuid, kind FROM %i WHERE collection_uuid=%s',
 			$wpdb->prefix . 'ax_ap_collections', $uuid
 		), ARRAY_A );
 		if ( ! $row ) { return null; }
+		if ( null !== $row['object_uuid'] ) {
+			return array( 'object_uuid' => $row['object_uuid'], 'kind' => $row['kind'] );
+		}
 		$actor = axismundi_actors_get_by_identity( (int) $row['actor_identity_id'] );
 		if ( ! $actor || ! $actor->is_local()
 			|| axismundi_ap_rest_url( '/actors/' . $actor->get_uuid() ) !== $actor->get_uri() ) {
@@ -67,13 +74,50 @@ final class Axismundi_Act_Collections {
 	}
 
 	public static function install() : void {
-		if ( '1' === get_option( self::SCHEMA_OPTION ) ) { return; }
+		if ( '2' === get_option( self::SCHEMA_OPTION ) ) { return; }
 		global $wpdb;
 		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 		dbDelta( self::registry_schema() );
 		$table = $wpdb->prefix . 'ax_ap_collections';
-		if ( $table === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
-			update_option( self::SCHEMA_OPTION, '1', false );
+		if ( 'object_kind' === $wpdb->get_var( $wpdb->prepare( 'SHOW INDEX FROM %i WHERE Key_name=%s', $table, 'object_kind' ), 2 ) ) {
+			update_option( self::SCHEMA_OPTION, '2', false );
+		}
+	}
+
+	/** Register a local Object slot without changing an existing collection ID. */
+	public static function object_path( string $uuid, string $kind, bool $create = false ) : ?string {
+		if ( ! wp_is_uuid( $uuid ) || ! in_array( $kind, self::OBJECT_SLOTS, true ) ) { return null; }
+		if ( '2' !== get_option( self::SCHEMA_OPTION ) ) { return null; }
+		global $wpdb;
+		$table = $wpdb->prefix . 'ax_ap_collections';
+		$lookup = $wpdb->prepare( 'SELECT collection_uuid FROM %i WHERE object_uuid=%s AND kind=%s', $table, $uuid, $kind );
+		$id = $wpdb->get_var( $lookup );
+		if ( $create && ! is_string( $id ) ) {
+			$wpdb->query( $wpdb->prepare(
+				'INSERT INTO %i (collection_uuid,actor_identity_id,object_uuid,kind)
+				 VALUES (%s,0,%s,%s) ON DUPLICATE KEY UPDATE id=id',
+				$table, wp_generate_uuid4(), $uuid, $kind
+			) );
+			$id = $wpdb->get_var( $lookup );
+		}
+		return is_string( $id ) ? '/collections/' . $id : null;
+	}
+
+	/** Stream effective plain Likes or Announces in ledger presentation order. */
+	public static function object_reactions( string $uri, string $type ) : Generator {
+		if ( ! in_array( $type, array( 'Like', 'Announce' ), true ) ) { return; }
+		global $wpdb;
+		$plain = 'Like' === $type ? 'AND reaction_key IS NULL' : '';
+		for ( $offset = 0; ; $offset += 100 ) {
+			$rows = $wpdb->get_results( $wpdb->prepare(
+				"SELECT * FROM %i WHERE activity_type=%s AND object_uri_hash=%s AND BINARY object_uri=BINARY %s
+				 AND effective_status='active' {$plain}
+				 ORDER BY COALESCE(published_at, received_at, created_at) DESC, id DESC LIMIT 100 OFFSET %d",
+				axismundi_act_activities_table(), $type, hash( 'sha256', $uri ), $uri, $offset
+			), ARRAY_A );
+			if ( ! is_array( $rows ) ) { return; }
+			foreach ( $rows as $row ) { yield axismundi_act_hydrate( $row ); }
+			if ( count( $rows ) < 100 ) { return; }
 		}
 	}
 
@@ -101,7 +145,7 @@ final class Axismundi_Act_Collections {
 		}
 		if ( ! preg_match( '~^/actors/([a-f0-9-]{36})/([a-z_]+)$~D', $path, $match ) ) { return $path; }
 		self::install();
-		if ( '1' !== get_option( self::SCHEMA_OPTION ) ) { return $path; }
+		if ( '2' !== get_option( self::SCHEMA_OPTION ) ) { return $path; }
 		global $wpdb;
 		$uuid = $wpdb->get_var( $wpdb->prepare(
 			"SELECT c.collection_uuid FROM %i c JOIN %i a ON a.identity_id=c.actor_identity_id
@@ -127,6 +171,9 @@ final class Axismundi_Act_Collections {
 		$uuid = strtolower( (string) $request->get_url_params()['uuid'] );
 		$row = self::resolve( $uuid );
 		if ( ! $row ) { return self::missing(); }
+		if ( isset( $row['object_uuid'] ) ) {
+			return apply_filters( 'axismundi_act_object_collection_read', self::missing(), $request, $row['object_uuid'], $row['kind'] );
+		}
 		if ( 'shared_inbox' === $row['kind'] ) {
 			// The provider builds the public projection and its own ids; nothing is per-Actor here.
 			$forward = new WP_REST_Request( 'GET', $request->get_route() );
@@ -202,6 +249,7 @@ final class Axismundi_Act_Collections {
 }
 
 add_filter( 'axismundi_ap_resource_path', array( Axismundi_Act_Collections::class, 'fixed_path' ) );
+add_action( 'init', array( Axismundi_Act_Collections::class, 'install' ), 5 );
 
 add_action( 'rest_api_init', static function () : void {
 	register_rest_route( AXISMUNDI_AP_ID_NAMESPACE, '/collections/(?P<uuid>[a-f0-9-]{36})', array( array(

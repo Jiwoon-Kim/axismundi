@@ -1,5 +1,5 @@
 import { Component, DestroyRef, type TemplateRef, computed, effect, inject, linkedSignal, resource, signal, untracked, viewChild } from "@angular/core";
-import { ActivatedRoute, Router } from "@angular/router";
+import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { BreakpointObserver } from "@angular/cdk/layout";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { map } from "rxjs";
@@ -47,7 +47,7 @@ const isListRole = (role: string | null | undefined): role is ListRole =>
   selector: "app-activitypub-page",
   imports: [MatButton, MatIconButton, MatIcon, MatSidenav, MatSidenavContainer, MatSidenavContent, MatTooltip, ApImageComponent,
     MatProgressBar, ActivitypubBodyComponent, ActorListComponent, ObjectListComponent, DatePipe, MatMenu, MatMenuItem, MatMenuTrigger, GenericCollectionComponent, ObjectCardComponent, ObjectDetailComponent,
-    MatButtonToggleGroup, MatButtonToggle],
+    MatButtonToggleGroup, MatButtonToggle, RouterLink],
   templateUrl: "./activitypub-page.component.html",
   styleUrl: "./activitypub-page.component.css",
 })
@@ -158,6 +158,15 @@ export class ActivitypubPageComponent {
         this.visits.set([]);
         this.history.set([id]);
         void router.navigate([], {relativeTo: route, queryParams: {open: null}, queryParamsHandling: "merge", replaceUrl: true});
+      });
+    });
+    // `?drafts` (the editor's Back): show the Drafts list, then drop it from the URL.
+    const draftsRequested = toSignal(route.queryParamMap.pipe(map(params => params.has("drafts"))), {requireSync: true});
+    effect(() => {
+      if (!draftsRequested()) return;
+      untracked(() => {
+        this.openDrafts();
+        void router.navigate([], {relativeTo: route, queryParams: {drafts: null}, queryParamsHandling: "merge", replaceUrl: true});
       });
     });
     // A document that turns out to be an Actor opens as its profile, not as a JSON-ish page — whether it came from a

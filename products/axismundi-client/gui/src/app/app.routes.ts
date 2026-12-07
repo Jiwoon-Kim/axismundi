@@ -23,6 +23,11 @@ export const routes: Routes = [
     },
   },
   {
+    // The AS2 editor works on local Drafts: no Actor or connection is required, so it sits outside the Actor guard.
+    path: "activitypub/editor/:key",
+    loadComponent: () => import("./activitypub/draft-editor.component").then(m => m.DraftEditorComponent),
+  },
+  {
     path: "activitypub",
     canActivate: [offered(connection => connection.actors().length > 0)],
     loadComponent: () => import("./activitypub/activitypub-page.component").then(m => m.ActivitypubPageComponent),

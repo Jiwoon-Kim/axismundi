@@ -375,7 +375,11 @@ HTML        AS2 `url` 이 가리키는 HTML 은 Blob 과 같은 취급이다.  �
             바이트를 보관하는 것과 앱 안에서 렌더하는 것은 별개 결정
 컨텍스트    core 에 박아 둔 컨텍스트로만 용어를 IRI 로 푼다.  모르는 용어는 Raw 에 보존하되 Visual 이나
             검증 로직의 근거로 쓰지 않는다.  `publicKey`(security 어휘)도 신뢰하는 어휘 매핑을 등록하기
-            전에는 해석하지 않는다.  Draft 로 쓸 때도 모르는 컨텍스트의 용어는 내보내지 않는다
+            전에는 해석하지 않는다.  Draft 에서도 같다 — 클라이언트가 외우고 있는 context IRI 로 풀리지 않는
+            용어는 Visual(Single·Card)·전용 블록이 렌더하지 않는다.  (소유자 명확화, 2026-12-07) 렌더 규칙이지
+            보존·제출 규칙이 아니다: 그런 용어도 원문에 보존하고 범용 속성 블록·Tree·Raw 로 쓰고 고칠 수 있으며,
+            제출하면 쓴 그대로 나간다.  `@context` 에 정의되지 않은 짧은 term 은 JSON-LD 처리기가 버리므로
+            범용 블록이 그 상태(context 로 풀림 / 전체 IRI / 정의 안 됨)를 알린다 — 막지는 않는다
 ```
 
 ### 저장소는 모델별로 나눈다 (소유자, 2026-12-02)
@@ -586,6 +590,12 @@ JSON 값이 원본이고 Visual·Tree·JSON 은 같은 Draft 의 투영, 모르�
           흐름: Note 작성 → 로컬 저장 → 미리보기 → outbox 제출 → Location 을 proxy 로 다시 읽기.
           JSON 이 문법상 깨진 동안 텍스트는 보존하고 Visual 전환·제출만 막는다.
           블록 inserter · 패턴 · 값 표현 전환 UI · Full editor route · 서버 Draft 동기화는 다음
+Full editor (2026-12-07 첫 조각) `activitypub/editor/:key`(새 문서는 `new`).  Actor 가드 밖 — 로컬 Draft 는 Actor·연결
+          없이 연다.  Drafts 목록의 "Editor"·"New in editor" 에서 들어가고, Quick Composer 와 같은 Draft 를 연다.
+          Raw(JSON 원문, 친 그대로) | Visual(Single = 단건 기본 레이아웃 · Card = 컬렉션 카드, 브라우징과 같은 렌더러).
+          JSON 이 깨진 동안 마지막으로 읽힌 미리보기를 유지하고 저장만 막는다.  미리보기는 원문을 바꾸지 않고
+          제출은 여기서 하지 않는다.  다음: Edit as draft(선택 Actor 자격으로 원본 import, 대상 Object IRI 따로 저장) →
+          Update 변경 필드 미리보기(§6.3.1) → Tree · Block
 참조/임베드  참조가 Composer 의 기본값일 뿐 제출 형식의 제약이 아니다(소유자 교정 — AS2 Core 예제 2).
           기존 리소스를 가리키는 자리(actor · Like.object): IRI 문자열 · 임베드 Object 의 id · Link 의 href 를 받는다.
           새 문서를 받는 자리(Create.object): 임베드 문서를 그대로 검증, Link 를 새 Note 로 읽거나 id 가 있다고

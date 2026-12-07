@@ -135,10 +135,14 @@
     @if (drafts.error(); as error) { <p role="alert">{{ readStatus(error) }}</p> }
     @if (draft.error(); as error) { <p role="alert">{{ readStatus(error) }}</p> }
       <button matButton (click)="startDraft()">New draft</button>
+      <a matButton routerLink="/activitypub/editor/new">New in editor</a>
       @if (drafts.hasValue()) {
         <ul>
           @for (row of drafts.value(); track row.key) {
-            <li><button matButton class="resource-link" (click)="draftKey.set(row.key)">{{ row.draftId }}</button></li>
+            <li>
+              <button matButton class="resource-link" (click)="draftKey.set(row.key)">{{ row.draftId }}</button>
+              <a matButton [routerLink]="['/activitypub/editor', row.key]" [attr.aria-label]="'Open ' + row.draftId + ' in the editor'">Editor</a>
+            </li>
           } @empty { <li>No drafts.</li> }
         </ul>
       }

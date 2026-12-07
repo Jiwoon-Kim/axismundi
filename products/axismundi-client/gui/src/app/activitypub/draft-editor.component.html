@@ -1,0 +1,48 @@
+<div class="bar">
+  <a matIconButton routerLink="/activitypub" [queryParams]="{drafts: 1}" aria-label="Back to drafts"><mat-icon>arrow_back</mat-icon></a>
+  <span class="title">{{ shown()?.view?.name || shown()?.view?.id || (key() === "new" ? "New draft" : "Draft " + key()) }}</span>
+  <span class="spacer"></span>
+  <span class="status" role="status">
+    @if (saving()) { Saving… } @else if (text() === null) { } @else if (!valid()) { Not valid JSON } @else if (dirty()) { Unsaved changes } @else if (key() !== "new") { Saved }
+  </span>
+  <button matButton="tonal" type="button" [disabled]="!valid() || !dirty() || saving()" (click)="save()">Save</button>
+</div>
+@if (stored.isLoading() || preview.isLoading()) { <mat-progress-bar mode="indeterminate" aria-label="Reading the draft" /> }
+@if (stored.error(); as error) { <p class="state" role="alert">{{ readStatus(error) }}</p> }
+@if (saveError(); as error) { <p class="state" role="alert">{{ readStatus(error) }}</p> }
+
+@if (text() !== null) {
+  <div class="panes">
+    <!-- Raw: the document itself. Kept exactly as typed, even while it is not valid JSON. -->
+    <section class="pane" aria-label="Raw">
+      <h2>Raw</h2>
+      <textarea class="raw" spellcheck="false" aria-label="JSON-LD" [value]="text()" (input)="edit($any($event.target).value)"></textarea>
+      @if (!valid()) { <p class="state" role="alert">Not a JSON object. Visual shows the last version that was.</p> }
+      @if (preview.error(); as error) { <p class="state" role="alert">{{ readStatus(error) }}</p> }
+    </section>
+    <!-- Visual: the same renderers as browsing, so what is previewed is what a reader gets. -->
+    <section class="pane" aria-label="Visual">
+      <div class="pane-head">
+        <h2>Visual</h2>
+        <mat-button-toggle-group hideSingleSelectionIndicator aria-label="Presentation" [value]="visual()" (change)="visual.set($event.value)">
+          <mat-button-toggle value="single">Single</mat-button-toggle>
+          <mat-button-toggle value="card">Card</mat-button-toggle>
+        </mat-button-toggle-group>
+      </div>
+      @if (shown(); as result) {
+        @if (visual() === "card") {
+          @if (row(); as row) { <app-ap-object-card [row]="row" /> }
+        } @else if (result.item; as item) {
+          @let view = result.view;
+          <h3 dir="auto" [attr.lang]="view.nameLang">{{ view.name || "Untitled" }}</h3>
+          <app-ap-object-detail [view]="item" [allowImage]="allowImage">
+            <app-activitypub-body [text]="view.content" [mediaType]="view.contentMediaType" [language]="view.contentLang"
+              [allowImage]="allowImage" policyKey="declared" [mentionList]="false" [mentions]="view.mentions" />
+          </app-ap-object-detail>
+        }
+      } @else if (!preview.isLoading()) {
+        <p class="state">Nothing to show yet.</p>
+      }
+    </section>
+  </div>
+}

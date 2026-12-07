@@ -108,7 +108,7 @@ function axismundi_act_submit_outbox( int $user_id, Axismundi_Actor $actor, arra
 	$payload['type'] = $type;
 	$payload['actor'] = $actor_iri;
 	$payload['object'] = $object_iri;
-	return axismundi_act_submission_lock( array( 'source_owner' => 'axismundi-activities', 'source_kind' => 'outbox', 'source_ref' => $actor->get_identity_id() ), static function () use ( $user_id, $actor, $payload, $type, $retry_key ) {
+	return axismundi_act_actor_outbox_lock( $actor, static function () use ( $user_id, $actor, $payload, $type, $retry_key, &$replayed ) {
 		global $wpdb;
 		$allowed = axismundi_act_outbox_authorize( $user_id, $actor );
 		if ( is_wp_error( $allowed ) ) { return $allowed; }
@@ -117,8 +117,27 @@ function axismundi_act_submit_outbox( int $user_id, Axismundi_Actor $actor, arra
 			$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE actor_uri_hash=%s AND (source_event_key=%s OR source_event_key LIKE %s)', axismundi_act_activities_table(), hash( 'sha256', $actor->get_uri() ), $source, $wpdb->esc_like( $source . ':' ) . '%' ), ARRAY_A );
 			if ( is_array( $row ) ) {
 				$old = axismundi_act_hydrate( $row );
-				return axismundi_act_outbox_same_intent( $old->get_payload(), $payload ) ? $old
-					: new WP_Error( 'ax_c2s_retry_conflict', 'Idempotency-Key already identifies different input.', array( 'status' => 409 ) );
+				if ( ! axismundi_act_outbox_same_intent( $old->get_payload(), $payload ) ) {
+					return new WP_Error( 'ax_c2s_retry_conflict', 'Idempotency-Key already identifies different input.', array( 'status' => 409 ) );
+				}
+				$replayed = true;
+				return $old;
+			}
+			// The key may have been answered with an Activity recorded by another submission (below).
+			$receipt = $wpdb->get_row( $wpdb->prepare( 'SELECT activity_uri, intent_json FROM %i WHERE source_hash=%s', axismundi_act_c2s_receipts_table(), hash( 'sha256', $source ) ), ARRAY_A );
+			if ( '' !== $wpdb->last_error ) {
+				return new WP_Error( 'ax_c2s_history', 'The Actor\'s Activity history is unavailable.', array( 'status' => 503 ) );
+			}
+			if ( is_array( $receipt ) ) {
+				if ( ! axismundi_act_outbox_same_intent( (array) json_decode( (string) $receipt['intent_json'], true ), $payload ) ) {
+					return new WP_Error( 'ax_c2s_retry_conflict', 'Idempotency-Key already identifies different input.', array( 'status' => 409 ) );
+				}
+				$answered = axismundi_act_get( (string) $receipt['activity_uri'] );
+				if ( ! $answered instanceof Axismundi_Activity ) {
+					return new WP_Error( 'ax_c2s_history', 'The Activity this key answered with is unavailable.', array( 'status' => 503 ) );
+				}
+				$replayed = true;
+				return $answered;
 			}
 		}
 		if ( 'Undo' === $type ) {
@@ -128,8 +147,58 @@ function axismundi_act_submit_outbox( int $user_id, Axismundi_Actor $actor, arra
 				return new WP_Error( 'ax_c2s_undo_target', 'Undo must identify a Like authored by this Actor.', array( 'status' => 403 ) );
 			}
 		}
+		// One effective plain Like per Actor and Object, and one effective Undo per Like, whichever device or
+		// surface sent it: a second submission answers with the recorded Activity and is neither stored nor
+		// delivered again. Matching on the Undo's object (the Like IRI) means a late Undo of an earlier Like
+		// never reaches a newer one. The submission lock above makes the check and the insert one step.
+		$existing = $wpdb->get_row( $wpdb->prepare(
+			"SELECT * FROM %i WHERE actor_uri_hash=%s AND actor_uri=%s AND activity_type=%s AND direction='outbound'
+			AND object_uri_hash=%s AND object_uri=%s AND effective_status='active' AND reaction_key IS NULL ORDER BY id ASC LIMIT 1",
+			axismundi_act_activities_table(), hash( 'sha256', $actor->get_uri() ), $actor->get_uri(), $type,
+			hash( 'sha256', $payload['object'] ), $payload['object']
+		), ARRAY_A );
+		if ( '' !== $wpdb->last_error ) {
+			return new WP_Error( 'ax_c2s_history', 'The Actor\'s Activity history is unavailable.', array( 'status' => 503 ) );
+		}
+		if ( is_array( $existing ) ) {
+			// Remember what this key was answered with, so a retry after the Like is undone elsewhere returns
+			// this same Activity instead of recording a new Like, and the key stays bound to this input.
+			if ( '' !== $source && false === $wpdb->insert( axismundi_act_c2s_receipts_table(), array(
+				'source_hash'  => hash( 'sha256', $source ),
+				'activity_uri' => (string) $existing['activity_uri'],
+				'intent_json'  => wp_json_encode( $payload ),
+				'created_at'   => current_time( 'mysql', true ),
+			) ) ) {
+				return new WP_Error( 'ax_c2s_history', 'The submission could not be remembered for retries.', array( 'status' => 503 ) );
+			}
+			$replayed = true;
+			return axismundi_act_hydrate( $existing );
+		}
 		return axismundi_act_record_source_activity( $payload, 'outbound', $source );
 	} );
+}
+
+function axismundi_act_c2s_receipts_table() : string {
+	global $wpdb;
+	return $wpdb->prefix . 'ax_c2s_receipts';
+}
+
+/**
+ * Idempotency-Keys answered with an Activity some other submission recorded (an effective Like or Undo that
+ * already existed). A key that recorded its own Activity is found through that Activity's source_event_key.
+ */
+function axismundi_act_install_c2s_receipts() : bool {
+	global $wpdb;
+	$table = axismundi_act_c2s_receipts_table();
+	dbDelta( "CREATE TABLE {$table} (
+		source_hash char(64) NOT NULL,
+		activity_uri text NOT NULL,
+		intent_json longtext NOT NULL,
+		created_at datetime NOT NULL,
+		PRIMARY KEY  (source_hash)
+	) ENGINE=InnoDB {$wpdb->get_charset_collate()};" );
+	$columns = (array) $wpdb->get_col( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $table ) );
+	return ! array_diff( array( 'source_hash', 'activity_uri', 'intent_json', 'created_at' ), $columns );
 }
 
 /** Publish an existing source without letting the request change its identity or audience. */

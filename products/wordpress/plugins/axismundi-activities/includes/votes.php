@@ -169,6 +169,17 @@ function axismundi_act_vote_cycle_count( string $type, string $actor_uri, string
 }
 
 /**
+ * Serialize one Actor's outbound submissions across surfaces: the C2S outbox and the web vote API
+ * check the ledger for an effective Like or Undo and insert under this same lock, so two surfaces
+ * submitting at once cannot both record. MySQL/MariaDB named locks nest within one connection.
+ *
+ * @return mixed|WP_Error What $work returns, or an error when the lock is busy.
+ */
+function axismundi_act_actor_outbox_lock( Axismundi_Actor $actor, callable $work ) {
+	return axismundi_act_submission_lock( array( 'source_owner' => 'axismundi-activities', 'source_kind' => 'outbox', 'source_ref' => $actor->get_identity_id() ), $work );
+}
+
+/**
  * Record or return the effective vote of one verb for one object.
  *
  * @param string          $type                Vote verb.
@@ -189,6 +200,11 @@ function axismundi_act_vote_on_object( string $type, Axismundi_Actor $actor, str
 	if ( '' === $object ) {
 		return new WP_Error( 'ax_act_reaction_object', __( 'A vote requires a canonical object URI.', 'axismundi-activities' ) );
 	}
+	return axismundi_act_actor_outbox_lock( $actor, static fn() => axismundi_act_record_vote( $type, $actor, $object, $recipient_actor_uri ) );
+}
+
+/** Inside the Actor's outbox lock: return the effective vote or record one. */
+function axismundi_act_record_vote( string $type, Axismundi_Actor $actor, string $object, string|array $recipient_actor_uri ) {
 	$existing = axismundi_act_get_actor_vote( $type, $actor->get_uri(), $object, true );
 	if ( $existing instanceof Axismundi_Activity ) {
 		return $existing;
@@ -232,6 +248,11 @@ function axismundi_act_undo_vote_on_object( string $type, Axismundi_Actor $actor
 	if ( is_wp_error( $valid ) ) {
 		return $valid;
 	}
+	return axismundi_act_actor_outbox_lock( $actor, static fn() => axismundi_act_record_vote_undo( $type, $actor, $object ) );
+}
+
+/** Inside the Actor's outbox lock: undo the effective vote, or return the Undo that already did. */
+function axismundi_act_record_vote_undo( string $type, Axismundi_Actor $actor, string $object ) {
 	$vote = axismundi_act_get_actor_vote( $type, $actor->get_uri(), $object, true );
 	if ( ! $vote instanceof Axismundi_Activity ) {
 		// A repeated undo converges on the Undo that already happened rather than erroring,

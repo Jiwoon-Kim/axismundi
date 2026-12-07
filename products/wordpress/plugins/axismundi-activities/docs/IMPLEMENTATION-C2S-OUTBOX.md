@@ -44,8 +44,33 @@ plain Like인지 검사한다. "현재 Like 취소"로 변환하지 않으며 Cr
 선택적인 `Idempotency-Key`는 우리 HTTP 확장이지 AP 표준 속성이 아니다. 최대 128자
 printable ASCII이며 User·Actor 범위로 분리된다. 기존 원장의 source-event 고유 키를 재사용하고
 Actor별 named lock 안에서 동일 키의 입력을 비교한다. 다른 입력에 같은 키를 쓰면 409다.
-동일 입력은 원래 Activity를 반환하며, 그 Activity가 이미 undone이어도 되살리지 않는다.
-키가 없으면 POST 각각은 별도 제출이다. 기존 UI의 활성 Like 중복 방지와 이 계약은 다르다.
+동일 입력은 원래 Activity를 반환하며(`200` + 원래 `Location`), 그 Activity가 이미 undone이어도
+되살리지 않는다.
+
+키는 한 기기의 재시도만 묶는다. 다른 기기·다른 표면(웹 Like 블록)에서 온 같은 의도는 키가
+달라서 못 잡는다. 그래서 같은 lock 안에서 **발신 Actor + `type` + `object`**로 유효한(active)
+기록을 한 번 더 찾는다(2026-12-07 오너 결정, FEP-c3ab의 "이미 처리한 요청이면 기존 결과" 원칙).
+
+- `Like`: object=글 IRI. 같은 Actor의 유효한 plain Like가 있으면 새로 기록·배달하지 않고
+  `200` + 그 Like의 `Location`.
+- `Undo`: object=Like IRI. 같은 Like를 취소한 유효한 Undo가 있으면 `200` + 그 Undo의 `Location`.
+  대상 글이 아니라 Like IRI로 맞추므로, 늦게 온 옛 Like의 Undo가 그사이 새로 누른 Like를
+  건드리지 않는다.
+- undone 기록은 보지 않는다: 취소된 뒤 다시 누르면 새 Like다.
+- 기존 Activity로 답한 요청도 키를 기억한다(DB v18 `ax_c2s_receipts`: `hash(source) → activity_uri +
+  요청 의도`). 키가 스스로 기록한 Activity는 그 행의 source_event_key로 찾지만, 재사용 응답은 새 행이
+  없어서 따로 남겨야 한다. 안 남기면 "기존 Like 재사용 → 다른 기기에서 Undo → 같은 키로 재시도"가 새
+  Like를 만들고, 같은 키를 다른 글에 써도 409가 안 난다(Codex 리뷰 P2). 의도 비교는 돌려준 Activity가
+  아니라 요청 본문과 한다(웹 Like는 주소가 달라 같은 의도여도 payload가 다르다).
+- 웹 Like API(`/axismundi/v1/likes` → `axismundi_act_vote_on_object`·`axismundi_act_undo_vote_on_object`)도
+  같은 원장 판정을 같은 Actor별 lock(`axismundi_act_actor_outbox_lock`) 안에서 한다. 그래서 웹과
+  C2S가 동시에 제출해도 둘 중 하나만 기록되고, 늦은 쪽은 먼저 기록된 Like·Undo를 돌려받는다.
+  감사: `tests/audit-like-surfaces.php`. 경로 단일화(웹 API를 `/axismundi/activitypub/v1/likes`
+  래퍼로 옮기고 같은 제출 함수를 부르게 하기)는 호환성 문제로 별도 작업이다.
+
+상태 조회(다른 기기에서 누른 Like 찾기)는 이 POST가 아니라 CMS 원장 조회
+(`/activities?context=edit&actor=&collection=outbox&type=Like&object=&status=active`) 몫이다.
+조회는 경합에서 둘 다 "없음"을 볼 수 있으므로 중복 방지는 POST 쪽 책임으로 남는다.
 
 ## Liked Disclosure
 

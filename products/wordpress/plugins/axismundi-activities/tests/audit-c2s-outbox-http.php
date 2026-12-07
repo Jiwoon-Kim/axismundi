@@ -91,7 +91,7 @@ try {
 	$assert( 201 === $first[0] && '' !== $first_uri && 'https://example.test/client-id' !== $first_uri, 'Cookie POST returns server identity in 201 Location' );
 	$assert( axismundi_act_get( $first_uri ) instanceof Axismundi_Activity, 'HTTP POST commits one real ledger Like' );
 	$legacy_retry = $request( $path, $like, array_merge( $auth, array( 'Idempotency-Key' => 'like-1' ) ), 'axismundi/v1' );
-	$assert( 201 === $legacy_retry[0] && $first_uri === (string) $legacy_retry[2]['location'], 'Legacy C2S POST executes without redirect and shares canonical idempotency' );
+	$assert( 200 === $legacy_retry[0] && $first_uri === (string) $legacy_retry[2]['location'], 'Legacy C2S POST executes without redirect and shares canonical idempotency' );
 	$legacy_get = $request( $path, null, array(), 'axismundi/v1' );
 	$assert( 302 === $legacy_get[0] && axismundi_op_actor_outbox_url( $owner ) === (string) $legacy_get[2]['location'], 'Legacy outbox GET redirects to the advertised canonical endpoint' );
 	$assert( 200 === $request( $path )[0], 'Adding POST preserves existing outbox GET' );
@@ -108,22 +108,26 @@ try {
 		&& 403 === $request( $liked, null, $auth )[0], 'Closing the AP collection blocks anonymous and operator reads alike' );
 	axismundi_actors_set_liked_visibility( $owner, 'public', $users[0] );
 	$undo = array( 'type' => 'Undo', 'actor' => $owner->get_uri(), 'object' => $first_uri );
-	$assert( 201 === $request( $path, $undo, array_merge( $auth, array( 'Idempotency-Key' => 'undo-1' ) ) )[0], 'Undo accepts the explicitly named Like' );
+	$first_undo = $request( $path, $undo, array_merge( $auth, array( 'Idempotency-Key' => 'undo-1' ) ) );
+	$assert( 201 === $first_undo[0], 'Undo accepts the explicitly named Like' );
 	$assert( ! axismundi_act_get( $first_uri )->is_effective() && array( $object . '/private' ) === $request( $liked )[1]['orderedItems'], 'Undo removes only its targeted liked membership' );
 	$second = $request( $path, $like, array_merge( $auth, array( 'Idempotency-Key' => 'like-2' ) ) );
 	$second_uri = (string) $second[2]['location'];
 	$assert( 201 === $second[0] && $second_uri !== $first_uri, 'A new intent after Undo creates a new Like' );
+	$other_device = $request( $path, $like, array_merge( $auth, array( 'Idempotency-Key' => 'like-other-device' ) ) );
+	$assert( 200 === $other_device[0] && $second_uri === (string) $other_device[2]['location'], 'A Like under another key answers 200 with the effective Like, recording none' );
 	$old_retry = $request( $path, $like, array_merge( $auth, array( 'Idempotency-Key' => 'like-1' ) ) );
-	$assert( 201 === $old_retry[0] && $first_uri === (string) $old_retry[2]['location'] && ! axismundi_act_get( $first_uri )->is_effective(), 'Old Like retry returns its original undone record, never resurrects it' );
-	$assert( 201 === $request( $path, $undo, array_merge( $auth, array( 'Idempotency-Key' => 'undo-2' ) ) )[0]
-		&& axismundi_act_get( $second_uri )->is_effective(), 'Even a fresh Undo of the old Like cannot cancel the new Like' );
+	$assert( 200 === $old_retry[0] && $first_uri === (string) $old_retry[2]['location'] && ! axismundi_act_get( $first_uri )->is_effective(), 'Old Like retry returns its original undone record, never resurrects it' );
+	$late_undo = $request( $path, $undo, array_merge( $auth, array( 'Idempotency-Key' => 'undo-2' ) ) );
+	$assert( 200 === $late_undo[0] && (string) $first_undo[2]['location'] === (string) $late_undo[2]['location']
+		&& axismundi_act_get( $second_uri )->is_effective(), 'A fresh Undo of the old Like answers with the first Undo and cannot cancel the new Like' );
 	$assert( 409 === $request( $path, $private, array_merge( $auth, array( 'Idempotency-Key' => 'like-1' ) ) )[0], 'Retry key reuse with different input is a conflict' );
 	$wrong_undo = array_merge( $undo, array( 'actor' => $other->get_uri() ) );
 	$assert( is_wp_error( axismundi_act_submit_outbox( $users[1], $other, $wrong_undo ) ), 'Authorized different Actor still cannot Undo owner Like' );
 	$app = WP_Application_Passwords::create_new_application_password( $users[0], array( 'name' => 'C2S HTTP audit' ) );
 	$assert( is_array( $app ), 'Application Password fixture created' );
 	$basic = array( 'Authorization' => 'Basic ' . base64_encode( get_userdata( $users[0] )->user_login . ':' . $app[0] ) );
-	$assert( 201 === $request( $path, $private, $basic )[0], 'Real Application Password authentication works without a nonce' );
+	$assert( 201 === $request( $path, array_merge( $private, array( 'object' => $object . '/app-password' ) ), $basic )[0], 'Real Application Password authentication works without a nonce' );
 	WP_Application_Passwords::delete_application_password( $users[0], $app[1]['uuid'] );
 	$assert( 401 === $request( $path, $private, $basic )[0], 'Revoked Application Password is rejected' );
 	$note = array( 'type' => 'Note', 'id' => 'https://example.test/untrusted-object-id', 'content' => '<p>C2S authored body</p>', 'summary' => 'CW secret', 'sensitive' => true, 'attachment' => array( array( 'type' => 'Image', 'url' => 'https://example.test/attachment.png' ) ), 'to' => array( 'https://www.w3.org/ns/activitystreams#Public' ) );

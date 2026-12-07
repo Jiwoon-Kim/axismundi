@@ -35,12 +35,26 @@ $remember = static function ( $value ) use ( &$uris ) {
 try {
 	$object = 'https://example.test/c2s-mutant/' . wp_generate_uuid4();
 	$like = array( 'type' => 'Like', 'actor' => $actor->get_uri(), 'object' => $object );
+	$replayed = false;
 	$old = $remember( axismundi_act_submit_outbox( $user, $actor, $like ) );
+	// A second device liking the same Object, without the first device's Idempotency-Key, gets the recorded Like.
+	$again = axismundi_act_submit_outbox( $user, $actor, $like, '', $replayed );
+	if ( ! $again instanceof Axismundi_Activity || $again->get_uri() !== $old->get_uri() || ! $replayed ) {
+		throw new RuntimeException( 'Baseline records a second effective Like for the same Object.' );
+	}
 	$undo = array( 'type' => 'Undo', 'actor' => $actor->get_uri(), 'object' => $old->get_uri() );
-	$remember( axismundi_act_submit_outbox( $user, $actor, $undo ) );
+	$first_undo = $remember( axismundi_act_submit_outbox( $user, $actor, $undo ) );
 	$new = $remember( axismundi_act_submit_outbox( $user, $actor, $like ) );
-	$remember( axismundi_act_submit_outbox( $user, $actor, $undo ) );
+	if ( $new->get_uri() === $old->get_uri() ) { throw new RuntimeException( 'Baseline reuses an undone Like.' ); }
+	// A late Undo of the earlier Like, from another device, answers with the first Undo and leaves the new Like alone.
+	$late = $remember( axismundi_act_submit_outbox( $user, $actor, $undo, '', $replayed ) );
+	if ( $late->get_uri() !== $first_undo->get_uri() || ! $replayed ) { throw new RuntimeException( 'Baseline records a second Undo of one Like.' ); }
 	if ( ! axismundi_act_get( $new->get_uri() )->is_effective() ) { throw new RuntimeException( 'Baseline does not preserve the new Like.' ); }
+	$dedup_mutant = $mutant( 'axismundi_act_submit_outbox', 'if ( is_array( $existing ) ) {', 'if ( false ) {' );
+	$twice = $remember( $dedup_mutant( $user, $actor, $like ) );
+	if ( $twice->get_uri() === $new->get_uri() ) { throw new RuntimeException( 'Dedup mutation escaped detection.' ); }
+	$wpdb->delete( axismundi_act_activities_table(), array( 'activity_uri' => $twice->get_uri() ) );
+	echo "CAUGHT dedup: without it a second device records a second effective Like\n";
 	$undo_mutant = $mutant( 'axismundi_act_submit_outbox', '$target = axismundi_act_get( $payload[\'object\'] );',
 		'$old_target = axismundi_act_get( $payload[\'object\'] ); $target = axismundi_act_get_actor_like( $actor->get_uri(), $old_target->get_object_uri() ); $payload[\'object\'] = $target->get_uri();' );
 	$remember( $undo_mutant( $user, $actor, $undo ) );
@@ -73,4 +87,4 @@ try {
 if ( $before !== $wpdb->get_results( 'SELECT * FROM ' . axismundi_act_activities_table() . ' ORDER BY id', ARRAY_A ) ) {
 	throw new RuntimeException( 'Mutation fixtures changed existing ledger rows.' );
 }
-echo "PASS: three mutants caught; original ledger rows preserved\n";
+echo "PASS: four mutants caught; original ledger rows preserved\n";

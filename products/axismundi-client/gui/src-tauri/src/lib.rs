@@ -96,6 +96,7 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             connection::outbox_page,
             connection::ap_collection_page,
             connection::ap_draft_terms,
+            connection::ap_localize,
             connection::ap_resolve_identities,
             connection::ap_resolve_objects,
             connection::preview_ap_draft,

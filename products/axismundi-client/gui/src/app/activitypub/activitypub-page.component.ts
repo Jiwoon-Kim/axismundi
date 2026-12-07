@@ -25,11 +25,12 @@ import { ObjectDetailComponent } from "./object-detail.component";
 import { type ObjectRow, appendObjectRows } from "./object-list";
 import { type ItemView, hostOf } from "./actor-list";
 import { openRawDialog } from "./raw-dialog.component";
+import { LanguageMenuComponent } from "./language-menu.component";
 import { GenericCollectionComponent } from "./generic-collection.component";
 import { MatMenu, MatMenuItem, MatMenuTrigger } from "@angular/material/menu";
 import { MatButtonToggle, MatButtonToggleGroup } from "@angular/material/button-toggle";
 import { inlineImageSources } from "./activitypub-body.component";
-import { type CollectionResource, type ImagePermission, declaredAttachmentUrls, displayImages, imageRequestAllowed, isDeclaredAttachment, readStatus } from "./collection-resource";
+import { type CollectionResource, type ImagePermission, type LanguageChoice, declaredAttachmentUrls, displayImages, imageRequestAllowed, isDeclaredAttachment, localizedDocument, readStatus } from "./collection-resource";
 
 type CollectionRole = CollectionResource["view"]["collections"][number][0];
 /**
@@ -47,7 +48,7 @@ const isListRole = (role: string | null | undefined): role is ListRole =>
   selector: "app-activitypub-page",
   imports: [MatButton, MatIconButton, MatIcon, MatSidenav, MatSidenavContainer, MatSidenavContent, MatTooltip, ApImageComponent,
     MatProgressBar, ActivitypubBodyComponent, ActorListComponent, ObjectListComponent, DatePipe, MatMenu, MatMenuItem, MatMenuTrigger, GenericCollectionComponent, ObjectCardComponent, ObjectDetailComponent,
-    MatButtonToggleGroup, MatButtonToggle, RouterLink],
+    MatButtonToggleGroup, MatButtonToggle, RouterLink, LanguageMenuComponent],
   templateUrl: "./activitypub-page.component.html",
   styleUrl: "./activitypub-page.component.css",
 })
@@ -61,8 +62,10 @@ export class ActivitypubPageComponent {
   });
 
   protected readonly actorId = computed(() => this.target()?.actorId);
+  /** The own profile's language choice. Its document is kept per connection, so switching makes no request. */
+  protected readonly actorLanguage = linkedSignal({source: this.target, computation: (): LanguageChoice => "auto"});
   protected readonly actor = resource({
-    params: () => this.target(),
+    params: () => { const target = this.target(); return target && {...target, language: this.actorLanguage()}; },
     loader: async ({params}) => ({params, result: await invoke<CollectionResource>("collection_resource", {...params, locales: navigator.languages})}),
   });
   protected readonly actorView = computed(() => {
@@ -203,10 +206,14 @@ export class ActivitypubPageComponent {
     },
     loader: async ({params}) => ({params, result: await invoke<CollectionResource>("collection_resource", {...params, locales: navigator.languages})}),
   });
-  protected readonly visitedView = computed(() => {
+  private readonly visitedDocument = computed(() => {
     const value = this.visited.hasValue() ? this.visited.value() : undefined;
-    return value && value.params.objectId === this.visit()?.actor ? value.result.view : undefined;
+    return value && value.params.objectId === this.visit()?.actor ? value.result : undefined;
   });
+  /** The visited profile's language choice; back to Automatic for each Actor visited. */
+  protected readonly visitLanguage = linkedSignal({source: this.visitedActor, computation: (): LanguageChoice => "auto"});
+  private readonly localizedVisit = localizedDocument(this.visitedDocument, this.visitLanguage);
+  protected readonly visitedView = computed(() => this.localizedVisit()?.view);
   /** The open tab: the chosen one, else the outbox (a profile shows what the Actor did), else the first advertised. */
   protected readonly visitTab = computed((): CollectionRole | null => {
     const visit = this.visit(), collections = this.visitedView()?.collections ?? [];
@@ -292,7 +299,13 @@ export class ActivitypubPageComponent {
     },
     loader: async ({params}) => ({params, result: await invoke<CollectionResource>("collection_resource", {...params, locales: navigator.languages})}),
   });
-  protected readonly currentDocument = computed(() => {
+  /** The shown document's language choice; back to Automatic whenever another document is shown. */
+  protected readonly docLanguage = linkedSignal({
+    source: () => [this.shownId(), this.showDrafts(), this.draftKey(), this.local(), this.localSample(), this.visits()],
+    computation: (): LanguageChoice => "auto",
+  });
+  protected readonly currentDocument = localizedDocument(() => this.fetchedDocument(), this.docLanguage);
+  private readonly fetchedDocument = computed(() => {
     if (this.showDrafts()) {
       const draft = this.draft.hasValue() ? this.draft.value() : undefined;
       return draft?.key === this.draftKey() ? draft?.result : undefined;

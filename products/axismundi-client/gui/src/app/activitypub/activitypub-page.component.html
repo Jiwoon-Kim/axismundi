@@ -76,6 +76,12 @@
       <p class="handle">{{ visitHandle() || current.actor }}</p>
     </div>
   </div>
+  <!-- Below the identity row, not in it: that row is bottom-aligned to the avatar, so anything taller lifts the name
+       under the banner. -->
+  @if (other) {
+    <app-ap-language-menu class="profile-language" [languages]="other.languages" [value]="visitLanguage()" (changed)="visitLanguage.set($event)"
+      [shown]="{name: other.nameLang, summary: other.summaryLang, content: other.contentLang}" />
+  }
   @if (other?.summary) {
     <div class="summary">
       <app-activitypub-body [text]="other!.summary" mediaType="text/html" [language]="other!.summaryLang"
@@ -119,6 +125,10 @@
         <p class="handle">{{ profileHandle() || actorId() }}</p>
       </div>
     </div>
+    @if (profile) {
+      <app-ap-language-menu class="profile-language" [languages]="profile.languages" [value]="actorLanguage()" (changed)="actorLanguage.set($event)"
+        [shown]="{name: profile.nameLang, summary: profile.summaryLang, content: profile.contentLang}" />
+    }
     @if (profile?.summary) { <p class="summary" dir="auto" [attr.lang]="profile?.summaryLang">{{ profile?.summary }}</p> }
     <p class="uri">{{ actorId() }}</p>
   }
@@ -198,6 +208,10 @@
   @if (currentDocument(); as result) {
     @let view = result.view;
     <h2 dir="auto" [attr.lang]="view.nameLang">{{ result.tombstone ? "Deleted" : (view.name || view.id || "Untitled draft") }}</h2>
+    @if (!raw() && !result.tombstone && !result.collection) {
+      <app-ap-language-menu [languages]="view.languages" [value]="docLanguage()" (changed)="docLanguage.set($event)"
+        [shown]="{name: view.nameLang, summary: view.summaryLang, content: view.contentLang}" />
+    }
     @if (raw()) {
       <pre>{{ result.raw }}</pre>
     } @else if (!result.tombstone) {

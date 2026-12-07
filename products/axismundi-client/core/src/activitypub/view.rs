@@ -32,6 +32,41 @@ pub struct ResourceView {
     pub followers: Option<String>,
     #[serde(rename = "isActor")]
     pub is_actor: bool,
+    /// What the reader can switch name, summary and content between, and which of them did not have the choice.
+    pub languages: Languages,
+}
+
+/// Which natural-language value a reader asked for. `Auto` is the reader's locale list; `Default` the value without a
+/// language map (the publisher's default, not necessarily the original); `Tag` one language from the maps. Whatever
+/// is chosen, a property that does not have it falls back on its own, by the `Auto` rule.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum LanguageChoice {
+    #[default]
+    Auto,
+    Default,
+    Tag(String),
+}
+
+impl LanguageChoice {
+    /// `None` or "auto" = Auto, "default" = Default, anything else = a language tag.
+    pub fn parse(value: Option<&str>) -> Self {
+        match value {
+            None | Some("auto") => Self::Auto,
+            Some("default") => Self::Default,
+            Some(tag) => Self::Tag(tag.to_owned()),
+        }
+    }
+}
+
+#[derive(Serialize, Default, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Languages {
+    /// Well-formed tags found in nameMap, summaryMap and contentMap, together, sorted.
+    pub tags: Vec<String>,
+    /// Whether name, summary or content has a value without a map (what a "Default" choice shows).
+    pub default: bool,
+    /// The properties ("name", "summary", "content") that have a value but not the one chosen.
+    pub fallback: Vec<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -238,12 +273,7 @@ fn language_tag(value: &str) -> Option<String> {
         .map(|_| value.to_owned())
 }
 
-fn natural_text(
-    scalar: Option<&Value>,
-    map: Option<&Value>,
-    default: Option<&str>,
-    locales: &[&str],
-) -> (Option<String>, Option<String>) {
+fn map_entries(map: Option<&Value>) -> Vec<(String, &str)> {
     let mut entries: Vec<_> = map
         .and_then(Value::as_object)
         .into_iter()
@@ -251,41 +281,93 @@ fn natural_text(
         .filter_map(|(tag, value)| Some((language_tag(tag)?, value.as_str()?)))
         .collect();
     entries.sort_by(|a, b| a.0.cmp(&b.0));
-    for mut requested in locales.iter().copied() {
-        while !requested.is_empty() {
-            if let Some((tag, value)) = entries.iter().find(|(tag, _)| {
-                tag.eq_ignore_ascii_case(requested)
-                    || tag
-                        .get(..requested.len())
-                        .is_some_and(|part| part.eq_ignore_ascii_case(requested))
-                        && tag.as_bytes().get(requested.len()) == Some(&b'-')
-            }) {
-                return (Some((*value).into()), Some(tag.clone()));
+    entries
+}
+
+/// RFC 4647 Lookup of one requested tag: the tag itself, then each shorter prefix.
+fn lookup<'a>(entries: &'a [(String, &'a str)], mut requested: &str) -> Option<&'a (String, &'a str)> {
+    while !requested.is_empty() {
+        if let Some(entry) = entries.iter().find(|(tag, _)| {
+            tag.eq_ignore_ascii_case(requested)
+                || tag
+                    .get(..requested.len())
+                    .is_some_and(|part| part.eq_ignore_ascii_case(requested))
+                    && tag.as_bytes().get(requested.len()) == Some(&b'-')
+        }) {
+            return Some(entry);
+        }
+        requested = requested.rsplit_once('-').map_or("", |(parent, _)| parent);
+    }
+    None
+}
+
+/// The value without a map: a plain string (language = the context's default, if any) or a value object.
+fn scalar_text(scalar: Option<&Value>, default: Option<&str>) -> Option<(String, Option<String>)> {
+    let value = scalar?;
+    if let Some(text) = value.as_str() {
+        return Some((text.into(), default.map(str::to_owned)));
+    }
+    // NON-STANDARD AS2 compact representation; accepted only on reads.
+    if value.get("@type").is_none()
+        && let Some(text) = value.get("@value").and_then(Value::as_str)
+        && let Some(tag) = value
+            .get("@language")
+            .and_then(Value::as_str)
+            .and_then(language_tag)
+    {
+        return Some((text.into(), Some(tag)));
+    }
+    None
+}
+
+fn natural_text(
+    scalar: Option<&Value>,
+    map: Option<&Value>,
+    default: Option<&str>,
+    locales: &[&str],
+) -> (Option<String>, Option<String>) {
+    let (text, lang, _) = chosen_text(scalar, map, default, locales, &LanguageChoice::Auto);
+    (text, lang)
+}
+
+/// One natural-language property: the choice when the property has it, else the Auto rule (each locale in order,
+/// then the value without a map, then "und", then the first tag). The flag says the choice was not available.
+fn chosen_text(
+    scalar: Option<&Value>,
+    map: Option<&Value>,
+    default: Option<&str>,
+    locales: &[&str],
+    choice: &LanguageChoice,
+) -> (Option<String>, Option<String>, bool) {
+    let entries = map_entries(map);
+    match choice {
+        LanguageChoice::Tag(tag) => {
+            if let Some((tag, value)) = lookup(&entries, tag) {
+                return (Some((*value).into()), Some(tag.clone()), false);
             }
-            requested = requested.rsplit_once('-').map_or("", |(parent, _)| parent);
+        }
+        LanguageChoice::Default => {
+            if let Some((text, lang)) = scalar_text(scalar, default) {
+                return (Some(text), lang, false);
+            }
+        }
+        LanguageChoice::Auto => {}
+    }
+    let fell_back = *choice != LanguageChoice::Auto;
+    for requested in locales {
+        if let Some((tag, value)) = lookup(&entries, requested) {
+            return (Some((*value).into()), Some(tag.clone()), fell_back);
         }
     }
-    if let Some(value) = scalar {
-        if let Some(text) = value.as_str() {
-            return (Some(text.into()), default.map(str::to_owned));
-        }
-        // NON-STANDARD AS2 compact representation; accepted only on reads.
-        if value.get("@type").is_none()
-            && let Some(text) = value.get("@value").and_then(Value::as_str)
-            && let Some(tag) = value
-                .get("@language")
-                .and_then(Value::as_str)
-                .and_then(language_tag)
-        {
-            return (Some(text.into()), Some(tag));
-        }
+    if let Some((text, lang)) = scalar_text(scalar, default) {
+        return (Some(text), lang, fell_back);
     }
     entries
         .iter()
         .find(|(tag, _)| tag.eq_ignore_ascii_case("und"))
         .or_else(|| entries.first())
-        .map_or((None, None), |(tag, value)| {
-            (Some((*value).into()), Some(tag.clone()))
+        .map_or((None, None, false), |(tag, value)| {
+            (Some((*value).into()), Some(tag.clone()), fell_back)
         })
 }
 
@@ -391,6 +473,11 @@ impl ResourceView {
     }
 
     pub fn from_document_for_locales(document: &Value, id: String, locales: &[&str]) -> Self {
+        Self::from_document_choosing(document, id, locales, &LanguageChoice::Auto)
+    }
+
+    /// As `from_document_for_locales`, with the reader's language choice applied to name, summary and content.
+    pub fn from_document_choosing(document: &Value, id: String, locales: &[&str], choice: &LanguageChoice) -> Self {
         const AS2: &str = "https://www.w3.org/ns/activitystreams";
         let context = &document["@context"];
         let entries = if context.is_null() {
@@ -416,15 +503,27 @@ impl ResourceView {
             .next_back()
             .and_then(Value::as_str)
             .and_then(language_tag);
-        let text = |key: &str| {
+        let mut languages = Languages::default();
+        let mut text = |key: &'static str| {
             let (scalar, map) = terms.as_ref().map_or((None, None), |terms| {
                 terms.language_members(document, &format!("{AS2}#{key}"))
             });
-            natural_text(scalar, map, language.as_deref(), locales)
+            for (tag, _) in map_entries(map) {
+                if !languages.tags.iter().any(|known| known.eq_ignore_ascii_case(&tag)) {
+                    languages.tags.push(tag);
+                }
+            }
+            languages.default |= scalar_text(scalar, language.as_deref()).is_some();
+            let (text, lang, fell_back) = chosen_text(scalar, map, language.as_deref(), locales, choice);
+            if fell_back {
+                languages.fallback.push(key);
+            }
+            (text, lang)
         };
         let (name, name_lang) = text("name");
         let (summary, summary_lang) = text("summary");
         let (content, content_lang) = text("content");
+        languages.tags.sort();
         let content_media_type = content.as_ref().map(|_| {
             member("mediaType")
                 .and_then(Value::as_str)
@@ -493,6 +592,7 @@ impl ResourceView {
             content,
             content_lang,
             content_media_type,
+            languages,
             published: member("published")
                 .and_then(Value::as_str)
                 .and_then(as2_date_time),
@@ -599,6 +699,37 @@ mod tests {
                 .as_deref(),
             Some("hello")
         );
+    }
+
+    #[test]
+    fn a_language_choice_applies_per_property_and_says_where_it_fell_back() {
+        // Name in three languages, summary in two, content as a plain default only: translations are asymmetric.
+        let actor = json!({"@context": "https://www.w3.org/ns/activitystreams", "type": "Person",
+            "name": "Kim", "nameMap": {"ko": "김", "ja": "キム", "en": "Kim"},
+            "summaryMap": {"ko": "소개", "en": "About"}, "content": "plain", "preferredUsername": "kim"});
+        let read = |choice| ResourceView::from_document_choosing(&actor, "urn:a".into(), &["ko-KR", "en"], &choice);
+
+        let auto = read(LanguageChoice::Auto);
+        assert_eq!((auto.name.as_deref(), auto.name_lang.as_deref()), (Some("김"), Some("ko")));
+        assert_eq!(auto.languages, Languages { tags: vec!["en".into(), "ja".into(), "ko".into()], default: true, fallback: vec![] });
+
+        // Japanese exists only for name: summary falls back by the Auto rule, content keeps its only value.
+        let ja = read(LanguageChoice::Tag("ja".into()));
+        assert_eq!((ja.name.as_deref(), ja.name_lang.as_deref()), (Some("キム"), Some("ja")));
+        assert_eq!((ja.summary.as_deref(), ja.summary_lang.as_deref()), (Some("소개"), Some("ko")));
+        assert_eq!(ja.languages.fallback, vec!["summary", "content"]);
+        assert_eq!(ja.preferred_username.as_deref(), Some("kim"));
+
+        // Default = the value without a map; a property without one falls back, and its unknown language stays unknown.
+        let default = read(LanguageChoice::Default);
+        assert_eq!((default.name.as_deref(), default.name_lang.as_deref()), (Some("Kim"), None));
+        assert_eq!((default.content.as_deref(), default.content_lang.as_deref()), (Some("plain"), None));
+        assert_eq!(default.languages.fallback, vec!["summary"]);
+
+        // A choice is looked up like a locale: "en-GB" finds "en".
+        assert_eq!(read(LanguageChoice::Tag("en-GB".into())).summary.as_deref(), Some("About"));
+        assert_eq!(LanguageChoice::parse(None), LanguageChoice::Auto);
+        assert_eq!(LanguageChoice::parse(Some("default")), LanguageChoice::Default);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import type { MediaRef } from "./collection-resource";
+import type { Languages, MediaRef } from "./collection-resource";
 import type { ObjectResult } from "./object-list";
 
 /** Mirrors core `reader::ItemView`: a list projection, never the raw document. */
@@ -8,6 +8,7 @@ export type ItemView = {
   summary: string | null; summaryLang: string | null; summaryMap: Record<string, string> | null;
   preferredUsername: string | null;
   content: string | null; contentLang: string | null; contentMediaType: string | null;
+  languages: Languages;
   published: string | null; mediaRefs: MediaRef[];
   url: unknown;
   /** Activity fields: resolved Actor ids, and the object as reference, embedded view, list or unreadable. */

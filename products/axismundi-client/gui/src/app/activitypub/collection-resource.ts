@@ -1,3 +1,5 @@
+import { computed, resource } from "@angular/core";
+import { invoke } from "@tauri-apps/api/core";
 import type { CollectionPage, ItemView } from "./actor-list";
 export type MediaCandidate = {
   href: string; mediaType: string | null; width: number | null; height: number | null;
@@ -29,8 +31,45 @@ export type CollectionResource = {
     mentions: Mention[];
     followers: string | null;
     isActor: boolean;
+    languages: Languages;
   };
 };
+
+/**
+ * Mirrors core `view::Languages`: what name, summary and content can be switched between (map tags, and whether a
+ * value without a map exists), and which of them did not have the language chosen.
+ */
+export type Languages = {tags: string[]; default: boolean; fallback: ("name" | "summary" | "content")[]};
+/** "auto" (the reader's locales), "default" (the value without a map) or a language tag. */
+export type LanguageChoice = string;
+
+/**
+ * A shown document with the reader's language choice applied. The translations are already in its text, so another
+ * choice reads that text again in Rust (`ap_localize`) and never goes back to the server. Only `view` and `item`
+ * change; a collection, a tombstone or a document without text stays as it was read. Call in an injection context.
+ */
+export function localizedDocument(source: () => CollectionResource | undefined, language: () => LanguageChoice) {
+  const localized = resource({
+    params: () => {
+      const doc = source(), choice = language();
+      return doc?.raw != null && !doc.tombstone && !doc.collection && choice !== "auto"
+        ? {raw: doc.raw, id: doc.view.id, language: choice} : undefined;
+    },
+    loader: async ({params}) => ({params, result: await invoke<CollectionResource>("ap_localize", {...params, locales: navigator.languages})}),
+  });
+  return computed(() => applyLocalized(source(), localized.hasValue() ? localized.value() : undefined, language()));
+}
+
+export type Localized = {params: {raw: string; id: string; language: LanguageChoice}; result: CollectionResource};
+
+/**
+ * The shown document with a re-read applied, only when that re-read is of this very text and this choice. A result
+ * still arriving for the previous document or the previous choice (the reader moved on meanwhile) is ignored.
+ */
+export function applyLocalized(doc: CollectionResource | undefined, value: Localized | undefined, language: LanguageChoice) {
+  if (!doc || !value || value.params.raw !== doc.raw || value.params.language !== language) return doc;
+  return {...doc, view: value.result.view, item: doc.item ? value.result.item : doc.item};
+}
 
 export type Mention = {href: string; name: string};
 

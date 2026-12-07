@@ -1,5 +1,6 @@
 use std::sync::{Arc, Mutex};
 
+use axismundi_client_core::activitypub::LanguageChoice;
 use axismundi_client_core::{
     Error,
     activitypub::pre_fep::session::ActingActor,
@@ -876,6 +877,7 @@ pub async fn collection_resource(
     actor_id: String,
     object_id: Option<String>,
     locales: Option<Vec<String>>,
+    language: Option<String>,
     state: tauri::State<'_, Connection>,
 ) -> Result<CollectionResource, String> {
     use axismundi_client_core::activitypub::ResourceView;
@@ -890,9 +892,11 @@ pub async fn collection_resource(
         }
         return Ok(resource);
     }
+    // The acting Actor's document is kept per connection, so a language switch reads it again without a request.
     let document = actor_document(connection_id, actor_id.clone(), state).await?;
+    let locales: Vec<_> = locales.iter().flatten().map(String::as_str).collect();
     Ok(CollectionResource {
-        view: ResourceView::from_document_for_locales(&document, actor_id, &locales.iter().flatten().map(String::as_str).collect::<Vec<_>>()),
+        view: ResourceView::from_document_choosing(&document, actor_id, &locales, &LanguageChoice::parse(language.as_deref())),
         raw: None,
         tombstone: false,
         collection: None,
@@ -914,12 +918,18 @@ pub struct CollectionResource {
 
 impl CollectionResource {
     fn document(document: &Value, id: String, raw: String, tombstone: bool, locales: &[&str]) -> Self {
+        Self::document_choosing(document, id, raw, tombstone, locales, &LanguageChoice::Auto)
+    }
+
+    fn document_choosing(
+        document: &Value, id: String, raw: String, tombstone: bool, locales: &[&str], choice: &LanguageChoice,
+    ) -> Self {
         Self {
-            view: axismundi_client_core::activitypub::ResourceView::from_document_for_locales(document, id, locales),
+            view: axismundi_client_core::activitypub::ResourceView::from_document_choosing(document, id, locales, choice),
             raw: Some(raw),
             tombstone,
             collection: None,
-            item: Some(axismundi_client_core::activitypub::reader::item(document, locales)),
+            item: Some(axismundi_client_core::activitypub::reader::item_choosing(document, locales, choice)),
         }
     }
 }
@@ -1023,6 +1033,15 @@ pub async fn read_ap_image(
         axismundi_client_core::activitypub::read_public_image(&url, follow_redirects.unwrap_or(false), &trusted)
             .map(tauri::ipc::Response::new).map_err(|error| failure("Image", &error))
     }).await.map_err(|_| "Image request did not complete.")?
+}
+
+/// A document already read, read again with another language choice ("auto", "default" or a tag). Nothing is
+/// requested: the translations are in the text the reader already has, so switching never goes back to the server.
+#[tauri::command]
+pub fn ap_localize(raw: String, id: String, language: Option<String>, locales: Option<Vec<String>>) -> Result<CollectionResource, String> {
+    let document: Value = serde_json::from_str(&raw).map_err(|_| "The document is not valid JSON.")?;
+    let locales: Vec<_> = locales.iter().flatten().map(String::as_str).collect();
+    Ok(CollectionResource::document_choosing(&document, id, raw, false, &locales, &LanguageChoice::parse(language.as_deref())))
 }
 
 /// What each top-level key of a Draft means through the client's bundled contexts, for the editor's blocks.

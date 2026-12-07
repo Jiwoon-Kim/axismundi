@@ -2,6 +2,8 @@
   {"@context": "https://www.w3.org/ns/activitystreams", "id": "https://example.test/cards/object", "type": "Object",
    "attributedTo": "https://example.test/actors/alice", "published": "2026-12-02T08:00:00Z", "updated": "2026-12-03T08:00:00Z",
    "name": "The base layout", "summary": "type: Object with every standard property this card reads.",
+   "nameMap": {"en": "The base layout", "ko": "기본 레이아웃", "ja": "基本レイアウト"},
+   "summaryMap": {"en": "type: Object with every standard property this card reads.", "ko": "카드가 읽는 표준 속성을 모두 가진 type: Object."},
    "content": "<p>Body text with a <a href=\"https://example.test/tags/base\">#base</a> link.</p>",
    "inReplyTo": "https://example.test/cards/note",
    "startTime": "2026-12-24T18:00:00Z", "endTime": "2026-12-24T20:00:00Z", "duration": "PT2H",

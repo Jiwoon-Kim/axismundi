@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { type CollectionResource, type MediaCandidate, type MediaRef, declaredAttachmentUrls, displayImages, imageRequestAllowed, isDeclaredAttachment, readStatus } from "./collection-resource.ts";
+import { type CollectionResource, type MediaCandidate, type MediaRef, applyLocalized, declaredAttachmentUrls, displayImages, imageRequestAllowed, isDeclaredAttachment, readStatus } from "./collection-resource.ts";
 
 test("media slots select one raster candidate independently of source order", () => {
   const candidate = (name: string, width: number, mediaType: string | null = null): MediaCandidate =>
@@ -57,4 +57,20 @@ test("a body image loads by default only when the object declares it as an attac
   assert.equal(isDeclaredAttachment("https://media.test/icon.png", declared), false);
   assert.equal(isDeclaredAttachment("https://tracker.test/pixel.gif", declared), false);
   assert.equal(isDeclaredAttachment("not a url", declared), false);
+});
+
+test("a language re-read applies only to the document and choice it was made for", () => {
+  const doc = (raw: string, name: string, item: unknown = null) =>
+    ({raw, tombstone: false, item, view: {id: "urn:" + raw, name}} as unknown as CollectionResource);
+  const alice = doc("alice", "Alice"), bob = doc("bob", "Bob");
+  const aliceJa = {params: {raw: "alice", id: "urn:alice", language: "ja"}, result: doc("alice", "アリス", {name: "アリス"})};
+
+  assert.equal(applyLocalized(alice, aliceJa, "ja")?.view.name, "アリス");
+  // The profile is an Actor's (item null): the re-read's item is not attached.
+  assert.equal(applyLocalized(alice, aliceJa, "ja")?.item, null);
+  // Switched to Bob while Alice's Japanese was still arriving: Bob is shown as read, not with Alice's name.
+  assert.equal(applyLocalized(bob, aliceJa, "ja"), bob);
+  // Back to Automatic (or another language) before the result arrived: the stale result is ignored.
+  assert.equal(applyLocalized(alice, aliceJa, "auto"), alice);
+  assert.equal(applyLocalized(alice, aliceJa, "en"), alice);
 });

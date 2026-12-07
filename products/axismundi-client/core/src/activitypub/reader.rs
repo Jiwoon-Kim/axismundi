@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::time::{Duration, Instant};
 use url::Url;
 
-use super::{ResourceView, view::resource_terms};
+use super::{ResourceView, view::{LanguageChoice, resource_terms}};
 use crate::{
     Error,
     http::{Client, checked_http_url},
@@ -432,6 +432,7 @@ pub struct ItemView {
     content: Option<String>,
     content_lang: Option<String>,
     content_media_type: Option<String>,
+    languages: super::view::Languages,
     published: Option<String>,
     media_refs: Vec<super::view::MediaRef>,
     types: Vec<String>,
@@ -677,10 +678,16 @@ pub fn key_terms(document: &Value) -> Vec<KeyTerm> {
 }
 
 pub fn item(document: &Value, locales: &[&str]) -> ItemView {
-    item_at_depth(document, locales, true)
+    item_at_depth(document, locales, true, &LanguageChoice::Auto)
 }
 
-fn item_at_depth(document: &Value, locales: &[&str], expand_object: bool) -> ItemView {
+/// As `item`, with the reader's language choice applied to this document's own name, summary and content. Embedded
+/// objects keep the Auto rule.
+pub fn item_choosing(document: &Value, locales: &[&str], choice: &LanguageChoice) -> ItemView {
+    item_at_depth(document, locales, true, choice)
+}
+
+fn item_at_depth(document: &Value, locales: &[&str], expand_object: bool, choice: &LanguageChoice) -> ItemView {
     let terms = terms(document);
     let member = |name: &str| terms.as_ref()?.member(document, &format!("{AS2}{name}"));
     let id = terms
@@ -696,7 +703,7 @@ fn item_at_depth(document: &Value, locales: &[&str], expand_object: bool) -> Ite
             .1
             .cloned()
     };
-    let resource = ResourceView::from_document_for_locales(document, id.into(), locales);
+    let resource = ResourceView::from_document_choosing(document, id.into(), locales, choice);
     ItemView {
         id: resource.id,
         name: resource.name,
@@ -707,6 +714,7 @@ fn item_at_depth(document: &Value, locales: &[&str], expand_object: bool) -> Ite
         content: resource.content,
         content_lang: resource.content_lang,
         content_media_type: resource.content_media_type,
+        languages: resource.languages,
         published: resource.published,
         media_refs: resource.media_refs,
         types,
@@ -850,7 +858,7 @@ fn activity_object(value: &Value, parent: &Value, locales: &[&str]) -> Option<Ac
             }),
         );
     }
-    let mut view = item_at_depth(&document, locales, false);
+    let mut view = item_at_depth(&document, locales, false, &LanguageChoice::Auto);
     let identified = id.is_some();
     view.id = id.unwrap_or_default();
     Some(ActivityObject::Embedded {

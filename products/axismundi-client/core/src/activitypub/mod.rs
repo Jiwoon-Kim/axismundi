@@ -16,7 +16,7 @@ mod proxy;
 mod view;
 pub mod reader;
 pub use proxy::ProxyDocument;
-pub use view::ResourceView;
+pub use view::{LanguageChoice, Languages, ResourceView};
 pub mod pre_fep;
 
 impl Client {

@@ -22,6 +22,11 @@
         "endTime": null,
         "id": "https://remote.test/users/c",
         "inReplyTo": null,
+        "languages": {
+          "default": true,
+          "fallback": [],
+          "tags": []
+        },
         "latitude": null,
         "likes": null,
         "location": [],
@@ -82,6 +87,11 @@
           "endTime": null,
           "id": "https://example.test/actors/a",
           "inReplyTo": null,
+          "languages": {
+            "default": true,
+            "fallback": [],
+            "tags": []
+          },
           "latitude": null,
           "likes": null,
           "location": [],
@@ -147,6 +157,14 @@
           "endTime": null,
           "id": "https://example.test/actors/b",
           "inReplyTo": null,
+          "languages": {
+            "default": false,
+            "fallback": [],
+            "tags": [
+              "en",
+              "ko"
+            ]
+          },
           "latitude": null,
           "likes": null,
           "location": [],

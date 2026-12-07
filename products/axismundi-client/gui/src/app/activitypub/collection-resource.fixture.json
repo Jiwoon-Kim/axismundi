@@ -25,6 +25,11 @@
           "endTime": null,
           "id": "https://example.test/item",
           "inReplyTo": null,
+          "languages": {
+            "default": false,
+            "fallback": [],
+            "tags": []
+          },
           "latitude": null,
           "likes": null,
           "location": [],
@@ -77,6 +82,11 @@
     "endTime": null,
     "id": "https://example.test/page",
     "inReplyTo": null,
+    "languages": {
+      "default": false,
+      "fallback": [],
+      "tags": []
+    },
     "latitude": null,
     "likes": null,
     "location": [],
@@ -118,6 +128,11 @@
     "items": [
       "https://example.test/item"
     ],
+    "languages": {
+      "default": false,
+      "fallback": [],
+      "tags": []
+    },
     "media": [],
     "mediaRefs": [],
     "mentions": [],

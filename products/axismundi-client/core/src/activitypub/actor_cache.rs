@@ -3,8 +3,9 @@
 //!
 //! - Only Actor documents. Collections are never kept (their members change), and which collection an Actor is in
 //!   is never answered from here: a Following list is read from the server each time it is opened.
-//! - Keyed by login + viewing Actor + Actor IRI. What a server returns can depend on who asks, so one viewer's copy
-//!   is never shown to another.
+//! - The Actor ledger: one record per Actor IRI, whoever signed in and whichever Actor read it, the acting Actor
+//!   included (owner, 2026-11-30). An Actor document is public by its federation role; a refusal to one viewer is
+//!   handled by dropping the record (`remove`) when that viewer's read is refused.
 //! - The whole document is kept, not the name picked from it, so the language can be chosen again without a request.
 //! - A copy is current until the next 04:00 device-local time after it was read. After that the next read asks the
 //!   server again; a copy is never refreshed in bulk.
@@ -34,26 +35,25 @@ impl ActorCache {
 
     fn with(db: Connection) -> Result<Self, String> {
         db.busy_timeout(Duration::from_secs(3)).map_err(storage_error)?;
+        // The first table was keyed per login and viewer; its rows are only a cache and are read again.
         db.execute_batch(
-            "CREATE TABLE IF NOT EXISTS ap_actor_cache (
-                login TEXT NOT NULL,
-                viewer TEXT NOT NULL,
-                actor TEXT NOT NULL,
+            "DROP TABLE IF EXISTS ap_actor_cache;
+             CREATE TABLE IF NOT EXISTS ap_actors (
+                actor TEXT PRIMARY KEY NOT NULL,
                 document_json TEXT NOT NULL,
-                fetched_at INTEGER NOT NULL,
-                PRIMARY KEY (login, viewer, actor)
+                fetched_at INTEGER NOT NULL
             )",
         )
         .map_err(storage_error)?;
         Ok(Self(db))
     }
 
-    pub fn get(&self, login: &str, viewer: &str, actor: &str) -> Result<Option<CachedActor>, String> {
+    pub fn get(&self, actor: &str) -> Result<Option<CachedActor>, String> {
         let row: Option<(String, i64)> = self
             .0
             .query_row(
-                "SELECT document_json, fetched_at FROM ap_actor_cache WHERE login = ?1 AND viewer = ?2 AND actor = ?3",
-                params![login, viewer, actor],
+                "SELECT document_json, fetched_at FROM ap_actors WHERE actor = ?1",
+                params![actor],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()
@@ -65,21 +65,21 @@ impl ActorCache {
         }))
     }
 
-    pub fn put(&self, login: &str, viewer: &str, actor: &str, raw: &str, fetched_at: i64) -> Result<(), String> {
+    pub fn put(&self, actor: &str, raw: &str, fetched_at: i64) -> Result<(), String> {
         self.0
             .execute(
-                "INSERT INTO ap_actor_cache (login, viewer, actor, document_json, fetched_at) VALUES (?1, ?2, ?3, ?4, ?5)
-                 ON CONFLICT (login, viewer, actor) DO UPDATE SET document_json = excluded.document_json, fetched_at = excluded.fetched_at",
-                params![login, viewer, actor, raw, fetched_at],
+                "INSERT INTO ap_actors (actor, document_json, fetched_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (actor) DO UPDATE SET document_json = excluded.document_json, fetched_at = excluded.fetched_at",
+                params![actor, raw, fetched_at],
             )
             .map(|_| ())
             .map_err(storage_error)
     }
 
     /// For an explicit refusal or deletion: the old copy must not be shown in its place.
-    pub fn remove(&self, login: &str, viewer: &str, actor: &str) -> Result<(), String> {
+    pub fn remove(&self, actor: &str) -> Result<(), String> {
         self.0
-            .execute("DELETE FROM ap_actor_cache WHERE login = ?1 AND viewer = ?2 AND actor = ?3", params![login, viewer, actor])
+            .execute("DELETE FROM ap_actors WHERE actor = ?1", params![actor])
             .map(|_| ())
             .map_err(storage_error)
     }
@@ -145,17 +145,14 @@ mod tests {
     }
 
     #[test]
-    fn copies_are_kept_per_login_and_viewer() {
+    fn one_record_per_actor_iri() {
         let cache = ActorCache::with(Connection::open_in_memory().unwrap()).unwrap();
-        cache.put("https://a.test alice", "https://a.test/actors/me", "https://b.test/u/bob", r#"{"name":"Bob"}"#, 10).unwrap();
-        let read = |viewer: &str| cache.get("https://a.test alice", viewer, "https://b.test/u/bob").unwrap();
-        assert_eq!(read("https://a.test/actors/me").unwrap().document["name"], "Bob");
-        // Another Actor of the same login does not see this copy.
-        assert!(read("https://a.test/actors/other").is_none());
-        cache.put("https://a.test alice", "https://a.test/actors/me", "https://b.test/u/bob", r#"{"name":"Robert"}"#, 20).unwrap();
-        let updated = read("https://a.test/actors/me").unwrap();
+        cache.put("https://b.test/u/bob", r#"{"name":"Bob"}"#, 10).unwrap();
+        assert_eq!(cache.get("https://b.test/u/bob").unwrap().unwrap().document["name"], "Bob");
+        cache.put("https://b.test/u/bob", r#"{"name":"Robert"}"#, 20).unwrap();
+        let updated = cache.get("https://b.test/u/bob").unwrap().unwrap();
         assert_eq!((updated.document["name"].as_str(), updated.fetched_at), (Some("Robert"), 20));
-        cache.remove("https://a.test alice", "https://a.test/actors/me", "https://b.test/u/bob").unwrap();
-        assert!(read("https://a.test/actors/me").is_none());
+        cache.remove("https://b.test/u/bob").unwrap();
+        assert!(cache.get("https://b.test/u/bob").unwrap().is_none());
     }
 }

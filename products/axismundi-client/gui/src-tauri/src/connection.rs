@@ -102,7 +102,7 @@ enum CopyAfterFailure {
     Forget,
     /// Our connection may not act right now (sign-in lapsed, Actor not usable): keep the copy, show none of it.
     Withhold,
-    /// Offline, rate limited, timed out or a server error: the copy this viewer had is still the best answer.
+    /// Offline, rate limited, timed out or a server error: the stored copy is still the best answer.
     Keep,
 }
 
@@ -791,15 +791,15 @@ pub async fn ap_resolve_identities<R: tauri::Runtime>(
         id: id.to_owned(),
     };
     // The disk copy answers first; only Actors without a current copy (or all of them, on an explicit refresh) are
-    // read through the proxy. The acting Actor is never stored: the connection already holds its document.
-    let login = { let active = state.current(connection_id)?; format!("{} {}", active.login.0, active.login.1) };
+    // read through the proxy. One record per Actor IRI, whoever reads it (the Actor ledger), the acting Actor included.
+    state.current(connection_id)?;
     let mut ids = ids;
     let mut seen = std::collections::BTreeSet::new();
     ids.retain(|id| seen.insert(id.clone()));
     let stored = {
-        let (login, viewer, ids) = (login.clone(), viewer.clone(), ids.clone());
+        let ids = ids.clone();
         with_actor_cache(app.clone(), move |cache| Ok(ids.into_iter()
-            .filter_map(|id| cache.get(&login, &viewer, &id).ok().flatten().map(|copy| (id, copy)))
+            .filter_map(|id| cache.get(&id).ok().flatten().map(|copy| (id, copy)))
             .collect::<std::collections::BTreeMap<_, _>>())).await.unwrap_or_default()
     };
     let current = |id: &String| !fresh && stored.get(id).is_some_and(|copy| actor_cache::is_current_now(copy.fetched_at));
@@ -815,7 +815,7 @@ pub async fn ap_resolve_identities<R: tauri::Runtime>(
         if current(id) { return available(id, &stored[id].document); }
         match read.remove(id) {
             Some(Ok(response)) if !response.tombstone && ResourceView::from_document(&response.document, id.clone()).is_actor => {
-                if *id != viewer { store.push((id.clone(), response.raw.clone())); }
+                store.push((id.clone(), response.raw.clone()));
                 available(id, &response.document)
             }
             Some(Ok(response)) => {
@@ -835,8 +835,8 @@ pub async fn ap_resolve_identities<R: tauri::Runtime>(
     if !store.is_empty() || !forget.is_empty() {
         // Storing is best effort: a failure costs a later request, never this answer.
         let _ = with_actor_cache(app, move |cache| {
-            for (id, raw) in store { cache.put(&login, &viewer, &id, &raw, fetched_at)?; }
-            for id in forget { cache.remove(&login, &viewer, &id)?; }
+            for (id, raw) in store { cache.put(&id, &raw, fetched_at)?; }
+            for id in forget { cache.remove(&id)?; }
             Ok(())
         }).await;
     }
@@ -1017,7 +1017,7 @@ async fn resolve_collection_targets(
     Ok(resolved)
 }
 
-/// Opens a document by id. A remote Actor's document comes from this viewer's disk copy while that copy is current,
+/// Opens a document by id. An Actor document comes from the Actor ledger on disk while that copy is current,
 /// and `fresh` (Refresh profile) always asks the server; any other document is read through the proxy every time.
 /// What a failed read does to a stored copy follows `copy_after_failure`: the Actor's own server refusing or no longer
 /// having it drops the copy, so the caller shows the error instead of the old profile.
@@ -1036,11 +1036,11 @@ pub async fn collection_resource<R: tauri::Runtime>(
     use axismundi_client_core::activitypub::{ResourceView, actor_cache};
     if let Some(id) = object_id {
         let locales: Vec<_> = locales.iter().flatten().map(String::as_str).collect();
-        let login = { let active = state.current(connection_id)?; format!("{} {}", active.login.0, active.login.1) };
-        let key = (login, actor_id.clone(), id.clone());
+        state.current(connection_id)?;
+        let key = id.clone();
         let stored = {
             let key = key.clone();
-            with_actor_cache(app.clone(), move |cache| cache.get(&key.0, &key.1, &key.2)).await.ok().flatten()
+            with_actor_cache(app.clone(), move |cache| cache.get(&key)).await.ok().flatten()
         };
         let from_copy = |copy: &actor_cache::CachedActor, stale: bool| {
             let mut resource = CollectionResource::document(&copy.document, id.clone(), copy.raw.clone(), false, &locales);
@@ -1050,8 +1050,8 @@ pub async fn collection_resource<R: tauri::Runtime>(
         if !fresh.unwrap_or(false) && let Some(copy) = stored.as_ref().filter(|copy| actor_cache::is_current_now(copy.fetched_at)) {
             return Ok(from_copy(copy, false));
         }
-        let forget = |app: tauri::AppHandle<R>, key: (String, String, String)| async move {
-            let _ = with_actor_cache(app, move |cache| cache.remove(&key.0, &key.1, &key.2)).await;
+        let forget = |app: tauri::AppHandle<R>, key: String| async move {
+            let _ = with_actor_cache(app, move |cache| cache.remove(&key)).await;
         };
         let response = match proxy_read(connection_id, actor_id.clone(), id.clone(), state).await? {
             Ok(response) => response,
@@ -1066,11 +1066,9 @@ pub async fn collection_resource<R: tauri::Runtime>(
             }
         };
         if !response.tombstone && ResourceView::from_document(&response.document, id.clone()).is_actor {
-            // Storing is best effort: a failure costs a later request, never this answer. The acting Actor is not kept.
-            if id != actor_id {
-                let raw = response.raw.clone();
-                let _ = with_actor_cache(app, move |cache| cache.put(&key.0, &key.1, &key.2, &raw, actor_cache::now_seconds())).await;
-            }
+            // Storing is best effort: a failure costs a later request, never this answer.
+            let raw = response.raw.clone();
+            let _ = with_actor_cache(app, move |cache| cache.put(&key, &raw, actor_cache::now_seconds())).await;
         } else if stored.is_some() {
             forget(app, key).await;
         }
@@ -1105,7 +1103,7 @@ pub struct CollectionResource {
     /// The same document read as a card reads a collection member, for the single-document layout. Null for the
     /// acting Actor's own document, which the profile header draws.
     item: Option<axismundi_client_core::activitypub::reader::ItemView>,
-    /// Set when the document is this viewer's disk copy of an Actor rather than an answer read just now.
+    /// Set when the document is the Actor ledger's disk copy rather than an answer read just now.
     cached: Option<CachedCopy>,
 }
 

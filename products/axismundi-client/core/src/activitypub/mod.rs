@@ -10,6 +10,7 @@ use crate::{
 mod context;
 mod images;
 pub use images::read_public_image;
+pub mod actor_cache;
 pub mod drafts;
 pub mod submission;
 mod proxy;

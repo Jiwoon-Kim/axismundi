@@ -724,22 +724,84 @@ pub enum IdentityResult {
 }
 
 #[tauri::command]
-pub async fn ap_resolve_identities(
+pub async fn ap_resolve_identities<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     connection_id: u32, viewer: String, ids: Vec<String>, locales: Option<Vec<String>>, fresh: Option<bool>,
     state: tauri::State<'_, Connection>,
 ) -> Result<Vec<IdentityResult>, String> {
-    let reads = resolve_collection_targets(connection_id, viewer, ids, fresh.unwrap_or(false), state).await?;
+    use axismundi_client_core::activitypub::{ResourceView, actor_cache, reader};
+    let fresh = fresh.unwrap_or(false);
     let locales: Vec<_> = locales.iter().flatten().map(String::as_str).collect();
-    Ok(reads.into_iter().map(|(id, result)| match result {
-        Ok(response) if !response.tombstone
-            && axismundi_client_core::activitypub::ResourceView::from_document(&response.document, id.clone()).is_actor => IdentityResult::Available {
-                host: Url::parse(&id).ok().and_then(|url| url.host_str().map(str::to_owned)),
-                view: Box::new(axismundi_client_core::activitypub::reader::item(&response.document, &locales)),
-                id,
+    let available = |id: &str, document: &Value| IdentityResult::Available {
+        host: Url::parse(id).ok().and_then(|url| url.host_str().map(str::to_owned)),
+        view: Box::new(reader::item(document, &locales)),
+        id: id.to_owned(),
+    };
+    // The disk copy answers first; only Actors without a current copy (or all of them, on an explicit refresh) are
+    // read through the proxy. The acting Actor is never stored: the connection already holds its document.
+    let login = { let active = state.current(connection_id)?; format!("{} {}", active.login.0, active.login.1) };
+    let mut ids = ids;
+    let mut seen = std::collections::BTreeSet::new();
+    ids.retain(|id| seen.insert(id.clone()));
+    let stored = {
+        let (login, viewer, ids) = (login.clone(), viewer.clone(), ids.clone());
+        with_actor_cache(app.clone(), move |cache| Ok(ids.into_iter()
+            .filter_map(|id| cache.get(&login, &viewer, &id).ok().flatten().map(|copy| (id, copy)))
+            .collect::<std::collections::BTreeMap<_, _>>())).await.unwrap_or_default()
+    };
+    let current = |id: &String| !fresh && stored.get(id).is_some_and(|copy| actor_cache::is_current_now(copy.fetched_at));
+    let misses: Vec<String> = ids.iter().filter(|id| !current(id)).cloned().collect();
+    let reads = if misses.is_empty() { Vec::new() } else { resolve_collection_targets(connection_id, viewer.clone(), misses, fresh, state).await? };
+    let mut read: std::collections::BTreeMap<String, Result<Arc<axismundi_client_core::activitypub::ProxyDocument>, Option<u16>>> =
+        reads.into_iter().collect();
+
+    let fetched_at = actor_cache::now_seconds();
+    let mut store = Vec::new();
+    let mut forget = Vec::new();
+    let results = ids.iter().map(|id| {
+        if current(id) { return available(id, &stored[id].document); }
+        match read.remove(id) {
+            Some(Ok(response)) if !response.tombstone && ResourceView::from_document(&response.document, id.clone()).is_actor => {
+                if *id != viewer { store.push((id.clone(), response.raw.clone())); }
+                available(id, &response.document)
+            }
+            Some(Ok(response)) => {
+                forget.push(id.clone());
+                IdentityResult::Unavailable { id: id.clone(), status: response.tombstone.then_some(response.status) }
+            }
+            // Refused or gone: the old copy must not stand in for it.
+            Some(Err(Some(status))) if (400..500).contains(&status) => {
+                forget.push(id.clone());
+                IdentityResult::Unavailable { id: id.clone(), status: Some(status) }
+            }
+            // Offline or a server error: the copy this viewer already had is still the best answer.
+            Some(Err(status)) => match stored.get(id) {
+                Some(copy) => available(id, &copy.document),
+                None => IdentityResult::Unavailable { id: id.clone(), status },
             },
-        Ok(response) => IdentityResult::Unavailable { id, status: response.tombstone.then_some(response.status) },
-        Err(status) => IdentityResult::Unavailable { id, status },
-    }).collect())
+            None => IdentityResult::Unavailable { id: id.clone(), status: None },
+        }
+    }).collect();
+    if !store.is_empty() || !forget.is_empty() {
+        // Storing is best effort: a failure costs a later request, never this answer.
+        let _ = with_actor_cache(app, move |cache| {
+            for (id, raw) in store { cache.put(&login, &viewer, &id, &raw, fetched_at)?; }
+            for id in forget { cache.remove(&login, &viewer, &id)?; }
+            Ok(())
+        }).await;
+    }
+    Ok(results)
+}
+
+async fn with_actor_cache<R: tauri::Runtime, T: Send + 'static>(
+    app: tauri::AppHandle<R>,
+    action: impl FnOnce(axismundi_client_core::activitypub::actor_cache::ActorCache) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let dir = data_dir(&app).ok_or("Local Actor cache is unavailable.")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        std::fs::create_dir_all(&dir).map_err(|_| "Local Actor cache is unavailable.")?;
+        action(axismundi_client_core::activitypub::actor_cache::ActorCache::open(&dir.join("activitypub-actor-cache.sqlite"))?)
+    }).await.map_err(|_| "Actor cache operation did not complete.")?
 }
 
 #[derive(Serialize)]

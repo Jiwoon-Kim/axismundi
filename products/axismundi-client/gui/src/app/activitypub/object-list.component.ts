@@ -68,7 +68,7 @@ export class ObjectListComponent {
     },
   });
 
-  /** Authors (attributedTo) by the same identity path as the Actor lists: proxy, cached for a minute. */
+  /** Authors (attributedTo) by the same identity path as the Actor lists: the disk Actor cache first, then the proxy. */
   private readonly authorBatch = computed(() => {
     const known = new Set(this.authorResults().map(result => result.id));
     const ids = [...new Set(this.rows().flatMap(row => row.view?.attributedTo ?? []))].filter(id => !known.has(id));

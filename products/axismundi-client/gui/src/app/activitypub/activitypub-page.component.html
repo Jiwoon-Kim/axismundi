@@ -174,6 +174,23 @@
   }
   @if (document.error(); as error) { <p class="error" role="alert">{{ readStatus(error) }}</p> }
   @if (fixture.error(); as error) { <p class="error" role="alert">{{ readStatus(error) }}</p> }
+  @if (local() && !showDrafts()) {
+    <mat-button-toggle-group class="local-samples" aria-label="Local sample" hideSingleSelectionIndicator
+      [value]="localSample()" (change)="localSample.set($event.value)">
+      <mat-button-toggle value="cards">Cards</mat-button-toggle>
+      <mat-button-toggle value="page">Collection page</mat-button-toggle>
+      <mat-button-toggle value="object">Single document</mat-button-toggle>
+      <mat-button-toggle value="note">Note</mat-button-toggle>
+    </mat-button-toggle-group>
+  }
+  @if (local() && localSample() === "cards" && cardFixture.hasValue()) {
+    <h3>Object cards</h3>
+    <ul class="card-fixture">
+      @for (row of cardFixture.value(); track row.id) {
+        <li><app-ap-object-card [row]="row" /></li>
+      }
+    </ul>
+  }
   @if (currentDocument(); as result) {
     @let view = result.view;
     <h2 dir="auto" [attr.lang]="view.nameLang">{{ result.tombstone ? "Deleted" : (view.name || view.id || "Untitled draft") }}</h2>
@@ -197,7 +214,12 @@
         [followRedirects]="true" [connectionId]="imageConnection()" [mentions]="view.mentions"
         (mentionOpen)="openMention($event)"
         [policyKey]="imagePermission()" />
-      @if (documentCollection(); as collection) {
+      @if (localRows(); as rows) {
+        <!-- The local page's members as cards: embedded, so nothing is resolved and no connection is used. -->
+        <ul class="card-fixture" aria-label="Page members">
+          @for (row of rows; track row.id) { <li><app-ap-object-card [row]="row" /></li> }
+        </ul>
+      } @else if (documentCollection(); as collection) {
         <!-- A collection opened by id pages in place: first and next continue this list, not new documents. -->
         <app-ap-generic-collection [target]="collection" [opening]="documentOpening()" (openResource)="open($event)" />
       } @else {

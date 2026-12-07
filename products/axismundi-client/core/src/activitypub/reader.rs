@@ -29,7 +29,7 @@ mod tests {
             "updated": "2026-12-06T01:02:03Z",
             "url": ["https://a.example/@alice/1", {"type": "Link", "href": "https://a.example/notes/1.html", "mediaType": "text/html"}],
             "to": ["as:Public"], "cc": ["https://a.example/users/alice/followers"],
-            "bcc": ["https://c.example/users/hidden"],
+            "bto": ["https://c.example/users/private"], "bcc": ["https://c.example/users/hidden"],
             "replies": {"id": "https://a.example/notes/1/replies", "type": "Collection",
                 "first": {"type": "CollectionPage", "items": []}},
             "likes": {"id": "https://a.example/notes/1/likes", "type": "Collection", "totalItems": 3},
@@ -52,7 +52,9 @@ mod tests {
         assert_eq!(view["urls"], json!(["https://a.example/@alice/1", "https://a.example/notes/1.html"]));
         assert_eq!(view["to"], json!([PUBLIC]));
         assert_eq!(view["cc"], json!(["https://a.example/users/alice/followers"]));
-        assert!(view.get("bcc").is_none());
+        // The server removes bto/bcc for anyone not entitled to them (ActivityPub 6); what arrives is drawn.
+        assert_eq!(view["bto"], json!(["https://c.example/users/private"]));
+        assert_eq!(view["bcc"], json!(["https://c.example/users/hidden"]));
         let tags = view["tags"].as_array().unwrap();
         assert_eq!(tags.len(), 3);
         assert_eq!(tags[0]["types"], json!(["Mention"]));
@@ -130,6 +132,76 @@ mod tests {
         });
         let page = serde_json::to_value(collection_page(&page, false, &[]).unwrap()).unwrap();
         assert_ne!(page["members"][0]["view"]["attributedTo"], json!(["https://a.example/users/alice"]));
+    }
+
+    #[test]
+    fn standard_type_properties_reach_the_list_view() {
+        let ctx = "https://www.w3.org/ns/activitystreams";
+        let event = serde_json::to_value(item(&json!({
+            "@context": ctx, "id": "https://a.example/events/1", "type": "Event", "name": "Meetup",
+            "startTime": "2026-12-20T10:00:00Z", "endTime": "2026-12-20T12:00:00+09:00",
+            "location": [{"type": "Place", "name": "Hall", "latitude": 35.1, "longitude": 129.0},
+                "https://a.example/places/2"]
+        }), &[])).unwrap();
+        assert_eq!(event["startTime"], "2026-12-20T10:00:00Z");
+        assert_eq!(event["endTime"], "2026-12-20T12:00:00+09:00");
+        assert_eq!(event["location"], json!([
+            {"id": null, "types": ["Place"], "name": "Hall", "latitude": 35.1, "longitude": 129.0},
+            {"id": "https://a.example/places/2", "types": [], "name": null, "latitude": null, "longitude": null}]));
+
+        let question = serde_json::to_value(item(&json!({
+            "@context": ctx, "id": "https://a.example/q/1", "type": "Question", "content": "Which?",
+            "oneOf": [{"type": "Note", "name": "A", "replies": {"type": "Collection", "totalItems": 3}},
+                {"type": "Note", "name": "B"}],
+            "closed": "2026-12-01T00:00:00Z", "votersCount": 9
+        }), &[])).unwrap();
+        assert_eq!(question["oneOf"], json!([{"name": "A", "totalItems": 3}, {"name": "B", "totalItems": null}]));
+        assert_eq!(question["anyOf"], json!([]));
+        assert_eq!((question["closed"].clone(), question["closedAt"].clone()), (json!(true), json!("2026-12-01T00:00:00Z")));
+        // An extension term is not read without its context.
+        assert!(question.get("votersCount").is_none());
+        let open = serde_json::to_value(item(&json!({"@context": ctx, "id": "https://a.example/q/2", "type": "Question",
+            "anyOf": [{"type": "Note", "name": "X"}], "closed": false}), &[])).unwrap();
+        assert_eq!(open["closed"], false);
+
+        let place = serde_json::to_value(item(&json!({"@context": ctx, "id": "https://a.example/p/1", "type": "Place",
+            "name": "Busan", "latitude": 35.18, "longitude": 129.08}), &[])).unwrap();
+        assert_eq!((place["latitude"].clone(), place["longitude"].clone()), (json!(35.18), json!(129.08)));
+
+        let video = serde_json::to_value(item(&json!({"@context": ctx, "id": "https://a.example/v/1", "type": "Video",
+            "name": "Clip", "duration": "PT2M30S",
+            "url": [{"type": "Link", "href": "https://cdn.example/v.mp4", "mediaType": "video/mp4", "width": 1280, "height": 720}]
+        }), &[])).unwrap();
+        assert_eq!(video["duration"], "PT2M30S");
+        let url = video["mediaRefs"].as_array().unwrap().iter().find(|r| r["role"] == "url").unwrap();
+        assert_eq!(url["candidates"][0]["href"], "https://cdn.example/v.mp4");
+        assert_eq!(url["candidates"][0]["mediaType"], "video/mp4");
+
+        // A bare `url` string takes the media Object's own mediaType and size; a Link's own values win.
+        let image = serde_json::to_value(item(&json!({"@context": ctx, "id": "https://a.example/i/1", "type": "Image",
+            "mediaType": "image/jpeg", "width": 800, "height": 600, "url": "https://cdn.example/p.jpg"}), &[])).unwrap();
+        let candidate = &image["mediaRefs"].as_array().unwrap().iter().find(|r| r["role"] == "url").unwrap()["candidates"][0];
+        assert_eq!((candidate["mediaType"].clone(), candidate["width"].clone()), (json!("image/jpeg"), json!(800)));
+        let linked = serde_json::to_value(item(&json!({"@context": ctx, "id": "https://a.example/i/2", "type": "Image",
+            "mediaType": "image/jpeg", "url": {"type": "Link", "href": "https://cdn.example/p.png", "mediaType": "image/png"}}), &[])).unwrap();
+        assert_eq!(linked["mediaRefs"].as_array().unwrap().iter().find(|r| r["role"] == "url").unwrap()["candidates"][0]["mediaType"], "image/png");
+        // A Note's mediaType is its content's: its url (a web page) inherits nothing.
+        let note = serde_json::to_value(item(&json!({"@context": ctx, "id": "https://a.example/n/1", "type": "Note",
+            "mediaType": "text/markdown", "content": "x", "url": "https://a.example/@a/1"}), &[])).unwrap();
+        assert!(note["mediaRefs"].as_array().unwrap().iter().find(|r| r["role"] == "url").unwrap()["candidates"][0]["mediaType"].is_null());
+    }
+
+    #[test]
+    fn standard_types_read_the_same_in_every_form() {
+        for form in ["Event", "as:Event", "https://www.w3.org/ns/activitystreams#Event"] {
+            let view = serde_json::to_value(item(&json!({"@context": "https://www.w3.org/ns/activitystreams",
+                "id": "https://a.example/e/1", "type": form, "startTime": "2026-12-20T10:00:00Z"}), &[])).unwrap();
+            assert_eq!(view["types"], json!(["Event"]), "{form}");
+        }
+        // An undefined term is dropped, never read by spelling; a full IRI of another vocabulary stays as given.
+        let view = serde_json::to_value(item(&json!({"@context": "https://www.w3.org/ns/activitystreams",
+            "id": "https://a.example/x/1", "type": ["https://example.test/ns#Thing", "Undefined", "Note"]}), &[])).unwrap();
+        assert_eq!(view["types"], json!(["https://example.test/ns#Thing", "Note"]));
     }
 
     #[test]
@@ -355,9 +427,12 @@ pub struct ItemView {
     updated: Option<String>,
     /// A Tombstone's `deleted`; null on every other type.
     deleted: Option<String>,
-    /// Addressing as given (`to`, `cc`, `audience`); `bto`/`bcc` are never shown in a list row.
+    /// Addressing as given. `bto`/`bcc` are read too: a server strips them before delivery and for readers not
+    /// entitled to them, so when they arrive (the author's own read, an authenticated owner view) they are shown.
     to: Vec<String>,
     cc: Vec<String>,
+    bto: Vec<String>,
+    bcc: Vec<String>,
     audience: Vec<String>,
     tags: Vec<TagView>,
     /// `url` as links (each an IRI or a Link's href, read through the context), in document order.
@@ -365,6 +440,85 @@ pub struct ItemView {
     replies: Option<CollectionRef>,
     likes: Option<CollectionRef>,
     shares: Option<CollectionRef>,
+    /// Standard AS2 type-specific properties. Extension terms (`toot:votersCount`, `sensitive`) wait for their
+    /// context to be supported; nothing here is read by spelling.
+    start_time: Option<String>,
+    end_time: Option<String>,
+    /// An `xsd:duration` as given (`PT2M30S`); not parsed.
+    duration: Option<String>,
+    location: Vec<LocationView>,
+    latitude: Option<f64>,
+    longitude: Option<f64>,
+    /// A Question's choices: `oneOf` (single) or `anyOf` (multiple). A choice's count is its `replies.totalItems`,
+    /// the server's claim.
+    one_of: Vec<ChoiceView>,
+    any_of: Vec<ChoiceView>,
+    /// `closed`: true when the Question says it closed (a time, `true`, or an Object); its time when it gave one.
+    closed: bool,
+    closed_at: Option<String>,
+}
+
+/// A `location` entry: a reference, or an embedded Place-like node with its name and coordinates.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocationView {
+    id: Option<String>,
+    types: Vec<String>,
+    name: Option<String>,
+    latitude: Option<f64>,
+    longitude: Option<f64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChoiceView {
+    name: Option<String>,
+    total_items: Option<u64>,
+}
+
+/// A node's types read through its context: AS2 types by short name whatever form they came in (`Event`,
+/// `as:Event`, the full IRI), other types by expanded IRI. An undefined term is dropped, so no reader can interpret a
+/// type by spelling.
+fn node_types(terms: &super::context::Terms, document: &Value) -> Vec<String> {
+    terms.member(document, "@type").map(values).unwrap_or(&[]).iter()
+        .filter_map(Value::as_str)
+        .filter_map(|kind| {
+            let iri = terms.expand(kind);
+            match iri.strip_prefix(AS2) {
+                Some(short) => Some(short.to_owned()),
+                None => url::Url::parse(&iri).is_ok().then_some(iri),
+            }
+        })
+        .collect()
+}
+
+fn location_view(value: &Value, parent: &Value) -> Option<LocationView> {
+    if !value.is_object() {
+        return http_id(value).map(|id| LocationView { id: Some(id), types: vec![], name: None, latitude: None, longitude: None });
+    }
+    let document = scoped_document(value, parent);
+    let terms = terms(&document)?;
+    let get = |name: &str| terms.member(&document, &format!("{AS2}{name}"));
+    Some(LocationView {
+        id: target_id(value, parent),
+        types: node_types(&terms, &document),
+        name: get("name").and_then(Value::as_str).map(str::to_owned),
+        latitude: get("latitude").and_then(Value::as_f64),
+        longitude: get("longitude").and_then(Value::as_f64),
+    })
+}
+
+fn choice_view(value: &Value, parent: &Value) -> Option<ChoiceView> {
+    if !value.is_object() {
+        return None;
+    }
+    let document = scoped_document(value, parent);
+    let terms = terms(&document)?;
+    let get = |name: &str| terms.member(&document, &format!("{AS2}{name}"));
+    Some(ChoiceView {
+        name: get("name").and_then(Value::as_str).map(str::to_owned),
+        total_items: get("replies").and_then(|replies| collection_ref(replies, &document)).and_then(|r| r.total_items),
+    })
 }
 
 /// A collection an Object points at (`replies`, `likes`, `shares`): its id, and its `totalItems`
@@ -430,19 +584,8 @@ fn tag_view(value: &Value, parent: &Value) -> Option<TagView> {
         }
     });
     Some(TagView {
-        types: terms.member(&document, "@type").map(values).unwrap_or(&[]).iter()
-            .filter_map(Value::as_str)
-            .filter_map(|kind| {
-                // Only types the context defines: AS2 by short name, others by expanded IRI. An
-                // undefined term (Mastodon's `Emoji` and `Hashtag` without their context) is
-                // dropped, so no reader can interpret it by spelling; the tag stays a plain Link.
-                let iri = terms.expand(kind);
-                match iri.strip_prefix(AS2) {
-                    Some(short) => Some(short.to_owned()),
-                    None => url::Url::parse(&iri).is_ok().then_some(iri),
-                }
-            })
-            .collect(),
+        // An undefined term (Mastodon's `Emoji` and `Hashtag` without their context) is dropped; the tag stays a Link.
+        types: node_types(&terms, &document),
         name: get("name").and_then(Value::as_str).map(str::to_owned),
         href: id(get("href")),
         id: id(terms.member(&document, "@id")),
@@ -494,15 +637,7 @@ fn item_at_depth(document: &Value, locales: &[&str], expand_object: bool) -> Ite
         .and_then(|t| t.member(document, "@id"))
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let types = terms
-        .as_ref()
-        .and_then(|t| t.member(document, "@type"))
-        .map(values)
-        .unwrap_or(&[])
-        .iter()
-        .filter_map(Value::as_str)
-        .map(str::to_owned)
-        .collect();
+    let types = terms.as_ref().map(|terms| node_types(terms, document)).unwrap_or_default();
     let map = |name: &str| {
         terms
             .as_ref()?
@@ -545,6 +680,10 @@ fn item_at_depth(document: &Value, locales: &[&str], expand_object: bool) -> Ite
             .filter_map(|value| address(value, document, terms.as_ref())).collect(),
         cc: member("cc").map(values).unwrap_or(&[]).iter()
             .filter_map(|value| address(value, document, terms.as_ref())).collect(),
+        bto: member("bto").map(values).unwrap_or(&[]).iter()
+            .filter_map(|value| address(value, document, terms.as_ref())).collect(),
+        bcc: member("bcc").map(values).unwrap_or(&[]).iter()
+            .filter_map(|value| address(value, document, terms.as_ref())).collect(),
         audience: member("audience").map(values).unwrap_or(&[]).iter()
             .filter_map(|value| address(value, document, terms.as_ref())).collect(),
         tags: member("tag").map(values).unwrap_or(&[]).iter().filter_map(|tag| tag_view(tag, document)).collect(),
@@ -552,6 +691,17 @@ fn item_at_depth(document: &Value, locales: &[&str], expand_object: bool) -> Ite
         replies: member("replies").and_then(|value| collection_ref(value, document)),
         likes: member("likes").and_then(|value| collection_ref(value, document)),
         shares: member("shares").and_then(|value| collection_ref(value, document)),
+        start_time: member("startTime").and_then(Value::as_str).and_then(super::view::as2_date_time),
+        end_time: member("endTime").and_then(Value::as_str).and_then(super::view::as2_date_time),
+        duration: member("duration").and_then(Value::as_str).map(str::to_owned),
+        location: member("location").map(values).unwrap_or(&[]).iter()
+            .filter_map(|value| location_view(value, document)).collect(),
+        latitude: member("latitude").and_then(Value::as_f64),
+        longitude: member("longitude").and_then(Value::as_f64),
+        one_of: member("oneOf").map(values).unwrap_or(&[]).iter().filter_map(|value| choice_view(value, document)).collect(),
+        any_of: member("anyOf").map(values).unwrap_or(&[]).iter().filter_map(|value| choice_view(value, document)).collect(),
+        closed: member("closed").is_some_and(|value| value.as_bool() != Some(false) && !value.is_null()),
+        closed_at: member("closed").and_then(Value::as_str).and_then(super::view::as2_date_time),
         object: member("object")
             .filter(|_| expand_object)
             .and_then(|object| {

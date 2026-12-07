@@ -919,12 +919,54 @@ impl CollectionResource {
     }
 }
 
+/// The local fixture, opened as a document the way `collection_resource` opens one by id.
+///
+/// - `note` (default): the original Note fixture.
+/// - `object`: the card fixture's `type: Object` sample on its own, with its root `@context`.
+/// - `page`: every card sample embedded in one OrderedCollectionPage. The members drop their own `@context` and
+///   inherit the page's, as members of a real page do, and the page goes through the same collection reader.
 #[tauri::command]
-pub fn local_collection_fixture(locales: Option<Vec<String>>) -> Result<CollectionResource, String> {
-    let raw = include_str!("../fixtures/activitypub-note.jsonld");
-    let document: Value = serde_json::from_str(raw).map_err(|_| "Invalid local fixture")?;
-    let id = document["id"].as_str().ok_or("Local fixture has no ID")?;
-    Ok(CollectionResource::document(&document, id.into(), raw.into(), false, &locales.iter().flatten().map(String::as_str).collect::<Vec<_>>()))
+pub fn local_collection_fixture(sample: Option<String>, locales: Option<Vec<String>>) -> Result<CollectionResource, String> {
+    let locales: Vec<&str> = locales.iter().flatten().map(String::as_str).collect();
+    let raw = match sample.as_deref().unwrap_or("note") {
+        "note" => include_str!("../fixtures/activitypub-note.jsonld").to_owned(),
+        "object" => {
+            let object = card_samples()?.into_iter().find(|card| card["type"] == "Object").ok_or("Card fixture has no Object")?;
+            serde_json::to_string_pretty(&object).map_err(|_| "Invalid card fixture")?
+        }
+        "page" => {
+            let members: Vec<Value> = card_samples()?.into_iter().map(|mut card| {
+                if let Some(card) = card.as_object_mut() { card.remove("@context"); }
+                card
+            }).collect();
+            serde_json::to_string_pretty(&serde_json::json!({
+                "@context": "https://www.w3.org/ns/activitystreams",
+                "id": "https://example.test/cards?page=1",
+                "type": "OrderedCollectionPage",
+                "partOf": "https://example.test/cards",
+                "totalItems": members.len(),
+                "orderedItems": members,
+            })).map_err(|_| "Invalid card fixture")?
+        }
+        _ => return Err("Unknown local fixture".into()),
+    };
+    let document: Value = serde_json::from_str(&raw).map_err(|_| "Invalid local fixture")?;
+    let id = document["id"].as_str().ok_or("Local fixture has no ID")?.to_owned();
+    let mut resource = CollectionResource::document(&document, id, raw.clone(), false, &locales);
+    resource.collection = axismundi_client_core::activitypub::reader::collection_page(&document, false, &locales).ok();
+    Ok(resource)
+}
+
+fn card_samples() -> Result<Vec<Value>, String> {
+    serde_json::from_str(include_str!("../fixtures/activitypub-cards.jsonld")).map_err(|_| "Invalid card fixture".into())
+}
+
+/// One AS2 document per card type, read through the same projection as any Object. For checking card bodies by hand.
+#[tauri::command]
+pub fn local_object_cards_fixture(locales: Option<Vec<String>>) -> Result<Vec<axismundi_client_core::activitypub::reader::ItemView>, String> {
+    let documents = card_samples()?;
+    let locales: Vec<&str> = locales.iter().flatten().map(String::as_str).collect();
+    Ok(documents.iter().map(|document| axismundi_client_core::activitypub::reader::item(document, &locales)).collect())
 }
 
 async fn with_drafts<R: tauri::Runtime, T: Send + 'static>(
@@ -1331,7 +1373,7 @@ mod tests {
 
     #[test]
     fn local_fixture_uses_the_same_projection_and_preserves_raw() {
-        let result = serde_json::to_value(local_collection_fixture(None).unwrap()).unwrap();
+        let result = serde_json::to_value(local_collection_fixture(None, None).unwrap()).unwrap();
         let raw = include_str!("../fixtures/activitypub-note.jsonld");
         let note: Value = serde_json::from_str(raw).unwrap();
         assert_eq!(result["raw"], raw);
@@ -1341,6 +1383,47 @@ mod tests {
         assert_eq!(result["view"]["mediaRefs"][0]["role"], "attachment");
         assert_eq!(result["view"]["mediaRefs"][0]["candidates"][0]["href"], "https://example.test/fixture-image.png");
         assert!(result["view"].get("https://example.test/ns#fixtureMarker").is_none());
+    }
+
+    #[test]
+    fn the_card_samples_read_the_same_as_page_members_and_as_one_document() {
+        let cards = serde_json::to_value(local_object_cards_fixture(None).unwrap()).unwrap();
+        // Every sample names only the AS2 context, so dropping it on a member changes nothing but where it comes from.
+        assert!(card_samples().unwrap().iter().all(|card| card["@context"] == "https://www.w3.org/ns/activitystreams"));
+        let page = serde_json::to_value(local_collection_fixture(Some("page".into()), None).unwrap()).unwrap();
+        let raw: Value = serde_json::from_str(page["raw"].as_str().unwrap()).unwrap();
+        assert!(raw["orderedItems"].as_array().unwrap().iter().all(|member| member.get("@context").is_none()));
+        assert_eq!(page["collection"]["kind"], "page");
+        assert_eq!(page["collection"]["totalItems"], 17);
+        let members = page["collection"]["members"].as_array().unwrap();
+        assert_eq!(members.len(), 17);
+        for (member, card) in members.iter().zip(cards.as_array().unwrap()) {
+            assert_eq!(member["form"], "embedded");
+            assert_eq!(&member["view"], card, "a member inherits the page context and reads as the standalone card");
+        }
+        let object = serde_json::to_value(local_collection_fixture(Some("object".into()), None).unwrap()).unwrap();
+        assert_eq!(object["view"]["id"], "https://example.test/cards/object");
+        assert!(object["collection"].is_null(), "a single Object is not read as a collection");
+        assert!(local_collection_fixture(Some("other".into()), None).is_err());
+    }
+
+    #[test]
+    fn the_card_fixture_reads_every_type_through_the_projection() {
+        let cards = serde_json::to_value(local_object_cards_fixture(None).unwrap()).unwrap();
+        let by = |kind: &str| cards.as_array().unwrap().iter().find(|card| card["types"][0] == kind).unwrap().clone();
+        assert_eq!(by("Event")["location"][0]["name"], "Busan Hall");
+        assert_eq!(by("Question")["oneOf"][0]["totalItems"], 6);
+        assert_eq!(by("Place")["latitude"], 35.153);
+        assert_eq!(by("Video")["duration"], "PT2M30S");
+        // A Note's `url` stays a link; only Image, Video, Audio and Document cards read it as media.
+        assert_eq!(by("Note")["urls"][0], "https://example.test/@alice/note");
+        assert_eq!(cards.as_array().unwrap().len(), 17);
+        let card = |id: &str| cards.as_array().unwrap().iter().find(|card| card["id"] == id).unwrap().clone();
+        // `as:Event` reads as Event; a bare url string takes the Image's own mediaType and size.
+        assert_eq!(card("https://example.test/cards/event-iri")["types"], serde_json::json!(["Event"]));
+        let bare = card("https://example.test/cards/image-bare-url");
+        let candidate = &bare["mediaRefs"].as_array().unwrap().iter().find(|r| r["role"] == "url").unwrap()["candidates"][0];
+        assert_eq!((candidate["mediaType"].clone(), candidate["width"].clone()), (serde_json::json!("image/png"), serde_json::json!(640)));
     }
 
     #[test]

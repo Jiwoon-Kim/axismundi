@@ -20,9 +20,13 @@ import { ActorListComponent, type ActorListTarget } from "./actor-list.component
 import { type CollectionOpen, ObjectListComponent, type ObjectListTarget } from "./object-list.component";
 import { openCollectionDialog } from "./collection-dialog.component";
 import { type CollectionOpening, isCollectionRole } from "./collection-open";
+import { ObjectCardComponent } from "./object-card.component";
+import { type ObjectRow, appendObjectRows } from "./object-list";
+import { type ItemView, hostOf } from "./actor-list";
 import { openRawDialog } from "./raw-dialog.component";
 import { GenericCollectionComponent } from "./generic-collection.component";
 import { MatMenu, MatMenuItem, MatMenuTrigger } from "@angular/material/menu";
+import { MatButtonToggle, MatButtonToggleGroup } from "@angular/material/button-toggle";
 import { inlineImageSources } from "./activitypub-body.component";
 import { type CollectionResource, type ImagePermission, declaredAttachmentUrls, displayImages, imageRequestAllowed, isDeclaredAttachment, readStatus } from "./collection-resource";
 
@@ -41,7 +45,8 @@ const isListRole = (role: string | null | undefined): role is ListRole =>
 @Component({
   selector: "app-activitypub-page",
   imports: [MatButton, MatIconButton, MatIcon, MatSidenav, MatSidenavContainer, MatSidenavContent, MatTooltip, ApImageComponent,
-    MatProgressBar, ActivitypubBodyComponent, ActorListComponent, ObjectListComponent, DatePipe, MatMenu, MatMenuItem, MatMenuTrigger, GenericCollectionComponent],
+    MatProgressBar, ActivitypubBodyComponent, ActorListComponent, ObjectListComponent, DatePipe, MatMenu, MatMenuItem, MatMenuTrigger, GenericCollectionComponent, ObjectCardComponent,
+    MatButtonToggleGroup, MatButtonToggle],
   templateUrl: "./activitypub-page.component.html",
   styleUrl: "./activitypub-page.component.css",
 })
@@ -238,9 +243,26 @@ export class ActivitypubPageComponent {
     params: () => this.showDrafts() && this.draftKey() ? this.draftKey()! : undefined,
     loader: async ({params: key}) => ({key, result: await invoke<CollectionResource>("read_ap_draft", {key, locales: navigator.languages})}),
   });
+  /**
+   * Which local sample is shown. The same card samples are opened two ways, so a collection member and a single
+   * document can render differently: `page` embeds them in an OrderedCollectionPage read by the collection reader,
+   * `object` opens the `type: Object` sample as its own document. `cards` is the quick gallery; `note` the old sample.
+   */
+  protected readonly localSample = signal<"cards" | "page" | "object" | "note">("cards");
   protected readonly fixture = resource({
-    params: () => !this.showDrafts() && this.local() ? true : undefined,
-    loader: () => invoke<CollectionResource>("local_collection_fixture", {locales: navigator.languages}),
+    params: () => !this.showDrafts() && this.local() && this.localSample() !== "cards" ? this.localSample() : undefined,
+    loader: ({params: sample}) => invoke<CollectionResource>("local_collection_fixture", {sample, locales: navigator.languages}),
+  });
+  /** The local page's members as list rows, by the same mapping the Object lists use. */
+  protected readonly localRows = computed((): ObjectRow[] | null => {
+    const page = this.local() && this.localSample() === "page" ? this.currentDocument()?.collection : null;
+    return page ? appendObjectRows([], page.members) : null;
+  });
+  /** One card per standard type, from the local fixture: for checking card bodies without a server. */
+  protected readonly cardFixture = resource({
+    params: () => !this.showDrafts() && this.local() && this.localSample() === "cards" ? true : undefined,
+    loader: async () => (await invoke<ItemView[]>("local_object_cards_fixture", {locales: navigator.languages}))
+      .map((view): ObjectRow => ({id: view.id ?? "", host: hostOf(view.id ?? ""), view, state: "ready", status: null, deleted: null})),
   });
   protected readonly raw = linkedSignal({
     source: () => [this.local(), this.history(), this.showDrafts(), this.draftKey(), this.visits()],
@@ -265,7 +287,7 @@ export class ActivitypubPageComponent {
       const draft = this.draft.hasValue() ? this.draft.value() : undefined;
       return draft?.key === this.draftKey() ? draft?.result : undefined;
     }
-    if (this.local()) return this.fixture.hasValue() ? this.fixture.value() : undefined;
+    if (this.local()) return this.localSample() !== "cards" && this.fixture.hasValue() ? this.fixture.value() : undefined;
     const value = this.document.hasValue() ? this.document.value() : undefined;
     const target = this.target();
     return target && value?.params.connectionId === target.connectionId

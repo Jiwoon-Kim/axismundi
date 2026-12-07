@@ -1,19 +1,13 @@
 import { Component, ElementRef, computed, effect, input, linkedSignal, output, resource, viewChild } from "@angular/core";
 import { collectionPager } from "./collection-pager";
 import { CollectionMoreComponent } from "./collection-more.component";
-import { DatePipe } from "@angular/common";
-import { MatButton, MatIconButton } from "@angular/material/button";
-import { MatIcon } from "@angular/material/icon";
-import { MatMenu, MatMenuItem, MatMenuTrigger } from "@angular/material/menu";
+import { MatButton } from "@angular/material/button";
 import { MatProgressBar } from "@angular/material/progress-bar";
 import { invoke } from "@tauri-apps/api/core";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { ApImageComponent } from "./ap-image.component";
-import { ActivitypubBodyComponent } from "./activitypub-body.component";
-import { type CollectionRef, type IdentityResult, type ItemView, hostOf, totalLabel } from "./actor-list";
-import { displayImages, imageRequestAllowed, readStatus } from "./collection-resource";
-import { type AttachmentView, CLAMP_AT, type ObjectResult, type ObjectRow, PUBLIC, type TagGroups, appendObjectRows, applyObjects,
-  attachmentsOf, objectKind, pendingObjectIds, tagGroups, textMode } from "./object-list";
+import { type AuthorLabel, ObjectCardComponent } from "./object-card.component";
+import { type CollectionRef, type IdentityResult, hostOf, totalLabel } from "./actor-list";
+import { displayImages, readStatus } from "./collection-resource";
+import { type ObjectResult, type ObjectRow, appendObjectRows, applyObjects, pendingObjectIds } from "./object-list";
 
 export type ObjectListTarget = {connectionId: number; viewer: string; role: "liked" | "replies"; url: string};
 /** A collection an Object card points at, to be read in place (a dialog), not navigated to. */
@@ -24,13 +18,12 @@ export type CollectionOpen = {role: "replies" | "likes" | "shares"; of: string; 
  * a list row, not the Object: long bodies clamp, an omitted body says so, and Open reads the Object by id.
  *
  * Declared attachments load like the document view's default ("declared"): images the Object names in `attachment`
- * load, undeclared `<img>` in the body do not. `sensitive` (a Mastodon extension) is not in the row projection yet;
- * it will gate these when it is, and its absence is no reason to hold back the standard properties.
+ * load, undeclared `<img>` in the body do not. Nothing is hidden behind a content warning: how `summary` and
+ * `sensitive` (a Mastodon extension, not in the row projection) gate a card is decided later.
  */
 @Component({
   selector: "app-object-list",
-  imports: [CollectionMoreComponent, MatButton, MatIconButton, MatIcon, MatMenu, MatMenuItem, MatMenuTrigger, MatProgressBar, ActivitypubBodyComponent,
-    ApImageComponent, DatePipe],
+  imports: [CollectionMoreComponent, MatButton, MatProgressBar, ObjectCardComponent],
   templateUrl: "./object-list.component.html",
   styleUrl: "./object-list.component.css",
 })
@@ -75,35 +68,6 @@ export class ObjectListComponent {
     },
   });
 
-  /** Rows the reader expanded (long body) or revealed (content warning), by id. */
-  protected readonly expanded = linkedSignal({source: this.target, computation: () => new Set<string>()});
-  protected readonly revealed = linkedSignal({source: this.target, computation: () => new Set<string>()});
-
-  protected readonly objectKind = objectKind;
-  protected readonly textMode = textMode;
-  protected readonly readStatus = readStatus;
-  protected readonly clampAt = CLAMP_AT;
-  /** Per row, computed once per rows change: fresh arrays per check would re-render every body. */
-  private readonly rowParts = computed(() => new Map(this.rows().map(row =>
-    [row.id, {attachments: attachmentsOf(row.view), tags: tagGroups(row.view), long: !!row.view && this.textLength(row.view) > CLAMP_AT}] as const)));
-  protected attachments(row: ObjectRow): readonly AttachmentView[] {
-    return this.rowParts().get(row.id)?.attachments ?? [];
-  }
-  protected tags(row: ObjectRow): TagGroups {
-    return this.rowParts().get(row.id)?.tags ?? {mentions: [], links: []};
-  }
-  /** Width / height as CSS aspect-ratio, so the placeholder already has the image's shape. */
-  protected ratio(attachment: AttachmentView): string | null {
-    return attachment.width && attachment.height ? `${attachment.width} / ${attachment.height}` : null;
-  }
-  protected readonly public = PUBLIC;
-  /** Addressing fields that have values. `?? []` keeps a card drawable against an older backend. */
-  protected addressingOf(view: ItemView): [string, string[]][] {
-    return ([["To", view.to], ["Cc", view.cc], ["Audience", view.audience]] as [string, string[] | undefined][])
-      .filter((field): field is [string, string[]] => !!field[1]?.length);
-  }
-  protected readonly hostOf = hostOf;
-
   /** Authors (attributedTo) by the same identity path as the Actor lists: proxy, cached for a minute. */
   private readonly authorBatch = computed(() => {
     const known = new Set(this.authorResults().map(result => result.id));
@@ -121,7 +85,8 @@ export class ObjectListComponent {
     })}),
   });
   private readonly authors = computed(() => new Map(this.authorResults().map(result => [result.id, result])));
-  protected authorLabel(id: string): {name: string; handle: string | null; icon: string | null; initial: string} {
+  protected readonly readStatus = readStatus;
+  protected readonly authorLabel = (id: string): AuthorLabel => {
     const result = this.authors().get(id);
     const view = result?.state === "available" ? result.view : null;
     const host = hostOf(id);
@@ -129,19 +94,7 @@ export class ObjectListComponent {
     return {name, initial: (view?.name || view?.preferredUsername || host || "?").charAt(0).toUpperCase(),
       icon: displayImages(view?.mediaRefs ?? []).find(image => image.role === "icon")?.url ?? null,
       handle: view?.preferredUsername ? `@${view.preferredUsername}${host ? "@" + host : ""}` : host};
-  }
-  /** Clamp by the text a reader sees, not by markup: a few hashtag links must not make a short post "long". */
-  private textLength(view: ItemView): number {
-    const text = view.contentMediaType === "text/html"
-      ? new DOMParser().parseFromString(view.content ?? "", "text/html").body.textContent ?? ""
-      : view.content ?? "";
-    return text.length;
-  }
-  protected isLong(row: ObjectRow): boolean {
-    return this.rowParts().get(row.id)?.long ?? false;
-  }
-
-  protected readonly allowImage = (url: string, declared: boolean) => imageRequestAllowed(url, "declared", () => declared);
+  };
 
   constructor() {
     effect(() => {
@@ -168,38 +121,7 @@ export class ObjectListComponent {
     this.batchError.set(null);
     this.failed.set(new Set());
   }
-  protected toggle(set: typeof this.expanded, id: string): void {
-    set.update(ids => {
-      const next = new Set(ids);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
-  }
-  protected open(id: string, raw = false): void {
-    this.openObject.emit({id, raw});
-  }
-  /** replies · likes · shares, in that order, for the ones the Object names. */
-  protected counters(view: ItemView | null): {role: CollectionOpen["role"]; label: string; icon: string; ref: CollectionRef}[] {
-    const entries: [CollectionOpen["role"], string, string, CollectionRef | null | undefined][] = [
-      ["replies", "Replies", "chat_bubble", view?.replies], ["likes", "Likes", "favorite", view?.likes],
-      ["shares", "Shares", "repeat", view?.shares]];
-    return entries.flatMap(([role, label, icon, ref]) => ref ? [{role, label, icon, ref}] : []);
-  }
-  protected showCollection(row: ObjectRow, role: CollectionOpen["role"], ref: CollectionRef): void {
-    if (ref.id) this.openCollection.emit({role, of: row.id, ref});
-  }
-  /** The date a card shows: deleted, else updated, else published. */
-  protected cardDate(row: ObjectRow): {value: string; label: string} | null {
-    if (row.deleted) return {value: row.deleted, label: "Deleted"};
-    if (row.view?.updated) return {value: row.view.updated, label: "Updated"};
-    return row.view?.published ? {value: row.view.published, label: "Published"} : null;
-  }
   protected visit(id: string): void {
     this.openActor.emit(id);
-  }
-  /** Hashtag and other web links open in the system browser, as body links do. */
-  protected external(href: string | null): void {
-    const url = href ? URL.parse(href) : null;
-    if (url && (url.protocol === "https:" || url.protocol === "http:")) void openUrl(url.href).catch(() => {});
   }
 }

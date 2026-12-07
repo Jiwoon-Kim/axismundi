@@ -88,6 +88,7 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             connection::proxy_document,
             connection::collection_resource,
             connection::local_collection_fixture,
+            connection::local_object_cards_fixture,
             connection::list_ap_drafts,
             connection::save_ap_draft,
             connection::read_ap_draft,

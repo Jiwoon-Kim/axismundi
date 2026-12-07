@@ -15,14 +15,21 @@ export type ItemView = {
   attributedTo: string[] | null; inReplyTo: string[] | null; updated: string | null;
   /** A Tombstone's deleted time; absent from an older backend. */
   deleted?: string | null;
-  /** Addressing as given; bto/bcc never reach a list row. */
-  to: string[]; cc: string[]; audience: string[];
+  /** Addressing as given. bto/bcc are present only when the server sent them to this reader. */
+  to: string[]; cc: string[]; bto: string[]; bcc: string[]; audience: string[];
   tags: TagView[];
   /** `url` as links, in document order. */
   urls?: string[];
   /** Collections the Object points at; `totalItems` only when it embeds them (the server's claim). */
   replies?: CollectionRef | null; likes?: CollectionRef | null; shares?: CollectionRef | null;
+  /** Standard AS2 type properties (Event, Question, Place, Video/Audio); absent from an older backend. */
+  startTime?: string | null; endTime?: string | null; duration?: string | null;
+  location?: LocationView[]; latitude?: number | null; longitude?: number | null;
+  oneOf?: ChoiceView[]; anyOf?: ChoiceView[]; closed?: boolean; closedAt?: string | null;
 };
+export type LocationView = {id: string | null; types: string[]; name: string | null; latitude: number | null; longitude: number | null};
+/** A Question choice; the count is its `replies.totalItems`, the server's claim. */
+export type ChoiceView = {name: string | null; totalItems: number | null};
 export type CollectionRef = {id: string | null; totalItems: number | null};
 export type ActivityObject =
   | {form: "reference"; id: string}

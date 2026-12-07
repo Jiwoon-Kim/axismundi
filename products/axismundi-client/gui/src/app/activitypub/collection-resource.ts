@@ -4,7 +4,7 @@ export type MediaCandidate = {
   rel: string[]; name: string | null; hreflang: string | null;
 };
 export type MediaRef = {
-  role: "icon" | "image" | "attachment" | "preview";
+  role: "icon" | "image" | "attachment" | "preview" | "url";
   form: "iri" | "link" | "object";
   candidates: MediaCandidate[];
 };
@@ -61,7 +61,9 @@ const raster = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "i
 
 export function displayImages(refs: readonly MediaRef[]): DisplayImage[] {
   return refs.flatMap(({role, candidates}) => {
-    if (role === "preview") return [];
+    // `url` is an Image/Video/Audio/Document's own content, read by the card for those types; on any other
+    // Object it is a web page, never an image.
+    if (role === "preview" || role === "url") return [];
     const width = role === "icon" ? 64 : 640;
     const distance = (c: MediaCandidate) => c.width === null ? Infinity : Math.abs(c.width - width);
     const candidate = candidates.filter(c => {

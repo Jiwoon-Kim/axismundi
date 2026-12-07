@@ -345,12 +345,25 @@ pub(super) fn resource_terms(entries: &[Value]) -> Option<Terms> {
         "updated",
         "to",
         "cc",
+        "bto",
+        "bcc",
         "audience",
         "replies",
         "likes",
         "shares",
         "totalItems",
         "deleted",
+        "startTime",
+        "endTime",
+        "duration",
+        "location",
+        "latitude",
+        "longitude",
+        "oneOf",
+        "anyOf",
+        "closed",
+        "width",
+        "height",
         "as",
     ];
     let safe = entries.iter().all(|entry| match entry {
@@ -423,7 +436,9 @@ impl ResourceView {
                 .to_ascii_lowercase()
         });
         let link = |key| member(key).and_then(document_reference);
-        let media_refs = ["icon", "image", "attachment", "preview"]
+        // `url` is a media role too: on an Image, Video, Audio or Document it is the content itself. Which role a view
+        // shows is the view's choice by type; a Note's `url` (its HTML page) is never drawn as an image.
+        let mut media_refs: Vec<MediaRef> = ["icon", "image", "attachment", "preview", "url"]
             .into_iter()
             .filter_map(|role| Some((role, member(role)?)))
             .flat_map(|(role, value)| {
@@ -432,6 +447,26 @@ impl ResourceView {
                     .filter_map(move |value| media_ref(role, value))
             })
             .collect();
+        // On an Image, Video, Audio or Document the Object itself declares its media: a bare `url` string (or a Link
+        // that omits them) takes the Object's mediaType, width and height. A Link's own values win. A Note's
+        // mediaType is its content's, so nothing is inherited there.
+        let media_object = terms.as_ref().is_some_and(|terms| {
+            terms.member(document, "@type").map(values).unwrap_or(&[]).iter().filter_map(Value::as_str).any(|kind| {
+                ["Image", "Video", "Audio", "Document"].iter().any(|name| terms.expand(kind) == format!("{AS2}#{name}"))
+            })
+        });
+        if media_object {
+            let declared_type = member("mediaType").and_then(Value::as_str).map(str::to_owned);
+            let width = member("width").and_then(Value::as_u64);
+            let height = member("height").and_then(Value::as_u64);
+            for candidate in media_refs.iter_mut().filter(|r| r.role == "url").flat_map(|r| r.candidates.iter_mut()) {
+                if candidate.media_type.is_none() { candidate.media_type.clone_from(&declared_type); }
+                if candidate.width.is_none() && candidate.height.is_none() {
+                    candidate.width = width;
+                    candidate.height = height;
+                }
+            }
+        }
         let media = ["icon", "image", "attachment", "url"]
             .into_iter()
             .filter_map(member)

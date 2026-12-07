@@ -1,0 +1,72 @@
+:host { display: block; }
+.meta { color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-body-small); margin: 0; }
+.error { color: var(--mat-sys-error); font: var(--mat-sys-body-small); margin: 0; }
+.card {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border-radius: var(--mat-sys-corner-medium);
+  background: var(--mat-sys-surface-container);
+  color: var(--mat-sys-on-surface);
+}
+/* avatar | name over handle | type over date | more */
+.card-header { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto auto; align-items: center; gap: 12px; }
+.author { display: grid; min-inline-size: 0; color: var(--mat-sys-on-surface); text-decoration: none; }
+.author-name, .author .handle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.facts { display: grid; justify-items: end; color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-label-medium); }
+.more { margin-inline-start: -8px; }
+.menu-url { display: block; max-inline-size: 28rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kind { color: var(--mat-sys-primary); }
+.card h3 { font: var(--mat-sys-title-medium); margin: 0; }
+.summary { font: var(--mat-sys-body-medium); margin: 0; }
+
+.body { font: var(--mat-sys-body-medium); overflow-wrap: anywhere; }
+/* Clamped bodies stop at about ten lines and fade, so the cut never reads as the end of the text. */
+.body.clamped {
+  max-block-size: 15rem;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, black 70%, transparent);
+}
+.card > button { justify-self: start; }
+
+.counters { display: flex; flex-wrap: wrap; gap: 4px; margin-inline-start: -12px; }
+
+.author-icon {
+  position: relative; overflow: hidden; inline-size: 40px; block-size: 40px; border-radius: 50%; text-decoration: none;
+  display: grid; place-items: center;
+  background: var(--mat-sys-primary-container); color: var(--mat-sys-on-primary-container); font: var(--mat-sys-label-large);
+}
+.author:hover .author-name { text-decoration: underline; }
+.author-name { font: var(--mat-sys-title-small); }
+.handle, .updated { color: var(--mat-sys-on-surface-variant); }
+.card a { color: var(--mat-sys-primary); overflow-wrap: anywhere; }
+.card a.author { color: var(--mat-sys-on-surface); }
+.card a.author-icon { color: var(--mat-sys-on-primary-container); }
+
+.attachments { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+/* The placeholder holds the declared shape until the bytes arrive; an image fills it (ApImage is absolute). */
+.attachment {
+  /* Without a declared size the placeholder takes a neutral 16:9 frame; a declared size replaces it inline. */
+  position: relative; overflow: hidden; aspect-ratio: 16 / 9; max-block-size: 32rem;
+  border-radius: var(--mat-sys-corner-small); background: var(--mat-sys-surface-container-highest);
+  display: grid; place-items: center;
+}
+.placeholder { color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-label-small); padding: 8px; }
+.attachment-link { position: relative; padding: 8px; }
+
+.tags { display: flex; flex-wrap: wrap; gap: 4px 12px; font: var(--mat-sys-body-small); }
+
+.addressing { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; margin: 0; font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant); }
+.addressing dt { font-weight: 500; }
+.addressing dd { margin: 0; display: flex; flex-wrap: wrap; gap: 0 8px; }
+
+/* Type facts: Event when and where, Question choices, Place coordinates. */
+.facts-list { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; margin: 0; font: var(--mat-sys-body-medium); }
+.facts-list dt { color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-label-medium); }
+.facts-list dd { margin: 0; display: flex; flex-wrap: wrap; gap: 0 8px; }
+.choices { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.choices li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; font: var(--mat-sys-body-medium); }
+.choice-count { color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-label-medium); }
+.choice-bar { grid-column: 1 / -1; block-size: 6px; border-radius: 3px; background: var(--mat-sys-surface-container-highest); overflow: hidden; }
+.choice-bar > span { display: block; block-size: 100%; background: var(--mat-sys-primary); }

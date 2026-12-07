@@ -115,3 +115,6 @@ pre {
 .profile-tab:hover { background: color-mix(in srgb, var(--mat-sys-on-surface) 8%, transparent); }
 .profile-tab:focus-visible { outline: 3px solid var(--mat-sys-primary); outline-offset: -3px; }
 .profile-tab[aria-current="page"] { background: var(--mat-sys-secondary-container); color: var(--mat-sys-on-secondary-container); }
+
+.card-fixture { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 12px; max-inline-size: 42rem; }
+.local-samples { margin-block: 8px; }

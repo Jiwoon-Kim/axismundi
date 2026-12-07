@@ -68,13 +68,13 @@ export function objectKind(view: ItemView | null): string | null {
 }
 
 /**
- * How a row shows its text. An Article's summary is its abstract and its body is never excerpted; on other Objects a
- * summary is a content warning (Mastodon and Misskey both send it that way) and hides the body until asked.
+ * How a row shows its text. An Article's summary is its abstract and its body is never excerpted; on other Objects the
+ * summary is shown as text above the body. Nothing is hidden behind it: whether a summary or `sensitive` gates a
+ * card (a content warning) is a separate decision, not made yet.
  */
-export type TextMode = "article" | "warning" | "plain";
+export type TextMode = "article" | "plain";
 export function textMode(view: ItemView): TextMode {
-  if (view.types.includes("Article")) return "article";
-  return view.summary ? "warning" : "plain";
+  return view.types.includes("Article") ? "article" : "plain";
 }
 
 /** Characters past which a body starts clamped (the clamp itself is CSS; this only decides whether to offer it). */

@@ -19,6 +19,7 @@ import { ActivitypubBodyComponent } from "./activitypub-body.component";
 import { ActorListComponent, type ActorListTarget } from "./actor-list.component";
 import { type CollectionOpen, ObjectListComponent, type ObjectListTarget } from "./object-list.component";
 import { openCollectionDialog } from "./collection-dialog.component";
+import { type CollectionOpening, isCollectionRole } from "./collection-open";
 import { openRawDialog } from "./raw-dialog.component";
 import { GenericCollectionComponent } from "./generic-collection.component";
 import { MatMenu, MatMenuItem, MatMenuTrigger } from "@angular/material/menu";
@@ -384,6 +385,21 @@ export class ActivitypubPageComponent {
     // Rust decided this from the document's type through its context; GUI heuristics on first/next/items do not.
     return result.collection
       ? {connectionId: target.connectionId, viewer: target.actorId, url: result.view.id, initial: result.collection} : null;
+  });
+  /**
+   * The property the shown collection was opened through: a profile tab, or the acting Actor's drawer item, while it
+   * is the document shown. Anything opened from there by id is a bare IRI again.
+   */
+  protected readonly documentOpening = computed((): CollectionOpening => {
+    const shown = this.shownId(), visit = this.visit();
+    if (visit) {
+      const role = this.visitTab();
+      return !visit.docs.length && shown && shown === this.visitTabUrl() && isCollectionRole(role)
+        ? {role, entryPoint: "profile"} : {role: null, entryPoint: "document"};
+    }
+    const history = this.history();
+    const role = history.length === 1 ? this.actorView()?.collections.find(([, url]) => url === history[0])?.[0] : null;
+    return isCollectionRole(role) ? {role, entryPoint: "own"} : {role: null, entryPoint: "document"};
   });
   /**
    * The Actor document this header was drawn from, as received: no second read. The acting Actor's own document is

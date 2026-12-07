@@ -199,7 +199,7 @@
         [policyKey]="imagePermission()" />
       @if (documentCollection(); as collection) {
         <!-- A collection opened by id pages in place: first and next continue this list, not new documents. -->
-        <app-ap-generic-collection [target]="collection" (openResource)="open($event)" />
+        <app-ap-generic-collection [target]="collection" [opening]="documentOpening()" (openResource)="open($event)" />
       } @else {
       <ul>
         @for (id of view.items; track $index) {

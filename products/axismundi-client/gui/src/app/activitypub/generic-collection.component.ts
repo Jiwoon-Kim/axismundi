@@ -1,9 +1,11 @@
-import { Component, ElementRef, computed, input, output, resource, viewChild } from "@angular/core";
+import { Component, ElementRef, computed, input, linkedSignal, output, resource, viewChild } from "@angular/core";
+import { MatButtonToggle, MatButtonToggleGroup } from "@angular/material/button-toggle";
 import { MatButton } from "@angular/material/button";
 import { MatProgressBar } from "@angular/material/progress-bar";
 import { invoke } from "@tauri-apps/api/core";
 import { type CollectionPage, type MemberView, memberId, totalLabel } from "./actor-list";
 import { CollectionMoreComponent } from "./collection-more.component";
+import { type CollectionOpening, type ViewMode, defaultViewMode, rowKind, viewRows } from "./collection-open";
 import { collectionPager, type PagerTarget, type ReadDocument } from "./collection-pager";
 import { readStatus } from "./collection-resource";
 
@@ -26,7 +28,7 @@ function memberLabel(member: MemberView): {id: string | null; kind: string | nul
  */
 @Component({
   selector: "app-ap-generic-collection",
-  imports: [MatButton, MatProgressBar, CollectionMoreComponent],
+  imports: [MatButton, MatProgressBar, MatButtonToggleGroup, MatButtonToggle, CollectionMoreComponent],
   template: `
     <header class="pane-header">
       <p class="meta" role="status">{{ pager.countOnly() ? pager.total() + " items. This server shows the count only." : label() }}</p>
@@ -46,6 +48,35 @@ function memberLabel(member: MemberView): {id: string | null; kind: string | nul
     }
     @if (pager.prevLoading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading previous page" /> }
     @if (pager.prevError(); as error) { <p class="error" role="alert">{{ readStatus(error) }}</p> }
+    @if (viewMode(); as mode) {
+      <mat-button-toggle-group class="view-mode" hideSingleSelectionIndicator [value]="mode"
+        (change)="viewMode.set($event.value)" aria-label="View">
+        <mat-button-toggle value="feed">Feed</mat-button-toggle>
+        <mat-button-toggle value="activity">Activity</mat-button-toggle>
+      </mat-button-toggle-group>
+    }
+    @if (activityRows(); as activities) {
+      <ul class="members">
+        @for (row of activities; track $index) {
+          <li>
+            <span class="kind">{{ row.type ?? "Unread" }}</span>
+            @if (row.object; as object) {
+              @if (object.type) { <span class="kind">{{ object.type }}</span> }
+              @if (object.id; as id) {
+                <a [href]="id" (click)="$event.preventDefault(); openResource.emit(id)" dir="auto">{{ object.label || id }}</a>
+              } @else { <span dir="auto">{{ object.label ?? "(no id)" }}</span> }
+            } @else if (row.id; as id) {
+              <a [href]="id" (click)="$event.preventDefault(); openResource.emit(id)" dir="auto">{{ id }}</a>
+            }
+            @if (row.published; as published) { <span class="meta">{{ published }}</span> }
+          </li>
+        } @empty {
+          @if (!pager.loading() && !pager.pageError() && !pager.countOnly()) {
+            <li class="meta">{{ pager.members().length ? "No posts on the pages read so far." : "No items." }}</li>
+          }
+        }
+      </ul>
+    } @else {
     <ul class="members">
       @for (row of rows(); track $index) {
         <li>
@@ -58,6 +89,7 @@ function memberLabel(member: MemberView): {id: string | null; kind: string | nul
         @if (!pager.loading() && !pager.pageError() && !pager.countOnly()) { <li class="meta">No items.</li> }
       }
     </ul>
+    }
     @if (pager.loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading collection page" /> }
     @if (pager.pageError(); as error) {
       <p class="error" role="alert">{{ readStatus(error) }}</p>
@@ -65,7 +97,7 @@ function memberLabel(member: MemberView): {id: string | null; kind: string | nul
     } @else if (pager.nextUrl()) {
       <div #sentinel class="sentinel"></div>
       <button matButton (click)="pager.next()" [disabled]="pager.loading()">Next page</button>
-    } @else if (rows().length) {
+    } @else if (pager.members().length) {
       <p class="meta">End of collection.</p>
     }
   `,
@@ -81,11 +113,17 @@ function memberLabel(member: MemberView): {id: string | null; kind: string | nul
     .kind { font: var(--mat-sys-label-small); padding: 2px 8px; border-radius: var(--mat-sys-corner-small);
       border: 1px solid var(--mat-sys-outline-variant); color: var(--mat-sys-on-surface-variant); flex: none; }
     .sentinel { block-size: 1px; }
+    .view-mode { justify-self: start; margin-block: 8px 0; }
   `,
 })
 export class GenericCollectionComponent {
   /** `initial`: the opened document as a page, so paging starts from it instead of reading it again. */
   readonly target = input.required<PagerTarget & {initial: CollectionPage}>();
+  /**
+   * The property this was opened through. It decides the rows and survives paging; a bare IRI (no role) stays
+   * generic. Changing only the view mode re-renders the pages already read, with no request.
+   */
+  readonly opening = input<CollectionOpening>({role: null, entryPoint: "document"});
   /** A member or the parent collection, opened as a document by id. */
   readonly openResource = output<string>();
 
@@ -93,7 +131,20 @@ export class GenericCollectionComponent {
   protected readonly pager = collectionPager({target: this.target, sentinel: this.sentinel,
     initial: target => (target as PagerTarget & {initial: CollectionPage}).initial});
   protected readonly rows = computed(() => this.pager.members().map(memberLabel));
-  protected readonly label = computed(() => totalLabel(this.pager.total(), this.rows().length));
+  protected readonly viewMode = linkedSignal<CollectionOpening, ViewMode | null>({source: this.opening, computation: defaultViewMode});
+  /** Activity rows for an Activity collection; null for every other role, which keeps generic rows for now. */
+  protected readonly activityRows = computed(() => rowKind(this.opening().role) === "activities"
+    ? viewRows(this.pager.members(), this.viewMode() ?? "activity") : null);
+  /** The server's count is of Activities: a feed that hides some says how many it shows, not "N posts". */
+  protected readonly label = computed(() => {
+    const activities = this.activityRows();
+    if (activities && this.viewMode() === "feed") {
+      const total = this.pager.total();
+      const read = this.pager.members().length;
+      return `${activities.length} posts · ${read} of ${total ?? "?"} activities read`;
+    }
+    return totalLabel(this.pager.total(), activities?.length ?? this.rows().length);
+  });
   protected readonly readStatus = readStatus;
 
   /** The page's own `partOf`, when it names a collection other than what was opened. */

@@ -601,15 +601,41 @@ Full editor (2026-12-07 첫 조각) `activitypub/editor/:key`(새 문서는 `new
           한 블록에 속하고, 전용 블록이 안 가져간 키는 범용 속성 블록(키 + JSON 값)이 된다.  편집은 원문의 그 키
           자리에서만(jsonc modify), 새 키는 끝에.  Visual = 편집 폼(탐색에 안 나오는 속성도 편집),
           Preview = 브라우징 렌더러(Single · Card).  List View = 블록 구조, Tree = 실제 JSON-LD 구조
-문맥      (소유자, 2026-12-07) 새 Object 의 기본 @context 는 AS2 하나, 기본 언어를 고르면
-          ["https://www.w3.org/ns/activitystreams", {"@language": "ko"}].  context 선택기·확장 어휘는 기본 구조가
+문맥      (소유자, 2026-12-07) 새 Object 의 기본 @context 는 AS2 하나.  context 선택기·확장 어휘는 기본 구조가
           잡힌 뒤에 넓힌다.  이건 새 문서의 생성 기본값이지 정규화 규칙이 아니다 — import·Edit as draft 로 받은
           @context 와 확장 속성은 그대로 보존하고, 전용 블록이 모르는 값은 범용 블록·Tree·Raw 로 다룬다.
+언어      (소유자 교정, 2026-12-07) 에디터는 @context 에 기본 언어(@language)를 넣지 않는다.  문맥의 @language 는
+          모든 일반 문자열 리터럴에 걸려서 preferredUsername 같은 언어 없는 값까지 언어 태그가 붙는다.  언어는
+          그 속성에서: nameMap · summaryMap · contentMap(언어 맵).  처음 설계한 "기본 언어 = [AS2, {"@language"}]"는
+          철회(구현했다가 커밋 전에 되돌림).  받은 문서의 @context 에 @language 가 있으면 그대로 보존한다
+입력 힌트  (2026-12-07 방향, 미구현) 입력창의 기본값은 번들 activitystreams.jsonld(키의 IRI·@type:@id·언어 맵·
+          @list)와 OWL(domain·range → 추천)에서 core 가 뽑아 주고, GUI 는 그 힌트를 칩·날짜·수치·참조 입력에
+          잇는다 — GUI 가 OWL·JSON-LD 를 다시 해석하지 않는다.  domain·range 는 닫힌 폼 스키마가 아니라 추천:
+          다른 속성을 막지 않고, 전용 입력과 안 맞는 기존 값은 범용 블록으로 연다.  값 개수는 OWL range 가 아니라
+          JSON-LD 키워드 규칙(id=@id 문자열 하나, type=@type 문자열 또는 배열)과 AS2 명세(next·prev 하나)에서;
+          context 의 @type:@id 는 "IRI 로 해석"이지 "하나만"이 아니다(to 는 여러 값).  새 Draft 는 id 없이 둔다
+          (로컬 키는 저장 봉투에).
+Type      (방향, 미구현) 드롭다운이 아니라 선택된 타입 칩 + "+ 타입 추가" 검색 메뉴(후보 = 번들 AS2 타입).
+          하나면 "type": "Article", 둘째를 더하면 배열.  가져온 문자열·배열 표현은 정규화하지 않고 모르는 타입도
+          원문 칩으로.  첫 칩을 주 타입으로 보지 않고, 타입을 빼도 이미 쓴 속성은 지우지 않는다
+수신 칩    (방향, 미구현) 칩 라벨은 확인된 관계에서, URI/Object 는 저장할 값의 형태에서 — 두 선택은 독립.
+          Public = 표준 IRI(조회 없음) · 현재 Actor 문서의 followers 값 = "내 팔로워" · 읽은 Actor 의 followers =
+          "Alice 의 팔로워" · 읽은 Person = 이름 · 타입만 확인 = 타입/이름 · 그 밖 = 줄인 IRI(/followers 경로로
+          추측 금지).  컬렉션 id 만으로는 역할을 모른다 — 역할은 Actor→Collection 속성 관계에서만.  URI↔Object
+          전환은 Inspector 에서, 기본 URI, Object 로 바꿔도 같은 id 이고 확인 못 한 type 을 지어내지 않는다.
+          라벨용 name 을 JSON-LD 에 자동으로 쓰지 않는다.  첫 구현: Public / 내 팔로워 / Actor 선택 / IRI 붙여넣기.
+          outbox 로 확인된 컬렉션은 추천에 안 섞되 Raw 에 넣은 참조는 지우지 않는다.  칩은 무엇을 가리키는지이지
+          배달 보증이 아니다.  범용 관계 인덱스(as_object_relations)는 필요해질 때
 Update    Draft 편집은 제한하지 않는다.  제출만 확인된 범위로: 연결이 C2S 를 받고 그 타입·변경 필드의 쓰기
           지원을 확인한 경우에만 보낸다.  모르면 변경 필드 미리보기까지만 열고, 사용자가 고친 확장 필드를
           몰래 빼고 제출하지 않는다.  원본·Actor 문서에 어떤 context 가 쓰였다는 것은 읽기 응답일 뿐 C2S 쓰기
           지원의 근거가 아니다 — 서버 쓰기 지원은 확인 수단이 생기기 전까지 "미확인".  제출 후 대상 Object 를
           다시 읽어 반영 여부를 확인한다.  순서: Edit as draft → 변경 필드 미리보기 → 확인된 타입·필드 하나로 첫 제출
+순서      (소유자, 2026-12-07) 에디터 쓰기는 Raw · 범용 블록 · Content · Preview 에서 멈추고 읽기를 먼저 채운다
+          (4d 후속 점검 → 언어 맵 표시·전환 → Actor 속성으로 연 컬렉션의 관계 유지).  에디터는 Raw → Preview
+          검증 도구로 쓴다.  가르는 기준은 읽기/쓰기가 아니라 "문서 편집이 필요한가": Follow · Like 는 보고 있는
+          대상에 현재 Actor 로 하는 행동이라 에디터 없이 붙인다(Follow 는 Accept 전 "요청 대기", Likes 수 버튼은
+          읽기로 두고 Like 는 별도 액션, 취소는 내가 보낸 Like 를 Undo).  에디터는 Create · Update 쪽에서 잇는다
 참조/임베드  참조가 Composer 의 기본값일 뿐 제출 형식의 제약이 아니다(소유자 교정 — AS2 Core 예제 2).
           기존 리소스를 가리키는 자리(actor · Like.object): IRI 문자열 · 임베드 Object 의 id · Link 의 href 를 받는다.
           새 문서를 받는 자리(Create.object): 임베드 문서를 그대로 검증, Link 를 새 Note 로 읽거나 id 가 있다고

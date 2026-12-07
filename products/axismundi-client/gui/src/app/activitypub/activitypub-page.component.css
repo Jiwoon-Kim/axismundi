@@ -73,11 +73,11 @@ mat-sidenav-container { block-size: 100%; background: transparent; }
    (name + handle) grows the row downward instead of lifting the name under the banner. */
 .names { min-inline-size: 0; padding-block: 48px 4px; }
 h1 { font: var(--mat-sys-headline-small); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.handle, .uri { color: var(--mat-sys-on-surface-variant); margin: 0; }
+.handle, .uri, .copy-note { color: var(--mat-sys-on-surface-variant); margin: 0; }
 .handle { font: var(--mat-sys-body-medium); }
 .profile-language { margin: 8px 24px 0; }
 .summary { margin: 12px 24px 0; font: var(--mat-sys-body-large); }
-.uri { margin: 8px 24px 0; font: var(--mat-sys-body-small); }
+.uri, .copy-note { margin: 8px 24px 0; font: var(--mat-sys-body-small); }
 .profile > h1, .profile > p[role="status"], .profile > .error { margin-inline: 24px; padding-block-start: 16px; }
 
 .content { display: block; padding-block-start: 16px; }

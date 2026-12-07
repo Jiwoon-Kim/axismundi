@@ -711,6 +711,16 @@ pub async fn proxy_document(
     object_id: String,
     state: tauri::State<'_, Connection>,
 ) -> Result<axismundi_client_core::activitypub::ProxyDocument, String> {
+    proxy_read(connection_id, actor_id, object_id, state).await?.map_err(|error| failure("ActivityPub proxy", &error))
+}
+
+/// One proxy read, with the proxy's own answer kept apart from failures of this connection (the outer error).
+async fn proxy_read(
+    connection_id: u32,
+    actor_id: String,
+    object_id: String,
+    state: tauri::State<'_, Connection>,
+) -> Result<Result<axismundi_client_core::activitypub::ProxyDocument, Error>, String> {
     let active = state.current(connection_id)?;
     let actor = actor_document(connection_id, actor_id, state.clone()).await?;
     state.current(connection_id)?;
@@ -722,7 +732,7 @@ pub async fn proxy_document(
     .await
     .map_err(|_| "Proxy request did not complete")?;
     state.current(connection_id)?;
-    result.map_err(|error| failure("ActivityPub proxy", &error))
+    Ok(result)
 }
 
 #[tauri::command]
@@ -1007,19 +1017,63 @@ async fn resolve_collection_targets(
     Ok(resolved)
 }
 
+/// Opens a document by id. A remote Actor's document comes from this viewer's disk copy while that copy is current,
+/// and `fresh` (Refresh profile) always asks the server; any other document is read through the proxy every time.
+/// What a failed read does to a stored copy follows `copy_after_failure`: the Actor's own server refusing or no longer
+/// having it drops the copy, so the caller shows the error instead of the old profile.
 #[tauri::command]
-pub async fn collection_resource(
+#[allow(clippy::too_many_arguments)]
+pub async fn collection_resource<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     connection_id: u32,
     actor_id: String,
     object_id: Option<String>,
     locales: Option<Vec<String>>,
     language: Option<String>,
+    fresh: Option<bool>,
     state: tauri::State<'_, Connection>,
 ) -> Result<CollectionResource, String> {
-    use axismundi_client_core::activitypub::ResourceView;
+    use axismundi_client_core::activitypub::{ResourceView, actor_cache};
     if let Some(id) = object_id {
-        let response = proxy_document(connection_id, actor_id, id.clone(), state).await?;
         let locales: Vec<_> = locales.iter().flatten().map(String::as_str).collect();
+        let login = { let active = state.current(connection_id)?; format!("{} {}", active.login.0, active.login.1) };
+        let key = (login, actor_id.clone(), id.clone());
+        let stored = {
+            let key = key.clone();
+            with_actor_cache(app.clone(), move |cache| cache.get(&key.0, &key.1, &key.2)).await.ok().flatten()
+        };
+        let from_copy = |copy: &actor_cache::CachedActor, stale: bool| {
+            let mut resource = CollectionResource::document(&copy.document, id.clone(), copy.raw.clone(), false, &locales);
+            resource.cached = Some(CachedCopy { fetched_at: copy.fetched_at, stale });
+            resource
+        };
+        if !fresh.unwrap_or(false) && let Some(copy) = stored.as_ref().filter(|copy| actor_cache::is_current_now(copy.fetched_at)) {
+            return Ok(from_copy(copy, false));
+        }
+        let forget = |app: tauri::AppHandle<R>, key: (String, String, String)| async move {
+            let _ = with_actor_cache(app, move |cache| cache.remove(&key.0, &key.1, &key.2)).await;
+        };
+        let response = match proxy_read(connection_id, actor_id.clone(), id.clone(), state).await? {
+            Ok(response) => response,
+            Err(error) => {
+                let fate = copy_after_failure(ProxyFailure::from_error(&error));
+                match (&fate, stored.as_ref()) {
+                    (CopyAfterFailure::Keep, Some(copy)) => return Ok(from_copy(copy, true)),
+                    (CopyAfterFailure::Forget, Some(_)) => forget(app, key).await,
+                    _ => {}
+                }
+                return Err(failure("ActivityPub proxy", &error));
+            }
+        };
+        if !response.tombstone && ResourceView::from_document(&response.document, id.clone()).is_actor {
+            // Storing is best effort: a failure costs a later request, never this answer. The acting Actor is not kept.
+            if id != actor_id {
+                let raw = response.raw.clone();
+                let _ = with_actor_cache(app, move |cache| cache.put(&key.0, &key.1, &key.2, &raw, actor_cache::now_seconds())).await;
+            }
+        } else if stored.is_some() {
+            forget(app, key).await;
+        }
         let mut resource = CollectionResource::document(&response.document, id, response.raw, response.tombstone, &locales);
         // The same response as a collection page, so a collection opened by id starts from it instead of reading it
         // again; anything that is not a Collection type stays a plain document.
@@ -1037,6 +1091,7 @@ pub async fn collection_resource(
         tombstone: false,
         collection: None,
         item: None,
+        cached: None,
     })
 }
 
@@ -1050,6 +1105,17 @@ pub struct CollectionResource {
     /// The same document read as a card reads a collection member, for the single-document layout. Null for the
     /// acting Actor's own document, which the profile header draws.
     item: Option<axismundi_client_core::activitypub::reader::ItemView>,
+    /// Set when the document is this viewer's disk copy of an Actor rather than an answer read just now.
+    cached: Option<CachedCopy>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CachedCopy {
+    /// Unix seconds of the read the copy came from.
+    fetched_at: i64,
+    /// The server was asked and could not answer (offline, rate limited, a server error), so this is the old copy.
+    stale: bool,
 }
 
 impl CollectionResource {
@@ -1066,6 +1132,7 @@ impl CollectionResource {
             tombstone,
             collection: None,
             item: Some(axismundi_client_core::activitypub::reader::item_choosing(document, locales, choice)),
+            cached: None,
         }
     }
 }
@@ -1605,6 +1672,7 @@ mod tests {
             tombstone: false,
             collection: axismundi_client_core::activitypub::reader::collection_page(&doc, false, &[]).ok(),
             item: Some(axismundi_client_core::activitypub::reader::item(&doc, &[])),
+            cached: Some(CachedCopy { fetched_at: 1_796_642_781, stale: true }),
         };
         let actual = serde_json::to_value(response).unwrap();
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/app/activitypub/collection-resource.fixture.json");

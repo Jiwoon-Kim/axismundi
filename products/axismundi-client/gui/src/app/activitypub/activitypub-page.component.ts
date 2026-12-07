@@ -199,10 +199,15 @@ export class ActivitypubPageComponent {
   protected readonly visit = computed(() => this.visits().at(-1) ?? null);
   /** The visited Actor's id alone, so switching its tabs does not read the Actor document again. */
   private readonly visitedActor = computed(() => this.visit()?.actor ?? null);
+  /**
+   * Refresh profile presses for the visited Actor; back to 0 for each Actor visited. Above 0 the profile is read from
+   * the server (`fresh`), not from the disk copy, and a refusal takes the drawn profile down with the copy.
+   */
+  private readonly visitRefreshes = linkedSignal({source: this.visitedActor, computation: () => 0});
   protected readonly visited = resource({
     params: () => {
-      const target = this.target(), actor = this.visitedActor();
-      return target && actor ? {...target, objectId: actor} : undefined;
+      const target = this.target(), actor = this.visitedActor(), refreshes = this.visitRefreshes();
+      return target && actor ? {...target, objectId: actor, fresh: refreshes > 0, refreshes} : undefined;
     },
     loader: async ({params}) => ({params, result: await invoke<CollectionResource>("collection_resource", {...params, locales: navigator.languages})}),
   });
@@ -210,6 +215,15 @@ export class ActivitypubPageComponent {
     const value = this.visited.hasValue() ? this.visited.value() : undefined;
     return value && value.params.objectId === this.visit()?.actor ? value.result : undefined;
   });
+  /** Says so when the visited profile is a disk copy: when it was read, and whether a refresh just failed. */
+  protected readonly visitCopyNote = computed(() => {
+    const cached = this.visitedDocument()?.cached;
+    if (!cached) return null;
+    const when = new Intl.DateTimeFormat(document.documentElement.lang || undefined, {dateStyle: "medium", timeStyle: "short"})
+      .format(new Date(cached.fetchedAt * 1000));
+    return cached.stale ? `Could not refresh. Showing the copy read ${when}.` : `Saved copy, read ${when}.`;
+  });
+  protected refreshVisit() { this.visitRefreshes.update(count => count + 1); }
   /** The visited profile's language choice; back to Automatic for each Actor visited. */
   protected readonly visitLanguage = linkedSignal({source: this.visitedActor, computation: (): LanguageChoice => "auto"});
   private readonly localizedVisit = localizedDocument(this.visitedDocument, this.visitLanguage);

@@ -24,6 +24,8 @@ test("Rust's collection projection retains server links and keeps extensions in 
   assert.equal(resource.tombstone, false);
   assert.ok(resource.raw?.includes('"publicKey"'));
   assert.ok(!Object.hasOwn(resource.view, "publicKey"));
+  // A disk copy says so, in the names the profile note reads.
+  assert.deepEqual(resource.cached, {fetchedAt: 1796642781, stale: true});
 });
 
 test("denied and missing resources are distinct from other failures", () => {

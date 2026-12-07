@@ -1,4 +1,8 @@
 {
+  "cached": {
+    "fetchedAt": 1796642781,
+    "stale": true
+  },
   "collection": {
     "first": null,
     "id": "https://example.test/page",

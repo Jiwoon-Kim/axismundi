@@ -62,6 +62,7 @@
     <button matIconButton type="button" class="visit-back" aria-label="Back" matTooltip="Back" (click)="back()"><mat-icon>arrow_back</mat-icon></button>
     <button matIconButton type="button" class="profile-more" aria-label="More" [matMenuTriggerFor]="visitMore"><mat-icon>more_vert</mat-icon></button>
     <mat-menu #visitMore="matMenu">
+      <button mat-menu-item type="button" [disabled]="visited.isLoading()" (click)="refreshVisit()">Refresh profile</button>
       <button mat-menu-item type="button" [disabled]="!visited.hasValue()" (click)="showActorRaw(visited, current.actor)">Raw</button>
     </mat-menu>
     @if (otherImages.banner; as banner) { <app-ap-image [url]="banner" [followRedirects]="true" [connectionId]="profileConnection()" /> }
@@ -89,6 +90,7 @@
     </div>
   }
   <p class="uri">{{ current.actor }}</p>
+  @if (visitCopyNote(); as note) { <p class="copy-note" role="status">{{ note }}</p> }
   @if (other) {
     <nav class="profile-tabs" [attr.aria-label]="visitName() + ' collections'">
       @for (entry of other.collections; track entry[0]) {

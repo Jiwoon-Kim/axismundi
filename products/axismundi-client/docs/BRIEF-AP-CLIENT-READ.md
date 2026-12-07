@@ -647,14 +647,30 @@ Full editor (2026-12-07 첫 조각) `activitypub/editor/:key`(새 문서는 `new
           · 구현 1단계(2026-12-07): core activitypub::actor_cache(SQLite activitypub-actor-cache.sqlite) +
             ap_resolve_identities 앞단.  Following·Followers 멤버와 Liked 의 attributedTo 가 이 한 명령을 지나므로
             같은 캐시를 공유한다.  만료 사본은 지금은 "먼저 그리고 뒤에서 갱신"이 아니라 다시 읽고, 읽기가 오프라인·
-            5xx 로 실패하면 같은 조회 Actor 의 옛 사본을 쓴다.  4xx·Tombstone 이면 사본을 지운다.
+            5xx 로 실패하면 같은 조회 Actor 의 옛 사본을 쓴다.  (아래 "실패 분기"로 고침: 처음엔 4xx 전체를 지웠다)
             측정(개발 창, 김지운 자격 Following 3명): 첫 조회 2684ms·3행 저장 → 65초 뒤(메모리 재사용 60초 지난 뒤)
             두 번째 36ms·fetched_at 그대로(요청 0) · 다른 Actor 자격은 사본을 안 쓰고 새로 읽음 · fresh=true 는
-            fetched_at 갱신.  아직: Refresh profile 버튼(GUI 에 fresh 쓰는 곳 없음) · 방문 프로필이 캐시를 거치게 ·
+            fetched_at 갱신.  아직(2단계 뒤에도): 만료 사본 먼저 그리고 뒤에서 갱신 ·
             보존 우선순위(Following > Followers)에 따른 정리 — 지금은 지우는 일이 없다
           · 프로필의 "Refresh profile" 버튼은 TTL 무시하고 현재 Actor 자격으로 proxyUrl 직접 요청("동기화"라 부르지
             않음 — Inbox·컬렉션은 안 건드림).  오프라인이면 같은 조회 Actor 의 사본 유지.  명시적 거절·삭제 응답을
             받으면 옛 사본으로 되돌리지 않는다.
+          · 실패 분기(2026-12-07, connection.rs copy_after_failure 테스트로 고정).  "대상 서버의 대답"은 우리 proxy 가
+            ax_op_proxy_refused 로 중계한 것만 — proxy 자신의 403(actor_forbidden)·404(rest_no_route)는 대상의 대답이 아님.
+              대상의 403·404·410, 200 Tombstone·비 Actor   사본 지움, 화면의 옛 프로필도 내림(404 를 "삭제됨"이라 하진 않음)
+              401(어느 쪽이든)·proxy 자신의 403          사본은 두되 그리지 않음 — 우리 쪽이 지금 못 읽는 것
+              408·429·5xx·연결 실패·proxy 의 그 밖 오류  사본 유지, 그 사본을 "갱신 못 함, 언제 읽은 사본"으로 표시
+          · 구현 2단계(2026-12-07): collection_resource(id 로 문서 열기)가 같은 캐시를 먼저 본다 — 방문 프로필과
+            본문 영역에서 연 Actor 문서.  Actor 가 아닌 문서는 저장하지 않고 매번 읽는다.  응답에 cached{fetchedAt,
+            stale} 이 붙고 방문 프로필이 "Saved copy, read …" / "Could not refresh. Showing the copy read …" 로 밝힌다.
+            ⋮ 메뉴 Refresh profile = fresh(방문한 Actor 가 바뀌면 0 으로 되돌아감).
+            측정(개발 창, 김지운 자격): Following 에서 캐시된 2명이 Liked 작성자 7명 중에 있었고 둘의 fetched_at 그대로
+            (proxy 0건) · 방문 프로필 캐시 적중 51ms + Saved copy 표시 · Refresh profile 1572ms, fetched_at 갱신, 표시
+            사라짐 · mastodon.social 에 없는 IRI 로 가짜 사본을 넣어 그린 뒤 Refresh → 원격 404 → 이름·소개·icon
+            내려가고 오류 문구, 디스크 행 0.  미검증: 오프라인에서 stale 표시(분기는 단위 테스트만).
+            새로고침 중에는 resource 가 값을 비워 잠깐 IRI 만 보인다(옛 프로필을 갱신된 것처럼 두지 않는 쪽).
+            후속: 같은 프로필 갱신 중엔 기존 내용을 "갱신 중"으로 두어 깜빡임을 줄이되, 거절·삭제 확인 시엔 지금처럼 내림.
+            icon·banner 이미지 바이트는 캐시 범위 밖(read_ap_image 가 매번 읽음).
           · 컬렉션은 영속 캐시 금지(동적).  같은 화면에서 이미 읽은 페이지를 들고 있는 것은 탐색 상태이지 캐시가 아님.
           · Activity·Object 캐시는 보류.  나중에 개별 문서를 캐시해도 "어느 컬렉션의 현재 멤버인가"는 캐시로
             판단하지 않는다(Undo 된 Like 를 Likes 목록에 되살리면 안 됨).

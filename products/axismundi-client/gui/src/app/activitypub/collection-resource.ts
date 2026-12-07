@@ -19,6 +19,11 @@ export type CollectionResource = {
   collection?: CollectionPage | null;
   /** The same document as a card reads a member; null for the acting Actor's own document. */
   item?: ItemView | null;
+  /**
+   * Set when this is the viewer's disk copy of an Actor, not an answer read just now: `fetchedAt` (Unix seconds) is
+   * when it was read, `stale` that the server was just asked and could not answer, so the old copy stands in.
+   */
+  cached?: {fetchedAt: number; stale: boolean} | null;
   view: {
     id: string; name: string | null; summary: string | null; content: string | null;
     nameLang: string | null; summaryLang: string | null; contentLang: string | null;

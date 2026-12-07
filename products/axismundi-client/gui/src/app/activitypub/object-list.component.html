@@ -13,7 +13,7 @@
   <ul class="feed">
     @for (row of rows(); track row.id) {
       <li>
-        <app-ap-object-card [row]="row" [connectionId]="target().connectionId" [authorLabel]="authorLabel"
+        <app-ap-object-card [row]="row" [connectionId]="target().connectionId" [actorId]="target().viewer" [authorLabel]="authorLabel"
           (open)="openObject.emit($event)" (openActor)="visit($event)"
           (openCollection)="openCollection.emit({role: $event.role, of: row.id, ref: $event.ref})" />
       </li>

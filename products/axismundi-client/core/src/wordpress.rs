@@ -529,6 +529,24 @@ fn header_number(response: &Response<Body>, name: &str) -> Option<u64> {
 mod tests {
     use super::*;
     use crate::http::Credentials;
+
+    #[test]
+    fn the_ledger_answers_only_this_actors_plain_like_of_this_object() {
+        let me = "https://a.test/actors/me";
+        let note = "https://b.test/notes/1";
+        let item = |id: &str, actor: &str, reaction: Value| serde_json::json!({
+            "id": id, "type": "Like", "status": "active", "object": note,
+            "actor": { "id": actor }, "reaction": reaction,
+        });
+        let items = [
+            item("https://a.test/activities/other", "https://a.test/actors/other", Value::Null),
+            item("https://a.test/activities/emoji", me, "🔥".into()),
+            item("https://a.test/activities/mine", me, Value::Null),
+        ];
+        assert_eq!(effective_like(&items, me, note).as_deref(), Some("https://a.test/activities/mine"));
+        assert_eq!(effective_like(&items[..2], me, note), None);
+        assert_eq!(effective_like(&items, me, "https://b.test/notes/2"), None);
+    }
     use std::{
         io::{BufRead, BufReader, Write},
         net::TcpListener,
@@ -1699,6 +1717,17 @@ pub struct NamespaceRoute {
     pub args: BTreeSet<String>,
 }
 
+/// A plain (no emoji `reaction`) effective Like by `actor` of `object` among ledger listing items.
+fn effective_like(items: &[Value], actor: &str, object: &str) -> Option<String> {
+    items.iter()
+        .find(|item| {
+            item["type"] == "Like" && item["status"] == "active" && item["object"] == object
+                && item["actor"]["id"] == actor && item["reaction"].is_null()
+        })
+        .and_then(|item| item["id"].as_str())
+        .map(str::to_string)
+}
+
 fn namespace_url(me: &Url, index: &str, namespace: &str) -> Result<Url, WpError> {
     let invalid = || {
         WpError::new(
@@ -1820,6 +1849,31 @@ impl Client {
                 }
             })?;
         NamespaceIndex::from_document(namespace, status, raw)
+    }
+
+    /// The Activity IRI of `actor`'s effective plain Like of `object`, as this server's CMS Activity ledger records it
+    /// (`axismundi/activitypub/activities?context=edit`), or `None` when it records no such Like. ActivityPub has no
+    /// way to ask "is my Like, made on another device, still in effect, and which IRI undoes it"; the ledger answers
+    /// it without walking the outbox. The listing is not filtered by Actor (that filter takes the Actor's server UUID,
+    /// which this client does not derive from its IRI), so the answer is matched on `actor.id`.
+    pub fn wp_effective_like(&self, me: &Url, index: &str, actor: &str, object: &str) -> Result<Option<String>, WpError> {
+        let mut url = namespace_url(me, index, "axismundi/activitypub")?;
+        url.path_segments_mut()
+            .map_err(|_| WpError::new("local_request", "Invalid WordPress namespace URL.", None))?
+            .pop_if_empty()
+            .push("activities");
+        url.query_pairs_mut()
+            .append_pair("context", "edit")
+            .append_pair("origin", "local")
+            .append_pair("type", "Like")
+            .append_pair("status", "active")
+            .append_pair("object", object)
+            .append_pair("per_page", "100");
+        let document = read_document(self.wp_get(&url)?)?;
+        let items = document.as_array().ok_or_else(|| {
+            WpError::new("invalid_response", "Invalid Activity ledger response.", None)
+        })?;
+        Ok(effective_like(items, actor, object))
     }
 
     fn wp_get(&self, address: &Url) -> Result<Response<Body>, WpError> {

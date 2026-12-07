@@ -136,14 +136,24 @@
       <app-ap-object-addressing [view]="view" (openAddress)="open.emit({id: $event, raw: false})" />
     }
   }
-  <!-- replies · likes · shares. A Like action joins this row later; opening lives in the header menu. -->
-  @if (counters().length) {
+  <!-- replies · likes · shares, then the Like button: the counts are the Object's collections, the button is this
+       client's own record of the acting Actor's Like. Opening lives in the header menu. -->
+  @if (counters().length || likeOffered()) {
     <footer class="counters">
       @for (count of counters(); track count.label) {
         <button matButton type="button" [disabled]="!count.ref.id" (click)="openCollection.emit({role: count.role, ref: count.ref})"
           [attr.aria-label]="count.label + (count.ref.totalItems === null ? '' : ' ' + count.ref.totalItems)">
           <mat-icon>{{ count.icon }}</mat-icon>{{ count.ref.totalItems ?? count.label }}
         </button>
+      }
+      @if (likeOffered()) {
+        @let text = likeText();
+        <button matButton type="button" class="like" [attr.aria-pressed]="pressed()"
+          [disabled]="liking() || (pressed() && !text.canUndo)" (click)="toggleLike()">
+          <mat-icon>{{ pressed() ? "favorite" : "favorite_border" }}</mat-icon>{{ liking() ? "Sending…" : text.label }}
+        </button>
+        @if (likeError(); as error) { <span class="like-note" role="alert">{{ error }}</span> }
+        @else if (text.note) { <span class="like-note" role="status">{{ text.note }}</span> }
       }
     </footer>
   }

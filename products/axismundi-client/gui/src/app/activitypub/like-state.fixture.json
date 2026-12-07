@@ -1,0 +1,23 @@
+[
+  {
+    "state": "unknown"
+  },
+  {
+    "state": "liking"
+  },
+  {
+    "like": "https://example.test/activities/9",
+    "state": "liked"
+  },
+  {
+    "like": null,
+    "state": "liked"
+  },
+  {
+    "like": "https://example.test/activities/9",
+    "state": "unliking"
+  },
+  {
+    "state": "unliked"
+  }
+]

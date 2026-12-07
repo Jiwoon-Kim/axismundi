@@ -1300,6 +1300,83 @@ pub async fn submit_ap_draft<R: tauri::Runtime>(
     }).await
 }
 
+async fn with_likes<R: tauri::Runtime, T: Send + 'static>(
+    app: tauri::AppHandle<R>,
+    action: impl FnOnce(axismundi_client_core::activitypub::likes::LikeStore) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let dir = data_dir(&app).ok_or("Local Like records are unavailable.")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        std::fs::create_dir_all(&dir).map_err(|_| "Local Like records are unavailable.")?;
+        action(axismundi_client_core::activitypub::likes::LikeStore::open(&dir.join("activitypub-likes.sqlite"))?)
+    }).await.map_err(|_| "Like operation did not complete.")?
+}
+
+/// Asks the connection's WordPress Activity ledger for `actor_id`'s effective Like of `object_id`. `None` when it
+/// cannot be asked (no WordPress on this connection, the namespace not advertised, a failed read): the button then
+/// keeps this client's own record, which is "not known" for a Like made elsewhere. Blocking.
+fn ledger_like(active: &Active, actor_id: &str, object_id: &str) -> Option<Option<String>> {
+    let me = active.wordpress_me.as_ref()?;
+    // Only the Actor's own server records its Likes; another server's "none" says nothing about this Actor and
+    // must not settle the record (Like records are per Actor, shared by every connection).
+    if url::Url::parse(actor_id).ok()?.origin() != me.origin() {
+        return None;
+    }
+    let index = active.wordpress_namespace_index("axismundi/activitypub").ok()?;
+    active.client.wp_effective_like(me, index, actor_id, object_id).ok()
+}
+
+/// The Like button's state for `actor_id` and `object_id`: the server ledger's answer when it can be asked, so a
+/// Like made on another device or the web shows as Liked and can be undone here; otherwise this client's record.
+#[tauri::command]
+pub async fn ap_like_state<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>, connection_id: u32, actor_id: String, object_id: String,
+    state: tauri::State<'_, Connection>,
+) -> Result<axismundi_client_core::activitypub::likes::LikeState, String> {
+    let active = state.current(connection_id)?;
+    with_likes(app, move |likes| match ledger_like(&active, &actor_id, &object_id) {
+        Some(effective) => likes.settle(&actor_id, &object_id, effective.as_deref()),
+        None => likes.state(&actor_id, &object_id),
+    }).await
+}
+
+/// Likes (`undo` false) or unlikes `object_id` as `actor_id` through its outbox. No draft is made: the Activity is
+/// one fixed shape, and the local record keeps the Idempotency-Key until the result is known.
+#[tauri::command]
+pub async fn ap_like<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>, connection_id: u32, actor_id: String, object_id: String, undo: Option<bool>,
+    state: tauri::State<'_, Connection>,
+) -> Result<axismundi_client_core::activitypub::likes::LikeState, String> {
+    use axismundi_client_core::activitypub::submission::Submission;
+    let undo = undo.unwrap_or(false);
+    let active = state.current(connection_id)?;
+    let actor = actor_document(connection_id, actor_id.clone(), state.clone()).await?;
+    let outbox = active.actors_url.as_ref()
+        .and_then(|root| validated_outbox(root, actor["outbox"].as_str()?))
+        .ok_or("The Actor does not advertise an approved outbox.")?;
+    let session = active.ap_session_url.clone().ok_or("No approved AP Session.")?;
+    state.current(connection_id)?;
+    with_likes(app, move |likes| {
+        let step = if undo { likes.begin_unlike(&actor_id, &object_id)? } else { likes.begin_like(&actor_id, &object_id)? };
+        let raw = serde_json::json!({
+            "@context": "https://www.w3.org/ns/activitystreams",
+            "type": if undo { "Undo" } else { "Like" },
+            "actor": actor_id,
+            "object": step.like.as_deref().unwrap_or(&object_id),
+        }).to_string();
+        let result = active.client.submit_note(&session, outbox.as_str(), &step.key, &raw).unwrap_or(Submission::Unknown);
+        let recorded = match step.like {
+            Some(like) => likes.finish_unlike(&actor_id, &object_id, &like, &result)?,
+            None => likes.finish_like(&actor_id, &object_id, &result)?,
+        };
+        // A 200 replay names the Activity first answered, which another device may since have undone: the ledger,
+        // when it can be asked, decides what the button shows now.
+        match ledger_like(&active, &actor_id, &object_id) {
+            Some(effective) => likes.settle(&actor_id, &object_id, effective.as_deref()),
+            None => Ok(recorded),
+        }
+    }).await
+}
+
 #[tauri::command]
 pub async fn outbox_page(
     connection_id: u32,
@@ -1674,6 +1751,27 @@ mod tests {
         };
         let actual = serde_json::to_value(response).unwrap();
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/app/activitypub/collection-resource.fixture.json");
+        if std::env::var_os("AXISMUNDI_UPDATE_FIXTURES").is_some() {
+            std::fs::write(&path, serde_json::to_string_pretty(&actual).unwrap() + "
+").unwrap();
+        }
+        let expected: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(actual, expected, "GUI fixture is stale; rerun with AXISMUNDI_UPDATE_FIXTURES=1");
+    }
+
+    /// The Like button reads this file (like-state.spec.ts); regenerate it with AXISMUNDI_UPDATE_FIXTURES=1.
+    #[test]
+    fn like_states_match_gui_fixture() {
+        use axismundi_client_core::activitypub::likes::LikeState;
+        let actual = serde_json::to_value([
+            LikeState::Unknown,
+            LikeState::Liking,
+            LikeState::Liked { like: Some("https://example.test/activities/9".into()) },
+            LikeState::Liked { like: None },
+            LikeState::Unliking { like: "https://example.test/activities/9".into() },
+            LikeState::Unliked,
+        ]).unwrap();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/app/activitypub/like-state.fixture.json");
         if std::env::var_os("AXISMUNDI_UPDATE_FIXTURES").is_some() {
             std::fs::write(&path, serde_json::to_string_pretty(&actual).unwrap() + "
 ").unwrap();

@@ -13,13 +13,14 @@ pub enum Submission {
     Failed { status: u16 },
 }
 
-/// What the outbox accepts from this client: a Note, a Create(Note), or a plain Like of one Object by URI (no
-/// `content`, so not an emoji reaction). Anything else stays a draft.
+/// What the outbox accepts from this client: a Note, a Create(Note), a plain Like of one Object by URI (no
+/// `content`, so not an emoji reaction), or an Undo naming one Activity by URI (the Like button's Unlike). Anything
+/// else stays a draft.
 pub fn outbox_submission(raw: &str) -> bool {
     serde_json::from_str::<Value>(raw).is_ok_and(|value| {
         let note = |value: &Value| value["type"] == "Note";
-        let like = value["type"] == "Like" && value["object"].is_string() && value.get("content").is_none();
-        note(&value) || value["type"] == "Create" && note(&value["object"]) || like
+        let by_uri = |kind: &str| value["type"] == kind && value["object"].is_string() && value.get("content").is_none();
+        note(&value) || value["type"] == "Create" && note(&value["object"]) || by_uri("Like") || by_uri("Undo")
     })
 }
 
@@ -95,6 +96,8 @@ mod tests {
         assert!(!outbox_submission(r#"{"type":"Like","object":"https://a.example/notes/1","content":":blob:"}"#));
         assert!(!outbox_submission(r#"{"type":"Like","object":{"id":"https://a.example/notes/1"}}"#));
         assert!(!outbox_submission(r#"{"type":"Announce","object":"https://a.example/notes/1"}"#));
+        assert!(outbox_submission(r#"{"type":"Undo","object":"https://a.example/activities/9"}"#));
+        assert!(!outbox_submission(r#"{"type":"Undo","object":{"type":"Like","object":"https://a.example/notes/1"}}"#));
     }
 
     #[test]

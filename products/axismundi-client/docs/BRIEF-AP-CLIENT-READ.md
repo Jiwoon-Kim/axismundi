@@ -782,6 +782,29 @@ WebView 요청(WebView2 = Chromium)은 이 작업 범위 밖
 - 인증서 검증은 그대로 platform-verifier — provider 교체가 검증기를 바꾸지 않음을 확인
 ```
 
+## Like 버튼 (2026-12-07, 첫 쓰기 버튼)
+
+상태는 CMS 원장에 묻고, 행위는 Outbox로 보낸다. AP에는 "다른 기기에서 누른 내 Like가 아직 유효한가,
+어느 IRI로 취소하나"를 묻는 경로가 없어서, WordPress REST 보조 설계가 여기서 결정적이다.
+
+```txt
+상태   ap_like_state → GET {wp-json}/axismundi/activitypub/activities?context=edit&origin=local&type=Like
+       &status=active&object=<IRI>  → actor.id 가 내 Actor 인 plain Like(reaction 없음)의 id
+       Actor 필터(actor=UUID)는 안 씀: IRI에서 UUID를 추측하지 않는다.
+       Actor IRI origin ≠ 이 연결의 WordPress origin 이면 묻지 않는다(다른 서버의 "없음"이
+       Actor별 공유 기록을 덮어쓴 버그를 실창에서 잡음).
+       물을 수 없으면(WP 없음·namespace 없음·실패) 이 클라이언트 기록 = "unknown"(안 누름 아님).
+행위   ap_like → Actor outbox 에 Like / Undo(Like IRI), Idempotency-Key 는 결과 모름 동안 유지
+       제출 뒤 원장을 다시 묻는다: 재시도의 200 + Location 은 "처음 돌려준 Activity"라 다른 기기가
+       이미 Undo 했을 수 있다.
+숫자   likes.totalItems 를 다시 읽어 교체(더하지 않음)
+서버   같은 Actor+type+object 유효 기록 재사용(웹 Like API와 같은 lock), 재사용 응답도 키 기억(DB v18)
+```
+
+실측(designbusan, 김지운, dev.5 배포 후): 웹에서 누른 `77c65504…` Like 가 클라 기록 없이 Liked+IRI 로 표시,
+로컬 글 `8f749a30…` Like → 웹 경로 Like 가 같은 Activity 반환(행 1개) → 클라 Unlike → Like undone·Undo 1개.
+미측정: 카드에서 직접 눌렀을 때 likes 숫자 재조회(같은 경로를 API로만 확인).
+
 ## 검증
 
 ```txt

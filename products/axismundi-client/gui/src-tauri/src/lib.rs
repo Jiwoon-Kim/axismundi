@@ -98,6 +98,8 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             connection::ap_draft_terms,
             connection::ap_localize,
             connection::ap_resolve_identities,
+            connection::ap_like_state,
+            connection::ap_like,
             connection::ap_resolve_objects,
             connection::preview_ap_draft,
             connection::ap_draft_submission,

@@ -190,7 +190,7 @@ impl DraftStore {
             .map_err(storage_error)?
             .ok_or("Draft no longer exists.")?;
         if !outbox_submission(&raw) {
-            return Err("This composer can submit Notes, Create(Note) and plain Likes only.".into());
+            return Err("This composer can submit Notes, Create(Note), plain Likes and Undo by URI only.".into());
         }
         let changed = tx
             .execute(

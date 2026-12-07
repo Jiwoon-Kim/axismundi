@@ -37,7 +37,7 @@ export function inlineImageSources(html: string): string[] {
   imports: [MatTooltip, MatButton],
   template: `<div #body class="content" [class.plain]="mediaType() === 'text/plain'" dir="auto"
     [attr.lang]="language()" (click)="open($event)" (auxclick)="open($event)"></div>
-    @if (mentions().length) {
+    @if (mentionList() && mentions().length) {
       <nav aria-label="Mentions">
         @for (mention of mentions(); track $index) {
           <button matButton [matTooltip]="mention.name.startsWith('@') ? mention.href : 'Not auto-linked in the body: ' + mention.href"
@@ -53,6 +53,8 @@ export class ActivitypubBodyComponent {
   readonly language = input<string | null>(null);
   readonly images = input<readonly DisplayImage[]>([]);
   readonly mentions = input<readonly Mention[]>([]);
+  /** The list of mentions under the body. Off where the caller already draws `tag` (the single-document layout). */
+  readonly mentionList = input(true);
   readonly mentionOpen = output<string>();
   readonly followRedirects = input(false);
   /** The connection showing the document: only its server may be on a private network. */

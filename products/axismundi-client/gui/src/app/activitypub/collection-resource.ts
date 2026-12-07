@@ -1,4 +1,4 @@
-import type { CollectionPage } from "./actor-list";
+import type { CollectionPage, ItemView } from "./actor-list";
 export type MediaCandidate = {
   href: string; mediaType: string | null; width: number | null; height: number | null;
   rel: string[]; name: string | null; hreflang: string | null;
@@ -15,6 +15,8 @@ export type CollectionResource = {
   tombstone: boolean;
   /** The same response as a collection page, when its type is a Collection or CollectionPage. */
   collection?: CollectionPage | null;
+  /** The same document as a card reads a member; null for the acting Actor's own document. */
+  item?: ItemView | null;
   view: {
     id: string; name: string | null; summary: string | null; content: string | null;
     nameLang: string | null; summaryLang: string | null; contentLang: string | null;

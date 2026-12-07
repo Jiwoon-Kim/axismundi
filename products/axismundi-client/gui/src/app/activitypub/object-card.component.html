@@ -59,27 +59,7 @@
         Base layout: every standard property is drawn when present, whatever the type. The type only changes what a
         property means: a Question's endTime is when voting ends, an Image's `url` is its content.
       -->
-      @let poll = choices();
-      @let question = kind() === "question";
-      @if (view.preferredUsername) { <p class="meta">&#64;{{ view.preferredUsername }}</p> }
-      @if (view.startTime || (!question && view.endTime) || view.duration || view.location?.length || coords()) {
-        <dl class="facts-list">
-          @if (view.startTime || (!question && view.endTime)) {
-            <dt>When</dt>
-            <dd>@if (view.startTime; as start) {<time [attr.datetime]="start">{{ start | date:'medium' }}</time>}@if (!question && view.endTime; as end) { – <time [attr.datetime]="end">{{ end | date:'medium' }}</time>}</dd>
-          }
-          @if (view.duration) { <dt>Length</dt><dd>{{ length() }}</dd> }
-          @if (view.location?.length) {
-            <dt>Where</dt>
-            <dd>
-              @for (place of view.location; track $index) {
-                @if (place.name || place.id) { <span>{{ place.name || place.id }}</span> }
-              }
-            </dd>
-          }
-          @if (coords(); as at) { <dt>Coordinates</dt><dd>{{ at }}</dd> }
-        </dl>
-      }
+      <app-ap-object-facts [view]="view" />
 
       <!-- summary as text; no content-warning gating until that (and `sensitive`) is decided. -->
       @if (view.summary) { <p class="summary" dir="auto" [attr.lang]="view.summaryLang">{{ view.summary }}</p> }
@@ -99,30 +79,7 @@
         }
       }
 
-      <!-- Choices (oneOf/anyOf) and the server's counts; voting is not offered here. -->
-      @if (question || poll.choices.length) {
-        @if (poll.choices.length) {
-          <ul class="choices" [attr.aria-label]="poll.multiple ? 'Choices (several allowed)' : 'Choices'">
-            @for (choice of poll.choices; track $index) {
-              <li>
-                <span class="choice-name" dir="auto">{{ choice.name }}</span>
-                @if (choice.count !== null) { <span class="choice-count">{{ choice.count }}{{ choice.percent !== null ? " · " + choice.percent + "%" : "" }}</span> }
-                @if (choice.percent !== null) { <span class="choice-bar" aria-hidden="true"><span [style.inline-size.%]="choice.percent"></span></span> }
-              </li>
-            }
-          </ul>
-        }
-        <!-- Open/Closed and "ends" are a Question's claims; on another type endTime stays in When. -->
-        @if (question) {
-          <p class="meta">
-            {{ view.closed ? "Closed" : "Open" }}{{ view.closedAt ? " · " : "" }}@if (view.closedAt; as closedAt) {<time [attr.datetime]="closedAt">{{ closedAt | date:'medium' }}</time>}
-            @if (!view.closed && view.endTime; as end) { · ends <time [attr.datetime]="end">{{ end | date:'medium' }}</time> }
-            @if (poll.multiple) { · several choices allowed }
-          </p>
-        } @else if (poll.multiple) {
-          <p class="meta">Several choices allowed</p>
-        }
-      }
+      <app-ap-object-choices [view]="view" />
 
       <!-- Image, Video, Audio, Document: the Object's own `url` is its content. -->
       @if (media().length) {
@@ -176,20 +133,7 @@
           }
         </div>
       }
-      <!-- Addressing as links for now; chips later. -->
-      @if (addressing().length) {
-        <dl class="addressing">
-          @for (field of addressing(); track field[0]) {
-            <dt>{{ field[0] }}</dt>
-            <dd>
-              @for (address of field[1]; track address) {
-                @if (address === public) { <span>Public</span> }
-                @else { <a [href]="address" (click)="$event.preventDefault(); open.emit({id: address, raw: false})">{{ address }}</a> }
-              }
-            </dd>
-          }
-        </dl>
-      }
+      <app-ap-object-addressing [view]="view" (openAddress)="open.emit({id: $event, raw: false})" />
     }
   }
   <!-- replies · likes · shares. A Like action joins this row later; opening lives in the header menu. -->

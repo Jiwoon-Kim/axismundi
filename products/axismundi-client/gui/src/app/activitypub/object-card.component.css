@@ -55,18 +55,3 @@
 .attachment-link { position: relative; padding: 8px; }
 
 .tags { display: flex; flex-wrap: wrap; gap: 4px 12px; font: var(--mat-sys-body-small); }
-
-.addressing { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; margin: 0; font: var(--mat-sys-body-small);
-  color: var(--mat-sys-on-surface-variant); }
-.addressing dt { font-weight: 500; }
-.addressing dd { margin: 0; display: flex; flex-wrap: wrap; gap: 0 8px; }
-
-/* Type facts: Event when and where, Question choices, Place coordinates. */
-.facts-list { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; margin: 0; font: var(--mat-sys-body-medium); }
-.facts-list dt { color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-label-medium); }
-.facts-list dd { margin: 0; display: flex; flex-wrap: wrap; gap: 0 8px; }
-.choices { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.choices li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; font: var(--mat-sys-body-medium); }
-.choice-count { color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-label-medium); }
-.choice-bar { grid-column: 1 / -1; block-size: 6px; border-radius: 3px; background: var(--mat-sys-surface-container-highest); overflow: hidden; }
-.choice-bar > span { display: block; block-size: 100%; background: var(--mat-sys-primary); }

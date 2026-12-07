@@ -6,10 +6,11 @@ import { MatMenu, MatMenuItem, MatMenuTrigger } from "@angular/material/menu";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ActivitypubBodyComponent } from "./activitypub-body.component";
 import { ApImageComponent } from "./ap-image.component";
-import { type CollectionRef, type ItemView } from "./actor-list";
+import { ObjectAddressingComponent, ObjectChoicesComponent, ObjectFactsComponent } from "./object-properties.component";
+import { type CollectionRef } from "./actor-list";
 import { displayImages, imageRequestAllowed } from "./collection-resource";
-import { CLAMP_AT, PUBLIC, type ObjectRow, attachmentsOf, objectKind, tagGroups, textMode } from "./object-list";
-import { cardKind, clock, contentMedia, coordinates, questionChoices } from "./object-card";
+import { CLAMP_AT, type ObjectRow, attachmentsOf, objectKind, tagGroups, textMode } from "./object-list";
+import { cardKind, contentMedia } from "./object-card";
 
 export type AuthorLabel = {name: string; handle: string | null; icon: string | null; initial: string};
 export type CardCollection = {role: "replies" | "likes" | "shares"; ref: CollectionRef};
@@ -23,7 +24,8 @@ export type CardCollection = {role: "replies" | "likes" | "shares"; ref: Collect
  */
 @Component({
   selector: "app-ap-object-card",
-  imports: [MatButton, MatIconButton, MatIcon, MatMenu, MatMenuItem, MatMenuTrigger, ActivitypubBodyComponent, ApImageComponent, DatePipe],
+  imports: [MatButton, MatIconButton, MatIcon, MatMenu, MatMenuItem, MatMenuTrigger, ActivitypubBodyComponent, ApImageComponent, DatePipe,
+    ObjectFactsComponent, ObjectChoicesComponent, ObjectAddressingComponent],
   templateUrl: "./object-card.component.html",
   styleUrl: "./object-card.component.css",
 })
@@ -36,16 +38,12 @@ export class ObjectCardComponent {
   readonly openActor = output<string>();
   readonly openCollection = output<CardCollection>();
 
-  protected readonly public = PUBLIC;
   protected readonly objectKind = objectKind;
   protected readonly textMode = textMode;
   protected readonly kind = computed(() => { const view = this.row().view; return view ? cardKind(view) : "note"; });
   protected readonly attachments = computed(() => attachmentsOf(this.row().view));
   protected readonly media = computed(() => contentMedia(this.row().view));
   protected readonly tags = computed(() => tagGroups(this.row().view));
-  protected readonly choices = computed(() => { const view = this.row().view; return view ? questionChoices(view) : {multiple: false, choices: []}; });
-  protected readonly coords = computed(() => { const view = this.row().view; return view ? coordinates(view) : null; });
-  protected readonly length = computed(() => clock(this.row().view?.duration));
   /** `image` on any Object; `icon` stays with the author line (an Actor's) and is not drawn here. */
   protected readonly pictures = computed(() => displayImages(this.row().view?.mediaRefs ?? []).filter(image => image.role === "image")
     .filter(image => this.allowImage(image.url, true)));
@@ -58,16 +56,6 @@ export class ObjectCardComponent {
       ? new DOMParser().parseFromString(view.content ?? "", "text/html").body.textContent ?? ""
       : view.content ?? "";
     return text.length > CLAMP_AT;
-  });
-  /**
-   * Addressing fields that have values. bto/bcc arrive only when the reader is entitled to them (the server strips
-   * them otherwise), so they are drawn as received. `?? []` keeps a card drawable against an older backend.
-   */
-  protected readonly addressing = computed((): [string, string[]][] => {
-    const view = this.row().view as ItemView | null;
-    if (!view) return [];
-    return ([["To", view.to], ["Cc", view.cc], ["Bto", view.bto], ["Bcc", view.bcc], ["Audience", view.audience]] as [string, string[] | undefined][])
-      .filter((field): field is [string, string[]] => !!field[1]?.length);
   });
   /** replies · likes · shares, in that order, for the ones the Object names. */
   protected readonly counters = computed(() => {

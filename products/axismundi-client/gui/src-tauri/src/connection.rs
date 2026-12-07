@@ -896,6 +896,7 @@ pub async fn collection_resource(
         raw: None,
         tombstone: false,
         collection: None,
+        item: None,
     })
 }
 
@@ -906,6 +907,9 @@ pub struct CollectionResource {
     tombstone: bool,
     /// Set when the document is a Collection or CollectionPage (by its type, through its context).
     collection: Option<axismundi_client_core::activitypub::reader::CollectionPage>,
+    /// The same document read as a card reads a collection member, for the single-document layout. Null for the
+    /// acting Actor's own document, which the profile header draws.
+    item: Option<axismundi_client_core::activitypub::reader::ItemView>,
 }
 
 impl CollectionResource {
@@ -915,6 +919,7 @@ impl CollectionResource {
             raw: Some(raw),
             tombstone,
             collection: None,
+            item: Some(axismundi_client_core::activitypub::reader::item(document, locales)),
         }
     }
 }
@@ -1436,6 +1441,7 @@ mod tests {
             raw: Some(raw.into()),
             tombstone: false,
             collection: axismundi_client_core::activitypub::reader::collection_page(&doc, false, &[]).ok(),
+            item: Some(axismundi_client_core::activitypub::reader::item(&doc, &[])),
         };
         let actual = serde_json::to_value(response).unwrap();
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/app/activitypub/collection-resource.fixture.json");

@@ -197,8 +197,11 @@
     @if (raw()) {
       <pre>{{ result.raw }}</pre>
     } @else if (!result.tombstone) {
-      @if (view.summary) { <p dir="auto" [attr.lang]="view.summaryLang">{{ view.summary }}</p> }
-      @if (view.published) { <time [attr.datetime]="view.published">{{ view.published | date:'medium' }}</time> }
+      @let detail = detailItem();
+      @if (!detail) {
+        @if (view.summary) { <p dir="auto" [attr.lang]="view.summaryLang">{{ view.summary }}</p> }
+        @if (view.published) { <time [attr.datetime]="view.published">{{ view.published | date:'medium' }}</time> }
+      }
       @if (hasImages()) {
         <div class="actions">
           @if (hasHiddenImages()) {
@@ -209,6 +212,20 @@
           }
         </div>
       }
+      @if (detail) {
+        <!-- An Object on its own: the base layout, with the body (image policy, mentions) projected into it. -->
+        <app-ap-object-detail [view]="detail" [connectionId]="imageConnection()" [allowImage]="allowImage"
+          (openDocument)="openMention($event)" (openActor)="openDetailActor($event)"
+          (openCollection)="openCollection({role: $event.role, of: detail.id ?? view.id, ref: $event.ref})">
+          <!-- image, attachment and tag have their own places in the layout; the body links mentions inline only. -->
+          <app-activitypub-body [text]="view.content" [mediaType]="view.contentMediaType"
+            [language]="view.contentLang" [allowImage]="allowImage" [mentionList]="false"
+            [followRedirects]="true" [connectionId]="imageConnection()" [mentions]="view.mentions"
+            (mentionOpen)="openMention($event)"
+            [policyKey]="imagePermission()" />
+        </app-ap-object-detail>
+        @if (!showDrafts() && view.object; as id) { <div class="actions"><button matButton (click)="open(id)">Open object</button></div> }
+      } @else {
       <app-activitypub-body [text]="view.content" [mediaType]="view.contentMediaType"
         [language]="view.contentLang" [images]="displayImages()" [allowImage]="allowImage"
         [followRedirects]="true" [connectionId]="imageConnection()" [mentions]="view.mentions"
@@ -240,6 +257,7 @@
         @if (view.next; as id) { <button matButton (click)="open(id)">Next page</button> }
         @if (view.object; as id) { <button matButton (click)="open(id)">Open object</button> }
       </div> }
+      }
       }
     }
   }

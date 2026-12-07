@@ -21,6 +21,7 @@ import { type CollectionOpen, ObjectListComponent, type ObjectListTarget } from 
 import { openCollectionDialog } from "./collection-dialog.component";
 import { type CollectionOpening, isCollectionRole } from "./collection-open";
 import { ObjectCardComponent } from "./object-card.component";
+import { ObjectDetailComponent } from "./object-detail.component";
 import { type ObjectRow, appendObjectRows } from "./object-list";
 import { type ItemView, hostOf } from "./actor-list";
 import { openRawDialog } from "./raw-dialog.component";
@@ -45,7 +46,7 @@ const isListRole = (role: string | null | undefined): role is ListRole =>
 @Component({
   selector: "app-activitypub-page",
   imports: [MatButton, MatIconButton, MatIcon, MatSidenav, MatSidenavContainer, MatSidenavContent, MatTooltip, ApImageComponent,
-    MatProgressBar, ActivitypubBodyComponent, ActorListComponent, ObjectListComponent, DatePipe, MatMenu, MatMenuItem, MatMenuTrigger, GenericCollectionComponent, ObjectCardComponent,
+    MatProgressBar, ActivitypubBodyComponent, ActorListComponent, ObjectListComponent, DatePipe, MatMenu, MatMenuItem, MatMenuTrigger, GenericCollectionComponent, ObjectCardComponent, ObjectDetailComponent,
     MatButtonToggleGroup, MatButtonToggle],
   templateUrl: "./activitypub-page.component.html",
   styleUrl: "./activitypub-page.component.css",
@@ -295,6 +296,14 @@ export class ActivitypubPageComponent {
       ? value.result : undefined;
   });
 
+  /**
+   * The shown document as an Object on its own, for the base single-document layout. Not for a collection (it pages
+   * in place) or an Actor (the profile draws it); anything else, unknown types included, starts from this fallback.
+   */
+  protected readonly detailItem = computed(() => {
+    const result = this.currentDocument();
+    return result && !result.tombstone && !result.collection && !result.view.isActor ? result.item ?? null : null;
+  });
   protected readonly imagePermission = linkedSignal({
     source: () => [this.currentDocument(), this.target()],
     computation: (): ImagePermission => "declared",
@@ -454,6 +463,13 @@ export class ActivitypubPageComponent {
   }
   protected chooseVisitTab(tab: CollectionRole): void {
     this.visits.update(visits => visits.map((visit, index) => index === visits.length - 1 ? {...visit, tab, docs: []} : visit));
+  }
+  /** An author or mention in the single document: a profile when there is a connection to read it through. */
+  protected openDetailActor(id: string): void {
+    if (!this.target()) return;
+    this.showDrafts.set(false);
+    this.local.set(false);
+    this.visitActor(id);
   }
   protected openMention(id: string): void {
     if (!this.target()) return;

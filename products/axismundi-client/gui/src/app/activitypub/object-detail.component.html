@@ -1,0 +1,99 @@
+@let view = this.view();
+<!-- Context: what this answers, who made it, when. -->
+@if (view.inReplyTo?.length) {
+  <p class="meta">Reply to
+    @for (parent of view.inReplyTo; track parent) {
+      <a [href]="parent" (click)="$event.preventDefault(); openDocument.emit(parent)">{{ parent }}</a>
+    }
+  </p>
+}
+@if (view.attributedTo?.length || view.published || view.updated) {
+  <dl class="facts-list">
+    @if (view.attributedTo?.length) {
+      <dt>By</dt>
+      <dd>@for (author of view.attributedTo; track author) {
+        <a [href]="author" (click)="$event.preventDefault(); openActor.emit(author)">{{ author }}</a>
+      }</dd>
+    }
+    @if (view.published; as published) { <dt>Published</dt><dd><time [attr.datetime]="published">{{ published | date:'medium' }}</time></dd> }
+    @if (view.updated; as updated) { <dt>Updated</dt><dd><time [attr.datetime]="updated">{{ updated | date:'medium' }}</time></dd> }
+  </dl>
+}
+<app-ap-object-facts [view]="view" />
+
+<!-- summary as text; no content-warning gating until that (and `sensitive`) is decided. -->
+@if (view.summary) { <p class="summary" dir="auto" [attr.lang]="view.summaryLang">{{ view.summary }}</p> }
+<ng-content />
+<app-ap-object-choices [view]="view" />
+
+<!-- Image, Video, Audio, Document: the Object's own `url` is its content. -->
+@if (media().length) {
+  <ul class="attachments" aria-label="Media">
+    @for (item of media(); track $index) {
+      <li class="attachment" [style.aspect-ratio]="ratio(item)">
+        <span class="placeholder">{{ item.mediaType || item.kind }}{{ item.width && item.height ? " · " + item.width + "×" + item.height : "" }}</span>
+        @if (item.load && allowImage()(item.load, true)) {
+          <app-ap-image [url]="item.load" [alt]="item.name || view.name || ''" [followRedirects]="true" [connectionId]="connectionId()" />
+        } @else {
+          <a class="attachment-link" [href]="item.href" (click)="$event.preventDefault(); external(item.href)">{{ item.name || item.href }}</a>
+        }
+      </li>
+    }
+  </ul>
+}
+<!-- image: the Object's own picture, under the same image policy as the body. -->
+@if (pictures().length) {
+  <ul class="attachments" aria-label="Image">
+    @for (picture of pictures(); track picture.url) {
+      <li class="attachment">
+        @if (allowImage()(picture.url, true)) {
+          <app-ap-image [url]="picture.url" [alt]="picture.alt" [followRedirects]="true" [connectionId]="connectionId()" />
+        } @else { <span class="placeholder">Image hidden</span> }
+      </li>
+    }
+  </ul>
+}
+<!-- attachment: every one, an Article's too (a card leaves those to this view). -->
+@if (attachments().length) {
+  <ul class="attachments" aria-label="Attachments">
+    @for (attachment of attachments(); track $index) {
+      <li class="attachment" [style.aspect-ratio]="ratio(attachment)">
+        <span class="placeholder">{{ attachment.mediaType || attachment.kind }}{{ attachment.width && attachment.height ? " · " + attachment.width + "×" + attachment.height : "" }}</span>
+        @if (attachment.load && allowImage()(attachment.load, true)) {
+          <app-ap-image [url]="attachment.load" [alt]="attachment.name || ''" [followRedirects]="true" [connectionId]="connectionId()" />
+        } @else {
+          <a class="attachment-link" [href]="attachment.href" (click)="$event.preventDefault(); external(attachment.href)">{{ attachment.name || attachment.href }}</a>
+        }
+      </li>
+    }
+  </ul>
+}
+@if (tags().mentions.length || tags().links.length) {
+  <div class="tags" aria-label="Tags">
+    @for (tag of tags().mentions; track $index) {
+      <a [href]="tag.href" (click)="$event.preventDefault(); tag.href && openActor.emit(tag.href)">{{ tag.name || tag.href }}</a>
+    }
+    @for (tag of tags().links; track $index) {
+      @if (tag.href) { <a [href]="tag.href" (click)="$event.preventDefault(); external(tag.href)">{{ tag.name || tag.href }}</a> }
+      @else { <span>{{ tag.name || tag.id }}</span> }
+    }
+  </div>
+}
+<app-ap-object-addressing [view]="view" (openAddress)="openDocument.emit($event)" />
+<!-- url on a non-media Object: where it lives on the web, opened in the system browser. -->
+@if (links().length) {
+  <dl class="facts-list">
+    <dt>Links</dt>
+    <dd>@for (link of links(); track link) { <a [href]="link" (click)="$event.preventDefault(); external(link)">{{ link }}</a> }</dd>
+  </dl>
+}
+@if (counters().length) {
+  <div class="counters">
+    @for (count of counters(); track count.label) {
+      <button matButton type="button" [disabled]="!count.ref.id" (click)="openCollection.emit({role: count.role, ref: count.ref})"
+        [attr.aria-label]="count.label + (count.ref.totalItems === null ? '' : ' ' + count.ref.totalItems)">
+        <mat-icon>{{ count.icon }}</mat-icon>{{ count.ref.totalItems ?? count.label }}
+      </button>
+    }
+  </div>
+}

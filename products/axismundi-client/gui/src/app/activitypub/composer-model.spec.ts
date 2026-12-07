@@ -34,3 +34,12 @@ test("only unambiguous exact mention tokens become links", () => {
   assert.equal(parts.map(part => part.text).join(""), text);
   assert.equal(mentionParts(text, [joe, {...joe, href: "https://example.test/other"}]).some(part => part.href), false);
 });
+
+test("editing one key in place keeps every other key, value and its position, unknown extensions included", () => {
+  const raw = '{\n  "@context": ["https://www.w3.org/ns/activitystreams", {"ex": "https://example.test/ns#"}],\n  "ex:color": {"@value": "red", "x": [1, 2]},\n  "type": "Note",\n  "content": "old",\n  "mystery": null\n}';
+  const edited = editMember(raw, "content", "new <b>text</b>");
+  assert.equal(edited, raw.replace('"content": "old"', '"content": "new <b>text</b>"'));
+  const added = editMember(raw, "summary", "s");
+  assert.deepEqual(Object.keys(parseDocument(added) ?? {}), ["@context", "ex:color", "type", "content", "mystery", "summary"]);
+  assert.ok(added.startsWith(raw.slice(0, raw.lastIndexOf("\n}"))));
+});

@@ -87,6 +87,24 @@ impl Terms {
             .unwrap_or_else(|| value.to_owned())
     }
 
+    /// What a document key means: its IRI through the pinned terms, a compact IRI with a known prefix, or an absolute
+    /// IRI as written. `None` when none of those applies (a JSON-LD processor drops such a key).
+    pub(crate) fn resolve(&self, key: &str) -> Option<String> {
+        if let Some(iri) = self.0.get(key) {
+            return Some(iri.clone());
+        }
+        let (prefix, suffix) = key.split_once(':')?;
+        if let Some(base) = self.0.get(prefix) {
+            return Some(format!("{base}{suffix}"));
+        }
+        // An absolute IRI names itself; a bare `word:thing` with an unknown prefix is not one.
+        (suffix.starts_with("//") && url::Url::parse(key).is_ok()).then(|| key.to_owned())
+    }
+
+    pub(crate) fn is_language_map(&self, key: &str) -> bool {
+        self.1.contains(key)
+    }
+
     pub(crate) fn member<'a>(&self, doc: &'a Value, iri: &str) -> Option<&'a Value> {
         let mut values = doc.as_object()?.iter().filter_map(|(term, value)| {
             (self.0.get(term).map(String::as_str).unwrap_or(term) == iri).then_some(value)

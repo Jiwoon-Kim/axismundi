@@ -1025,6 +1025,14 @@ pub async fn read_ap_image(
     }).await.map_err(|_| "Image request did not complete.")?
 }
 
+/// What each top-level key of a Draft means through the client's bundled contexts, for the editor's blocks.
+#[tauri::command]
+pub fn ap_draft_terms(raw: String) -> Result<Vec<axismundi_client_core::activitypub::reader::KeyTerm>, String> {
+    if raw.len() > 1024 * 1024 { return Err("Draft exceeds 1 MiB.".into()); }
+    let document: Value = serde_json::from_str(&raw).map_err(|_| "Invalid JSON.")?;
+    Ok(axismundi_client_core::activitypub::reader::key_terms(&document))
+}
+
 #[tauri::command]
 pub fn preview_ap_draft(raw: String, locales: Vec<String>) -> Result<CollectionResource, String> {
     if raw.len() > 1024 * 1024 { return Err("Draft exceeds 1 MiB.".into()); }

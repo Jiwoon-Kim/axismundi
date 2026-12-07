@@ -1,16 +1,31 @@
-:host { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+/* Routed straight into the shell's scrolling main (a block box): take its height so each pane scrolls on its own. */
+:host { display: flex; flex-direction: column; block-size: 100%; min-height: 0; }
 .bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; border-block-end: 1px solid var(--mat-sys-outline-variant); min-height: 48px; }
 .title { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--mat-sys-title-small); }
 .spacer { flex: 1; }
 .status { color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-label-medium); white-space: nowrap; }
 .state { margin: 0; padding: 8px 0; color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-body-small); }
-/* Raw beside Visual; stacked in a compact window. Each pane scrolls on its own. */
-.panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.pane { min-height: 0; overflow: auto; padding: 16px 24px 32px; display: flex; flex-direction: column; gap: 8px; }
-.pane + .pane { border-inline-start: 1px solid var(--mat-sys-outline-variant); }
-.pane h2 { margin: 0; font: var(--mat-sys-title-small); color: var(--mat-sys-on-surface-variant); }
-.pane h3 { margin: 0; font: var(--mat-sys-headline-small); overflow-wrap: anywhere; }
-.pane-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* List view | canvas | inspector, each scrolling on its own (Gutenberg's arrangement). */
+.panes { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr) 280px; }
+.panes > * { min-height: 0; overflow: auto; }
+.list-view, .inspector { padding: 12px; background: var(--mat-sys-surface-container-low); }
+.list-view { border-inline-end: 1px solid var(--mat-sys-outline-variant); }
+.inspector { border-inline-start: 1px solid var(--mat-sys-outline-variant); }
+.list-view h2, .inspector h2 { margin: 0 0 8px; font: var(--mat-sys-title-small); color: var(--mat-sys-on-surface-variant); }
+.list-view ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.list-view button {
+  inline-size: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: var(--mat-sys-corner-small);
+  background: none; color: var(--mat-sys-on-surface); font: var(--mat-sys-body-medium); text-align: start; cursor: pointer;
+}
+.list-view button span { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list-view button mat-icon { flex: none; font-size: 18px; inline-size: 18px; block-size: 18px; color: var(--mat-sys-on-surface-variant); }
+.list-view button:hover { background: color-mix(in srgb, var(--mat-sys-on-surface) 8%, transparent); }
+.list-view button.selected { background: var(--mat-sys-secondary-container); color: var(--mat-sys-on-secondary-container); }
+.list-view button:focus-visible { outline: 2px solid var(--mat-sys-primary); outline-offset: -2px; }
+
+.canvas { padding: 16px 24px 32px; display: flex; flex-direction: column; gap: 12px; }
+.canvas h3 { margin: 0; font: var(--mat-sys-headline-small); overflow-wrap: anywhere; }
 .raw {
   flex: 1; min-block-size: 24rem; resize: none; box-sizing: border-box; inline-size: 100%; padding: 12px;
   border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--mat-sys-corner-small);
@@ -18,8 +33,33 @@
   font: 13px/1.5 ui-monospace, "Cascadia Code", Consolas, monospace; tab-size: 2;
 }
 .raw:focus-visible { outline: 2px solid var(--mat-sys-primary); outline-offset: -1px; }
-@media (width < 840px) {
-  .panes { grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(min-content, auto); overflow: auto; }
-  .pane { overflow: visible; padding-inline: 16px; }
-  .pane + .pane { border-inline-start: 0; border-block-start: 1px solid var(--mat-sys-outline-variant); }
+
+.blocks { display: grid; gap: 8px; max-inline-size: 48rem; }
+.blocks.locked { opacity: .6; }
+.block { display: grid; gap: 8px; padding: 12px; border: 1px solid transparent; border-radius: var(--mat-sys-corner-medium); }
+.block:hover { border-color: var(--mat-sys-outline-variant); }
+.block.selected { border-color: var(--mat-sys-primary); }
+.block label { display: grid; gap: 4px; color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-label-medium); }
+.block input, .block textarea, .add input {
+  box-sizing: border-box; inline-size: 100%; padding: 8px; border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--mat-sys-corner-small);
+  background: var(--mat-sys-surface-container-low); color: var(--mat-sys-on-surface); font: var(--mat-sys-body-large); resize: vertical;
+}
+.block input:focus-visible, .block textarea:focus-visible, .add input:focus-visible { outline: 2px solid var(--mat-sys-primary); outline-offset: -1px; }
+.add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; }
+.add input { flex: 1; min-inline-size: 12rem; font: 13px/1.5 ui-monospace, "Cascadia Code", Consolas, monospace; }
+
+.inspector h3 { margin: 0 0 8px; font: var(--mat-sys-title-medium); overflow-wrap: anywhere; }
+.inspector dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; margin: 0 0 12px; font: var(--mat-sys-body-small); }
+.inspector dt { color: var(--mat-sys-on-surface-variant); }
+.inspector dd { margin: 0; overflow-wrap: anywhere; }
+
+@media (width < 1100px) {
+  /* The inspector drops under the canvas; the first row takes what is left so the inspector stays on screen. */
+  .panes { grid-template-columns: 200px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .inspector { grid-column: 1 / -1; border-inline-start: 0; border-block-start: 1px solid var(--mat-sys-outline-variant); max-block-size: 40vh; }
+}
+@media (width < 720px) {
+  .panes { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; overflow: auto; }
+  .panes > * { overflow: visible; }
+  .list-view { border-inline-end: 0; border-block-end: 1px solid var(--mat-sys-outline-variant); }
 }

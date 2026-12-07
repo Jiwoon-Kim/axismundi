@@ -17,6 +17,24 @@ const AS2: &str = "https://www.w3.org/ns/activitystreams#";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn key_terms_say_what_each_key_means_without_dropping_any() {
+        let terms = key_terms(&json!({
+            "@context": ["https://www.w3.org/ns/activitystreams", {"ex": "https://example.test/ns#"}],
+            "type": "Note", "content": "hi", "contentMap": {"en": "hi"}, "as:to": ["as:Public"],
+            "https://example.test/ns#flag": true, "ex:color": "red", "mystery": 1, "odd:thing": 2,
+        }));
+        let by = |key: &str| terms.iter().find(|term| term.key == key).unwrap();
+        assert_eq!(terms.len(), 9);
+        assert_eq!(by("@context").status, "keyword");
+        assert_eq!((by("content").status, by("content").iri.as_deref()), ("term", Some("https://www.w3.org/ns/activitystreams#content")));
+        assert!(by("contentMap").language_map && by("contentMap").iri == by("content").iri);
+        assert_eq!(by("as:to").iri.as_deref(), Some("https://www.w3.org/ns/activitystreams#to"));
+        assert_eq!(by("https://example.test/ns#flag").status, "iri");
+        // The inline prefix is an unknown context: not resolved, like any term outside the bundled contexts.
+        assert_eq!((by("ex:color").status, by("mystery").status, by("odd:thing").status), ("undefined", "undefined", "undefined"));
+    }
     use serde_json::json;
 
     #[test]
@@ -623,6 +641,39 @@ fn terms(document: &Value) -> Option<super::context::Terms> {
             .map(values)
             .unwrap_or(&[]),
     )
+}
+
+/// One top-level key of a document and what it means, for an editor that groups keys by meaning (never by name or
+/// position). The editor never resolves a context itself: it asks here.
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyTerm {
+    pub key: String,
+    /// `keyword` (`@context`, `@id`, ...), `term` (a pinned term or compact IRI), `iri` (an absolute IRI as written),
+    /// or `undefined` (nothing the client knows defines it; JSON-LD processors drop it, but it is kept and editable).
+    pub status: &'static str,
+    pub iri: Option<String>,
+    /// A `@language` container (`nameMap`): the same IRI as the plain term, a different shape.
+    pub language_map: bool,
+}
+
+/// Every top-level key, by key (serde_json does not keep document order; the editor keeps its own). Only the client's bundled contexts define terms; an unknown context leaves
+/// its terms `undefined` here, which is a rendering rule, not a reason to drop them.
+pub fn key_terms(document: &Value) -> Vec<KeyTerm> {
+    let terms = terms(document);
+    document.as_object().into_iter().flatten().map(|(key, _)| {
+        if key.starts_with('@') {
+            return KeyTerm {key: key.clone(), status: "keyword", iri: None, language_map: false};
+        }
+        let iri = terms.as_ref().and_then(|terms| terms.resolve(key));
+        let status = match &iri {
+            None => "undefined",
+            Some(iri) if iri == key => "iri",
+            Some(_) => "term",
+        };
+        let language_map = terms.as_ref().is_some_and(|terms| terms.is_language_map(key));
+        KeyTerm {key: key.clone(), status, iri, language_map}
+    }).collect()
 }
 
 pub fn item(document: &Value, locales: &[&str]) -> ItemView {

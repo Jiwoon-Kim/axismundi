@@ -596,6 +596,20 @@ Full editor (2026-12-07 첫 조각) `activitypub/editor/:key`(새 문서는 `new
           JSON 이 깨진 동안 마지막으로 읽힌 미리보기를 유지하고 저장만 막는다.  미리보기는 원문을 바꾸지 않고
           제출은 여기서 하지 않는다.  다음: Edit as draft(선택 Actor 자격으로 원본 import, 대상 Object IRI 따로 저장) →
           Update 변경 필드 미리보기(§6.3.1) → Tree · Block
+블록      (2026-12-07) 블록은 GUI 편집 단위이고 저장 구조가 아니다.  키를 이름·위치가 아니라 의미(IRI, Rust
+          `ap_draft_terms` 가 core 의 context 로 해석)로 가져간다 — JSON 키 순서는 의미가 없다.  모든 키는 정확히
+          한 블록에 속하고, 전용 블록이 안 가져간 키는 범용 속성 블록(키 + JSON 값)이 된다.  편집은 원문의 그 키
+          자리에서만(jsonc modify), 새 키는 끝에.  Visual = 편집 폼(탐색에 안 나오는 속성도 편집),
+          Preview = 브라우징 렌더러(Single · Card).  List View = 블록 구조, Tree = 실제 JSON-LD 구조
+문맥      (소유자, 2026-12-07) 새 Object 의 기본 @context 는 AS2 하나, 기본 언어를 고르면
+          ["https://www.w3.org/ns/activitystreams", {"@language": "ko"}].  context 선택기·확장 어휘는 기본 구조가
+          잡힌 뒤에 넓힌다.  이건 새 문서의 생성 기본값이지 정규화 규칙이 아니다 — import·Edit as draft 로 받은
+          @context 와 확장 속성은 그대로 보존하고, 전용 블록이 모르는 값은 범용 블록·Tree·Raw 로 다룬다.
+Update    Draft 편집은 제한하지 않는다.  제출만 확인된 범위로: 연결이 C2S 를 받고 그 타입·변경 필드의 쓰기
+          지원을 확인한 경우에만 보낸다.  모르면 변경 필드 미리보기까지만 열고, 사용자가 고친 확장 필드를
+          몰래 빼고 제출하지 않는다.  원본·Actor 문서에 어떤 context 가 쓰였다는 것은 읽기 응답일 뿐 C2S 쓰기
+          지원의 근거가 아니다 — 서버 쓰기 지원은 확인 수단이 생기기 전까지 "미확인".  제출 후 대상 Object 를
+          다시 읽어 반영 여부를 확인한다.  순서: Edit as draft → 변경 필드 미리보기 → 확인된 타입·필드 하나로 첫 제출
 참조/임베드  참조가 Composer 의 기본값일 뿐 제출 형식의 제약이 아니다(소유자 교정 — AS2 Core 예제 2).
           기존 리소스를 가리키는 자리(actor · Like.object): IRI 문자열 · 임베드 Object 의 id · Link 의 href 를 받는다.
           새 문서를 받는 자리(Create.object): 임베드 문서를 그대로 검증, Link 를 새 Note 로 읽거나 id 가 있다고

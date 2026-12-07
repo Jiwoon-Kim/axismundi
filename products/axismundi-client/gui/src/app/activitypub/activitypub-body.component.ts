@@ -45,7 +45,9 @@ export function inlineImageSources(html: string): string[] {
         }
       </nav>
     }`,
-  styles: ":host { display: block; } .content { overflow-wrap: anywhere; } .plain { white-space: pre-wrap; }",
+  // HTML collapses its own source whitespace; only text/plain keeps line breaks. Set on both so neither inherits
+  // a pre-wrap from the screen around it.
+  styles: ":host { display: block; } .content { overflow-wrap: anywhere; white-space: normal; } .content.plain { white-space: pre-wrap; }",
 })
 export class ActivitypubBodyComponent {
   readonly text = input<string | null>(null);

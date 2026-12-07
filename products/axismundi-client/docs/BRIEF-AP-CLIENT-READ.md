@@ -537,6 +537,21 @@ Authorization·Cookie 없음(테스트 서버로 헤더 확인), SVG·상한 초
 4  결함 3(모르는 context IRI → 문서 전체 버림) — 이 브리프에 늦게 추가돼 빠졌다
 ```
 
+점검 (2026-12-07, 코드 대조 + 개발 창 측정)
+
+```txt
+1  완료 — images.rs fetch_image: 3홉, 홉마다 공개 주소·https 재확인, 무자격증명(테스트 있음).  탐색 화면은
+   전부 followRedirects=true.  빠졌던 곳: Draft 에디터 Preview 본문 → 이번에 맞춤(Preview = 읽는 사람이
+   받는 것).  Composer 미리보기는 이미지 자체를 막으므로 해당 없음
+2  완료 — view.rs natural_text: locales 목록 전체를 차례로(부모 태그까지) → 스칼라 → "und" → 태그 정렬 첫 번째.
+   테스트 language_fallback_checks_all_preferences
+3  남아 있었음 → 고침.  페이지의 section.content { white-space: pre-wrap } 이 HTML 본문으로 상속돼
+   계산값 pre-wrap(측정).  activitypub-body 가 .content 에 normal, .content.plain 에만 pre-wrap 을 직접 둔다.
+   측정: text/html "<p>one</p>\n\n<p>two</p>" → normal, text/plain → pre-wrap
+4  완료 — view.rs: 문자열 context 는 IRI 로 파싱되기만 하면 받고 AS2 용어로 읽는다(모르는 context 의 용어는
+   해석 안 됨 = Raw 에 남음).  객체 항목은 @language 만 받고 그 밖의 @키·protected 재정의는 거부
+```
+
 ### 4e — 미디어 참조 읽기 (2026-12-05, Draft 봉투와 별도 작업)
 
 근거: AS2 Core §4.2 Link, Vocabulary `Link`·`href`·`icon`·`image`·`url`·`preview`·`width`.

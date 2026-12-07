@@ -85,7 +85,8 @@
               <h3 dir="auto" [attr.lang]="view.nameLang">{{ view.name || "Untitled" }}</h3>
               <app-ap-object-detail [view]="item" [allowImage]="allowImage">
                 <app-activitypub-body [text]="view.content" [mediaType]="view.contentMediaType" [language]="view.contentLang"
-                  [allowImage]="allowImage" policyKey="declared" [mentionList]="false" [mentions]="view.mentions" />
+                  [allowImage]="allowImage" policyKey="declared" [mentionList]="false" [mentions]="view.mentions"
+                  [followRedirects]="true" />
               </app-ap-object-detail>
             }
           }

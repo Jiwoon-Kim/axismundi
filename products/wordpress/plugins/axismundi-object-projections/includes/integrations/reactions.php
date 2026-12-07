@@ -275,11 +275,15 @@ final class Axismundi_OP_Local_Reaction_Collection {
 		$type = 'likes' === $kind ? 'Like' : 'Announce';
 		$page = ! empty( $request['page'] );
 		$cursor = (string) $request['cursor'];
-		$past_cursor = '' === $cursor;
+		$boundary = '' === $cursor ? null : axismundi_act_parse_feed_cursor( $cursor );
+		if ( '' !== $cursor && ( ! $page || null === $boundary || $boundary['id'] < 1 ) ) {
+			return new WP_Error( 'ax_op_reaction_cursor', 'Invalid collection cursor.', array( 'status' => 400 ) );
+		}
 		$seen = array();
 		$items = array();
 		$total = 0;
-		foreach ( Axismundi_Act_Collections::object_reactions( $uri, $type ) as $activity ) {
+		$next_cursor = '';
+		foreach ( Axismundi_Act_Collections::object_reactions( $uri, $type ) as [ 'activity' => $activity, 'time' => $time ] ) {
 			$author = $activity->get_actor_uri();
 			if ( isset( $seen[ $author ] ) ) { continue; }
 			$document = $activity->get_payload();
@@ -289,20 +293,17 @@ final class Axismundi_OP_Local_Reaction_Collection {
 			$seen[ $author ] = true;
 			++$total;
 			if ( ! $page ) { continue; }
-			if ( ! $past_cursor ) {
-				$past_cursor = hash_equals( hash( 'sha256', $activity->get_uri() ), $cursor );
-				continue;
-			}
+			// A cursor denotes a position even if the Activity at that position is no longer visible.
+			if ( $boundary && array( $time, $activity->get_id() ) >= array( $boundary['time'], $boundary['id'] ) ) { continue; }
 			if ( count( $items ) > 50 ) { continue; }
 			$member = array( 'id' => $activity->get_uri(), 'type' => $type, 'actor' => $author, 'object' => $uri );
 			if ( is_string( $document['published'] ?? null ) ) { $member['published'] = $document['published']; }
 			if ( $own ) { $member += array_intersect_key( $document, array( 'bto' => true, 'bcc' => true ) ); }
 			$items[] = $member;
+			if ( 50 === count( $items ) ) { $next_cursor = $time . '@' . $activity->get_id(); }
 		}
-		if ( ! $past_cursor ) {
-			return new WP_Error( 'ax_ap_resource_not_found', 'ActivityPub collection page not found.', array( 'status' => 404 ) );
-		}
-		$id = $page ? add_query_arg( array_filter( array( 'page' => 1, 'cursor' => $cursor ) ), $root ) : $root;
+		// add_query_arg() does not encode values; the cursor's time has a space, and an IRI cannot.
+		$id = $page ? add_query_arg( array_filter( array( 'page' => 1, 'cursor' => rawurlencode( $cursor ) ) ), $root ) : $root;
 		$data = array(
 			'@context' => 'https://www.w3.org/ns/activitystreams',
 			'id' => $id,
@@ -313,7 +314,7 @@ final class Axismundi_OP_Local_Reaction_Collection {
 			$data['partOf'] = $root;
 			$data['orderedItems'] = array_slice( $items, 0, 50 );
 			if ( count( $items ) > 50 ) {
-				$data['next'] = add_query_arg( array( 'page' => 1, 'cursor' => hash( 'sha256', $items[49]['id'] ) ), $root );
+				$data['next'] = add_query_arg( array( 'page' => 1, 'cursor' => rawurlencode( $next_cursor ) ), $root );
 			}
 		} elseif ( $total > 0 ) {
 			$data['first'] = add_query_arg( 'page', 1, $root );

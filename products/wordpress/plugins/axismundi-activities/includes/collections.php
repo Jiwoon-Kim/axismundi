@@ -103,21 +103,28 @@ final class Axismundi_Act_Collections {
 		return is_string( $id ) ? '/collections/' . $id : null;
 	}
 
-	/** Stream effective plain Likes or Announces in ledger presentation order. */
+	/** @return Generator<array{activity:Axismundi_Activity,time:string}> Effective reactions in ledger order. */
 	public static function object_reactions( string $uri, string $type ) : Generator {
 		if ( ! in_array( $type, array( 'Like', 'Announce' ), true ) ) { return; }
 		global $wpdb;
 		$plain = 'Like' === $type ? 'AND reaction_key IS NULL' : '';
-		for ( $offset = 0; ; $offset += 100 ) {
+		$sort = 'COALESCE(published_at, received_at, created_at)';
+		$after = '';
+		while ( true ) {
 			$rows = $wpdb->get_results( $wpdb->prepare(
-				"SELECT * FROM %i WHERE activity_type=%s AND object_uri_hash=%s AND BINARY object_uri=BINARY %s
-				 AND effective_status='active' {$plain}
-				 ORDER BY COALESCE(published_at, received_at, created_at) DESC, id DESC LIMIT 100 OFFSET %d",
-				axismundi_act_activities_table(), $type, hash( 'sha256', $uri ), $uri, $offset
+				"SELECT *, {$sort} AS reaction_sort_at FROM %i
+				 WHERE activity_type=%s AND object_uri_hash=%s AND BINARY object_uri=BINARY %s
+				 AND effective_status='active' {$plain} {$after}
+				 ORDER BY reaction_sort_at DESC, id DESC LIMIT 100",
+				axismundi_act_activities_table(), $type, hash( 'sha256', $uri ), $uri
 			), ARRAY_A );
 			if ( ! is_array( $rows ) ) { return; }
-			foreach ( $rows as $row ) { yield axismundi_act_hydrate( $row ); }
+			foreach ( $rows as $row ) {
+				yield array( 'activity' => axismundi_act_hydrate( $row ), 'time' => (string) $row['reaction_sort_at'] );
+			}
 			if ( count( $rows ) < 100 ) { return; }
+			$last = end( $rows );
+			$after = $wpdb->prepare( "AND ({$sort}, id) < (%s, %d)", $last['reaction_sort_at'], $last['id'] );
 		}
 	}
 

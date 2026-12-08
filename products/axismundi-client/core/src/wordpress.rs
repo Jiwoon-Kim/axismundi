@@ -549,6 +549,40 @@ mod tests {
         assert_eq!(effective_like(&items[..2], me, note), None);
         assert_eq!(effective_like(&items, me, "https://b.test/notes/2"), None);
     }
+
+    #[test]
+    fn like_state_is_asked_by_this_actors_server_uuid_or_not_at_all() {
+        let namespace = Url::parse("https://a.test/wp-json/axismundi/activitypub").unwrap();
+        let uuid = "313024ad-c8c1-45aa-9a44-a491c308b7d4";
+        let mine = format!("https://a.test/wp-json/axismundi/activitypub/actors/{uuid}");
+        assert_eq!(local_actor_uuid(&namespace, &mine).as_deref(), Some(uuid));
+        for other in [
+            format!("https://b.test/wp-json/axismundi/activitypub/actors/{uuid}"),
+            format!("https://a.test/wp-json/axismundi/activitypub/actors/{uuid}/"),
+            format!("https://a.test/wp-json/other/actors/{uuid}"),
+            format!("https://a.test/wp-json/axismundi/activitypub/actors/{}", uuid.to_uppercase()),
+            "https://a.test/wp-json/axismundi/activitypub/actors/me".to_string(),
+            format!("https://a.test/wp-json/axismundi/activitypub/actors/{uuid}?x=1"),
+        ] {
+            assert_eq!(local_actor_uuid(&namespace, &other), None, "{other}");
+        }
+
+        let note = "https://b.test/notes/1";
+        let failed = fixture_response(500, &serde_json::json!({"code":"db","message":"Failed.","data":{"status":500}}));
+        let mut mine = String::new();
+        let requests = exchange(&[&failed], |client, me| {
+            let index = me.join("../../../").unwrap();
+            mine = format!("{index}axismundi/activitypub/actors/{uuid}");
+            let foreign = format!("https://elsewhere.test/wp-json/axismundi/activitypub/actors/{uuid}");
+            // An id the site did not mint is not asked about at all, and so cannot be settled as "not liked".
+            assert_eq!(client.wp_effective_like(me, index.as_str(), &foreign, note).unwrap_err().code, "unknown_actor_uuid");
+            // A failed read is an error, not an empty answer.
+            assert!(client.wp_effective_like(me, index.as_str(), &mine, note).is_err());
+        });
+        assert_eq!(requests.len(), 1, "only the minted id reaches the server");
+        assert!(requests[0].0.contains(&format!("actor={uuid}")) && requests[0].0.contains("type=Like"), "{}", requests[0].0);
+        assert!(!mine.is_empty());
+    }
     use std::{
         io::{BufRead, BufReader, Write},
         net::TcpListener,
@@ -1779,6 +1813,17 @@ pub struct NamespaceRoute {
 }
 
 /// A plain (no emoji `reaction`) effective Like by `actor` of `object` among ledger listing items.
+/// The ledger UUID of a local Actor: its id is `<namespace>/actors/<uuid>` exactly, as the server mints it.
+fn local_actor_uuid(namespace: &Url, actor: &str) -> Option<String> {
+    let uuid = actor.rsplit_once('/')?.1;
+    if !actors::actor_uuid(uuid) {
+        return None;
+    }
+    let mut expected = namespace.clone();
+    expected.path_segments_mut().ok()?.pop_if_empty().push("actors").push(uuid);
+    (expected.as_str() == actor).then(|| uuid.to_string())
+}
+
 fn effective_like(items: &[Value], actor: &str, object: &str) -> Option<String> {
     items.iter()
         .find(|item| {
@@ -1918,13 +1963,20 @@ impl Client {
     /// it without walking the outbox. The listing is not filtered by Actor (that filter takes the Actor's server UUID,
     /// which this client does not derive from its IRI), so the answer is matched on `actor.id`.
     pub fn wp_effective_like(&self, me: &Url, index: &str, actor: &str, object: &str) -> Result<Option<String>, WpError> {
-        let mut url = namespace_url(me, index, "axismundi/activitypub")?;
+        let namespace = namespace_url(me, index, "axismundi/activitypub")?;
+        // Narrow to this Actor on the server: other Actors' Likes of a popular Object must not push ours off the
+        // page. An Actor id this site did not mint has no ledger UUID, and that is "not known", never "not liked".
+        let uuid = local_actor_uuid(&namespace, actor).ok_or_else(|| {
+            WpError::new("unknown_actor_uuid", "The Actor id is not one of this site's Actor URLs.", None)
+        })?;
+        let mut url = namespace;
         url.path_segments_mut()
             .map_err(|_| WpError::new("local_request", "Invalid WordPress namespace URL.", None))?
             .pop_if_empty()
             .push("activities");
         url.query_pairs_mut()
             .append_pair("context", "edit")
+            .append_pair("actor", &uuid)
             .append_pair("origin", "local")
             .append_pair("type", "Like")
             .append_pair("status", "active")

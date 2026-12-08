@@ -44,6 +44,27 @@ final class Axismundi_Act_Collections_CMS {
 		return $scope[0] || ( '' !== $authority && in_array( $authority, $scope[1], true ) );
 	}
 
+	/** Supply a Following membership predicate to the Actor directory, not an unscoped edit grant. */
+	public static function actor_member_scope( $default, string $uuid, WP_REST_Request $request ) {
+		$scope = self::scope( $request );
+		if ( is_wp_error( $scope ) ) { return $scope; }
+		$collection = Axismundi_Act_Collections::resolve( $uuid );
+		if ( ! $collection ) { return self::error( 404, 'Collection not found.' ); }
+		$actor = $collection['actor'] ?? null;
+		if ( $actor instanceof Axismundi_Actor && ! self::can_read_source( $scope, $actor->get_uri() ) ) {
+			return self::error( 404, 'Collection not found.' );
+		}
+		if ( 'following' !== ( $collection['role'] ?? null ) || ! $actor instanceof Axismundi_Actor ) {
+			return self::error( 400, 'Only Following collections support Actor member queries.' );
+		}
+		if ( ! axismundi_act_relations_ready() ) { return self::error( 503, 'Following membership is unavailable.' ); }
+		[ $where, $args ] = axismundi_act_accepted_follow_predicate( 'subject', $actor->get_uri(), 'f.' );
+		return array(
+			'sql' => "EXISTS (SELECT 1 FROM %i f WHERE {$where} AND f.object_actor_uri_hash=r.canonical_uri_hash AND BINARY f.object_actor_uri=BINARY r.canonical_uri)",
+			'args' => array_merge( array( axismundi_act_relations_table() ), $args ),
+		);
+	}
+
 	public static function listing( WP_REST_Request $request ) {
 		global $wpdb;
 		$scope = self::scope( $request );
@@ -216,3 +237,5 @@ final class Axismundi_Act_Collections_CMS {
 		return $item;
 	}
 }
+
+add_filter( 'axismundi_actors_cms_actor_scope', array( Axismundi_Act_Collections_CMS::class, 'actor_member_scope' ), 10, 3 );

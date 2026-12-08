@@ -94,7 +94,7 @@ final class Axismundi_Act_Collections {
 			|| axismundi_ap_rest_url( '/actors/' . $actor->get_uuid() ) !== $actor->get_uri() ) {
 			return null;
 		}
-		return array( 'actor' => $actor, 'kind' => $row['kind'] );
+		return array( 'actor' => $actor, 'kind' => $row['kind'], 'role' => $row['fixed_slot'] );
 	}
 
 	public static function install() : void {

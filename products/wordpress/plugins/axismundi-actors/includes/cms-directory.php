@@ -4,13 +4,12 @@ defined( 'ABSPATH' ) || exit;
 
 final class Axismundi_Actors_CMS {
 	private const TYPES = array( 'Person', 'Group', 'Organization', 'Service', 'Application' );
-
-	private static function context( array $query ) {
+	private static function context( array $query, bool $has_scope = false ) {
 		$context = $query['context'] ?? null;
 		if ( ! in_array( $context, array( 'view', 'edit' ), true ) ) {
 			return new WP_Error( 'ax_actor_context', 'Use context=view or context=edit.', array( 'status' => 400 ) );
 		}
-		if ( 'edit' === $context && ! current_user_can( 'manage_options' ) ) {
+		if ( 'edit' === $context && ! $has_scope && ! current_user_can( 'manage_options' ) ) {
 			return new WP_Error( 'rest_forbidden_context', 'You cannot read the Actor ledger in edit context.', array( 'status' => rest_authorization_required_code() ) );
 		}
 		return $context;
@@ -86,32 +85,45 @@ final class Axismundi_Actors_CMS {
 	public static function listing( WP_REST_Request $request ) {
 		global $wpdb;
 		$query = $request->get_query_params();
-		$context = self::context( $query );
-		if ( is_wp_error( $context ) ) { return $context; }
 		$bad = new WP_Error( 'ax_actor_list_arguments', 'Invalid Actor ledger filters or pagination.', array( 'status' => 400 ) );
-		if ( array_diff( array_keys( $query ), array( 'context', 'page', 'per_page', 'search', 'origin', 'type', 'status', 'orderby', 'order', 'rest_route' ) ) ) { return $bad; }
+		$scope = null;
+		if ( array_key_exists( 'collection', $query ) ) {
+			if ( 'edit' !== ( $query['context'] ?? null ) || ! is_string( $query['collection'] ) || ! wp_is_uuid( $query['collection'] ) ) { return $bad; }
+			// Providers return a trusted prepared-SQL fragment over alias r and its bound values.
+			$scope = apply_filters( 'axismundi_actors_cms_actor_scope', null, strtolower( $query['collection'] ), $request );
+			if ( is_wp_error( $scope ) ) { return $scope; }
+			if ( ! is_array( $scope ) || ! is_string( $scope['sql'] ?? null ) || '' === $scope['sql'] || ! is_array( $scope['args'] ?? null ) ) { return $bad; }
+		}
+		$context = self::context( $query, null !== $scope );
+		if ( is_wp_error( $context ) ) { return $context; }
+		if ( array_diff( array_keys( $query ), array( 'context', 'page', 'per_page', 'search', 'origin', 'type', 'status', 'orderby', 'order', 'rest_route', 'collection' ) ) ) { return $bad; }
 		$page = filter_var( $query['page'] ?? 1, FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 1, 'max_range' => intdiv( PHP_INT_MAX, 100 ) ) ) );
 		$limit = filter_var( $query['per_page'] ?? 20, FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 1, 'max_range' => 100 ) ) );
 		$origin = $query['origin'] ?? '';
 		$status = $query['status'] ?? '';
 		$search = $query['search'] ?? '';
-		$sort = $query['orderby'] ?? 'updated';
-		$order = $query['order'] ?? 'desc';
-		$sorts = array( 'updated' => 'r.updated_at', 'name' => 'r.display_name', 'id' => 'r.id' );
+		$sort = $query['orderby'] ?? ( $scope ? 'type' : 'updated' );
+		$order = $query['order'] ?? ( 'type' === $sort ? 'asc' : 'desc' );
+		$sorts = array( 'updated' => 'r.updated_at', 'name' => 'r.display_name', 'id' => 'r.id', 'type' => 'r.actor_type' );
+		$known_types = self::TYPES;
 		$types = ! isset( $query['type'] ) ? array() : ( is_string( $query['type'] ) ? explode( ',', $query['type'], 6 ) : array( '' ) );
 		if ( false === $page || false === $limit || ! is_string( $search ) || strlen( $search ) > 2048
 			|| ! in_array( $origin, array( '', 'local', 'remote' ), true )
 			|| ! in_array( $status, array( '', 'public', 'disabled', 'tombstone', 'any' ), true )
 			|| ( 'view' === $context && array_key_exists( 'status', $query ) )
 			|| ! is_string( $sort ) || ! isset( $sorts[ $sort ] ) || ! in_array( $order, array( 'asc', 'desc' ), true )
-			|| count( $types ) > 5 || array_diff( $types, self::TYPES ) ) { return $bad; }
+			|| count( $types ) > 5 || array_diff( $types, $known_types ) ) { return $bad; }
 		$where = 'r.id=r.identity_id';
 		$args = array( axismundi_actors_actors_table() );
+		if ( $scope ) {
+			$where .= ' AND (' . $scope['sql'] . ')';
+			array_push( $args, ...$scope['args'] );
+		}
 		if ( 'view' === $context ) {
 			$where .= " AND r.status='public' AND r.canonical_uri<>''";
-		} elseif ( '' === $status ) {
+		} elseif ( '' === $status && ! $scope ) {
 			$where .= " AND r.status IN ('public','disabled')";
-		} elseif ( 'any' !== $status ) {
+		} elseif ( '' !== $status && 'any' !== $status ) {
 			$where .= ' AND r.status=%s';
 			$args[] = $status;
 		}
@@ -130,12 +142,23 @@ final class Axismundi_Actors_CMS {
 		if ( null === $total || $wpdb->last_error ) { return $failed; }
 		$direction = strtoupper( $order );
 		$column = $sorts[ $sort ];
+		$ordering = "$column $direction, r.id $direction";
+		if ( 'type' === $sort ) {
+			$cases = array();
+			foreach ( $known_types as $rank => $type ) { $cases[] = $wpdb->prepare( 'WHEN %s THEN %d', $type, $rank ); }
+			$ordering = 'CASE r.actor_type ' . implode( ' ', $cases ) . " ELSE " . count( $known_types ) . " END ASC, r.display_name $direction, r.id ASC";
+		}
 		$rows = $wpdb->get_results( $wpdb->prepare(
-			"SELECT r.* FROM %i r WHERE {$where} ORDER BY {$column} {$direction}, r.id {$direction} LIMIT %d OFFSET %d",
+			"SELECT r.* FROM %i r WHERE {$where} ORDER BY {$ordering} LIMIT %d OFFSET %d",
 			array_merge( $args, array( $limit, ( $page - 1 ) * $limit ) )
 		), ARRAY_A );
 		if ( $wpdb->last_error ) { return $failed; }
-		return self::response( array_map( static fn( $row ) => self::item( $row, $context ), $rows ), 200, array(
+		// Following grants membership visibility, not administrative diagnostics about other Actors.
+		$scoped_view = $scope && ! current_user_can( 'manage_options' );
+		$items = array_map( static function ( $row ) use ( $context, $scoped_view ) {
+			return $scoped_view ? self::item( $row, 'view' ) + array( 'status' => $row['status'] ) : self::item( $row, $context );
+		}, $rows );
+		return self::response( $items, 200, array(
 			'X-WP-Total' => (int) $total, 'X-WP-TotalPages' => (int) ceil( (int) $total / $limit ),
 		) );
 	}

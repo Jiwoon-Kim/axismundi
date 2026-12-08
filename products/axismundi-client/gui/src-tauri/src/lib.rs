@@ -88,7 +88,10 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             connection::actor_document,
             connection::proxy_document,
             connection::collection_resource,
+            // Developer samples: not compiled into release builds.
+            #[cfg(debug_assertions)]
             connection::local_collection_fixture,
+            #[cfg(debug_assertions)]
             connection::local_object_cards_fixture,
             connection::list_ap_drafts,
             connection::save_ap_draft,

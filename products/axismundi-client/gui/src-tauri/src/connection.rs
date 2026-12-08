@@ -1141,6 +1141,8 @@ impl CollectionResource {
 /// - `object`: the card fixture's `type: Object` sample on its own, with its root `@context`.
 /// - `page`: every card sample embedded in one OrderedCollectionPage. The members drop their own `@context` and
 ///   inherit the page's, as members of a real page do, and the page goes through the same collection reader.
+/// Debug builds only: the sample documents are not shipped.
+#[cfg(any(debug_assertions, test))]
 #[tauri::command]
 pub fn local_collection_fixture(sample: Option<String>, locales: Option<Vec<String>>) -> Result<CollectionResource, String> {
     let locales: Vec<&str> = locales.iter().flatten().map(String::as_str).collect();
@@ -1173,11 +1175,13 @@ pub fn local_collection_fixture(sample: Option<String>, locales: Option<Vec<Stri
     Ok(resource)
 }
 
+#[cfg(any(debug_assertions, test))]
 fn card_samples() -> Result<Vec<Value>, String> {
     serde_json::from_str(include_str!("../fixtures/activitypub-cards.jsonld")).map_err(|_| "Invalid card fixture".into())
 }
 
 /// One AS2 document per card type, read through the same projection as any Object. For checking card bodies by hand.
+#[cfg(any(debug_assertions, test))]
 #[tauri::command]
 pub fn local_object_cards_fixture(locales: Option<Vec<String>>) -> Result<Vec<axismundi_client_core::activitypub::reader::ItemView>, String> {
     let documents = card_samples()?;

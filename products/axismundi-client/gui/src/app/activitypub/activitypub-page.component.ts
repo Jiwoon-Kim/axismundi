@@ -1,4 +1,4 @@
-import { Component, DestroyRef, type TemplateRef, computed, effect, inject, linkedSignal, resource, signal, untracked, viewChild } from "@angular/core";
+import { Component, DestroyRef, isDevMode, type TemplateRef, computed, effect, inject, linkedSignal, resource, signal, untracked, viewChild } from "@angular/core";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { BreakpointObserver } from "@angular/cdk/layout";
 import { toSignal } from "@angular/core/rxjs-interop";
@@ -189,6 +189,8 @@ export class ActivitypubPageComponent {
   }
   protected readonly history = linkedSignal({source: this.target, computation: (): string[] => []});
   protected readonly local = signal(false);
+  /** The local samples exist only in debug builds (their Tauri commands are compiled out of release). */
+  protected readonly fixturesAvailable = isDevMode();
   /**
    * Collections that open straight into their members (AP §5: the role comes from the Actor property): Actor
    * collections as an Actor list, liked as an Object feed.
@@ -365,6 +367,7 @@ export class ActivitypubPageComponent {
 
   protected readonly readStatus = readStatus;
   protected openFixture(): void {
+    if (!this.fixturesAvailable) return;
     this.closeOverDrawer();
     this.visits.set([]);
     this.actorListRole.set(null);

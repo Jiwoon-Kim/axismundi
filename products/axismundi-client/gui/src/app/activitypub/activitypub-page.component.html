@@ -29,9 +29,11 @@
       <button type="button" class="nav-item" [attr.aria-current]="showDrafts() ? 'page' : null" (click)="openDrafts()">
         <mat-icon>draft</mat-icon><span>Drafts</span>
       </button>
-      <button type="button" class="nav-item" [attr.aria-current]="local() && !showDrafts() ? 'page' : null" (click)="openFixture()">
-        <mat-icon>science</mat-icon><span>Local fixture</span>
-      </button>
+      @if (fixturesAvailable) {
+        <button type="button" class="nav-item" [attr.aria-current]="local() && !showDrafts() ? 'page' : null" (click)="openFixture()">
+          <mat-icon>science</mat-icon><span>Local fixture</span>
+        </button>
+      }
       @if (actorView()) {
         <div class="nav-heading">Developer</div>
         <button type="button" class="nav-item"

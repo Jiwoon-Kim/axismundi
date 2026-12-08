@@ -71,6 +71,20 @@ final class Axismundi_OP_Post_Collection_Bindings {
 		return new WP_Error( 'ax_op_post_collection_identity', 'The post does not match its collection binding.', array( 'status' => 409 ) );
 	}
 
+	/** Registry documentation and AP reads share the same binding lifecycle. */
+	public static function describe( int $id, string $uri = '' ) {
+		$row = self::find( $id, $uri );
+		if ( ! $row ) { return null; }
+		$post = get_post( (int) $row['post_id'] );
+		$matches = $post instanceof WP_Post && self::matches( $row, $post, $row['object_uri'] );
+		$visible = ! $row['deleted_at'] && $post instanceof WP_Post && self::visible( $post );
+		if ( $visible && ! $matches ) { return self::conflict(); }
+		$status = $row['deleted_at'] ? 'tombstone' : ( $visible ? 'active' : 'closed' );
+		$authority = ! $row['deleted_at'] && $matches
+			? ( 'attachment' === $post->post_type ? axismundi_op_attachment_actor_uri( $post ) : axismundi_op_post_actor_uri( $post ) ) : '';
+		return array( 'id' => (int) $row['post_id'], 'uri' => $row['object_uri'], 'status' => $status, 'authority' => $authority, 'deleted_at' => $row['deleted_at'] );
+	}
+
 	public static function bind( WP_Post $post, string $uri ) {
 		if ( ! self::visible( $post ) || '' === $uri ) { return null; }
 		if ( ! hash_equals( $uri, (string) self::uri( $post ) ) ) { return self::conflict(); }
@@ -111,7 +125,8 @@ final class Axismundi_OP_Post_Collection_Bindings {
 	}
 
 	public static function read( $missing, WP_REST_Request $request, int $id, string $kind ) {
-		$row = self::find( $id );
+		$row = self::describe( $id );
+		if ( is_wp_error( $row ) ) { return $row; }
 		if ( ! $row || ! in_array( $kind, array( 'likes', 'shares' ), true ) ) { return $missing; }
 		$path = Axismundi_Act_Collections::post_path( $id, $kind, false );
 		if ( ! $path ) { return $missing; }
@@ -128,10 +143,8 @@ final class Axismundi_OP_Post_Collection_Bindings {
 			$response->header( 'Cache-Control', 'private, no-store' );
 			return $response;
 		}
-		$post = get_post( $id );
-		if ( ! $post instanceof WP_Post || ! self::visible( $post ) ) { return $missing; }
-		if ( ! self::matches( $row, $post, $row['object_uri'] ) ) { return self::conflict(); }
-		return Axismundi_OP_Local_Reaction_Collection::render( $request, $row['object_uri'], $kind, $root, axismundi_op_proxy_viewer() );
+		if ( 'active' !== $row['status'] ) { return $missing; }
+		return Axismundi_OP_Local_Reaction_Collection::render( $request, $row['uri'], $kind, $root, axismundi_op_proxy_viewer() );
 	}
 
 	public static function alias( WP_REST_Request $request, string $uri, string $kind ) {

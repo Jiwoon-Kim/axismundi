@@ -45,9 +45,13 @@ function axismundi_op_get_actor_inbox( WP_REST_Request $request ) {
 	return is_wp_error( $page ) ? $page : axismundi_op_inbox_collection_response( 'ap-inbox', axismundi_op_actor_inbox_url( $actor ), $request, $page, false );
 }
 
+function axismundi_op_shared_inbox_public() : bool {
+	return (bool) get_option( 'axismundi_activitypub_bridge_shared_inbox_public', true );
+}
+
 /** The existing site disclosure setting controls GET only, never POST reception. */
 function axismundi_op_get_shared_inbox( WP_REST_Request $request ) {
-	if ( ! (bool) get_option( 'axismundi_activitypub_bridge_shared_inbox_public', true ) ) {
+	if ( ! axismundi_op_shared_inbox_public() ) {
 		return new WP_Error( 'ax_bridge_shared_private', 'The shared Inbox collection is not public.', array( 'status' => 404 ) );
 	}
 	if ( ! class_exists( 'Axismundi_Act_Shared_Inbox' ) ) {

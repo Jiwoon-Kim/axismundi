@@ -4,14 +4,11 @@ defined( 'ABSPATH' ) || exit;
 
 final class Axismundi_Act_Collections {
 	private const SCHEMA_OPTION = 'ax_act_ap_collections_schema';
-	private const SCHEMA_VERSION = '3';
+	private const SCHEMA_VERSION = '4';
 	private const OBJECT_SLOTS = array( 'replies', 'likes', 'shares' );
-	/**
-	 * The site's shared Inbox is one collection without an owner: GET is a public projection,
-	 * POST is federation intake. It is not attributed to any Actor, so it lives outside the
-	 * per-Actor registry table, under one fixed site UUID.
-	 */
+	/** Legacy migration input only. */
 	private const SHARED_INBOX_OPTION = 'ax_ap_shared_inbox_uuid';
+	private static bool $seed_on_read = true;
 	private const FIXED_COLLECTIONS = array(
 		'inbox'      => 'axismundi_op_get_actor_inbox',
 		'outbox'     => 'axismundi_op_get_actor_outbox',
@@ -44,24 +41,42 @@ final class Axismundi_Act_Collections {
 
 	/** The site's shared Inbox UUID, minted once. */
 	public static function shared_inbox_uuid() : string {
-		$uuid = (string) get_option( self::SHARED_INBOX_OPTION, '' );
-		if ( '' === $uuid ) {
-			add_option( self::SHARED_INBOX_OPTION, wp_generate_uuid4() );
-			$uuid = (string) get_option( self::SHARED_INBOX_OPTION, '' );
-		}
-		return $uuid;
+		self::install();
+		return self::ready() ? (string) self::site_slot_uuid() : '';
+	}
+
+	public static function table() : string {
+		global $wpdb;
+		return $wpdb->prefix . 'ax_ap_collections';
+	}
+
+	public static function ready() : bool {
+		return self::SCHEMA_VERSION === get_option( self::SCHEMA_OPTION );
+	}
+
+	private static function site_slot_uuid() : ?string {
+		global $wpdb;
+		$id = $wpdb->get_var( $wpdb->prepare(
+			"SELECT collection_uuid FROM %i WHERE actor_identity_id=0 AND fixed_slot='shared_inbox'
+			 AND kind='inbox' AND post_id IS NULL AND object_uuid IS NULL", self::table()
+		) );
+		return is_string( $id ) && wp_is_uuid( $id ) ? $id : null;
+	}
+
+	/** CMS projection must not provision other slots as a side effect of a GET. */
+	public static function without_seeding( callable $read ) {
+		$previous = self::$seed_on_read;
+		self::$seed_on_read = false;
+		try { return $read(); }
+		finally { self::$seed_on_read = $previous; }
 	}
 
 	public static function resolve( string $uuid ) : ?array {
-		$shared = (string) get_option( self::SHARED_INBOX_OPTION, '' );
-		if ( '' !== $shared && hash_equals( $shared, $uuid ) ) {
-			return array( 'actor' => null, 'kind' => 'shared_inbox' );
-		}
 		self::install();
 		if ( self::SCHEMA_VERSION !== get_option( self::SCHEMA_OPTION ) ) { return null; }
 		global $wpdb;
 		$row = $wpdb->get_row( $wpdb->prepare(
-			'SELECT actor_identity_id, object_uuid, post_id, kind FROM %i WHERE collection_uuid=%s',
+			'SELECT actor_identity_id, object_uuid, post_id, kind, fixed_slot FROM %i WHERE collection_uuid=%s',
 			$wpdb->prefix . 'ax_ap_collections', $uuid
 		), ARRAY_A );
 		if ( ! $row ) { return null; }
@@ -70,6 +85,9 @@ final class Axismundi_Act_Collections {
 		}
 		if ( null !== $row['object_uuid'] ) {
 			return array( 'object_uuid' => $row['object_uuid'], 'kind' => $row['kind'] );
+		}
+		if ( 0 === (int) $row['actor_identity_id'] ) {
+			return 'shared_inbox' === $row['fixed_slot'] && 'inbox' === $row['kind'] ? array( 'actor' => null, 'kind' => 'shared_inbox' ) : null;
 		}
 		$actor = axismundi_actors_get_by_identity( (int) $row['actor_identity_id'] );
 		if ( ! $actor || ! $actor->is_local()
@@ -90,6 +108,19 @@ final class Axismundi_Act_Collections {
 		), ARRAY_A );
 		if ( 'object_kind' === $wpdb->get_var( $wpdb->prepare( 'SHOW INDEX FROM %i WHERE Key_name=%s', $table, 'object_kind' ), 2 )
 			&& array( 1 => 'post_id', 2 => 'kind' ) == array_column( (array) $post_kind, 'Column_name', 'Seq_in_index' ) ) {
+			$legacy = (string) get_option( self::SHARED_INBOX_OPTION, '' );
+			if ( '' !== $legacy && ! wp_is_uuid( $legacy ) ) { return; }
+			$existing = self::site_slot_uuid();
+			if ( null === $existing ) {
+				if ( false === $wpdb->query( $wpdb->prepare(
+					"INSERT INTO %i (collection_uuid,actor_identity_id,kind,fixed_slot)
+					 VALUES (%s,0,'inbox','shared_inbox') ON DUPLICATE KEY UPDATE id=id",
+					self::table(), '' !== $legacy ? $legacy : wp_generate_uuid4()
+				) ) ) { return; }
+				$existing = self::site_slot_uuid();
+			}
+			if ( null === $existing || ( '' !== $legacy && $existing !== $legacy ) ) { return; }
+			if ( '' !== $legacy ) { delete_option( self::SHARED_INBOX_OPTION ); }
 			update_option( self::SCHEMA_OPTION, self::SCHEMA_VERSION, false );
 		}
 	}
@@ -102,7 +133,7 @@ final class Axismundi_Act_Collections {
 		$table = $wpdb->prefix . 'ax_ap_collections';
 		$lookup = $wpdb->prepare( 'SELECT collection_uuid FROM %i WHERE object_uuid=%s AND kind=%s', $table, $uuid, $kind );
 		$id = $wpdb->get_var( $lookup );
-		if ( $create && ! is_string( $id ) ) {
+		if ( self::$seed_on_read && $create && ! is_string( $id ) ) {
 			$wpdb->query( $wpdb->prepare(
 				'INSERT INTO %i (collection_uuid,actor_identity_id,object_uuid,kind)
 				 VALUES (%s,0,%s,%s) ON DUPLICATE KEY UPDATE id=id',
@@ -122,7 +153,7 @@ final class Axismundi_Act_Collections {
 		$table = $wpdb->prefix . 'ax_ap_collections';
 		$lookup = $wpdb->prepare( 'SELECT collection_uuid FROM %i WHERE post_id=%d AND kind=%s', $table, $post_id, $kind );
 		$id = $wpdb->get_var( $lookup );
-		if ( $create && ! is_string( $id ) ) {
+		if ( self::$seed_on_read && $create && ! is_string( $id ) ) {
 			$wpdb->query( $wpdb->prepare(
 				'INSERT INTO %i (collection_uuid,actor_identity_id,post_id,kind) VALUES (%s,0,%d,%s) ON DUPLICATE KEY UPDATE id=id',
 				$table, wp_generate_uuid4(), $post_id, $kind
@@ -177,7 +208,8 @@ final class Axismundi_Act_Collections {
 	public static function fixed_path( string $path ) : string {
 		if ( '/inbox' === $path ) {
 			// The advertised sharedInbox. The old /inbox route stays registered as an alias.
-			return '/collections/' . self::shared_inbox_uuid();
+			$uuid = self::shared_inbox_uuid();
+			return '' !== $uuid ? '/collections/' . $uuid : $path;
 		}
 		if ( ! preg_match( '~^/actors/([a-f0-9-]{36})/([a-z_]+)$~D', $path, $match ) ) { return $path; }
 		self::install();
@@ -185,11 +217,11 @@ final class Axismundi_Act_Collections {
 		global $wpdb;
 		$uuid = $wpdb->get_var( $wpdb->prepare(
 			"SELECT c.collection_uuid FROM %i c JOIN %i a ON a.identity_id=c.actor_identity_id
-			 WHERE a.uuid=%s AND a.origin='local' AND BINARY a.canonical_uri=BINARY %s AND c.fixed_slot=%s",
+			 WHERE c.actor_identity_id>0 AND a.uuid=%s AND a.origin='local' AND BINARY a.canonical_uri=BINARY %s AND c.fixed_slot=%s",
 			$wpdb->prefix . 'ax_ap_collections', axismundi_actors_actors_table(), $match[1],
 			rest_url( AXISMUNDI_AP_ID_NAMESPACE . '/actors/' . $match[1] ), $match[2]
 		) );
-		if ( ! $uuid ) {
+		if ( ! $uuid && self::$seed_on_read ) {
 			$actor = axismundi_actors_get_by_uuid( $match[1] );
 			$providers = apply_filters( 'axismundi_act_collection_read_providers', self::FIXED_COLLECTIONS );
 			if ( ! $actor || ! $actor->is_local() || ! isset( $providers[ $match[2] ] )
@@ -204,6 +236,9 @@ final class Axismundi_Act_Collections {
 	}
 
 	public static function read( WP_REST_Request $request ) {
+		if ( array_key_exists( 'context', $request->get_query_params() ) ) {
+			return Axismundi_Act_Collections_CMS::detail( $request );
+		}
 		$uuid = strtolower( (string) $request->get_url_params()['uuid'] );
 		$row = self::resolve( $uuid );
 		if ( ! $row ) { return self::missing(); }
@@ -291,6 +326,11 @@ add_filter( 'axismundi_ap_resource_path', array( Axismundi_Act_Collections::clas
 add_action( 'init', array( Axismundi_Act_Collections::class, 'install' ), 5 );
 
 add_action( 'rest_api_init', static function () : void {
+	register_rest_route( AXISMUNDI_AP_ID_NAMESPACE, '/collections', array(
+		'methods' => WP_REST_Server::READABLE,
+		'permission_callback' => '__return_true',
+		'callback' => array( Axismundi_Act_Collections_CMS::class, 'listing' ),
+	) );
 	register_rest_route( AXISMUNDI_AP_ID_NAMESPACE, '/collections/(?P<uuid>[a-f0-9-]{36})', array( array(
 		'methods' => WP_REST_Server::READABLE,
 		'permission_callback' => '__return_true',

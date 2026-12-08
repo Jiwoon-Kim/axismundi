@@ -835,6 +835,7 @@ function axismundi_op_store_remote_object( array $payload, array $fetch = array(
 	$stored = axismundi_op_get_remote_object( (string) $normalized['object_uri'] );
 	if ( is_array( $stored ) ) {
 		$stored['_relation_observation_complete'] = ! empty( $fetch['complete'] );
+		do_action( 'axismundi_op_remote_object_stored', $stored );
 	}
 	if ( is_array( $stored ) && function_exists( 'axismundi_op_index_quote_relations' ) ) {
 		axismundi_op_index_quote_relations( $stored );

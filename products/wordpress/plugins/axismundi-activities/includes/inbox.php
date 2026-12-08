@@ -58,48 +58,9 @@ function axismundi_act_write_inbox_memberships( int $activity_id, array $actor_i
 	return true;
 }
 
-/**
- * The site's public projection of what reached local Inboxes: Activities addressed to the
- * public with at least one local membership, once each. How an Activity arrived (shared or
- * Actor Inbox POST, or local delivery with no HTTP at all) does not decide inclusion.
- */
+/** Read the public feed independently of Actor inbox receipt membership. */
 function axismundi_act_get_shared_inbox_page( int $limit = 20, string $cursor = '' ) {
-	global $wpdb;
-	if ( AXISMUNDI_ACT_DB_VERSION !== (string) get_option( AXISMUNDI_ACT_DB_VERSION_OPTION, '' ) ) {
-		return new WP_Error( 'ax_act_schema', 'The receipt repository is unavailable.', array( 'status' => 503 ) );
-	}
-	if ( '' !== $cursor && ! preg_match( '/\Ar[1-9][0-9]{0,17}\z/D', $cursor ) ) {
-		return new WP_Error( 'ax_act_inbox_cursor', 'Invalid receipt cursor.', array( 'status' => 400 ) );
-	}
-	$limit = max( 1, min( 50, $limit ) );
-	$items = array();
-	$scan = '' === $cursor ? PHP_INT_MAX : (int) substr( $cursor, 1 );
-	$last = '';
-	do {
-		$rows = $wpdb->get_results( $wpdb->prepare(
-			"SELECT a.*, s.receipt_id FROM %i a INNER JOIN
-			 (SELECT m.activity_id, MAX(m.id) AS receipt_id FROM %i m
-			  GROUP BY m.activity_id HAVING MAX(m.id) < %d) s
-			 ON a.id = s.activity_id WHERE a.has_public_audience = 1
-			 ORDER BY s.receipt_id DESC LIMIT 100",
-			axismundi_act_activities_table(), axismundi_act_inbox_table(), $scan
-		), ARRAY_A );
-		if ( null === $rows || '' !== $wpdb->last_error ) {
-			return new WP_Error( 'ax_act_inbox_read', 'The shared Inbox could not be read.', array( 'status' => 503 ) );
-		}
-		foreach ( $rows as $row ) {
-			$scan = (int) $row['receipt_id'];
-			$activity = axismundi_act_hydrate( $row );
-			// Recheck the immutable audience; a stale candidate flag cannot disclose private data.
-			if ( ! axismundi_act_audience_is_public( $activity->get_audience() ) ) { continue; }
-			if ( count( $items ) >= $limit ) {
-				return array( 'items' => $items, 'has_more' => true, 'next_cursor' => $last );
-			}
-			$items[] = axismundi_act_collection_payload( $activity->get_payload(), false );
-			$last = 'r' . $scan;
-		}
-	} while ( count( $rows ) === 100 );
-	return array( 'items' => $items, 'has_more' => false, 'next_cursor' => '' );
+	return Axismundi_Act_Shared_Inbox::page( $limit, $cursor );
 }
 
 /** Never disclose blind recipient metadata, including metadata inside embedded objects. */

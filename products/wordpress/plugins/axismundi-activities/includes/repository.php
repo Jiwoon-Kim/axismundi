@@ -7,7 +7,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-const AXISMUNDI_ACT_DB_VERSION        = '18';
+const AXISMUNDI_ACT_DB_VERSION        = '19';
 const AXISMUNDI_ACT_DB_VERSION_OPTION = 'axismundi_activities_db_version';
 const AXISMUNDI_ACT_PAYLOAD_MAX       = 1048576;
 
@@ -141,7 +141,8 @@ function axismundi_act_install() : bool {
 	$submission_valid = function_exists( 'axismundi_act_install_submissions' )
 		&& axismundi_act_install_submissions( version_compare( $previous_version, '13', '<' ) );
 	$receipts_valid  = function_exists( 'axismundi_act_install_c2s_receipts' ) && axismundi_act_install_c2s_receipts();
-	$valid           = $base_valid && $relations_valid && $quotes_valid && $questions_valid && $inbox_valid && $submission_valid && $receipts_valid;
+	$shared_valid    = Axismundi_Act_Shared_Inbox::install();
+	$valid           = $base_valid && $relations_valid && $quotes_valid && $questions_valid && $inbox_valid && $submission_valid && $receipts_valid && $shared_valid;
 	if ( $valid && version_compare( $previous_version, '8', '<' ) ) {
 		$valid = axismundi_act_backfill_feed_sort_at();
 	}

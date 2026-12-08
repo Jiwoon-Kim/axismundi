@@ -4,6 +4,7 @@ defined( 'ABSPATH' ) || exit;
 
 final class Axismundi_Act_Collections {
 	private const SCHEMA_OPTION = 'ax_act_ap_collections_schema';
+	private const SCHEMA_VERSION = '3';
 	private const OBJECT_SLOTS = array( 'replies', 'likes', 'shares' );
 	/**
 	 * The site's shared Inbox is one collection without an owner: GET is a public projection,
@@ -32,10 +33,12 @@ final class Axismundi_Act_Collections {
 			kind varchar(24) NOT NULL,
 			fixed_slot varchar(24) DEFAULT NULL,
 			object_uuid char(36) DEFAULT NULL,
+			post_id bigint(20) unsigned DEFAULT NULL,
 			PRIMARY KEY  (id),
 			UNIQUE KEY collection_uuid (collection_uuid),
 			UNIQUE KEY actor_fixed_slot (actor_identity_id,fixed_slot),
-			UNIQUE KEY object_kind (object_uuid,kind)
+			UNIQUE KEY object_kind (object_uuid,kind),
+			UNIQUE KEY post_kind (post_id,kind)
 		) ENGINE=InnoDB {$collate}";
 	}
 
@@ -55,13 +58,16 @@ final class Axismundi_Act_Collections {
 			return array( 'actor' => null, 'kind' => 'shared_inbox' );
 		}
 		self::install();
-		if ( '2' !== get_option( self::SCHEMA_OPTION ) ) { return null; }
+		if ( self::SCHEMA_VERSION !== get_option( self::SCHEMA_OPTION ) ) { return null; }
 		global $wpdb;
 		$row = $wpdb->get_row( $wpdb->prepare(
-			'SELECT actor_identity_id, object_uuid, kind FROM %i WHERE collection_uuid=%s',
+			'SELECT actor_identity_id, object_uuid, post_id, kind FROM %i WHERE collection_uuid=%s',
 			$wpdb->prefix . 'ax_ap_collections', $uuid
 		), ARRAY_A );
 		if ( ! $row ) { return null; }
+		if ( null !== $row['post_id'] ) {
+			return array( 'post_id' => (int) $row['post_id'], 'kind' => $row['kind'] );
+		}
 		if ( null !== $row['object_uuid'] ) {
 			return array( 'object_uuid' => $row['object_uuid'], 'kind' => $row['kind'] );
 		}
@@ -74,20 +80,24 @@ final class Axismundi_Act_Collections {
 	}
 
 	public static function install() : void {
-		if ( '2' === get_option( self::SCHEMA_OPTION ) ) { return; }
+		if ( self::SCHEMA_VERSION === get_option( self::SCHEMA_OPTION ) ) { return; }
 		global $wpdb;
 		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 		dbDelta( self::registry_schema() );
 		$table = $wpdb->prefix . 'ax_ap_collections';
-		if ( 'object_kind' === $wpdb->get_var( $wpdb->prepare( 'SHOW INDEX FROM %i WHERE Key_name=%s', $table, 'object_kind' ), 2 ) ) {
-			update_option( self::SCHEMA_OPTION, '2', false );
+		$post_kind = $wpdb->get_results( $wpdb->prepare(
+			'SHOW INDEX FROM %i WHERE Key_name=%s AND Non_unique=0', $table, 'post_kind'
+		), ARRAY_A );
+		if ( 'object_kind' === $wpdb->get_var( $wpdb->prepare( 'SHOW INDEX FROM %i WHERE Key_name=%s', $table, 'object_kind' ), 2 )
+			&& array( 1 => 'post_id', 2 => 'kind' ) == array_column( (array) $post_kind, 'Column_name', 'Seq_in_index' ) ) {
+			update_option( self::SCHEMA_OPTION, self::SCHEMA_VERSION, false );
 		}
 	}
 
 	/** Register a local Object slot without changing an existing collection ID. */
 	public static function object_path( string $uuid, string $kind, bool $create = false ) : ?string {
 		if ( ! wp_is_uuid( $uuid ) || ! in_array( $kind, self::OBJECT_SLOTS, true ) ) { return null; }
-		if ( '2' !== get_option( self::SCHEMA_OPTION ) ) { return null; }
+		if ( self::SCHEMA_VERSION !== get_option( self::SCHEMA_OPTION ) ) { return null; }
 		global $wpdb;
 		$table = $wpdb->prefix . 'ax_ap_collections';
 		$lookup = $wpdb->prepare( 'SELECT collection_uuid FROM %i WHERE object_uuid=%s AND kind=%s', $table, $uuid, $kind );
@@ -97,6 +107,25 @@ final class Axismundi_Act_Collections {
 				'INSERT INTO %i (collection_uuid,actor_identity_id,object_uuid,kind)
 				 VALUES (%s,0,%s,%s) ON DUPLICATE KEY UPDATE id=id',
 				$table, wp_generate_uuid4(), $uuid, $kind
+			) );
+			$id = $wpdb->get_var( $lookup );
+		}
+		return is_string( $id ) ? '/collections/' . $id : null;
+	}
+
+	/** Register a WordPress post slot without assigning an Object UUID. */
+	public static function post_path( int $post_id, string $kind, bool $create = true ) : ?string {
+		if ( $post_id < 1 || ! in_array( $kind, array( 'likes', 'shares' ), true ) ) { return null; }
+		self::install();
+		if ( self::SCHEMA_VERSION !== get_option( self::SCHEMA_OPTION ) ) { return null; }
+		global $wpdb;
+		$table = $wpdb->prefix . 'ax_ap_collections';
+		$lookup = $wpdb->prepare( 'SELECT collection_uuid FROM %i WHERE post_id=%d AND kind=%s', $table, $post_id, $kind );
+		$id = $wpdb->get_var( $lookup );
+		if ( $create && ! is_string( $id ) ) {
+			$wpdb->query( $wpdb->prepare(
+				'INSERT INTO %i (collection_uuid,actor_identity_id,post_id,kind) VALUES (%s,0,%d,%s) ON DUPLICATE KEY UPDATE id=id',
+				$table, wp_generate_uuid4(), $post_id, $kind
 			) );
 			$id = $wpdb->get_var( $lookup );
 		}
@@ -152,7 +181,7 @@ final class Axismundi_Act_Collections {
 		}
 		if ( ! preg_match( '~^/actors/([a-f0-9-]{36})/([a-z_]+)$~D', $path, $match ) ) { return $path; }
 		self::install();
-		if ( '2' !== get_option( self::SCHEMA_OPTION ) ) { return $path; }
+		if ( self::SCHEMA_VERSION !== get_option( self::SCHEMA_OPTION ) ) { return $path; }
 		global $wpdb;
 		$uuid = $wpdb->get_var( $wpdb->prepare(
 			"SELECT c.collection_uuid FROM %i c JOIN %i a ON a.identity_id=c.actor_identity_id
@@ -178,6 +207,9 @@ final class Axismundi_Act_Collections {
 		$uuid = strtolower( (string) $request->get_url_params()['uuid'] );
 		$row = self::resolve( $uuid );
 		if ( ! $row ) { return self::missing(); }
+		if ( isset( $row['post_id'] ) ) {
+			return apply_filters( 'axismundi_act_post_collection_read', self::missing(), $request, $row['post_id'], $row['kind'] );
+		}
 		if ( isset( $row['object_uuid'] ) ) {
 			return apply_filters( 'axismundi_act_object_collection_read', self::missing(), $request, $row['object_uuid'], $row['kind'] );
 		}

@@ -71,7 +71,27 @@ function axismundi_op_add_likes_property( array $object ) : array {
 	}
 	return $object;
 }
-add_filter( 'axismundi_op_post_article', 'axismundi_op_add_likes_property' );
+function axismundi_op_add_post_reaction_collections( array $object, WP_Post $post ) {
+	if ( ! method_exists( 'Axismundi_Act_Collections', 'post_path' ) ) {
+		return axismundi_op_add_likes_property( $object );
+	}
+	$binding = Axismundi_OP_Post_Collection_Bindings::bind( $post, (string) ( $object['id'] ?? '' ) );
+	if ( is_wp_error( $binding ) ) { return $binding; }
+	if ( ! $binding ) { return $object; }
+	foreach ( array( 'likes', 'shares' ) as $kind ) {
+		$path = Axismundi_Act_Collections::post_path( (int) $post->ID, $kind );
+		if ( null === $path ) {
+			return new WP_Error( 'ax_op_post_collection_storage', 'The collection could not be registered.', array( 'status' => 503 ) );
+		}
+		$object[ $kind ] = axismundi_ap_rest_url( $path );
+	}
+	if ( function_exists( 'axismundi_act_get_effective_reactions' ) ) {
+		$object['http://fedibird.com/ns#emojiReactions'] = axismundi_op_object_emoji_reactions_url( $binding['object_uri'] );
+	}
+	return $object;
+}
+add_filter( 'axismundi_op_post_article', 'axismundi_op_add_post_reaction_collections', PHP_INT_MAX, 2 );
+add_filter( 'axismundi_op_core_attachment', 'axismundi_op_add_post_reaction_collections', PHP_INT_MAX, 2 );
 add_filter( 'axismundi_op_media_attachment', 'axismundi_op_add_likes_property' );
 
 /** Resolve an exact public local projection source from its canonical object URI. */
@@ -272,6 +292,10 @@ final class Axismundi_OP_Local_Reaction_Collection {
 		if ( ! is_array( $parent ) || null === $root || 'Tombstone' === ( $parent['type'] ?? null ) ) {
 			return new WP_Error( 'ax_ap_resource_not_found', 'ActivityPub collection not found.', array( 'status' => 404 ) );
 		}
+		return self::render( $request, $uri, $kind, $root, $viewer );
+	}
+
+	public static function render( WP_REST_Request $request, string $uri, string $kind, string $root, ?Axismundi_Actor $viewer ) {
 		$type = 'likes' === $kind ? 'Like' : 'Announce';
 		$page = ! empty( $request['page'] );
 		$cursor = (string) $request['cursor'];
@@ -332,6 +356,9 @@ function axismundi_op_get_object_likes( WP_REST_Request $request ) {
 	if ( class_exists( 'Axismundi_Act_Collections' ) && ( $row = axismundi_op_get_local_object( $uri ) ) ) {
 		return Axismundi_OP_Local_Reaction_Collection::read( $request, $row, 'likes' );
 	}
+	if ( method_exists( 'Axismundi_Act_Collections', 'post_path' ) && null !== ( $alias = Axismundi_OP_Post_Collection_Bindings::alias( $request, $uri, 'likes' ) ) ) {
+		return $alias;
+	}
 	$source = axismundi_op_authoritative_source_from_object_uri( $uri );
 	if ( null === $source ) {
 		return new WP_Error( 'ax_op_likes_not_found', __( 'The Object likes collection was not found.', 'axismundi-object-projections' ), array( 'status' => 404 ) );
@@ -368,6 +395,9 @@ function axismundi_op_get_object_shares( WP_REST_Request $request ) {
 	$uri    = trim( (string) $request['object'] );
 	if ( class_exists( 'Axismundi_Act_Collections' ) && ( $row = axismundi_op_get_local_object( $uri ) ) ) {
 		return Axismundi_OP_Local_Reaction_Collection::read( $request, $row, 'shares' );
+	}
+	if ( method_exists( 'Axismundi_Act_Collections', 'post_path' ) && null !== ( $alias = Axismundi_OP_Post_Collection_Bindings::alias( $request, $uri, 'shares' ) ) ) {
+		return $alias;
 	}
 	$source = axismundi_op_authoritative_source_from_object_uri( $uri );
 	if ( null === $source ) {

@@ -56,6 +56,7 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             wordpress::ax_remote_objects_list,
             wordpress::ax_remote_object_get,
             wordpress::ax_activity_get,
+            wordpress::ax_collections_list,
             wordpress::ax_actor_get,
             wordpress::ax_actor_import,
             wordpress::wp_users_role_totals,

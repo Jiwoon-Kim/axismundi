@@ -42,6 +42,11 @@
         <mat-icon matListItemIcon aria-hidden="true">swap_horiz</mat-icon>
         <span matListItemTitle>Activities</span>
       </a>
+      <a mat-list-item routerLink="collections" routerLinkActive="active" #collections="routerLinkActive"
+        [attr.aria-current]="collections.isActive ? 'page' : null">
+        <mat-icon matListItemIcon aria-hidden="true">collections_bookmark</mat-icon>
+        <span matListItemTitle>Collections</span>
+      </a>
       <a mat-list-item routerLink="objects" routerLinkActive="active" #objects="routerLinkActive"
         [attr.aria-current]="objects.isActive ? 'page' : null">
         <mat-icon matListItemIcon aria-hidden="true">data_object</mat-icon>

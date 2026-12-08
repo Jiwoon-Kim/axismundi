@@ -87,6 +87,10 @@ export const routes: Routes = [
         ],
       },
       {
+        path: "collections",
+        loadComponent: () => import("./wordpress/collections/collections-page").then(m => m.CollectionsPage),
+      },
+      {
         path: "objects",
         loadComponent: () => import("./wordpress/objects/local-objects-page").then(m => m.LocalObjectsPage),
         children: [

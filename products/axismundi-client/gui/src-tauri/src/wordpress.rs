@@ -1,5 +1,5 @@
 use axismundi_client_core::wordpress::{
-    ActivityDetail, ActivityPage, ActivityQuery,
+    ActivityDetail, ActivityPage, ActivityQuery, CollectionPage, CollectionQuery,
     ActorDetail, ActorImport, ActorPage, ActorQuery, LocalObjectQuery, ObjectDetail, ObjectPage, RemoteObjectQuery,
     CommentQuery, CommentStatusTotal, CommentTotalQuery, MediaPage, MediaQuery, NamespaceIndex, PostEmbedIds, PostEmbeds, PostQuery,
     TermLookupIds, TermQuery, Upload, UserQuery, UserRoleTotal, WpError, WpPage, WpType, check_post_type,
@@ -174,6 +174,17 @@ pub(crate) async fn ax_activities_list(
     run(&state, connection_id, move |active, me| {
         let index = active.wordpress_namespace_index("axismundi/activitypub").map_err(local_error)?;
         active.client.ax_activities_list(me, index, page, per_page, query.unwrap_or_default(), fresh.unwrap_or(false))
+    }).await
+}
+
+#[tauri::command]
+pub(crate) async fn ax_collections_list(
+    state: State<'_, Connection>, connection_id: u32, page: u32, per_page: u32,
+    query: Option<CollectionQuery>,
+) -> Result<CollectionPage, WpError> {
+    run(&state, connection_id, move |active, me| {
+        let index = active.wordpress_namespace_index("axismundi/activitypub").map_err(local_error)?;
+        active.client.ax_collections_list(me, index, page, per_page, query.unwrap_or_default())
     }).await
 }
 

@@ -12,6 +12,8 @@ mod actors;
 pub use actors::{ActorDetail, ActorImport, ActorPage, ActorQuery};
 mod activities;
 pub use activities::{ActivityDetail, ActivityPage, ActivityQuery};
+mod collections;
+pub use collections::{CollectionPage, CollectionQuery};
 mod objects;
 pub use objects::{LocalObjectQuery, ObjectDetail, ObjectPage, RemoteObjectQuery};
 
@@ -628,6 +630,29 @@ mod tests {
         assert!(requests[2].0.contains("context=view"));
         assert!(requests[3].0.contains("context=edit"));
         assert!(requests[4].0.contains("context=edit"));
+    }
+
+    #[test]
+    fn collection_registry_fixture_is_edit_only() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../gui/src/app/wordpress/collections/collections.fixture.json"
+        ))
+        .unwrap();
+        let list = fixture_page(&fixture["list"]);
+        let post = fixture_page(&fixture["listPost"]);
+        let broken = fixture_page(&serde_json::json!({"items":[{"uuid":"x","id":"","owner":{},"status":"gone"}],"total":1,"totalPages":1}));
+        let requests = exchange(&[&list, &post, &broken], |client, me| {
+            let root = me.join("../../../").unwrap();
+            let index = root.as_str();
+            let read = |query| serde_json::to_value(client.ax_collections_list(me, index, 1, 50, query).unwrap()).unwrap();
+            assert_eq!(read(CollectionQuery::default()), fixture["list"]);
+            assert_eq!(read(CollectionQuery { post: Some(11005), ..Default::default() }), fixture["listPost"]);
+            let error = client.ax_collections_list(me, index, 1, 50, CollectionQuery::default()).unwrap_err();
+            assert_eq!(error.code, "invalid_response");
+        });
+        assert!(requests[0].0.starts_with("GET /site/wp-json/axismundi/activitypub/collections?"));
+        assert!(requests.iter().all(|(line, _)| line.contains("context=edit")));
+        assert!(requests[1].0.contains("post=11005"));
     }
 
     #[test]

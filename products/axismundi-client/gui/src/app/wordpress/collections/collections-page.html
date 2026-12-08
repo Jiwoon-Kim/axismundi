@@ -1,0 +1,56 @@
+<div class="panes single">
+  <section class="list" aria-label="Collections">
+    <div class="list-head">
+      @if (!site.large()) {
+        <button matIconButton type="button" aria-label="WordPress sections" [attr.aria-expanded]="site.navOpen()"
+          (click)="site.navOpen.set(true)"><mat-icon>menu</mat-icon></button>
+      }
+      <h1>Collections</h1>
+      @if (listing(); as shown) { <span class="count">{{ shown.total }}</span> }
+      <span class="spacer"></span>
+      <button matIconButton type="button" aria-label="Refresh" matTooltip="Refresh" (click)="refresh()"><mat-icon>refresh</mat-icon></button>
+    </div>
+    <p class="note">Site and Actor collections. Replies, likes and shares belong to their post or object.</p>
+    @if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading collections" /> }
+    <div class="rows">
+      @if (error()) {
+        <p class="state" role="alert">{{ error() }} <button matButton type="button" (click)="refresh()">Retry</button>
+          @if (page() !== (listing()?.page ?? 1)) {
+            <button matButton type="button" (click)="backToShown()">Back to page {{ listing()?.page ?? 1 }}</button>
+          }</p>
+      } @else if (listing() && !listing()!.items.length) {
+        <p class="state">No collections are registered.</p>
+      }
+      @if (!error()) {
+      @for (group of groups(); track group.key) {
+        <h2 class="owner" dir="auto">{{ ownerName(group.owner) }}</h2>
+        <ul [attr.aria-label]="ownerName(group.owner)">
+          @for (collection of group.items; track collection.uuid) {
+            <li class="row">
+              <span class="text">
+                <span class="title">{{ roleLabel(collection.role) }}</span>
+                <span class="meta">
+                  @if (collection.advertised_as; as property) {
+                    <span>Advertised as <code>{{ property }}</code></span>
+                  } @else {
+                    <span>Not advertised</span>
+                  }
+                  @if (collection.total_items !== undefined) { <span>{{ collection.total_items }} items</span> }
+                  @if (statusLabel(collection.status); as label) { <span class="badge">{{ label }}</span> }
+                </span>
+                <span class="iri" dir="ltr">{{ collection.id }}</span>
+              </span>
+            </li>
+          }
+        </ul>
+      }
+      }
+    </div>
+    @if (listing(); as shown) {
+      @if (shown.totalPages > 1) {
+        <mat-paginator [length]="shown.total" [pageSize]="perPage" [pageIndex]="page() - 1" [hidePageSize]="true"
+          (page)="changePage($event)" aria-label="Collection pages" />
+      }
+    }
+  </section>
+</div>

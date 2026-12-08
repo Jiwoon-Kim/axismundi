@@ -7,7 +7,7 @@ function axismundi_op_actor_inbox_url( Axismundi_Actor $actor ) : string {
 }
 
 function axismundi_op_shared_inbox_url() : string {
-	return axismundi_ap_rest_url( Axismundi_Act_Collections::fixed_path( '/inbox' ) );
+	return axismundi_ap_rest_url( axismundi_op_activities_registry_compatible() ? Axismundi_Act_Collections::fixed_path( '/inbox' ) : '/inbox' );
 }
 
 /** Assemble receipt pages through the same contract and response helpers as other Actor collections. */

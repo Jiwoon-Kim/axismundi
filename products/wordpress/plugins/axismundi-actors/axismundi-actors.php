@@ -3,7 +3,7 @@
  * Plugin Name:       Axismundi Actors
  * Plugin URI:        https://github.com/Jiwoon-Kim/axismundi/tree/main/products/wordpress/plugins/axismundi-actors
  * Description:       Identity registry and Actor-owned Person featured membership for Axismundi. Gives each local and cached remote actor one immutable identity URI and one human profile hub. Content bodies and Activity history remain with their owning plugins.
- * Version:           0.2.1-dev.5
+ * Version:           0.3.0
  * Requires at least: 6.7
  * Requires PHP:      8.1
  * Author:            KIM JIWOON
@@ -26,7 +26,23 @@
 
 defined( 'ABSPATH' ) || exit;
 
-const AXISMUNDI_ACTORS_VERSION = '0.2.1-dev.5';
+const AXISMUNDI_ACTORS_VERSION = '0.3.0';
+const AXISMUNDI_ACTORS_FEATURED_OP_MINIMUM = '0.3.0';
+
+function axismundi_actors_featured_op_compatible() : bool {
+	return defined( 'AXISMUNDI_OP_VERSION' )
+		&& version_compare( AXISMUNDI_OP_VERSION, AXISMUNDI_ACTORS_FEATURED_OP_MINIMUM, '>=' )
+		&& function_exists( 'axismundi_op_read_object_jsonld' );
+}
+
+add_action( 'admin_notices', static function () : void {
+	if ( ! current_user_can( 'activate_plugins' ) || ! defined( 'AXISMUNDI_OP_VERSION' ) || axismundi_actors_featured_op_compatible() ) { return; }
+	printf( '<div class="notice notice-warning"><p>%s</p></div>', esc_html( sprintf(
+		/* translators: 1: plugin version, 2: required Object Projections version. */
+		__( 'Axismundi Actors %1$s: Featured Object resolution requires Axismundi Object Projections %2$s or newer.', 'axismundi-actors' ),
+		AXISMUNDI_ACTORS_VERSION, AXISMUNDI_ACTORS_FEATURED_OP_MINIMUM
+	) ) );
+} );
 
 require_once __DIR__ . '/includes/activitystreams-uri.php';
 require_once __DIR__ . '/includes/repository.php';

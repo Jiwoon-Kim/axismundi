@@ -3,7 +3,7 @@ Contributors: kimjiwoon
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.2.0
+Stable tag: 0.3.0
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 Tags: activitypub, activitystreams, jsonld, federation
@@ -124,6 +124,14 @@ Requests happen for two reasons, and the second is worth being clear about.
   page from the same host to see what it contains. The collection is not stored, its item
   URLs are not followed, and nothing binary is downloaded.
 
+**Because an application signed in to your site asked (proxyUrl).**
+
+* An application signed in as one of your users -- with an Application Password, for example --
+  can ask this site to read one ActivityStreams address as a local Actor that user may act as.
+  The document is read once and passed back to the application unchanged. Nothing is stored.
+* If a transport plugin is active, such as Axismundi S2S Bridge for ActivityPub, it may sign
+  that request with the Actor's key, so the remote server learns which of your Actors read it.
+
 **Because something arrived here naming an address.**
 
 * **Only if you switch it on.** Under **Tools > Remote Objects** there is a setting called
@@ -146,6 +154,14 @@ nothing to its author. Each server contacted is somebody else's, run under its o
 service and privacy policy.
 
 == Changelog ==
+
+= 0.3.0 =
+* Requires Axismundi Actors 0.3.0. Registered collection features require Axismundi Activities 0.3.0; with an older version they pause and an admin notice says why, and the rest of the plugin keeps running.
+* The shared inbox and the replies, likes and shares of local Objects and posts move to collections/{uuid}. Earlier addresses still answer.
+* proxyUrl: an application signed in as one of your users can read one ActivityStreams address as a local Actor that user may act as. The document is relayed unchanged and nothing is stored.
+* Read local and remote Objects on the same paths with ?context=edit.
+* Attachments are projected by this plugin alone. A sensitive post or attachment is marked with _ax_op_sensitive, migrated once from the Media Library key; url lists the original and its sizes.
+* Embed this site's own members in Following, Followers and Liked by default. Collections, Inbox pages and C2S Objects carry no url.
 
 = 0.2.0 =
 * Incompatible upgrade: local ids move to axismundi/activitypub/{actors,activities,objects,collections}/{uuid}. Remote servers see the new ids as new Actors; earlier follows and federated copies do not carry over.

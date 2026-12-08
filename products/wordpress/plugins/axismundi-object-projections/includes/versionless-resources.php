@@ -55,7 +55,7 @@ add_action( 'rest_api_init', static function () : void {
 		'permission_callback' => '__return_true',
 		'callback' => static function ( WP_REST_Request $request ) {
 			if ( ! array_key_exists( 'context', $request->get_query_params() ) ) {
-				return new WP_Error( 'rest_no_route', __( 'No route was found matching the URL and request method.' ), array( 'status' => 404 ) );
+				return new WP_Error( 'rest_no_route', __( 'No route was found matching the URL and request method.', 'axismundi-object-projections' ), array( 'status' => 404 ) );
 			}
 			return class_exists( 'Axismundi_Act_CMS' ) ? Axismundi_Act_CMS::listing( $request )
 				: new WP_Error( 'ax_activity_ledger_unavailable', 'The Activity ledger is unavailable.', array( 'status' => 501 ) );

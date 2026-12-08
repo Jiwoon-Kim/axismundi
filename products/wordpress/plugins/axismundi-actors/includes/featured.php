@@ -54,7 +54,7 @@ function axismundi_actors_featured_uri( Axismundi_Actor $actor ) : string {
 
 /** Public, registry-backed Object authored by this Person; a cache hit alone is not eligibility. */
 function axismundi_actors_featured_object( Axismundi_Actor $actor, string $uri ) {
-	if ( 'Person' !== $actor->get_type() || ! function_exists( 'axismundi_op_read_object_jsonld' ) ) {
+	if ( 'Person' !== $actor->get_type() || ! axismundi_actors_featured_op_compatible() ) {
 		return new WP_Error( 'ax_featured_type', 'Person featured requires the Object reader.', array( 'status' => 422 ) );
 	}
 	$object = axismundi_op_get_object_by_uri( $uri );
@@ -70,6 +70,7 @@ function axismundi_actors_featured_object( Axismundi_Actor $actor, string $uri )
 /** SQL participant. The Activity service owns the transaction and post-commit delivery. */
 function axismundi_actors_write_featured( Axismundi_Actor $actor, string $uri, bool $add, int $user_id ) {
 	global $wpdb;
+	if ( ! axismundi_actors_featured_op_compatible() ) { return new WP_Error( 'ax_featured_reader', 'Featured Object resolution is unavailable.', array( 'status' => 503 ) ); }
 	if ( '2' !== get_option( 'ax_actors_featured_schema', '' ) ) { return new WP_Error( 'ax_featured_schema', 'Featured storage is unavailable.', array( 'status' => 503 ) ); }
 	if ( ! $actor->is_local() || 'Person' !== $actor->get_type() || ! axismundi_actors_can_act_as( $actor, $user_id ) ) {
 		return new WP_Error( 'ax_featured_forbidden', 'The principal cannot curate this Person.', array( 'status' => 403 ) );
@@ -140,6 +141,7 @@ add_action( 'axismundi_actors_remote_actor_updated', 'axismundi_actors_request_f
 
 /** Complete bounded traversal. Partial, cyclic, cross-origin, or contradictory snapshots are errors. */
 function axismundi_actors_fetch_featured_snapshot( Axismundi_Actor $actor, string $uri ) {
+	if ( ! axismundi_actors_featured_op_compatible() ) { return new WP_Error( 'ax_featured_reader', 'Featured Object resolution is unavailable.', array( 'status' => 503 ) ); }
 	$root = axismundi_actors_remote_get_json( $uri, array( 'application/activity+json', 'application/ld+json', 'application/json' ) );
 	if ( is_wp_error( $root ) ) { return $root; }
 	if ( ( $root['id'] ?? '' ) !== $uri || 'OrderedCollection' !== ( $root['type'] ?? '' ) ) { return new WP_Error( 'ax_featured_collection', 'The advertised OrderedCollection identity does not match.' ); }

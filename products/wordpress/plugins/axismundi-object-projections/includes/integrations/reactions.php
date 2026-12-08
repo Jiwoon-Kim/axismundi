@@ -72,7 +72,7 @@ function axismundi_op_add_likes_property( array $object ) : array {
 	return $object;
 }
 function axismundi_op_add_post_reaction_collections( array $object, WP_Post $post ) {
-	if ( ! method_exists( 'Axismundi_Act_Collections', 'post_path' ) ) {
+	if ( ! axismundi_op_activities_registry_compatible() ) {
 		return axismundi_op_add_likes_property( $object );
 	}
 	$binding = Axismundi_OP_Post_Collection_Bindings::bind( $post, (string) ( $object['id'] ?? '' ) );
@@ -352,10 +352,10 @@ final class Axismundi_OP_Local_Reaction_Collection {
 /** Serve one public local Object likes collection. */
 function axismundi_op_get_object_likes( WP_REST_Request $request ) {
 	$uri    = trim( (string) $request['object'] );
-	if ( class_exists( 'Axismundi_Act_Collections' ) && ( $row = axismundi_op_get_local_object( $uri ) ) ) {
+	if ( axismundi_op_activities_registry_compatible() && ( $row = axismundi_op_get_local_object( $uri ) ) ) {
 		return Axismundi_OP_Local_Reaction_Collection::read( $request, $row, 'likes' );
 	}
-	if ( method_exists( 'Axismundi_Act_Collections', 'post_path' ) && null !== ( $alias = Axismundi_OP_Post_Collection_Bindings::alias( $request, $uri, 'likes' ) ) ) {
+	if ( axismundi_op_activities_registry_compatible() && null !== ( $alias = Axismundi_OP_Post_Collection_Bindings::alias( $request, $uri, 'likes' ) ) ) {
 		return $alias;
 	}
 	$source = axismundi_op_authoritative_source_from_object_uri( $uri );
@@ -392,10 +392,10 @@ function axismundi_op_get_object_emoji_reactions( WP_REST_Request $request ) {
 /** Serve one public local Object shares collection. */
 function axismundi_op_get_object_shares( WP_REST_Request $request ) {
 	$uri    = trim( (string) $request['object'] );
-	if ( class_exists( 'Axismundi_Act_Collections' ) && ( $row = axismundi_op_get_local_object( $uri ) ) ) {
+	if ( axismundi_op_activities_registry_compatible() && ( $row = axismundi_op_get_local_object( $uri ) ) ) {
 		return Axismundi_OP_Local_Reaction_Collection::read( $request, $row, 'shares' );
 	}
-	if ( method_exists( 'Axismundi_Act_Collections', 'post_path' ) && null !== ( $alias = Axismundi_OP_Post_Collection_Bindings::alias( $request, $uri, 'shares' ) ) ) {
+	if ( axismundi_op_activities_registry_compatible() && null !== ( $alias = Axismundi_OP_Post_Collection_Bindings::alias( $request, $uri, 'shares' ) ) ) {
 		return $alias;
 	}
 	$source = axismundi_op_authoritative_source_from_object_uri( $uri );

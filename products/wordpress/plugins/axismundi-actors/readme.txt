@@ -3,7 +3,7 @@ Contributors: kimjiwoon
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.2.0
+Stable tag: 0.3.0
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 Tags: activitypub, identity, actor, federation
@@ -96,6 +96,11 @@ always one that somebody at your site entered or that a request to your site nam
   (`/.well-known/webfinger`), its actor document, and its NodeInfo document. What is
   stored locally is a copy of that public actor document: handle, display name, summary,
   profile URL, and the addresses on it.
+* **Signed lookups.** If a transport plugin is active, such as Axismundi S2S Bridge for
+  ActivityPub, the actor document request may be signed with an Actor's key when an
+  administrator looks a remote actor up while acting as one of their Actors. The remote
+  server then learns which of your Actors asked. WebFinger, NodeInfo and scheduled refreshes
+  are never signed.
 * **Avatar and header images.** Images named by a cached remote actor are downloaded and
   stored in this site's uploads directory, so that showing them does not send your
   visitors' browsers to another server. This happens in the background, on a scheduled
@@ -118,6 +123,14 @@ not done here. Where another plugin performs that federation, it discloses it it
 section covers only what this plugin's own code requests.
 
 == Changelog ==
+
+= 0.3.0 =
+* Requires Object Projections 0.3.0 for Featured Object resolution; with an older version the feature pauses and an admin notice says why.
+* A local Actor may act before it registers a handle; the handle stays what makes it discoverable through WebFinger. Remote Actors no longer need a handle to be stored.
+* The Actor ledger answers on the same Actor paths with ?context=edit, and imports a remote Actor there.
+* List the members of an Actor's Following collection (collection=<uuid>) with search, type and status filters, sorted by type, then name. Requires Axismundi Activities.
+* A transport plugin may sign the remote Actor document request when an administrator looks an Actor up while acting as one of their Actors. Scheduled refreshes are never signed.
+* Stop redirecting author archives to an Actor profile, and skip malformed primary acct candidates.
 
 = 0.2.0 =
 * Incompatible upgrade: local ids move to axismundi/activitypub/{actors,activities,objects,collections}/{uuid}. Remote servers see the new ids as new Actors; earlier follows and federated copies do not carry over.

@@ -26,7 +26,7 @@ final class Axismundi_OP_Local_Object_Collections {
 	public static function backfill() : void {
 		$option = 'ax_op_object_collection_backfill_v1';
 		$cursor = get_option( $option, '0' );
-		if ( 'done' === $cursor || ! class_exists( 'Axismundi_Act_Collections' )
+		if ( 'done' === $cursor || ! axismundi_op_activities_registry_compatible()
 			|| '2' !== get_option( 'ax_op_local_objects_schema' ) ) { return; }
 		global $wpdb;
 		$rows = $wpdb->get_results( $wpdb->prepare(
@@ -43,7 +43,7 @@ final class Axismundi_OP_Local_Object_Collections {
 	}
 
 	public static function url( string $uri, string $kind ) : ?string {
-		if ( ! class_exists( 'Axismundi_Act_Collections' ) ) { return null; }
+		if ( ! axismundi_op_activities_registry_compatible() ) { return null; }
 		$row = axismundi_op_get_local_object( $uri );
 		if ( ! $row || axismundi_op_local_object_is_deleted( $row ) ) { return null; }
 		$path = Axismundi_Act_Collections::object_path( $row['local_uuid'], $kind, true );

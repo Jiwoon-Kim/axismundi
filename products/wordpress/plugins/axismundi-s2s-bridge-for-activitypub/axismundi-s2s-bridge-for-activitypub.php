@@ -3,7 +3,7 @@
  * Plugin Name:       Axismundi S2S Bridge for ActivityPub
  * Plugin URI:        https://github.com/Jiwoon-Kim/axismundi/tree/main/products/wordpress/plugins/axismundi-s2s-bridge-for-activitypub
  * Description:       Connects Axismundi's actors, objects, and activities to the ActivityPub plugin for server-to-server federation.
- * Version:           0.2.1-dev.4
+ * Version:           0.3.0
  * Requires at least: 6.7
  * Requires PHP:      8.1
  * Requires Plugins:  activitypub, axismundi-actors, axismundi-object-projections, axismundi-activities
@@ -31,22 +31,72 @@
 
 defined( 'ABSPATH' ) || exit;
 
-const AXISMUNDI_ACTIVITYPUB_BRIDGE_VERSION = '0.2.1-dev.4';
+const AXISMUNDI_ACTIVITYPUB_BRIDGE_VERSION = '0.3.0';
 const AXISMUNDI_ACTIVITYPUB_BRIDGE_REWRITE_VERSION = 1;
 const AXISMUNDI_ACTIVITYPUB_BRIDGE_INBOX_RETRY_AFTER = 60;
 
-require_once __DIR__ . '/includes/transport.php';
-require_once __DIR__ . '/includes/actor-inbox.php';
-require_once __DIR__ . '/includes/featured.php';
-require_once __DIR__ . '/includes/collection-controls.php';
-require_once __DIR__ . '/includes/moderators.php';
-require_once __DIR__ . '/includes/delivery.php';
-require_once __DIR__ . '/includes/composition.php';
-if ( is_admin() ) {
-	require_once __DIR__ . '/includes/admin.php';
+const AXISMUNDI_ACTIVITYPUB_BRIDGE_CORE_MINIMUM = '0.3.0';
+
+function axismundi_activitypub_bridge_runtime_enabled( bool $enable = false ) : bool {
+	static $ready = false;
+	if ( $enable ) { $ready = true; }
+	return $ready;
 }
 
-register_activation_hook( __FILE__, 'axismundi_activitypub_bridge_install_delivery_table' );
+function axismundi_activitypub_bridge_load_runtime() : void {
+	static $started = false;
+	if ( $started ) { return; }
+	$started = true;
+	$missing = array();
+	foreach ( array(
+		array( 'AXISMUNDI_ACTORS_VERSION', 'Axismundi Actors', 'axismundi_actors_get_by_uri' ),
+		array( 'AXISMUNDI_OP_VERSION', 'Axismundi Object Projections', 'axismundi_op_transform_object' ),
+		array( 'AXISMUNDI_ACTIVITIES_VERSION', 'Axismundi Activities', 'axismundi_act_record_activity' ),
+	) as [ $version, $name, $api ] ) {
+		$minimum = AXISMUNDI_ACTIVITYPUB_BRIDGE_CORE_MINIMUM;
+		if ( ! defined( $version ) || version_compare( (string) constant( $version ), $minimum, '<' ) || ! function_exists( $api ) ) {
+			$missing[] = $name . ' ' . $minimum;
+		}
+	}
+	if ( ! defined( 'ACTIVITYPUB_PLUGIN_VERSION' ) ) { $missing[] = 'ActivityPub'; }
+	if ( $missing ) {
+		add_action( 'admin_notices', static function () use ( $missing ) : void {
+			if ( ! current_user_can( 'activate_plugins' ) ) { return; }
+			printf( '<div class="notice notice-warning"><p>%s</p></div>', esc_html( sprintf(
+				/* translators: 1: plugin version, 2: required plugin names and minimum versions. */
+				__( 'Axismundi S2S Bridge %1$s is paused. Required active plugins (minimum versions where shown): %2$s.', 'axismundi-s2s-bridge-for-activitypub' ),
+				AXISMUNDI_ACTIVITYPUB_BRIDGE_VERSION, implode( ', ', $missing )
+			) ) );
+		} );
+		return;
+	}
+	axismundi_activitypub_bridge_runtime_enabled( true );
+	require_once __DIR__ . '/includes/transport.php';
+	require_once __DIR__ . '/includes/actor-inbox.php';
+	require_once __DIR__ . '/includes/featured.php';
+	require_once __DIR__ . '/includes/collection-controls.php';
+	require_once __DIR__ . '/includes/moderators.php';
+	require_once __DIR__ . '/includes/delivery.php';
+	require_once __DIR__ . '/includes/composition.php';
+	if ( is_admin() ) {
+		require_once __DIR__ . '/includes/admin.php';
+	}
+	add_action( 'init', 'axismundi_activitypub_bridge_maybe_refresh_rewrites', 99 );
+	add_filter( 'axismundi_op_post_lifecycle_owner', 'axismundi_activitypub_bridge_lifecycle_owner', 100 );
+	add_filter( 'axismundi_op_standalone_router_enabled', 'axismundi_activitypub_bridge_projection_router', 100 );
+	add_action( 'activitypub_inbox', 'axismundi_activitypub_bridge_actor_inbox', 10, 5 );
+	add_action( 'activitypub_inbox_shared', 'axismundi_activitypub_bridge_shared_inbox', 10, 5 );
+	add_filter( 'activitypub_skip_inbox_storage', 'axismundi_activitypub_bridge_skip_inbox_storage', 100, 2 );
+	add_filter( 'activitypub_rest_inbox_array', 'axismundi_activitypub_bridge_official_inbox_response', 100, 2 );
+	add_filter( 'rest_post_dispatch', 'axismundi_activitypub_bridge_inbox_post_response', 100, 3 );
+	add_action( 'plugins_loaded', 'axismundi_activitypub_bridge_boot', 100 );
+}
+add_action( 'plugins_loaded', 'axismundi_activitypub_bridge_load_runtime', -70 );
+if ( did_action( 'plugins_loaded' ) && ! doing_action( 'plugins_loaded' ) ) { axismundi_activitypub_bridge_load_runtime(); }
+
+register_activation_hook( __FILE__, static function () : void {
+	if ( axismundi_activitypub_bridge_runtime_enabled() ) { axismundi_activitypub_bridge_install_delivery_table(); }
+} );
 
 /** Rebuild rewrite rules after dormant ownership callbacks have been applied. */
 function axismundi_activitypub_bridge_maybe_refresh_rewrites() : void {
@@ -59,7 +109,6 @@ function axismundi_activitypub_bridge_maybe_refresh_rewrites() : void {
 	flush_rewrite_rules( false );
 	update_option( 'axismundi_activitypub_bridge_rewrite_version', AXISMUNDI_ACTIVITYPUB_BRIDGE_REWRITE_VERSION, false );
 }
-add_action( 'init', 'axismundi_activitypub_bridge_maybe_refresh_rewrites', 99 );
 
 /** Let the official plugin rebuild its routes on the request after deactivation. */
 function axismundi_activitypub_bridge_deactivate() : void {
@@ -71,15 +120,12 @@ register_deactivation_hook( __FILE__, 'axismundi_activitypub_bridge_deactivate' 
 /**
  * Whether Axismundi owns the public representation of Actors and Objects here.
  *
- * Representation and transport are different claims and they are not ready at the same
- * time. This one needs the identity registry and the projection layer, because those are
- * what answer a reader: an Actor document, an Object, the collections they name. It is
- * deliberately independent of the Activity ledger — a site that records no Activities
- * still publishes Actors and Objects, and must not hand those surfaces back to the
- * official plugin, whose Actors are different identities with different URIs.
+ * Once the compatible runtime has loaded, representation depends on Actors and Object
+ * Projections. Transport additionally checks that the Activity ledger schema is ready.
  */
 function axismundi_activitypub_bridge_representation_ready() : bool {
-	return defined( 'ACTIVITYPUB_PLUGIN_VERSION' )
+	return axismundi_activitypub_bridge_runtime_enabled()
+		&& defined( 'ACTIVITYPUB_PLUGIN_VERSION' )
 		&& defined( 'AXISMUNDI_ACTORS_VERSION' )
 		&& defined( 'AXISMUNDI_OP_VERSION' )
 		&& function_exists( 'axismundi_actors_get_by_uri' )
@@ -108,13 +154,11 @@ function axismundi_activitypub_bridge_ready() : bool {
 function axismundi_activitypub_bridge_lifecycle_owner( string $owner ) : string {
 	return axismundi_activitypub_bridge_ready() ? 'axismundi' : $owner;
 }
-add_filter( 'axismundi_op_post_lifecycle_owner', 'axismundi_activitypub_bridge_lifecycle_owner', 100 );
 
 /** Let Object Projections own canonical-URL content negotiation. */
 function axismundi_activitypub_bridge_projection_router( bool $enabled ) : bool {
 	return axismundi_activitypub_bridge_representation_ready() ? true : $enabled;
 }
-add_filter( 'axismundi_op_standalone_router_enabled', 'axismundi_activitypub_bridge_projection_router', 100 );
 
 /** Collect URI members from one ActivityStreams scalar, object, or list. */
 function axismundi_activitypub_bridge_member_uris( $value ) : array {
@@ -399,7 +443,6 @@ function axismundi_activitypub_bridge_actor_inbox( array $activity, $user_id, st
 		}
 	}
 }
-add_action( 'activitypub_inbox', 'axismundi_activitypub_bridge_actor_inbox', 10, 5 );
 
 /** Consume the shared Inbox action once for all resolved recipients. */
 function axismundi_activitypub_bridge_shared_inbox( array $activity, array $user_ids, string $type, $object, string $context ) : void {
@@ -411,14 +454,12 @@ function axismundi_activitypub_bridge_shared_inbox( array $activity, array $user
 		axismundi_activitypub_bridge_inbox_claimed( $activity, true );
 	}
 }
-add_action( 'activitypub_inbox_shared', 'axismundi_activitypub_bridge_shared_inbox', 10, 5 );
 
 /** Keep the official Inbox CPT dormant while Axismundi owns Inbox state. */
 function axismundi_activitypub_bridge_skip_inbox_storage( bool $skip, array $activity ) : bool {
 	unset( $activity );
 	return axismundi_activitypub_bridge_ready() ? true : $skip;
 }
-add_filter( 'activitypub_skip_inbox_storage', 'axismundi_activitypub_bridge_skip_inbox_storage', 100, 2 );
 
 /**
  * Remove official Inbox CPT membership claims once the Bridge owns inbound state.
@@ -442,7 +483,6 @@ function axismundi_activitypub_bridge_official_inbox_response( array $response, 
 	$response['type'] = 'OrderedCollection';
 	return $response;
 }
-add_filter( 'activitypub_rest_inbox_array', 'axismundi_activitypub_bridge_official_inbox_response', 100, 2 );
 
 /** Replace the official unconditional 202 only when our own repositories are unavailable. */
 function axismundi_activitypub_bridge_inbox_post_response( $response, WP_REST_Server $server, WP_REST_Request $request ) {
@@ -472,7 +512,6 @@ function axismundi_activitypub_bridge_inbox_post_response( $response, WP_REST_Se
 	$response->header( 'Retry-After', (string) AXISMUNDI_ACTIVITYPUB_BRIDGE_INBOX_RETRY_AFTER );
 	return $response;
 }
-add_filter( 'rest_post_dispatch', 'axismundi_activitypub_bridge_inbox_post_response', 100, 3 );
 
 /** Announce a ready, behavior-free compatibility boundary to future adapters. */
 function axismundi_activitypub_bridge_boot() : void {
@@ -481,4 +520,3 @@ function axismundi_activitypub_bridge_boot() : void {
 		do_action( 'axismundi_activitypub_bridge_ready', AXISMUNDI_ACTIVITYPUB_BRIDGE_VERSION );
 	}
 }
-add_action( 'plugins_loaded', 'axismundi_activitypub_bridge_boot', 100 );

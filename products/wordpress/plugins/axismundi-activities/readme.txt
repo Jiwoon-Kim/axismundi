@@ -3,7 +3,7 @@ Contributors: kimjiwoon
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.2.0
+Stable tag: 0.3.0
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 Tags: activitypub, activitystreams, federation, social
@@ -111,6 +111,15 @@ it is worth naming because a visitor rather than an administrator sets it off:
 Nothing else here reaches outside this site.
 
 == Changelog ==
+
+= 0.3.0 =
+* Requires Axismundi Actors 0.3.0 and Object Projections 0.3.0. With an older version this plugin pauses, the rest of the site keeps running, and an admin notice says why. It resumes by itself once both are updated.
+* The shared inbox is a registry collection at collections/{uuid} and a public live feed of what is public on this site: posts, local Objects, Activities and cached remote Objects.
+* List site and Actor collections at collections?context=edit, and the collections of a post or Object by owner.
+* Read the Activity ledger on the same path with ?context=edit.
+* One effective Like per Actor and Object, whether it came through C2S or the web button.
+* Replies, likes and shares of C2S local Objects and of posts live at collections/{uuid}. Interpret embedded C2S references.
+* Upgrade the database schema to version 19.
 
 = 0.2.0 =
 * Incompatible upgrade: local ids move to axismundi/activitypub/{actors,activities,objects,collections}/{uuid}. Remote servers see the new ids as new Actors; earlier follows and federated copies do not carry over.

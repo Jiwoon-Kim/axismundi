@@ -125,6 +125,7 @@ final class Axismundi_OP_Post_Collection_Bindings {
 	}
 
 	public static function read( $missing, WP_REST_Request $request, int $id, string $kind ) {
+		if ( ! axismundi_op_activities_registry_compatible() ) { return $missing; }
 		$row = self::describe( $id );
 		if ( is_wp_error( $row ) ) { return $row; }
 		if ( ! $row || ! in_array( $kind, array( 'likes', 'shares' ), true ) ) { return $missing; }

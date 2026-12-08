@@ -4,7 +4,7 @@ Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.1
 Requires Plugins: activitypub, axismundi-actors, axismundi-object-projections, axismundi-activities
-Stable tag: 0.2.0
+Stable tag: 0.3.0
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 Tags: activitypub, federation, compatibility, adapter
@@ -107,6 +107,10 @@ is for, so it is worth being exact about what leaves and when.
 * **When.** On a background task shortly after the Activity is recorded, never while somebody is
   waiting for a page. Failures are retried on a bounded, widening schedule and then left in a
   dead-letter state an administrator can inspect and retry once.
+* **Signed reads.** When an application signed in to your site reads a remote ActivityStreams
+  address through Object Projections' proxyUrl, or an administrator acting as one of their Actors
+  looks up a remote actor, this plugin signs that `GET` with the Actor's key. The remote server
+  learns which of your Actors read it. Scheduled refreshes, WebFinger and NodeInfo are not signed.
 * **What is stored here.** The queue row keeps the payload that was sent, the inboxes still to
   try, the attempt count, and a short sanitized description of the last failure. It never keeps
   key material.
@@ -121,6 +125,11 @@ Receiving is described above: the official ActivityPub plugin owns the inbox and
 check, and this plugin only handles what that plugin has already verified.
 
 == Changelog ==
+
+= 0.3.0 =
+* Requires Axismundi Actors, Object Projections and Activities 0.3.0. With an older version this plugin pauses, the rest of the site keeps running, and an admin notice says why. It resumes by itself once they are updated.
+* Sign proxied reads and an administrator's remote Actor lookups with the reading Actor's key.
+* Accept the shared inbox at its collection address, and acknowledge an inbound Activity whose id is already recorded with 202.
 
 = 0.2.0 =
 * Verify signed POSTs to the new collection inboxes with the original request.

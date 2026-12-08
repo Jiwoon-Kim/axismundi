@@ -229,7 +229,7 @@ function axismundi_op_write_local_object( array $document, string $uuid, ?string
 	if ( false === $ok ) { return new WP_Error( 'ax_op_local_write', 'Local Object insert failed.' ); }
 	$row = axismundi_op_get_local_object( $uri );
 	if ( ! $row || ! Axismundi_OP_Local_Members::write( (int) $row['id'], $authority, $document ) ) { return new WP_Error( 'ax_op_local_members', 'Local Object members could not be stored.' ); }
-	if ( class_exists( 'Axismundi_Act_Collections' ) ) {
+	if ( axismundi_op_activities_registry_compatible() ) {
 		foreach ( array( 'replies', 'likes', 'shares' ) as $kind ) {
 			if ( null === Axismundi_Act_Collections::object_path( $uuid, $kind, true ) ) {
 				return new WP_Error( 'ax_op_local_collections', 'Local Object collections could not be registered.' );

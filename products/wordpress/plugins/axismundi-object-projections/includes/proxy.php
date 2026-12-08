@@ -227,6 +227,22 @@ function axismundi_op_proxy_read_post( string $id ) {
 	return is_array( $document ) ? $document : $missing;
 }
 
+/** An attachment's Object IRI, not its HTML permalink or file URL. */
+function axismundi_op_proxy_read_attachment( string $id, array $query ) {
+	$missing = axismundi_op_proxy_error( 'ax_op_proxy_refused', 'The local server did not provide this resource.', 404 );
+	$key = $query['attachment_id'] ?? null;
+	if ( array( 'attachment_id' ) !== array_keys( $query ) || ! is_string( $key ) || ! ctype_digit( $key ) || (int) $key < 1 ) {
+		return $missing;
+	}
+	$attachment = get_post( (int) $key );
+	if ( ! axismundi_op_core_attachment_supports( $attachment ) || $id !== axismundi_op_core_attachment_uri( $attachment )
+		|| ! axismundi_op_core_attachment_visible( $attachment ) ) {
+		return $missing;
+	}
+	$document = axismundi_op_transform_object( $attachment );
+	return is_array( $document ) && $id === ( $document['id'] ?? null ) ? $document : $missing;
+}
+
 /** Dispatch a local GET to the id's own route with the viewer in scope. */
 function axismundi_op_proxy_dispatch( string $route, array $query, Axismundi_Actor $viewer ) : array {
 	$request = new WP_REST_Request( 'GET', $route );
@@ -247,7 +263,9 @@ function axismundi_op_proxy_local( string $id, string $path, Axismundi_Actor $vi
 	// Each id space keeps its own reader, as a direct GET of that id would; the unified
 	// Object index is not consulted, so an id is never missed because it was not indexed.
 	if ( '' === $path ) {
-		$document = axismundi_op_proxy_read_post( $id );
+		$document = array_key_exists( 'attachment_id', $query )
+			? axismundi_op_proxy_read_attachment( $id, $query )
+			: axismundi_op_proxy_read_post( $id );
 		return axismundi_op_proxy_local_answer( axismundi_op_proxy_status_of( $document ), is_wp_error( $document ) ? null : $document, $id );
 	}
 	if ( preg_match( '#^objects/([0-9a-f-]{36})$#', $path, $match ) ) {

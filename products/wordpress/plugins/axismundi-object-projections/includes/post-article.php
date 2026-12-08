@@ -174,11 +174,15 @@ function axismundi_op_post_article_visible( WP_Post $post ) : bool {
 /**
  * Core attachment visibility does not require an Actor attribution.
  *
- * It does require WordPress to consider the attachment viewable. An attachment normally
- * carries `inherit` and is viewable even when its parent post is private -- the attachment
- * page is its own public surface, which is why that case is deliberately allowed -- but an
- * attachment stored with an explicitly private status is not, and projecting it anyway
- * published a file somebody withheld.
+ * It does require WordPress to consider the attachment viewable, and that follows the
+ * parent: for an `inherit` attachment `get_post_status()` answers with its parent's
+ * status, so the child of a private or draft post is not public. This matches what the
+ * Object id itself serves -- `?attachment_id=` is a 404 for that child, to HTML and to
+ * ActivityPub requests alike, and Core REST answers 401 -- so the projection, its
+ * collections and the id agree. An unattached upload (no parent) is public, and an
+ * attachment stored with an explicitly private status is not: projecting it anyway
+ * published a file somebody withheld. The file URL stays directly reachable either way;
+ * this decides what is published as an Object, not whether the blob exists.
  */
 function axismundi_op_core_attachment_visible( WP_Post $attachment ) : bool {
 	return 'trash' !== $attachment->post_status

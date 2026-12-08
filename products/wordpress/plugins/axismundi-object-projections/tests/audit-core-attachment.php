@@ -69,9 +69,9 @@ try {
 			&& 'image/jpeg' === ( $ax_core_attachment_object['mediaType'] ?? '' )
 	);
 
-	// Two statuses that look alike and are not. An attachment page is its own public
-	// surface, so the ordinary `inherit` attachment of a private parent stays projectable;
-	// an attachment stored with an explicitly private status is withheld.
+	// Two ways an attachment is withheld. An `inherit` attachment follows its parent, so
+	// the child of a private post is not public (its `?attachment_id=` id is a 404 too);
+	// an attachment stored with an explicitly private status is withheld on its own.
 	$ax_core_private_parent = (int) wp_insert_post( array( 'post_type' => 'post', 'post_status' => 'private', 'post_author' => 1, 'post_title' => 'Private parent' ) );
 	$ax_core_inherited = (int) wp_insert_attachment( array( 'post_title' => 'Inherited child', 'post_status' => 'inherit', 'post_mime_type' => 'image/jpeg', 'post_parent' => $ax_core_private_parent ) );
 	update_post_meta( $ax_core_inherited, '_wp_attached_file', 'probe/inherited.jpg' );
@@ -79,8 +79,8 @@ try {
 	update_post_meta( $ax_core_private, '_wp_attached_file', 'probe/private.jpg' );
 	ax_core_attachment_assert(
 		$ax_core_attachment_results,
-		'the inherit attachment of a private parent remains a public Object',
-		axismundi_op_core_attachment_visible( get_post( $ax_core_inherited ) )
+		'the inherit attachment of a private parent follows its parent and is not public',
+		! axismundi_op_core_attachment_visible( get_post( $ax_core_inherited ) )
 	);
 	ax_core_attachment_assert(
 		$ax_core_attachment_results,

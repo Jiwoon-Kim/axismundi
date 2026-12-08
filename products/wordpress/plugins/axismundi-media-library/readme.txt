@@ -44,6 +44,7 @@ dedicated attachment.html template.
 = 0.0.45 =
 * Media Library no longer shapes ActivityPub attachment objects; Object Projections projects attachments the same way with or without it.
 * Store the sensitive flag in the shared `_ax_op_sensitive` key read by Object Projections, falling back to the legacy key until it is migrated.
+* Fix the folder panel in the editor media picker: it no longer stops the attachment grid from loading or overlaps its first column.
 
 = 0.0.44 =
 * Retire legacy folder federation identity metadata while preserving User-owned folders, media and feeds.

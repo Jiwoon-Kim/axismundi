@@ -169,6 +169,11 @@ function axismundi_op_auth_post_setting( $allowed, string $meta_key, int $post_i
 
 /** Register the shared REST/editor and Quick Edit metadata contract. */
 function axismundi_op_register_post_settings_meta() : void {
+	// The attachment editor owns its moderation workflow; do not bypass it through REST meta.
+	register_post_meta( 'attachment', AXISMUNDI_OP_POST_SENSITIVE_META, array(
+		'type' => 'boolean', 'single' => true, 'default' => false,
+		'sanitize_callback' => 'axismundi_op_sanitize_post_sensitive',
+	) );
 	register_post_meta(
 		'post',
 		AXISMUNDI_OP_POST_SENSITIVE_META,
@@ -253,6 +258,27 @@ function axismundi_op_register_post_settings_meta() : void {
 	);
 }
 add_action( 'init', 'axismundi_op_register_post_settings_meta' );
+
+/** Copy legacy attachment flags once, without overwriting an explicit false. */
+function axismundi_op_migrate_attachment_sensitive() : void {
+	if ( '1' === get_option( 'ax_op_attachment_sensitive_migrated' ) ) { return; }
+	global $wpdb;
+	$ids = $wpdb->get_col( $wpdb->prepare(
+		"SELECT DISTINCT p.ID FROM {$wpdb->posts} p INNER JOIN {$wpdb->postmeta} legacy
+		 ON legacy.post_id=p.ID AND legacy.meta_key=%s
+		 WHERE p.post_type='attachment' AND NOT EXISTS (
+		 SELECT 1 FROM {$wpdb->postmeta} current_meta WHERE current_meta.post_id=p.ID AND current_meta.meta_key=%s )",
+		'_ax_media_sensitive', AXISMUNDI_OP_POST_SENSITIVE_META
+	) );
+	if ( '' !== $wpdb->last_error ) { return; }
+	foreach ( $ids as $id ) {
+		$id = (int) $id;
+		if ( ! add_post_meta( $id, AXISMUNDI_OP_POST_SENSITIVE_META, get_post_meta( $id, '_ax_media_sensitive', true ), true )
+			&& ! metadata_exists( 'post', $id, AXISMUNDI_OP_POST_SENSITIVE_META ) ) { return; }
+	}
+	update_option( 'ax_op_attachment_sensitive_migrated', '1', false );
+}
+add_action( 'init', 'axismundi_op_migrate_attachment_sensitive', 20 );
 
 /** Persist product defaults only for newly created Posts, never legacy content. */
 function axismundi_op_initialize_post_settings( int $post_id, WP_Post $post, bool $update ) : void {

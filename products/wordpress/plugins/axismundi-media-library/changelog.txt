@@ -1,6 +1,10 @@
 == Changelog ==
 
-Releases before 0.0.42. The current release is in readme.txt.
+Releases before 0.0.43. The current release is in readme.txt.
+
+= 0.0.42 =
+* Restrict federation rendition diagnostics to users who can edit the requested attachment.
+* Require attachment visibility before Media Preview and Media Rights render, including editor-preview fallbacks.
 
 = 0.0.41 =
 * Add nested media-folder management to the Media Library: direct counts,

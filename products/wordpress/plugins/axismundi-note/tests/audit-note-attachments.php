@@ -14,7 +14,6 @@ $ax_na_attach_ids  = array();
 $ax_na_user_ids    = array();
 $ax_na_previous_user = get_current_user_id();
 $ax_na_previous_mode = get_option( AXISMUNDI_MEDIA_MODE_OPTION, AXISMUNDI_MEDIA_MODE_DEFAULT );
-$ax_na_actor_filter  = static fn() : string => 'https://example.com/actors/note-author';
 
 /** @param bool[] $results Results. */
 function ax_na_assert( array &$results, string $label, bool $condition ) : void {
@@ -37,7 +36,6 @@ try {
 	axismundi_actors_register_handle( $ax_na_actor->get_identity_id(), $ax_na_login );
 	axismundi_actors_set_status( $ax_na_actor->get_identity_id(), 'public' );
 	wp_set_current_user( $uid );
-	add_filter( 'axismundi_op_media_attachment_actor_uri', $ax_na_actor_filter );
 	$post_id = (int) wp_insert_post( array( 'post_type' => AXISMUNDI_NOTE_POST_TYPE, 'post_status' => 'draft', 'post_author' => $uid, 'post_content' => '<p>Attachment fixture.</p>' ) );
 	$ax_na_post_ids[] = $post_id;
 
@@ -65,6 +63,7 @@ try {
 			)
 		);
 		update_post_meta( $id, '_ax_media_visibility', 'public' );
+		update_post_meta( $id, '_ax_op_attributed_to', $ax_na_actor->get_uri() );
 		$ax_na_attach_ids[] = $id;
 	}
 	list( $one, $two, $other ) = $ax_na_attach_ids;
@@ -78,6 +77,10 @@ try {
 	$picker_rows = axismundi_media_relations_for_subject( $post_id, AXISMUNDI_NOTE_ATTACHMENT_PROVIDER );
 	ax_na_assert( $ax_na_results, 'one structured save deduplicates and stores the explicit picker order in its own provider', ! is_wp_error( $saved ) && array( $two, $one ) === axismundi_note_attachment_ids( $post_id ) && 2 === count( $picker_rows ) && 'picker:0' === $picker_rows[0]['source_key'] && 'picker:1' === $picker_rows[1]['source_key'] );
 	ax_na_assert( $ax_na_results, 'replacing Note picker rows leaves every other Media Library provider untouched', 1 === count( axismundi_media_relations_for_subject( $post_id, 'fixture-other' ) ) );
+	$descriptors = axismundi_note_attachment_descriptors( get_post( $post_id ) )['attachments'];
+	$ax_na_descriptor_ids = array_map( static fn( int $id ): string => axismundi_op_core_attachment_uri( get_post( $id ) ), array( $one, $two, $other ) );
+	ax_na_assert( $ax_na_results, 'Note relations are projected as core descriptors with one file URL', array() === array_diff( $ax_na_descriptor_ids, array_column( $descriptors, 'id' ) )
+		&& 3 === count( array_filter( $descriptors, static fn( array $doc ): bool => is_string( $doc['url'] ?? null ) ) ) );
 
 	axismundi_note_save_envelope( $post_id, array( 'language' => 'en' ) );
 	ax_na_assert( $ax_na_results, 'an envelope save without the attachments key preserves the selected relations', array( $two, $one ) === axismundi_note_attachment_ids( $post_id ) );
@@ -136,7 +139,7 @@ try {
 	);
 	$ax_na_attach_ids[] = $svg_id;
 	update_post_meta( $svg_id, '_ax_media_visibility', 'public' );
-	$svg_descriptor = axismundi_op_media_attachment_descriptor( get_post( $svg_id ) );
+	$svg_descriptor = axismundi_note_attachment_descriptor( $svg_id );
 	$unsupported    = axismundi_note_save_envelope( $post_id, array( 'attachments' => array( $svg_id ) ) );
 	ax_na_assert( $ax_na_results, 'an HTML-only media object is neither projected nor saved as a Note attachment', null === $svg_descriptor && is_wp_error( $unsupported ) && 'ax_note_attachment_rendition' === $unsupported->get_error_code() && array( $two, $one ) === axismundi_note_attachment_ids( $post_id ) );
 
@@ -168,7 +171,6 @@ try {
 	$ax_na_attach_ids = array_values( array_diff( $ax_na_attach_ids, array( $one ) ) );
 	ax_na_assert( $ax_na_results, 'deleting one Media Library object removes its Note relation while preserving surviving attachments', array( $two ) === axismundi_note_attachment_ids( $post_id ) );
 } finally {
-	remove_filter( 'axismundi_op_media_attachment_actor_uri', $ax_na_actor_filter );
 	update_option( AXISMUNDI_MEDIA_MODE_OPTION, $ax_na_previous_mode );
 	wp_set_current_user( $ax_na_previous_user );
 	foreach ( array_unique( $ax_na_post_ids ) as $post_id ) {

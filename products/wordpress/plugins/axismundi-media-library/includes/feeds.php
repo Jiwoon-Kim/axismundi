@@ -329,7 +329,7 @@ function axismundi_media_feed_rendition( int $id, array $prefer ) : ?array {
  */
 function axismundi_media_feed_item( WP_Post $post, array $ctx ) : array {
 	$id        = $post->ID;
-	$sensitive = '1' === (string) get_post_meta( $id, '_ax_media_sensitive', true );
+	$sensitive = axismundi_media_is_sensitive( $id );
 	$warning   = (string) get_post_meta( $id, '_ax_media_content_warning', true );
 	if ( '' === $warning ) {
 		$warning = (string) get_post_meta( $id, '_ax_media_sensitivity_reason', true );

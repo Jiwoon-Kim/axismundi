@@ -39,7 +39,7 @@ $axismundi_media_preview_wrapper = get_block_wrapper_attributes(
 	array( 'class' => 'ax-media-preview' )
 );
 $axismundi_media_preview_link = ! isset( $attributes['linkToAttachment'] ) || (bool) $attributes['linkToAttachment'];
-$axismundi_media_preview_sensitive = '1' === (string) get_post_meta( $axismundi_media_preview_id, '_ax_media_sensitive', true );
+$axismundi_media_preview_sensitive = axismundi_media_is_sensitive( $axismundi_media_preview_id );
 $axismundi_media_preview_warning = trim( (string) get_post_meta( $axismundi_media_preview_id, '_ax_media_content_warning', true ) );
 ?>
 <figure <?php echo $axismundi_media_preview_wrapper; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>>

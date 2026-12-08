@@ -3,7 +3,7 @@
  * Plugin Name:       Axismundi Object Projections
  * Plugin URI:        https://github.com/Jiwoon-Kim/axismundi/tree/main/products/wordpress/plugins/axismundi-object-projections
  * Description:       Projects WordPress objects, Actors, and collections into ActivityStreams JSON-LD through a transformer registry and a single renderer. Requires Axismundi Actors. It owns representation and public read routes, not Activity state, Inbox writes, signatures, or delivery.
- * Version:           0.2.1-dev.6
+ * Version:           0.2.1-dev.7
  * Requires at least: 6.7
  * Requires PHP:      8.1
  * Requires Plugins:  axismundi-actors
@@ -27,7 +27,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-const AXISMUNDI_OP_VERSION = '0.2.1-dev.6';
+const AXISMUNDI_OP_VERSION = '0.2.1-dev.7';
 
 require_once __DIR__ . '/includes/hashtags.php';
 require_once __DIR__ . '/includes/tag-references.php';
@@ -75,7 +75,6 @@ require_once __DIR__ . '/includes/integrations/inbox.php';
 require_once __DIR__ . '/includes/integrations/featured.php';
 require_once __DIR__ . '/includes/integrations/moderators.php';
 require_once __DIR__ . '/includes/integrations/liked.php';
-require_once __DIR__ . '/includes/integrations/media-library.php';
 require_once __DIR__ . '/includes/integrations/retired-media-folders.php';
 require_once __DIR__ . '/includes/integrations/reactions.php';
 require_once __DIR__ . '/includes/post-collection-bindings.php';

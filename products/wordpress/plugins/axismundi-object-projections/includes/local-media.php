@@ -2,6 +2,47 @@
 /** Media reference identity, independent of source editing permission. */
 defined( 'ABSPATH' ) || exit;
 
+/** Select public derivatives from generated core image sizes, not the admin thumbnail UI. */
+function axismundi_op_core_image_renditions( int $id, array $original, array $metadata ) : array {
+	$links = array( $original );
+	$icon = null;
+	$registered = wp_get_registered_image_subsizes();
+	$seen = array( $original['href'] => true );
+	$dimensions = array();
+	foreach ( array( 'thumbnail', 'medium', 'large' ) as $size ) {
+		$info = $metadata['sizes'][ $size ] ?? null;
+		if ( ! isset( $registered[ $size ] ) || empty( $info['file'] ) ) { continue; }
+		$src = wp_get_attachment_image_src( $id, $size );
+		if ( ! $src || isset( $seen[ $src[0] ] ) || $src[1] < 1 || $src[2] < 1 ) { continue; }
+		if ( ! empty( $info['virtual'] ) ) {
+			$parts = wp_parse_url( $src[0] );
+			$query = array();
+			wp_parse_str( (string) ( $parts['query'] ?? '' ), $query );
+			$hosts = (array) apply_filters( 'axismundi_media_federation_virtual_hosts', array( 'i0.wp.com', 'i1.wp.com', 'i2.wp.com' ) );
+			if ( 'https' !== ( $parts['scheme'] ?? '' ) || ! in_array( strtolower( $parts['host'] ?? '' ), array_map( 'strtolower', $hosts ), true )
+				|| isset( $parts['user'] ) || isset( $parts['fragment'] ) || 443 !== ( $parts['port'] ?? 443 )
+				|| ! array_intersect( array( 'fit', 'resize', 'w' ), array_keys( $query ) )
+				|| $id !== axismundi_op_local_attachment_id( $src[0] ) ) { continue; }
+		} elseif ( ! $src[3] ) {
+			continue;
+		}
+		$dimension = $src[1] . 'x' . $src[2];
+		if ( isset( $dimensions[ $dimension ] ) ) { continue; }
+		$link = array(
+			'type' => 'Link', 'href' => $src[0], 'width' => $src[1], 'height' => $src[2],
+			'mediaType' => $info['mime-type'] ?? $original['mediaType'],
+		);
+		$links[] = $link;
+		$seen[ $src[0] ] = true;
+		$dimensions[ $dimension ] = true;
+		if ( 'thumbnail' === $size ) {
+			$icon = array( 'type' => 'Image', 'url' => $link['href'] )
+				+ array_intersect_key( $link, array( 'mediaType' => true, 'width' => true, 'height' => true ) );
+		}
+	}
+	return array( $links, $icon );
+}
+
 function axismundi_op_media_reference_url( string $url ) : string {
 	if ( str_starts_with( $url, '//' ) ) { $url = wp_parse_url( home_url(), PHP_URL_SCHEME ) . ':' . $url; }
 	return axismundi_op_relation_uri( $url );

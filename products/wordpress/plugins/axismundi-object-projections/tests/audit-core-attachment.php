@@ -34,6 +34,30 @@ update_post_meta( $ax_core_attachment_id, '_wp_attachment_image_alt', 'Alt text 
 
 try {
 	$ax_core_attachment_object = axismundi_op_core_attachment_transform( get_post( $ax_core_attachment_id ) );
+	$fixture_url = wp_get_attachment_url( $ax_core_attachment_id ) . '?fixture=thumbnail';
+	$fixture_downsize = static function ( $source, $id, $size ) use ( $ax_core_attachment_id, $fixture_url ) {
+		return $ax_core_attachment_id === $id && 'thumbnail' === $size ? array( $fixture_url, 150, 150, true ) : $source;
+	};
+	wp_update_attachment_metadata( $ax_core_attachment_id, array(
+		'width' => 600, 'height' => 400,
+		'sizes' => array( 'thumbnail' => array( 'file' => 'core-attachment-150x150.jpg', 'width' => 150, 'height' => 150, 'mime-type' => 'image/jpeg' ) ),
+	) );
+	add_filter( 'image_downsize', $fixture_downsize, 10, 3 );
+	try {
+		$with_thumbnail = axismundi_op_core_attachment_transform( get_post( $ax_core_attachment_id ) );
+		$embedded = axismundi_op_attachment_descriptor( $ax_core_attachment_id );
+		ax_core_attachment_assert(
+			$ax_core_attachment_results,
+			'only the standalone Image advertises its generated thumbnail and uses the same Link for icon',
+			2 === count( $with_thumbnail['url'] ?? array() )
+				&& $fixture_url === ( $with_thumbnail['url'][1]['href'] ?? '' )
+				&& array( 'type' => 'Image', 'url' => $fixture_url, 'mediaType' => 'image/jpeg', 'width' => 150, 'height' => 150 ) == ( $with_thumbnail['icon'] ?? null )
+				&& ! isset( $embedded['icon'] )
+				&& is_string( $embedded['url'] ?? null )
+		);
+	} finally {
+		remove_filter( 'image_downsize', $fixture_downsize, 10 );
+	}
 	ax_core_attachment_assert(
 		$ax_core_attachment_results,
 		'the core attachment profile names the object with its own title, never its alt text',

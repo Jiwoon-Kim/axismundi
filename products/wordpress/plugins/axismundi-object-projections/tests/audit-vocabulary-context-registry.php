@@ -52,19 +52,8 @@ try {
 		$assert( $base === axismundi_op_jsonld_context( array( 'preview' => array( 'tag' => array( array( 'type' => 'Emoji' ) ) ) ) ), 'Emoji preview scope is not broadened' );
 		$assert( $base === axismundi_op_jsonld_context( array( 'type' => 'Emoji' ) ), 'Standalone Emoji retains legacy context behavior' );
 	}
-	if ( axismundi_op_media_library_available() ) {
-		$media = array( $base, array( 'schema' => 'https://schema.org/', 'license' => array( '@id' => 'schema:license', '@type' => '@id' ) ) );
-		foreach ( array( 'Image', 'Video', 'Audio', 'Document' ) as $type ) {
-			foreach ( array( array( 'type' => $type ), array( 'type' => $type, 'usedIn' => array() ) ) as $object ) {
-				$expected = $media;
-				if ( isset( $object['usedIn'] ) ) {
-					$expected[] = array( 'usedIn' => array( '@id' => 'https://github.com/Jiwoon-Kim/axismundi/ns#usedIn', '@type' => '@id' ) );
-				}
-				$assert( $expected === axismundi_op_jsonld_context( $object ), 'Media context bytes match legacy declaration including usedIn gate' );
-			}
-		}
-		$assert( $media === axismundi_op_jsonld_context( array( 'type' => 'Image', 'usedIn' => null ) ), 'Null usedIn retains legacy isset behavior' );
-		$assert( $base === axismundi_op_jsonld_context( array( 'type' => array( 'Image' ) ) ), 'Media root type remains scalar-only' );
+	foreach ( array( 'Image', 'Video', 'Audio', 'Document' ) as $type ) {
+		$assert( $base === axismundi_op_jsonld_context( array( 'type' => $type, 'usedIn' => array() ) ), 'Removed media terms do not alter core context' );
 	}
 } finally {
 	$GLOBALS['axismundi_op_namespaces'] = $namespaces;

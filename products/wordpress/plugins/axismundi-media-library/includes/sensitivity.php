@@ -2,7 +2,7 @@
 /**
  * Phase 4a — sensitive authority (state + who-set-it + lock).
  *
- * `_ax_media_sensitive` stays as a **derived, read-only effective boolean** that
+ * `_ax_op_sensitive` is the shared effective boolean that
  * serializers/UI consume (feeds, Media Collection, attachment page). The authority
  * lives in `_ax_media_sensitive_state` and decides who may change it:
  *   self_marked      → the owner may clear it
@@ -62,7 +62,12 @@ function axismundi_media_sensitive_state( int $attachment_id ) : string {
 	if ( in_array( $state, axismundi_media_sensitive_states(), true ) ) {
 		return $state;
 	}
-	return '1' === (string) get_post_meta( $attachment_id, '_ax_media_sensitive', true ) ? 'self_marked' : 'none';
+	return axismundi_media_sensitive_flag( $attachment_id ) ? 'self_marked' : 'none';
+}
+
+function axismundi_media_sensitive_flag( int $attachment_id ) : bool {
+	$key = metadata_exists( 'post', $attachment_id, '_ax_op_sensitive' ) ? '_ax_op_sensitive' : '_ax_media_sensitive';
+	return rest_sanitize_boolean( get_post_meta( $attachment_id, $key, true ) );
 }
 
 /**
@@ -72,7 +77,7 @@ function axismundi_media_sensitive_state( int $attachment_id ) : string {
  * @return bool
  */
 function axismundi_media_is_sensitive( int $attachment_id ) : bool {
-	return 'none' !== axismundi_media_sensitive_state( $attachment_id );
+	return axismundi_media_sensitive_flag( $attachment_id );
 }
 
 /**
@@ -125,7 +130,7 @@ function axismundi_media_can_set_sensitive( int $attachment_id, string $target, 
 
 /**
  * Set the sensitive authority state, enforcing who-may-change. Keeps the derived
- * `_ax_media_sensitive` boolean and the locked flag in sync.
+ * `_ax_op_sensitive` boolean and the locked flag in sync.
  *
  * @param int      $attachment_id Attachment ID.
  * @param string   $target        Desired state.
@@ -146,14 +151,14 @@ function axismundi_media_set_sensitive_state( int $attachment_id, string $target
 		delete_post_meta( $attachment_id, AXISMUNDI_MEDIA_SENSITIVE_SETBY_META );
 		delete_post_meta( $attachment_id, AXISMUNDI_MEDIA_SENSITIVE_SETAT_META );
 		delete_post_meta( $attachment_id, AXISMUNDI_MEDIA_SENSITIVE_LOCKED_META );
-		update_post_meta( $attachment_id, '_ax_media_sensitive', '0' );
+		update_post_meta( $attachment_id, '_ax_op_sensitive', '0' );
 		return true;
 	}
 	update_post_meta( $attachment_id, AXISMUNDI_MEDIA_SENSITIVE_STATE_META, $target );
 	update_post_meta( $attachment_id, AXISMUNDI_MEDIA_SENSITIVE_SETBY_META, (int) $user_id );
 	update_post_meta( $attachment_id, AXISMUNDI_MEDIA_SENSITIVE_SETAT_META, current_time( 'mysql', true ) );
 	update_post_meta( $attachment_id, AXISMUNDI_MEDIA_SENSITIVE_LOCKED_META, in_array( $target, array( 'moderator_marked', 'confirmed' ), true ) ? '1' : '0' );
-	update_post_meta( $attachment_id, '_ax_media_sensitive', '1' );
+	update_post_meta( $attachment_id, '_ax_op_sensitive', '1' );
 	return true;
 }
 

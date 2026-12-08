@@ -3,7 +3,7 @@ Contributors: kimjiwoon
 Requires at least: 6.7
 Tested up to: 7.0
 Requires PHP: 8.1
-Stable tag: 0.0.45-dev
+Stable tag: 0.0.45
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 Tags: media, attachments
@@ -41,6 +41,10 @@ dedicated attachment.html template.
 
 == Changelog ==
 
+= 0.0.45 =
+* Media Library no longer shapes ActivityPub attachment objects; Object Projections projects attachments the same way with or without it.
+* Store the sensitive flag in the shared `_ax_op_sensitive` key read by Object Projections, falling back to the legacy key until it is migrated.
+
 = 0.0.44 =
 * Retire legacy folder federation identity metadata while preserving User-owned folders, media and feeds.
 * Exclude internal documentation and package manifests from distributable ZIP files.
@@ -48,10 +52,6 @@ dedicated attachment.html template.
 = 0.0.43 =
 * Read folder attribution from recorded publication, not the storage owner's User.
 * Keep public folders readable without a publisher and omit unknown attribution.
-
-= 0.0.42 =
-* Restrict federation rendition diagnostics to users who can edit the requested attachment.
-* Require attachment visibility before Media Preview and Media Rights render, including editor-preview fallbacks.
 
 Earlier releases are listed in changelog.txt.
 

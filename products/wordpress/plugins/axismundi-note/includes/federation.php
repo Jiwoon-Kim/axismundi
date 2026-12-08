@@ -471,7 +471,7 @@ function axismundi_note_transform_source( Axismundi_Note_Source $source ) {
 			$object['nameMap'] = array( $language => $title );
 		}
 	}
-	$media = function_exists( 'axismundi_op_media_subject_descriptors' ) ? axismundi_op_media_subject_descriptors( $post ) : array();
+	$media = axismundi_note_attachment_descriptors( $post );
 	if ( ! empty( $media['attachments'] ) ) {
 		$object['attachment'] = array_values( $media['attachments'] );
 		foreach ( $object['attachment'] as $attachment ) {
@@ -575,8 +575,8 @@ function axismundi_note_object_view_model( $source ) : ?array {
 	$body   = $post instanceof WP_Post
 		? ( function_exists( 'axismundi_op_render_post_content' ) ? axismundi_op_render_post_content( $post ) : (string) $post->post_content )
 		: '';
-	$media  = $post instanceof WP_Post && function_exists( 'axismundi_op_media_subject_descriptors' )
-		? axismundi_op_media_subject_descriptors( $post )
+	$media  = $post instanceof WP_Post
+		? axismundi_note_attachment_descriptors( $post )
 		: array();
 	$poll   = $post instanceof WP_Post && function_exists( 'axismundi_note_question_view' )
 		? axismundi_note_question_view( $post->ID )

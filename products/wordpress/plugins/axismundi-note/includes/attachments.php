@@ -14,9 +14,36 @@ const AXISMUNDI_NOTE_ATTACHMENT_MAX_COUNT = 50;
 function axismundi_note_attachments_available() : bool {
 	return function_exists( 'axismundi_media_relations_replace' )
 		&& function_exists( 'axismundi_media_relations_for_subject' )
-		&& function_exists( 'axismundi_op_media_library_available' )
-		&& function_exists( 'axismundi_op_media_attachment_descriptor' )
-		&& axismundi_op_media_library_available();
+		&& function_exists( 'axismundi_op_attachment_descriptor' )
+		&& function_exists( 'axismundi_media_is_independent' )
+		&& axismundi_media_is_independent();
+}
+
+/** OP owns the descriptor; the picker owns selection and ordering. */
+function axismundi_note_attachment_descriptor( int $id ) : ?array {
+	$post = get_post( $id );
+	if ( ! function_exists( 'axismundi_op_core_attachment_visible' ) || ! $post instanceof WP_Post
+		|| 'attachment' !== $post->post_type || 'image/svg+xml' === $post->post_mime_type
+		|| ! axismundi_op_core_attachment_visible( $post ) ) { return null; }
+	return axismundi_op_attachment_descriptor( $id );
+}
+
+function axismundi_note_attachment_descriptors( WP_Post $post ) : array {
+	$media = array( 'image' => null, 'attachments' => array() );
+	if ( ! function_exists( 'axismundi_media_relations_for_subject' ) ) { return $media; }
+	foreach ( axismundi_media_relations_for_subject( (int) $post->ID ) as $row ) {
+		if ( 'usage' !== ( $row['relation_kind'] ?? '' ) || 'active' !== ( $row['status'] ?? '' ) ) { continue; }
+		$id = (int) ( $row['object_attachment_id'] ?? 0 );
+		$descriptor = $id > 0 ? axismundi_note_attachment_descriptor( $id ) : null;
+		if ( ! $descriptor ) { continue; }
+		if ( 'as:image' === ( $row['predicate'] ?? '' ) && 'featured' === ( $row['role'] ?? '' ) ) {
+			$media['image'] = $descriptor;
+		} elseif ( 'as:attachment' === ( $row['predicate'] ?? '' ) ) {
+			$media['attachments'][ $id ] = $descriptor;
+		}
+	}
+	$media['attachments'] = array_values( $media['attachments'] );
+	return $media;
 }
 
 /** Ordered attachment IDs selected explicitly for one Note. */
@@ -61,7 +88,7 @@ function axismundi_note_validate_attachment_ids( int $post_id, $value ) {
 			|| ! current_user_can( 'edit_post', $id ) ) {
 			return new WP_Error( 'ax_note_attachment', __( 'A selected attachment is unavailable or cannot be used.', 'axismundi-note' ) );
 		}
-		if ( null === axismundi_op_media_attachment_descriptor( $attachment ) ) {
+		if ( null === axismundi_note_attachment_descriptor( $id ) ) {
 			return new WP_Error(
 				'ax_note_attachment_rendition',
 				sprintf(

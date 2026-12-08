@@ -1008,9 +1008,16 @@ function axismundi_op_core_attachment_transform( WP_Post $attachment ) {
 		if ( (int) ( $metadata['length'] ?? 0 ) > 0 ) {
 			$object['duration'] = 'PT' . (int) $metadata['length'] . 'S';
 		}
+		if ( 'Image' === $object['type'] ) {
+			$original = $object['url'] + array_intersect_key( $object, array( 'width' => true, 'height' => true ) );
+			list( $links, $icon ) = axismundi_op_core_image_renditions( (int) $attachment->ID, $original, $metadata );
+			$object['url'] = count( $links ) > 1 ? $links : $original;
+			if ( null !== $icon ) { $object['icon'] = $icon; }
+		}
 	}
 	$description = trim( (string) $attachment->post_content );
 	$caption     = trim( (string) $attachment->post_excerpt );
+	if ( axismundi_op_post_is_sensitive( $attachment ) ) { $object['sensitive'] = true; }
 	if ( '' !== $description ) {
 		$object['content'] = wpautop( $description );
 	}

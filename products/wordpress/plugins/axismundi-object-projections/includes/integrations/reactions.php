@@ -92,7 +92,6 @@ function axismundi_op_add_post_reaction_collections( array $object, WP_Post $pos
 }
 add_filter( 'axismundi_op_post_article', 'axismundi_op_add_post_reaction_collections', PHP_INT_MAX, 2 );
 add_filter( 'axismundi_op_core_attachment', 'axismundi_op_add_post_reaction_collections', PHP_INT_MAX, 2 );
-add_filter( 'axismundi_op_media_attachment', 'axismundi_op_add_likes_property' );
 
 /** Resolve an exact public local projection source from its canonical object URI. */
 function axismundi_op_local_source_from_object_uri( string $object_uri ) {

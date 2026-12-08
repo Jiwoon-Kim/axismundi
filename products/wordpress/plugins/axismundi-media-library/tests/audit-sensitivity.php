@@ -52,8 +52,8 @@ try {
 
 	// Owner self-mark + effective boolean + clear
 	ax_sens_assert( $ax_results, 'owner self-marks', true === axismundi_media_set_sensitive_state( $att, 'self_marked', $owner ) );
-	ax_sens_assert( $ax_results, 'effective sensitive + derived boolean 1, not locked', axismundi_media_is_sensitive( $att ) && '1' === get_post_meta( $att, '_ax_media_sensitive', true ) && ! axismundi_media_sensitive_locked( $att ) );
-	ax_sens_assert( $ax_results, 'owner clears own self-mark', true === axismundi_media_set_sensitive_state( $att, 'none', $owner ) && ! axismundi_media_is_sensitive( $att ) && '0' === get_post_meta( $att, '_ax_media_sensitive', true ) );
+	ax_sens_assert( $ax_results, 'effective sensitive + shared boolean true, not locked', axismundi_media_is_sensitive( $att ) && rest_sanitize_boolean( get_post_meta( $att, '_ax_op_sensitive', true ) ) && ! axismundi_media_sensitive_locked( $att ) );
+	ax_sens_assert( $ax_results, 'owner clears own self-mark', true === axismundi_media_set_sensitive_state( $att, 'none', $owner ) && ! axismundi_media_is_sensitive( $att ) && metadata_exists( 'post', $att, '_ax_op_sensitive' ) );
 
 	// Owner cannot set a moderator-only state
 	ax_sens_assert( $ax_results, 'owner cannot set moderator_marked', is_wp_error( axismundi_media_set_sensitive_state( $att2, 'moderator_marked', $owner ) ) && ! axismundi_media_is_sensitive( $att2 ) );

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { type ActorDetail, type ActorImport, type ActorPage, actorHandle, actorName, actorsRequest, actorsViewParams, importResource,
-  readActorsView, sameActorsView, statusLabel, webUrl } from "./actors-model.ts";
+  groupByType, readActorsView, sameActorsView, statusLabel, webUrl } from "./actors-model.ts";
 
 // The IPC contract: Rust serializes real core answers and compares them with this file (BRIEF-WP-ACTORS-DIRECTORY.md).
 const fixture: {list: ActorPage; listView: ActorPage; get: ActorDetail; import: ActorImport} =
@@ -31,13 +31,32 @@ test("an Actor is named by its name, then @username, then its id; handles read @
 test("the view round-trips through the URL and becomes the request", () => {
   const params: Record<string, string> = {origin: "remote", type: "Group,Person,Bogus", search: " alice ", status: "disabled", page: "2", view: "grid"};
   const view = readActorsView(key => params[key] ?? null);
-  assert.deepEqual(view, {origin: "remote", types: ["Person", "Group"], search: "alice", status: "disabled", page: 2, perPage: 24, layout: "grid"});
+  assert.deepEqual(view, {origin: "remote", types: ["Person", "Group"], search: "alice", status: "disabled", collection: "", page: 2, perPage: 24, layout: "grid"});
   assert.deepEqual(actorsRequest(view), {page: 2, perPage: 24, fresh: false,
     query: {search: "alice", origin: "remote", types: ["Person", "Group"], status: "disabled"}});
   assert.deepEqual(actorsRequest(readActorsView(() => null)).query, {}, "All origins, the server's default statuses");
   assert.deepEqual(actorsViewParams({origin: "", types: [], search: "", status: "", page: 1, layout: "list"}),
     {origin: null, type: null, search: null, status: null, page: null, view: null});
   assert.ok(!sameActorsView(view, {...view, types: ["Person"]}));
+});
+
+test("a collection scope comes from the URL only as a lowercase UUID, and is sent as a filter", () => {
+  const uuid = "20b584d1-ed5c-425f-b4eb-964d60bb6b9b";
+  const view = readActorsView(key => ({collection: uuid, type: "Group"} as Record<string, string>)[key] ?? null);
+  assert.equal(view.collection, uuid);
+  assert.deepEqual(actorsRequest(view).query, {types: ["Group"], collection: uuid});
+  assert.equal(readActorsView(key => key === "collection" ? "../actors" : null).collection, "");
+  assert.equal(readActorsView(key => key === "collection" ? uuid.toUpperCase() : null).collection, "");
+  assert.deepEqual(actorsViewParams({collection: ""}), {collection: null});
+  assert.ok(!sameActorsView(view, {...view, collection: ""}));
+});
+
+test("type headings follow server order: one run per type, never re-sorted", () => {
+  const actor = (type: string, name: string) => ({...fixture.list.items[0], type, name});
+  const groups = groupByType([actor("Person", "b"), actor("Person", "z"), actor("Group", "a"), actor("Person", "late")]);
+  assert.deepEqual(groups.map(group => [group.type, group.items.map(item => item.name)]),
+    [["Person", ["b", "z"]], ["Group", ["a"]], ["Person", ["late"]]]);
+  assert.deepEqual(groupByType([]), []);
 });
 
 test("only what is not plainly public gets a status chip", () => {

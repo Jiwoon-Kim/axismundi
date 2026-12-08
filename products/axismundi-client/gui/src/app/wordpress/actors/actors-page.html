@@ -8,7 +8,7 @@
       <h1>Actors</h1>
       @if (listing(); as shown) { <span class="count">{{ shown.total }}</span> }
       <span class="spacer"></span>
-      @if (editing()) {
+      @if (editing() && !view().collection) {
         <button matIconButton type="button" aria-label="Import Actor" matTooltip="Import Actor" [attr.aria-expanded]="importOpen()"
           (click)="toggleImport()"><mat-icon>person_add</mat-icon></button>
       }
@@ -48,6 +48,11 @@
       </mat-button-toggle-group>
     </div>
     <div class="filter-bar">
+      @if (view().collection) {
+        <button type="button" class="filter-chip selected" aria-label="Collection members. Show all actors instead"
+          matTooltip="Show all actors" (click)="clearCollection()">Collection members <mat-icon aria-hidden="true">close</mat-icon></button>
+        <span class="bar-divider" aria-hidden="true"></span>
+      }
       <div class="chip-group" role="group" aria-label="Type">
         @for (type of types; track type) {
           <button type="button" class="filter-chip" [class.selected]="view().types.includes(type)"
@@ -56,7 +61,7 @@
           </button>
         }
       </div>
-      @if (editing() || view().status) {
+      @if (!view().collection && (editing() || view().status)) {
         <span class="bar-divider" aria-hidden="true"></span>
         <div class="chip-group" role="radiogroup" aria-label="Status">
           @for (option of statusOptions; track option.value) {
@@ -72,11 +77,26 @@
         <p class="state" role="alert">{{ error() }} <button matButton type="button" (click)="refresh()">Retry</button>
           @if (view().status) { <button matButton type="button" (click)="chooseStatus('')">Default status</button> }</p>
       } @else if (listing() && !listing()!.items.length) {
-        <p class="state">{{ view().search || view().origin || view().types.length || view().status ? "Nothing matches." : "No actors are listed." }}</p>
+        <p class="state">{{ view().search || view().origin || view().types.length || view().status ? "Nothing matches."
+          : view().collection ? "This collection has no members." : "No actors are listed." }}</p>
       }
-      <ul aria-label="Actors" [class.grid]="view().layout === 'grid'">
-        @for (actor of listing()?.items ?? []; track actor.uuid) {
-          <li>
+      @if (view().collection) {
+        @for (group of typeGroups(); track $index) {
+          <h2 class="type-head">{{ group.type }}</h2>
+          <ul [attr.aria-label]="group.type" [class.grid]="view().layout === 'grid'">
+            @for (actor of group.items; track actor.uuid) {
+              <li><ng-container *ngTemplateOutlet="row; context: {$implicit: actor}" /></li>
+            }
+          </ul>
+        }
+      } @else {
+        <ul aria-label="Actors" [class.grid]="view().layout === 'grid'">
+          @for (actor of listing()?.items ?? []; track actor.uuid) {
+            <li><ng-container *ngTemplateOutlet="row; context: {$implicit: actor}" /></li>
+          }
+        </ul>
+      }
+      <ng-template #row let-actor>
             <a class="row" [class.selected]="actor.uuid === openUuid()" [routerLink]="['/wordpress/actors', actor.uuid]"
               [queryParams]="currentQuery()" [attr.aria-current]="actor.uuid === openUuid() ? 'page' : null">
               @if (view().layout === "grid") {
@@ -95,9 +115,7 @@
                 @if (view().layout === "grid" && summaryText(actor); as text) { <span class="excerpt" dir="auto">{{ text }}</span> }
               </span>
             </a>
-          </li>
-        }
-      </ul>
+      </ng-template>
     </div>
     @if (listing(); as shown) {
       @if (shown.totalPages > 1) {

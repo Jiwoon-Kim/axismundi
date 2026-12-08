@@ -1,4 +1,6 @@
 import { Component, computed, effect, inject, signal, untracked } from "@angular/core";
+import { NgTemplateOutlet } from "@angular/common";
+import { RouterLink } from "@angular/router";
 import { invoke } from "@tauri-apps/api/core";
 import { MatButton, MatIconButton } from "@angular/material/button";
 import { MatIcon } from "@angular/material/icon";
@@ -15,10 +17,11 @@ const PER_PAGE = 50;
 
 /**
  * The collection registry (BRIEF-COLLECTIONS-CMS.md): site- and Actor-owned collections, grouped by owner. Post and
- * Object collections (replies, likes, shares) belong on their owner's screen, not in this list. Read only.
+ * Object collections (replies, likes, shares) belong on their owner's screen, not in this list. Read only. An Actor's
+ * Following opens its members on the Actors screen; other roles have no member query yet.
  */
 @Component({
-  imports: [MatButton, MatIconButton, MatIcon, MatPaginator, MatProgressBar, MatTooltip],
+  imports: [NgTemplateOutlet, RouterLink, MatButton, MatIconButton, MatIcon, MatPaginator, MatProgressBar, MatTooltip],
   templateUrl: "./collections-page.html",
   styleUrls: ["../posts/posts-page.css", "./collections-page.css"],
 })

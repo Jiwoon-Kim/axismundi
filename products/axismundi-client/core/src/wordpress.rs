@@ -770,6 +770,42 @@ mod tests {
     }
 
     #[test]
+    fn actor_collection_scope_is_edit_only_and_never_falls_back_to_view() {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../gui/src/app/wordpress/actors/actors.fixture.json"
+        ))
+        .unwrap();
+        let denied = fixture_refusal("rest_forbidden_context");
+        let edit = fixture_page(&fixture["list"]);
+        let uuid = "20b584d1-ed5c-425f-b4eb-964d60bb6b9b";
+        let requests = exchange(&[&edit, &denied], |client, me| {
+            let root = me.join("../../../").unwrap();
+            let index = root.as_str();
+            let scoped = |collection: &str| ActorQuery {
+                collection: Some(collection.into()),
+                ..Default::default()
+            };
+            assert_eq!(
+                client.ax_actors_list(me, index, 1, 20, scoped("../x"), false).unwrap_err().code,
+                "invalid_actor_filters"
+            );
+            assert_eq!(
+                serde_json::to_value(client.ax_actors_list(me, index, 1, 20, scoped(uuid), false).unwrap()).unwrap(),
+                fixture["list"]
+            );
+            // A refusal is the answer: a member query never turns into the unscoped public view.
+            assert_eq!(
+                client.ax_actors_list(me, index, 1, 20, scoped(uuid), true).unwrap_err().code,
+                "rest_forbidden_context"
+            );
+        });
+        assert_eq!(requests.len(), 2);
+        for (header, _) in &requests {
+            assert!(header.contains(&format!("collection={uuid}")) && header.contains("context=edit"), "{header}");
+        }
+    }
+
+    #[test]
     fn wordpress_namespace_matches_fixture_and_keeps_regex_routes() {
         let fixture: Value = serde_json::from_str(include_str!(
             "../../gui/src/app/settings/wordpress-namespace.fixture.json"

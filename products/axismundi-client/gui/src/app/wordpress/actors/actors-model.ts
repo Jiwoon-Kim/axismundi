@@ -50,13 +50,16 @@ export interface ActorsView {
   types: string[];
   search: string;
   status: string;
+  /** A registry collection's UUID: only its members, sorted by type then name by the server. "" = the whole ledger. */
+  collection: string;
   page: number;
   perPage: number;
   layout: ActorLayout;
 }
 const MAX_PAGE = 1000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** The screen's state from the URL: origin, type (comma list), search, status, page, view=grid. Defaults are left out. */
+/** The screen's state from the URL: origin, type (comma list), search, status, collection, page, view=grid. Defaults are left out. */
 export function readActorsView(get: (key: string) => string | null, perPage = 24): ActorsView {
   const origin = get("origin");
   const page = Number(get("page"));
@@ -67,6 +70,7 @@ export function readActorsView(get: (key: string) => string | null, perPage = 24
     types: ACTOR_TYPES.filter(type => types.includes(type)),
     search: (get("search") ?? "").trim(),
     status: (ACTOR_STATUSES as readonly string[]).includes(status) ? status : "",
+    collection: UUID.test(get("collection") ?? "") ? get("collection")! : "",
     page: Number.isInteger(page) && page >= 1 && page <= MAX_PAGE ? page : 1,
     perPage,
     layout: get("view") === "grid" ? "grid" : "list",
@@ -75,7 +79,7 @@ export function readActorsView(get: (key: string) => string | null, perPage = 24
 
 export function sameActorsView(a: ActorsView, b: ActorsView): boolean {
   return a.origin === b.origin && a.types.join() === b.types.join() && a.search === b.search && a.status === b.status
-    && a.page === b.page && a.perPage === b.perPage && a.layout === b.layout;
+    && a.collection === b.collection && a.page === b.page && a.perPage === b.perPage && a.layout === b.layout;
 }
 
 export function actorsViewParams(change: Partial<Omit<ActorsView, "perPage">>): Record<string, string | null> {
@@ -84,12 +88,13 @@ export function actorsViewParams(change: Partial<Omit<ActorsView, "perPage">>): 
   if (change.types !== undefined) params["type"] = change.types.length ? ACTOR_TYPES.filter(type => change.types!.includes(type)).join(",") : null;
   if (change.search !== undefined) params["search"] = change.search.trim() || null;
   if (change.status !== undefined) params["status"] = change.status || null;
+  if (change.collection !== undefined) params["collection"] = change.collection || null;
   if (change.page !== undefined) params["page"] = change.page > 1 ? String(change.page) : null;
   if (change.layout !== undefined) params["view"] = change.layout === "grid" ? "grid" : null;
   return params;
 }
 
-export interface ActorQuery {search?: string; origin?: "local" | "remote"; types?: string[]; status?: string}
+export interface ActorQuery {search?: string; origin?: "local" | "remote"; types?: string[]; status?: string; collection?: string}
 
 /**
  * The ax_actors_list arguments. A status is sent as chosen: it is an edit filter, and when WordPress refuses edit
@@ -101,6 +106,7 @@ export function actorsRequest(view: ActorsView, fresh = false): {page: number; p
   if (view.origin) query.origin = view.origin;
   if (view.types.length) query.types = [...view.types];
   if (view.status) query.status = view.status;
+  if (view.collection) query.collection = view.collection;
   return {page: view.page, perPage: view.perPage, query, fresh};
 }
 
@@ -154,4 +160,20 @@ export function actorKind(type: string): string {
     case "Service": return "device";
     default: return "individual";
   }
+}
+
+export interface ActorTypeGroup {type: string; items: WpActor[]}
+
+/**
+ * Consecutive rows of one type under one heading. A member query comes sorted by type, so each type is one run; a
+ * type that crosses a page boundary heads the next page again. Not a sort: rows stay in server order.
+ */
+export function groupByType(items: readonly WpActor[]): ActorTypeGroup[] {
+  const groups: ActorTypeGroup[] = [];
+  for (const actor of items) {
+    const last = groups.at(-1);
+    if (last?.type === actor.type) last.items.push(actor);
+    else groups.push({type: actor.type, items: [actor]});
+  }
+  return groups;
 }

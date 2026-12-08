@@ -13,6 +13,8 @@ pub struct ActorQuery {
     pub origin: Option<String>,
     pub types: Option<Vec<String>>,
     pub status: Option<String>,
+    /// A registry collection UUID: only its members (Following, for now). Edit-only, like status.
+    pub collection: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -92,10 +94,11 @@ impl ActorQuery {
             || self.status.as_deref().is_some_and(|status| {
                 !matches!(status, "public" | "disabled" | "tombstone" | "any")
             })
+            || self.collection.as_deref().is_some_and(|uuid| !actor_uuid(uuid))
         {
             return Err(WpError::new(
                 "invalid_actor_filters",
-                "Invalid Actor origin, types or status.",
+                "Invalid Actor origin, types, status or collection.",
                 None,
             ));
         }
@@ -116,7 +119,9 @@ impl Client {
         query.validate()?;
         let url = address(me, index, None)?;
         let status = query.status;
+        let scoped = query.collection.is_some();
         let filters = [
+            ("collection", query.collection),
             ("search", query.search),
             ("origin", query.origin),
             ("type", query.types.and_then(csv)),
@@ -141,8 +146,8 @@ impl Client {
             Ok(ActorPage { page, edit })
         };
         let access: &ListEditAccess = &self.wp_actors_edit_denied;
-        if status.is_some() {
-            // Status is edit-only. Do not turn a filtered request into an unfiltered view.
+        if status.is_some() || scoped {
+            // Status and collection are edit-only. Do not turn a filtered request into an unfiltered view.
             if fresh {
                 access.epoch(true);
             }

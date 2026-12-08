@@ -25,3 +25,5 @@ ul.grid .text { padding: 4px 12px 0; }
 /* Type and status share one sideways-scrolling bar (posts-page.css .filter-bar), so a narrow list keeps its rows. */
 .chip-group { display: flex; gap: 8px; }
 .bar-divider { inline-size: 1px; block-size: 24px; background: var(--mat-sys-outline-variant); }
+/* A member query's type heading: the server sorts by type, so each type is one run (a page may repeat the last). */
+.type-head { margin: 0; padding: 12px 16px 4px; font: var(--mat-sys-title-small); color: var(--mat-sys-primary); }

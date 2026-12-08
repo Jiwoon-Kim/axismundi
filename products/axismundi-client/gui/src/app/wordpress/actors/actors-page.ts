@@ -1,5 +1,6 @@
 import { Component, computed, effect, inject, signal, untracked } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
+import { NgTemplateOutlet } from "@angular/common";
 import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterOutlet } from "@angular/router";
 import { filter, map } from "rxjs";
 import { invoke } from "@tauri-apps/api/core";
@@ -15,7 +16,7 @@ import { errorText } from "../media/media-model";
 import { politely } from "../politely";
 import { WordPressSite } from "../wordpress-site";
 import { ACTOR_TYPES, type ActorImport, type ActorLayout, type ActorOrigin, type ActorPage, type WpActor,
-  actorHandle, actorKind, actorName, actorsRequest, actorsViewParams, importResource, readActorsView, sameActorsView, statusLabel,
+  actorHandle, actorKind, actorName, actorsRequest, groupByType, actorsViewParams, importResource, readActorsView, sameActorsView, statusLabel,
   webUrl } from "./actors-model";
 
 /**
@@ -23,9 +24,11 @@ import { ACTOR_TYPES, type ActorImport, type ActorLayout, type ActorOrigin, type
  * one list; origin and type only filter it. What WordPress lets this account see decides the rows (edit for
  * manage_options, else the public view); the status filter and Import appear only when it answered in edit.
  * Opening a row shows the ledger's facts; the Actor itself is read on the ActivityPub route, by its id.
+ * With a collection (a Following opened from Collections) only its members are listed, by type then name, under a
+ * heading per type (docs/BRIEF-COLLECTION-MEMBER-QUERY.md).
  */
 @Component({
-  imports: [RouterLink, RouterOutlet, MatButton, MatIconButton, MatButtonToggle, MatButtonToggleGroup,
+  imports: [NgTemplateOutlet, RouterLink, RouterOutlet, MatButton, MatIconButton, MatButtonToggle, MatButtonToggleGroup,
     MatIcon, MatPaginator, MatProgressBar, MatTooltip, ContactAvatar],
   templateUrl: "./actors-page.html",
   styleUrls: ["../posts/posts-page.css", "./actors-page.css"],
@@ -49,6 +52,7 @@ export class ActorsPage {
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
 
   protected readonly listing = signal<ActorPage | null>(null);
+  protected readonly typeGroups = computed(() => groupByType(this.listing()?.items ?? []));
   protected readonly loading = signal(false);
   protected readonly error = signal("");
   private generation = 0;
@@ -94,8 +98,12 @@ export class ActorsPage {
       const listing = await politely(() => invoke<ActorPage>("ax_actors_list", {connectionId: id, ...actorsRequest(view, fresh)}));
       if (generation !== this.generation) return;
       this.listing.set(listing);
-      this.editing.set(listing.edit);
-      if (!listing.edit) this.importOpen.set(false);
+      // A member query is asked in edit for any account that may read the collection, so its answer says nothing
+      // about managing the ledger: only an unscoped listing decides the edit-only controls.
+      if (!view.collection) {
+        this.editing.set(listing.edit);
+        if (!listing.edit) this.importOpen.set(false);
+      }
     } catch (error) {
       if (generation !== this.generation) return;
       this.error.set(errorText(error));
@@ -135,6 +143,8 @@ export class ActorsPage {
     this.setQuery(actorsViewParams({types: types.includes(type) ? types.filter(item => item !== type) : [...types, type], page: 1}));
   }
   protected chooseStatus(status: string): void { this.setQuery(actorsViewParams({status, page: 1})); }
+  /** Back to the whole ledger. */
+  protected clearCollection(): void { this.setQuery(actorsViewParams({collection: "", page: 1})); }
   /** List or grid stays on the open Actor: only the query changes. */
   protected chooseLayout(layout: ActorLayout): void {
     void this.router.navigate([], {relativeTo: this.route.firstChild ?? this.route, queryParams: actorsViewParams({layout}),

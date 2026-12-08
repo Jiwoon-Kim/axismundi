@@ -1,5 +1,7 @@
 /* Collections reuse the Posts list (posts-page.css) without a picture column: one column of text per row. */
 .row { grid-template-columns: minmax(0, 1fr); cursor: default; }
+.row.link { grid-template-columns: minmax(0, 1fr) auto; align-items: center; cursor: pointer; color: inherit; text-decoration: none; }
+.go { color: var(--mat-sys-on-surface-variant); }
 .note { flex: none; margin: 0; padding: 0 16px 8px; font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }
 .owner { margin: 0; padding: 12px 16px 4px; font: var(--mat-sys-title-small); color: var(--mat-sys-primary); }
 .iri { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--mat-sys-body-small);

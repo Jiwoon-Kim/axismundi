@@ -26,7 +26,21 @@
         <h2 class="owner" dir="auto">{{ ownerName(group.owner) }}</h2>
         <ul [attr.aria-label]="ownerName(group.owner)">
           @for (collection of group.items; track collection.uuid) {
-            <li class="row">
+            <li>
+              @if (collection.role === "following" && collection.owner.type === "actor") {
+                <a class="row link" routerLink="/wordpress/actors" [queryParams]="{collection: collection.uuid}">
+                  <ng-container *ngTemplateOutlet="text; context: {$implicit: collection}" />
+                  <mat-icon class="go" aria-hidden="true">chevron_right</mat-icon>
+                </a>
+              } @else {
+                <div class="row"><ng-container *ngTemplateOutlet="text; context: {$implicit: collection}" /></div>
+              }
+            </li>
+          }
+        </ul>
+      }
+      }
+      <ng-template #text let-collection>
               <span class="text">
                 <span class="title">{{ roleLabel(collection.role) }}</span>
                 <span class="meta">
@@ -40,11 +54,7 @@
                 </span>
                 <span class="iri" dir="ltr">{{ collection.id }}</span>
               </span>
-            </li>
-          }
-        </ul>
-      }
-      }
+      </ng-template>
     </div>
     @if (listing(); as shown) {
       @if (shown.totalPages > 1) {

@@ -1,6 +1,8 @@
 # BRIEF: 공유 inbox `first`·`next` 를 정식 페이지 IRI 로
 
-상태: 확정(2026-12-09 소유자), 구현 대기. 서버 Codex, staging 확인은 Opus. **MS Store 제출 전 수정.**
+상태: 구현·배포됨(2026-12-09). Activities 0.3.1-dev.1 = `5be4d71`, 감사 23건 통과, staging 배포.
+staging 확인: proxy 로 루트→1·2·3쪽 200·id 일치, tester 클라이언트 Shared inbox 60개(3쪽) 열림, Like 원장 기록(id 1179).
+남음: Undo 확인, 500↔502 차이 기록, wp.org 0.3.1 정식 릴리스(SVN).
 
 ## 왜
 

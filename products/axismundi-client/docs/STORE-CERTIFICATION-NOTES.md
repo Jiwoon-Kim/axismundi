@@ -28,7 +28,7 @@ How to connect
 What to try
   1. WordPress: open Posts and Media. Upload an image from Media.
   2. ActivityPub: the account acts as the Actor @test. Open ActivityPub > Shared inbox (the
-     site's public feed), choose Like on any post, then select it again to undo.
+     site's public feed), open any post, choose Like, then choose it again to undo.
      Uploads and likes from this account are fine: it exists for this review.
 
 Not covered by this test account

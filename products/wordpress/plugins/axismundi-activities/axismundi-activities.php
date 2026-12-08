@@ -3,7 +3,7 @@
  * Plugin Name:       Axismundi Activities
  * Plugin URI:        https://github.com/Jiwoon-Kim/axismundi/tree/main/products/wordpress/plugins/axismundi-activities
  * Description:       ActivityStreams activity ledger and social relationship state for Axismundi. Requires Axismundi Actors and the vocabulary contracts in Axismundi Object Projections. It owns no HTTP inbox, signatures, delivery queue, notifications, or Web Push, and makes no network request of its own.
- * Version:           0.3.0
+ * Version:           0.3.1-dev.1
  * Requires at least: 6.7
  * Requires PHP:      8.1
  * Requires Plugins:  axismundi-actors, axismundi-object-projections
@@ -30,7 +30,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-const AXISMUNDI_ACTIVITIES_VERSION = '0.3.0';
+const AXISMUNDI_ACTIVITIES_VERSION = '0.3.1-dev.1';
 
 const AXISMUNDI_ACTIVITIES_RUNTIME_BOOT_PRIORITY = -80;
 const AXISMUNDI_ACTIVITIES_ACTORS_MINIMUM = '0.3.0';

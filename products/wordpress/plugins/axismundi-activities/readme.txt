@@ -112,6 +112,9 @@ Nothing else here reaches outside this site.
 
 == Changelog ==
 
+= 0.3.1 =
+* Advertises canonical shared inbox page links that match the returned page IDs. Previously issued short cursors remain readable.
+
 = 0.3.0 =
 * Requires Axismundi Actors 0.3.0 and Object Projections 0.3.0. With an older version this plugin pauses, the rest of the site keeps running, and an admin notice says why. It resumes by itself once both are updated.
 * The shared inbox is a registry collection at collections/{uuid} and a public live feed of what is public on this site: posts, local Objects, Activities and cached remote Objects.

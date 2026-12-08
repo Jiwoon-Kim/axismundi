@@ -146,11 +146,16 @@ final class Axismundi_Act_Shared_Inbox {
 		return is_array( $doc ) && axismundi_op_local_document_public( $doc ) ? axismundi_act_omit_blind_addresses( $doc ) : null;
 	}
 
-	public static function first() {
+	private static function first_upper() {
 		global $wpdb;
 		if ( ! self::ready() ) { return self::unavailable(); }
 		$max = $wpdb->get_var( $wpdb->prepare( 'SELECT MAX(seq) FROM %i', self::table() ) );
-		return '' === $wpdb->last_error ? 's' . ( (int) $max + 1 ) : self::unavailable();
+		return '' === $wpdb->last_error ? (int) $max + 1 : self::unavailable();
+	}
+
+	public static function first() {
+		$upper = self::first_upper();
+		return is_wp_error( $upper ) ? $upper : self::cursor_at( 20, $upper );
 	}
 
 	private static function page_id( int $upper, int $lower ) : string {
@@ -159,13 +164,13 @@ final class Axismundi_Act_Shared_Inbox {
 	}
 
 	public static function page( int $limit, string $cursor ) {
-		global $wpdb;
 		if ( ! self::ready() ) { return self::unavailable(); }
 		$fixed = false;
 		$lower = 1;
 		if ( '' === $cursor ) {
-			$cursor = self::first();
-			if ( is_wp_error( $cursor ) ) { return $cursor; }
+			$upper = self::first_upper();
+			if ( is_wp_error( $upper ) ) { return $upper; }
+			$cursor = 's' . $upper;
 		}
 		if ( preg_match( '/\As([1-9][0-9]{0,17})(?:-([1-9][0-9]{0,17})-[0-9a-f]{32})?\z/', $cursor, $match ) ) {
 			$upper = (int) $match[1];
@@ -176,9 +181,23 @@ final class Axismundi_Act_Shared_Inbox {
 			return self::bad_cursor();
 		}
 		$limit = max( 1, min( 50, $limit ) );
+		$page = self::scan_page( $limit, $upper, $lower, $fixed );
+		if ( is_wp_error( $page ) ) { return $page; }
+		$next = $page['has_more'] ? self::cursor_at( $limit, $page['lower'] ) : '';
+		if ( is_wp_error( $next ) ) { return $next; }
+		return array( 'items' => $page['items'], 'has_more' => $page['has_more'], 'next_cursor' => $next, 'page_cursor' => self::page_id( $upper, $page['lower'] ) );
+	}
+
+	/** Resolve one page boundary without recursively looking ahead to its next page. */
+	private static function cursor_at( int $limit, int $upper ) {
+		$page = self::scan_page( $limit, $upper );
+		return is_wp_error( $page ) ? $page : self::page_id( $upper, $page['lower'] );
+	}
+
+	private static function scan_page( int $limit, int $upper, int $lower = 1, bool $fixed = false ) {
+		global $wpdb;
 		$scan = $upper;
 		$items = array();
-		$next = '';
 		$scanned = 0;
 		do {
 			$rows = $wpdb->get_results( $wpdb->prepare(
@@ -190,7 +209,6 @@ final class Axismundi_Act_Shared_Inbox {
 				$member = self::member( $row );
 				if ( ! $fixed && null !== $member && count( $items ) >= $limit ) {
 					$lower = $scan;
-					$next = 's' . $lower;
 					break 2;
 				}
 				$scan = (int) $row['seq'];
@@ -198,13 +216,11 @@ final class Axismundi_Act_Shared_Inbox {
 				// Bound work even in an almost entirely private archive.
 				if ( ! $fixed && 1000 === ++$scanned && $scan > 1 ) {
 					$lower = $scan;
-					$next = 's' . $lower;
 					break 2;
 				}
 			}
 		} while ( 100 === count( $rows ) );
-		if ( $fixed && $lower > 1 ) { $next = 's' . $lower; }
-		return array( 'items' => $items, 'has_more' => '' !== $next, 'next_cursor' => $next, 'page_cursor' => self::page_id( $upper, $lower ) );
+		return array( 'items' => $items, 'has_more' => $lower > 1, 'lower' => $lower );
 	}
 
 	private static function unavailable() : WP_Error {

@@ -101,6 +101,30 @@ try {
 	$next = axismundi_act_get_shared_inbox_page( 1, $top['next_cursor'] );
 	$check( $remote_uri === $top['items'][0]['id'] && $activity_uri === $next['items'][0]['id'], 'Sequence cursor visits adjacent entries without duplication' );
 	$check( 400 === $read( $canonical, array( 'cursor' => 's10-2-' . str_repeat( '0', 32 ) ) )->get_status(), 'Forged bounded page IDs fail closed' );
+
+	for ( $i = 0; $i < 41; ++$i ) {
+		$fixture = wp_insert_post( array( 'post_title' => 'Shared inbox pagination audit', 'post_status' => 'publish', 'post_author' => $user ), true );
+		if ( is_wp_error( $fixture ) ) { throw new RuntimeException( $fixture->get_error_message() ); }
+		$posts[] = $fixture;
+	}
+	$root = $read( $canonical )->get_data();
+	$link = $root['first'] ?? '';
+	$seen = array();
+	for ( $i = 1; $i <= 3; ++$i ) {
+		parse_str( (string) wp_parse_url( $link, PHP_URL_QUERY ), $query );
+		$response = $read( $canonical, $query );
+		$data = $response->get_data();
+		$check( 200 === $response->get_status() && '' !== $link && $link === ( $data['id'] ?? null )
+			&& 1 === preg_match( '/\\As[0-9]+-[0-9]+-[0-9a-f]{32}\\z/', $query['cursor'] ?? '' ), "Advertised page $i has its canonical ID" );
+		$page_ids = array_column( $data['orderedItems'], 'id' );
+		$check( $page_ids && ( 3 === $i || 20 === count( $page_ids ) ) && ! array_intersect( $seen, $page_ids ), "Advertised page $i has distinct members" );
+		if ( 1 === $i ) {
+			$legacy = $read( $canonical, array( 'page' => 1, 'cursor' => explode( '-', $query['cursor'], 2 )[0] ) );
+			$check( 200 === $legacy->get_status() && $data === $legacy->get_data(), 'Legacy short cursor still resolves to the same canonical page' );
+		}
+		$seen = array_merge( $seen, $page_ids );
+		$link = $data['next'] ?? '';
+	}
 } finally {
 	foreach ( $posts as $post ) {
 		wp_delete_post( $post, true );

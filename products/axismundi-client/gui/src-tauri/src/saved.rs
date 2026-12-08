@@ -12,7 +12,25 @@ use serde::{Deserialize, Serialize};
 
 use crate::connection::LoginPlan;
 
-const SERVICE: &str = "axismundi-client";
+/// The released app's identifier. Its credential service name predates per-build names and stays as is.
+pub const RELEASE_IDENTIFIER: &str = "org.axismundi.client";
+const RELEASE_SERVICE: &str = "axismundi-client";
+static SERVICE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// The credential service name for an app identifier: the released app keeps `axismundi-client`, every
+/// other build (development, test) gets its own, so two builds on one Windows account never share a secret.
+pub fn service_for(identifier: &str) -> String {
+    if identifier == RELEASE_IDENTIFIER { RELEASE_SERVICE.into() } else { format!("{RELEASE_SERVICE}/{identifier}") }
+}
+
+/// Fixes the credential service name for this process from the app identifier. Called once at startup.
+pub fn use_identifier(identifier: &str) {
+    let _ = SERVICE.set(service_for(identifier));
+}
+
+fn service() -> &'static str {
+    SERVICE.get().map(String::as_str).unwrap_or(RELEASE_SERVICE)
+}
 const FILE: &str = "connections.json";
 
 /// How a connection authenticates. Only a password (WordPress Application Password, JMAP Basic)
@@ -105,7 +123,7 @@ impl Vault {
 
     fn entry(&self, key: &str) -> Result<keyring_core::Entry, String> {
         let store = self.store.as_ref().ok_or("This platform cannot store sign-ins yet")?;
-        store.build(SERVICE, key, None).map_err(|error| format!("Credential store: {error}"))
+        store.build(service(), key, None).map_err(|error| format!("Credential store: {error}"))
     }
 
     pub fn put(&self, key: &str, secret: &str) -> Result<(), String> {
@@ -189,6 +207,13 @@ mod tests {
 
     fn plan() -> LoginPlan {
         LoginPlan { jmap: Some("https://mail.test/jmap/session".into()), ..LoginPlan::default() }
+    }
+
+    #[test]
+    fn only_the_released_app_keeps_the_shared_credential_service() {
+        assert_eq!(service_for("org.axismundi.client"), "axismundi-client");
+        assert_eq!(service_for("org.axismundi.client.development"), "axismundi-client/org.axismundi.client.development");
+        assert_ne!(service_for("org.axismundi.client.development"), service_for(RELEASE_IDENTIFIER));
     }
 
     #[test]

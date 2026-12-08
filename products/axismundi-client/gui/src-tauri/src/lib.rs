@@ -133,10 +133,27 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         ])
 }
 
+/// A debug build never uses the released app's identifier: the identifier names the data folders (app data,
+/// WebView2) and, through `saved::use_identifier`, the credential service. So `tauri dev` and a Store install
+/// can run side by side on one Windows account without sharing files or secrets. A build that already has its
+/// own identifier (the development installer) is left alone.
+#[cfg(any(debug_assertions, test))]
+fn separate_from_release(config: &mut tauri::Config) {
+    if config.identifier != saved::RELEASE_IDENTIFIER { return; }
+    config.identifier = format!("{}.development", saved::RELEASE_IDENTIFIER);
+    for window in &mut config.app.windows {
+        window.title = format!("{} - Development", window.title);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    #[cfg(debug_assertions)]
+    separate_from_release(context.config_mut());
+    saved::use_identifier(&context.config().identifier);
     configure(tauri::Builder::default())
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
@@ -148,6 +165,21 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use tauri::test::{mock_context, noop_assets};
+
+    #[test]
+    fn a_debug_build_moves_off_the_released_identifier_only() {
+        let mut config: tauri::Config = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(config.identifier, crate::saved::RELEASE_IDENTIFIER, "tauri.conf.json is the release identity");
+        super::separate_from_release(&mut config);
+        assert_eq!(config.identifier, "org.axismundi.client.development");
+        assert_eq!(config.app.windows[0].title, "Axismundi Client - Development");
+
+        let mut installer: tauri::Config =
+            serde_json::from_str(include_str!("../../../build/windows/tauri.development.conf.json")).unwrap();
+        let before = installer.identifier.clone();
+        super::separate_from_release(&mut installer);
+        assert_eq!(installer.identifier, before);
+    }
 
     /// A request reaches the real Rust command without opening a network socket.
     #[test]

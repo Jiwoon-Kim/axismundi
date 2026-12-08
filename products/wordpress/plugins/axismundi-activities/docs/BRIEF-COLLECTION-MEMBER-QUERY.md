@@ -8,6 +8,7 @@
 - CMS(`?context=edit`) 쪽에만 둔다. AP 컬렉션 문서·페이지는 손대지 않는다.
 - 첫 단계는 **Following 하나**. followers·moderators 는 같은 경로로 바로 따라올 수 있지만 이번엔 Following 로 흐름을 증명한다.
   `liked`·featured(Object 멤버), 혼합 타입인 공유 inbox 는 이 흐름을 확인한 뒤 따로.
+  - **보류(2026-12-08 소유자):** followers 는 멤버가 대부분 Person 이라 타입 필터의 가치가 낮다. pending·relationship 표시도 지금 범위 밖.
 
 ## 서버
 

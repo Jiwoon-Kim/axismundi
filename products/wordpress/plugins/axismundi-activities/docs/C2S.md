@@ -920,3 +920,35 @@ FEP term, a renderable document, or an Activity accepted by the ledger is not
 evidence of C2S submission support. JSON-LD context alone is not a submission
 form contract: it does not describe required inputs, validation, or effects.
 See [Activity type support](TYPE-SUPPORT.md).
+
+## 16. 백로그: 원장에 들어가는 것은 POST로 받은 Activity뿐 (2026-12-08 소유자, 미구현)
+
+방향만 정해 두고 구현은 미룬다. §12의 "Create(Question) 저장 소유 = Activities"를 바꾸는 결정이다.
+
+```txt
+Activities 원장   S2S inbox POST 로 받은 Activity, C2S outbox POST 로 제출된 Activity 만
+원격 객체 캐시     우리가 GET(역참조)으로 가져온 것 전부 -- Activity 문서도 포함
+                  예: 원격 조회로 fetch 한 Create 는 원장이 아니라 원격 객체 캐시에 들어간다
+```
+
+- 이유: Lemmy 의 `Announce(Create(Note))`, Mastodon·Misskey 의 FEP-9967 `Create(Question)` 처럼
+  Activity 안에 Activity 나 객체가 감싸여 오는 경우를, "배달받은 것"과 "가져온 것"으로 나눠야 처리할 수 있다.
+  가져온 Activity 를 원장에 넣으면, 배달받은 적 없는 것이 수신 기록처럼 보인다.
+- C2S 쪽 저장:
+  - 맨 `Question` 을 outbox 에 POST(AS2 의 IntransitiveActivity 형태) → Activities 원장.
+  - `Create(Question)` 을 POST → `Create` 는 Activities 원장, `Question` 은 OP 로컬 객체 저장소.
+    `Create(Note)` 와 같은 갈래가 된다.
+- 어려운 점: URI 중복 제거. 같은 Activity URI 가 먼저 GET 으로 캐시에 들어온 뒤 나중에 inbox 로 배달될 수 있고,
+  그 반대도 있다. 두 저장소가 같은 URI 를 가질 때 무엇이 권위인지(배달본 우선?), 캐시 행을 지울지 남길지 정해야 한다.
+- 관련: 원격 캐시를 "Update/Delete 를 받을 수 있는 객체"로 좁히는 아이디어(원격 캐시 범위 메모)와 같이 본다.
+
+### 현행 예외와 미결정 사항
+
+- 일반 `Announce(Create(Note))`는 바깥 Announce만 기록한다. 원격 Group의 Announce는 예외로, 안쪽 Create를 별도 inbound 행으로
+  기록한다(`axismundi_op_unwrap_inbound_group_announce`). 이 예외를 없앨 때도 안쪽 Note 관측·캐시는 유지해야 한다.
+- 현재 Remote Objects 저장의 타입 허용 목록에는 `Person`과 `Create`가 없다. 다만 타입 배열에서 첫 허용 항목을 고르므로
+  `["Person","Profile"]`처럼 교차하는 문서는 분류가 모호하다. 가져온 문서의 대상 모델을 먼저 정하고,
+  Actor URI를 Remote Objects에 넣었을 때는 Remote Actors 경로를 안내하는 방안을 검토한다.
+- GET이 Activities 원장에 쓰지 않는다는 원칙과 **어떤 GET을 캐시할지**는 별개다. 원격 Activity는 캐시할 경우 원격 캐시에만
+  저장한다. 웹 탐색을 읽기 전용으로 둘지, 어떤 관측·조회가 캐시를 채울지, `proxyUrl`이 기존 캐시를 사용할지는 미결정이다.
+  현재 원격 `proxyUrl`은 원본 GET을 중계하며 캐시를 읽거나 채우지 않는다.

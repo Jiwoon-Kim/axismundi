@@ -872,6 +872,7 @@ pub async fn mail_part_bytes(
     }).await
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn mail_attachment_export<R: tauri::Runtime>(
     app: tauri::AppHandle<R>, connection_id: u32, account_id: String, email_id: String,
@@ -921,6 +922,12 @@ pub async fn mail_attachment_export<R: tauri::Runtime>(
         opened.0.lock().map_err(|_| "Temporary attachments unavailable")?.push(temp);
     }
     Ok(true)
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+pub fn mail_attachment_export() -> Result<bool, String> {
+    Err("Exporting mail attachments is not supported on mobile yet.".into())
 }
 
 /// How one message came out of a change (keyword or move), as the GUI acts on it. Core's five outcomes fold

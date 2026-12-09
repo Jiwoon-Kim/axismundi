@@ -327,6 +327,7 @@ pub(crate) fn file_node(active: &Active, session: &Session, account: &str, id: &
         .ok_or_else(|| "File not found.".into())
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub(crate) async fn files_download<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -399,6 +400,12 @@ pub(crate) async fn files_download<R: tauri::Runtime>(
         .map_err(|_| "Save did not complete.")?
         .map_err(|e| e.to_string())?;
     Ok(true)
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+pub(crate) fn files_download() -> Result<bool, String> {
+    Err("Saving files is not supported on mobile yet.".into())
 }
 
 #[tauri::command]

@@ -135,6 +135,7 @@ pub fn mail_attachment_limit(
         .and_then(|caps| caps["maxSizeAttachmentsPerEmail"].as_u64()))
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn mail_attachment_pick<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -152,6 +153,12 @@ pub async fn mail_attachment_pick<R: tauri::Runtime>(
     .await
     .map_err(|_| "The file picker did not complete.")?;
     Ok(files.register(paths.unwrap_or_default()))
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+pub fn mail_attachment_pick() -> Result<Vec<FileView>, String> {
+    Err("Choosing mail attachments is not supported on mobile yet.".into())
 }
 
 #[tauri::command]

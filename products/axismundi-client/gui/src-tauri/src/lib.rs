@@ -146,6 +146,17 @@ fn separate_from_release(config: &mut tauri::Config) {
     }
 }
 
+#[cfg(target_os = "android")]
+#[jni::jni_mangle("org.axismundi.client.MainActivity")]
+pub fn initTlsVerifier<'local>(
+    mut env: jni::EnvUnowned<'local>,
+    _activity: jni::objects::JObject<'local>,
+    context: jni::objects::JObject<'local>,
+) {
+    env.with_env(|env| rustls_platform_verifier::android::init_with_env(env, context))
+        .resolve::<jni::errors::ThrowRuntimeExAndDefault>();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut context = tauri::generate_context!();

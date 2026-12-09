@@ -379,7 +379,7 @@ Caddy 를 멈춘 동안 Stalwart 에 직접(18880) 생성 → 목록 그대로 �
             초안에 넣지 않는다
 답장 인용   받은 HTML 은 에디터에 넣지 않고 정제된 별도 인용 영역(safe-html-frame 재사용) — 사용자가 쓰는 부분만 편집
 툴바        Material 로 직접 조립, 엔진 명령 호출(엔진 UI 끔).  `Aa` = 서식 툴바만 토글, 클립 = 일반 첨부
-엔진 후보   Tiptap(MIT, UI 없는 조립) 1순위, TinyMCE 8(GPL — 클라이언트가 GPL-2.0-or-later 라 번들 가능, 최소 플러그인)
+엔진 후보   Tiptap(MIT, UI 없는 조립) 1순위, TinyMCE 8(GPL-2.0-or-later — 클라이언트가 GPL-3.0-or-later 라 번들 가능, 최소 플러그인)
             비교.  Lexical·Toast UI·Isolated Block Editor 제외(UX 만 참고).  엔진을 직접 만들지는 않는다
 비교 시나리오 한글 본문 중간에 스크린샷 붙여넣기 → 이미지 삭제·실행 취소 → 자동 저장 → 창 닫고 초안 다시 열기 →
             발송 → 수신 화면 확인.  + 모바일 선택 영역, 오프라인 실행(Tauri 번들), 번들 증가량.  기능표보다 이 흐름

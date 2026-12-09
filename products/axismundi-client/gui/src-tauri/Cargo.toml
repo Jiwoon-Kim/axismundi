@@ -2,6 +2,7 @@
 name = "gui"
 version = "0.1.0"
 description = "Axismundi client GUI"
+license = "GPL-3.0-or-later"
 edition = "2024"
 
 [workspace]

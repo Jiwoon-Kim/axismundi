@@ -198,3 +198,11 @@ rather than filling the system drive.
 The MSVC linker and the Windows SDK were already present, so the default
 `x86_64-pc-windows-msvc` target links without installing the Visual Studio C++
 workload.
+
+## License
+
+GPL-3.0-or-later, like the rest of the repository; source at
+<https://github.com/Jiwoon-Kim/axismundi>. The bundled fonts keep their own
+licenses beside them: Roboto Flex under the SIL Open Font License 1.1
+(`gui/src/assets/fonts/roboto-flex/OFL.txt`) and Material Symbols under the
+Apache License 2.0 (`gui/src/assets/fonts/material-symbols-outlined/LICENSE.txt`).

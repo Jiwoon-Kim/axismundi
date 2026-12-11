@@ -21,6 +21,9 @@ $route_probe = static function ( $request ) use ( $origin, $host ) {
 };
 $initial = get_current_user_id(); $users = array(); $actors = array(); $files = array();
 $saved_root = get_option( 'ax_jmap_blob_root', '' ); $saved_verified = get_option( 'ax_jmap_blob_verified', null );
+// This audit covers the filesystem backend; pin it whatever the site is configured to use.
+$saved_backend = get_option( 'ax_jmap_blob_backend', null );
+update_option( 'ax_jmap_blob_backend', 'fs', false );
 $temp = null; $public_control = null; $listing_control = null;
 try {
 	update_option( 'ax_jmap_blob_root', '', false );
@@ -358,6 +361,7 @@ try {
 	foreach ( $users as $user ) { WP_Application_Passwords::delete_all_application_passwords( $user ); wp_delete_user( $user ); }
 	remove_filter( 'axismundi_jmap_blob_probe_request', $route_probe );
 	update_option( 'ax_jmap_blob_root', $saved_root, false );
+	if ( null === $saved_backend ) { delete_option( 'ax_jmap_blob_backend' ); } else { update_option( 'ax_jmap_blob_backend', $saved_backend, false ); }
 	if ( null === $saved_verified ) { delete_option( 'ax_jmap_blob_verified' ); } else { update_option( 'ax_jmap_blob_verified', $saved_verified, false ); }
 	wp_set_current_user( $initial );
 	unset( $_COOKIE[LOGGED_IN_COOKIE] );

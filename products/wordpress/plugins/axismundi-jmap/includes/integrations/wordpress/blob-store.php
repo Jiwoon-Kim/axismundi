@@ -3,8 +3,8 @@
 namespace Axismundi\Jmap\Blobs;
 defined( 'ABSPATH' ) || exit;
 
-const SCHEMA_VERSION = '4';
-const PROBE_VERSION = 2;
+const SCHEMA_VERSION = '5';
+const PROBE_VERSION = 3;
 const ID_PATTERN = 'b[0-9a-f]{64}';
 
 function new_blob_id( string $digest ) : string { return 'b' . $digest; }
@@ -63,6 +63,7 @@ function install() : void {
 		content_hash char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
 		size bigint(20) unsigned NOT NULL,
 		content_type varchar(255) NOT NULL,
+		storage_backend varchar(8) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'fs',
 		storage_root text NOT NULL,
 		storage_path varchar(255) NOT NULL DEFAULT '',
 		created_at datetime NOT NULL,
@@ -95,7 +96,8 @@ function install() : void {
 	$primary = $wpdb->get_results( "SHOW INDEX FROM {$refs} WHERE Key_name='PRIMARY'", ARRAY_A );
 	if ( ! in_array( 'account_identity_id', array_column( $primary ?: array(), 'Column_name' ), true ) && false === $wpdb->query( "ALTER TABLE {$refs} DROP PRIMARY KEY, ADD PRIMARY KEY (blob_id,account_identity_id,owner_kind,owner_ref)" ) ) { return; }
 	$columns = $wpdb->get_col( "SHOW COLUMNS FROM {$blobs}" );
-	if ( $wpdb->last_error ) { return; }
+	// Rows written before schema 5 are filesystem rows; the column default records that.
+	if ( $wpdb->last_error || ! in_array( 'storage_backend', $columns, true ) ) { return; }
 	// Finish copying development ownership before removing its obsolete columns.
 	if ( in_array( 'account_identity_id', $columns, true ) && in_array( 'uploader_user_id', $columns, true ) && in_array( 'expires_at', $columns, true ) ) {
 		if ( false === $wpdb->query( "INSERT IGNORE INTO {$uploads} (blob_id,account_identity_id,uploader_user_id,size,content_type,created_at,expires_at) SELECT blob_id,account_identity_id,uploader_user_id,size,content_type,created_at,expires_at FROM {$blobs} WHERE account_identity_id>0 AND uploader_user_id>0" ) ) { return; }
@@ -129,11 +131,62 @@ function within( string $path, string $parent ) : bool {
 	return $path === $parent || str_starts_with( $path, $parent . '/' );
 }
 
+/**
+ * A temporary directory that is not under anything the web server may serve. Plaintext copies
+ * pass through here on upload and download, so get_temp_dir() is not enough: it honours
+ * WP_TEMP_DIR and can fall back to WP_CONTENT_DIR, which is public on hosts like WordPress.com.
+ * Returns a failure, before any byte is written, when no such directory exists.
+ */
+function private_temp_dir() {
+	$uploads = wp_upload_dir( null, false );
+	$public = array_filter( array( ABSPATH, WP_CONTENT_DIR, $uploads['basedir'] ?? '', $_SERVER['DOCUMENT_ROOT'] ?? '' ) );
+	// Hosts can name another private directory; every candidate still has to pass the checks below.
+	$candidates = (array) apply_filters( 'axismundi_jmap_blob_temp_candidates', array( sys_get_temp_dir(), (string) ini_get( 'upload_tmp_dir' ) ) );
+	foreach ( array_unique( array_filter( $candidates, 'is_string' ) ) as $candidate ) {
+		$base = realpath( $candidate );
+		if ( ! $base || ! is_dir( $base ) || ! is_writable( $base ) ) { continue; }
+		$base = wp_normalize_path( $base );
+		foreach ( $public as $parent ) {
+			$parent = wp_normalize_path( realpath( $parent ) ?: $parent );
+			if ( within( $base, $parent ) || within( $parent, $base ) ) { continue 2; }
+		}
+		$directory = $base . '/axismundi-jmap';
+		if ( is_link( $directory ) || ( ! is_dir( $directory ) && ! mkdir( $directory, 0700 ) ) || ! is_writable( $directory ) ) { continue; }
+		$resolved = realpath( $directory );
+		if ( $resolved && within( $resolved, $base ) ) { return wp_normalize_path( $resolved ); }
+	}
+	return failure( 'No private temporary directory is available outside the web root.' );
+}
+
+/** An empty temporary file in private_temp_dir(). The caller deletes it. */
+function private_temp_file( string $prefix ) {
+	$directory = private_temp_dir();
+	if ( is_wp_error( $directory ) ) { return $directory; }
+	$file = tempnam( $directory, $prefix );
+	if ( ! $file || ! within( wp_normalize_path( (string) realpath( $file ) ), $directory ) ) { return failure( 'Temporary storage is unavailable.' ); }
+	return $file;
+}
+
+/**
+ * Where new blobs are written. Existing rows are always read from the backend and root they
+ * recorded, so changing this moves nothing and strands nothing.
+ */
+function backend() : string { return 's3' === get_option( 'ax_jmap_blob_backend', 'fs' ) ? 's3' : 'fs'; }
+
 /** Custom roots must be outside the actual public document root, content and uploads. */
-function location() {
+/**
+ * Where new blobs go. The arguments describe a candidate (wp-admin probes one before saving it);
+ * omitted, the saved settings are used.
+ */
+function location( ?string $backend = null, ?string $root = null, ?array $s3 = null ) {
+	if ( 's3' === ( $backend ?? backend() ) ) {
+		$config = $s3 ?? S3\config();
+		if ( null === $config ) { return failure( 'S3-compatible storage is selected but its configuration constants are missing or invalid.' ); }
+		return array( 'backend' => 's3', 'root' => S3\store_id( $config ), 'public' => false, 'url' => null, 's3' => $config );
+	}
 	$uploads = wp_upload_dir( null, false );
 	if ( ! empty( $uploads['error'] ) ) { return failure( 'Uploads configuration is unavailable.' ); }
-	$configured = trim( (string) get_option( 'ax_jmap_blob_root', '' ) );
+	$configured = trim( null !== $root ? $root : (string) get_option( 'ax_jmap_blob_root', '' ) );
 	$path = '' === $configured ? $uploads['basedir'] . '/axismundi-jmap/blobs' : $configured;
 	if ( ! path_is_absolute( $path ) || str_contains( $path, '://' ) || ! wp_mkdir_p( $path ) || ! realpath( $path ) || ! is_writable( $path ) ) { return failure( 'Storage root must be a writable absolute local directory.' ); }
 	$root = wp_normalize_path( realpath( $path ) );
@@ -144,7 +197,7 @@ function location() {
 			if ( $parent && ( within( $root, realpath( $parent ) ?: $parent ) || within( realpath( $parent ) ?: $parent, $root ) ) ) { return failure( 'Custom roots must be outside, and not contain, the public web root and uploads.' ); }
 		}
 	}
-	return array( 'root' => $root, 'public' => $public, 'url' => $public ? $uploads['baseurl'] . '/axismundi-jmap/blobs' : null );
+	return array( 'backend' => 'fs', 'root' => $root, 'public' => $public, 'url' => $public ? $uploads['baseurl'] . '/axismundi-jmap/blobs' : null );
 }
 
 function guard( string $root ) : bool {
@@ -176,13 +229,47 @@ function exposes_directory_entries( string $body, string $id ) : bool {
 	return false;
 }
 
+/**
+ * Probe an S3-compatible configuration without making it current: write a canary, read it back
+ * signed, and require an unsigned GET of the same S3 API URL to be refused without the bytes.
+ *
+ * This proves only that the S3 API refuses unsigned reads. A bucket can still be public through
+ * another hostname (R2's r2.dev subdomain or a custom domain), which this cannot see; the mode
+ * name says exactly what was checked.
+ */
+function verify_s3( array $config ) {
+	$temp = private_temp_file( 'jmap-s3-probe' );
+	if ( is_wp_error( $temp ) ) { return $temp; }
+	$bytes = random_bytes( 128 );
+	$key = S3\object_key( $config, 'probe/' . new_blob_id( hash( 'sha256', $bytes ) ) );
+	try {
+		if ( 128 !== file_put_contents( $temp, $bytes ) ) { return failure( 'Probe file could not be written.' ); }
+		if ( ! S3\put_file( $config, $key, $temp, hash( 'sha256', $bytes ) ) ) { return failure( 'S3-compatible storage refused a signed write.' ); }
+		file_put_contents( $temp, '' );
+		if ( ! S3\get_to_file( $config, $key, $temp ) || file_get_contents( $temp ) !== $bytes ) { return failure( 'S3-compatible storage did not return the written bytes.' ); }
+		$anonymous = S3\anonymous_status( $config, $key, $bytes );
+		if ( false === $anonymous ) { return failure( 'The S3 API serves the bytes without a signature.' ); }
+		if ( is_wp_error( $anonymous ) || ! in_array( $anonymous, array( 400, 401, 403, 404 ), true ) ) { return failure( 'Unsigned S3 API access denial could not be established.' ); }
+		return array( 'root' => S3\store_id( $config ), 'checked_at' => time(), 'mode' => 's3-api-unsigned-denied', 'http' => array( $anonymous ) );
+	} finally {
+		S3\delete( $config, $key );
+		if ( is_file( $temp ) ) { wp_delete_file( $temp ); }
+	}
+}
+
 /** A short-lived operational check, not a guarantee against future host/CDN changes. */
-function verify_storage() {
-	delete_option( 'ax_jmap_blob_verified' );
-	$place = location();
+function verify_storage( ?string $backend = null, ?string $root = null, ?array $s3 = null ) {
+	// A candidate (any argument given) is only probed: the active record belongs to the saved
+	// settings, and the caller records the result when, and only if, it saves the candidate.
+	$candidate = null !== $backend || null !== $root || null !== $s3;
+	if ( ! $candidate ) { delete_option( 'ax_jmap_blob_verified' ); }
+	$place = location( $backend, $root, $s3 );
 	if ( is_wp_error( $place ) ) { return $place; }
 	if ( $place['public'] && ! guard( $place['root'] ) ) { return failure( 'Storage guards could not be written.' ); }
-	if ( ! $place['public'] ) {
+	if ( 's3' === $place['backend'] ) {
+		$result = verify_s3( $place['s3'] );
+		if ( is_wp_error( $result ) ) { return $result; }
+	} elseif ( ! $place['public'] ) {
 		$result = array( 'root' => $place['root'], 'checked_at' => time(), 'mode' => 'outside-web-root' );
 	} else {
 		$bytes = random_bytes( 128 );
@@ -218,7 +305,7 @@ function verify_storage() {
 	}
 	$result['layout'] = blob_shard( 'b' . str_repeat( '0', 64 ) );
 	$result['probe_version'] = PROBE_VERSION;
-	update_option( 'ax_jmap_blob_verified', $result, false );
+	if ( ! $candidate ) { update_option( 'ax_jmap_blob_verified', $result, false ); }
 	return $result;
 }
 
@@ -290,9 +377,19 @@ function store( string $account, array $file, bool $http_upload = false ) {
 		if ( ! $checked['ext'] || ! $checked['type'] ) { return failure( 'Core upload validation rejected this file.', 415 ); }
 		// Always validate and stage the complete upload before checking for a dedup hit.
 		$temporary_id = 'stage-' . wp_generate_uuid4();
-		$directory = $place['root'] . '/staging';
-		if ( ! ensure_directory( $place['root'], 'staging' ) ) { return failure( 'Blob directory is unavailable.' ); }
-		$filter = static fn( $dirs ) => array_merge( $dirs, array( 'path' => $directory, 'basedir' => $place['root'], 'subdir' => '', 'url' => '', 'baseurl' => '', 'error' => false ) );
+		if ( 's3' === $place['backend'] ) {
+			// Never stage under uploads or any other public tree: on hosts that pick S3 those are
+			// statically served. The private temporary directory only has to outlive this request.
+			$stage_root = private_temp_dir();
+			if ( is_wp_error( $stage_root ) ) { return $stage_root; }
+			if ( ! ensure_directory( $stage_root, 'staging' ) ) { return failure( 'Temporary staging is unavailable.' ); }
+			$directory = $stage_root . '/staging';
+		} else {
+			$stage_root = $place['root'];
+			$directory = $place['root'] . '/staging';
+			if ( ! ensure_directory( $place['root'], 'staging' ) ) { return failure( 'Blob directory is unavailable.' ); }
+		}
+		$filter = static fn( $dirs ) => array_merge( $dirs, array( 'path' => $directory, 'basedir' => $stage_root, 'subdir' => '', 'url' => '', 'baseurl' => '', 'error' => false ) );
 		add_filter( 'upload_dir', $filter, 999 );
 		try {
 			$overrides = array( 'test_form' => false, 'test_size' => false, 'mimes' => $mimes, 'unique_filename_callback' => static fn( $dir, $name, $ext ) => $temporary_id . $ext );
@@ -311,8 +408,39 @@ function store( string $account, array $file, bool $http_upload = false ) {
 		$existing = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE blob_id=%s', table(), $id ), ARRAY_A );
 		if ( $wpdb->last_error ) { return failure( 'Blob metadata is unavailable.' ); }
 		if ( $existing ) {
-			$existing_path = path( $existing );
-			if ( is_wp_error( $existing_path ) || (int) $existing['size'] !== $size || ! hash_equals( $digest, (string) hash_file( 'sha256', $existing_path ) ) ) { return failure( 'Stored blob integrity check failed.' ); }
+			if ( (int) $existing['size'] !== $size || ! hash_equals( $digest, (string) $existing['content_hash'] ) ) { return failure( 'Stored blob integrity check failed.' ); }
+			if ( 's3' === ( $existing['storage_backend'] ?? 'fs' ) ) {
+				// A full re-hash would download the object; its presence and length must still hold.
+				$config = remote_config( $existing );
+				if ( is_wp_error( $config ) || S3\head_size( $config, $existing['storage_path'] ) !== $size ) { return failure( 'Stored blob integrity check failed.' ); }
+			} else {
+				$existing_path = path( $existing );
+				if ( is_wp_error( $existing_path ) || ! hash_equals( $digest, (string) hash_file( 'sha256', $existing_path ) ) ) { return failure( 'Stored blob integrity check failed.' ); }
+			}
+		} elseif ( 's3' === $place['backend'] ) {
+			// Not $key: that names the upload lock the finally block releases.
+			$object_key = S3\object_key( $place['s3'], blob_shard( $id ) . '/' . $id );
+			if ( ! valid_storage_path( $object_key ) || ! S3\put_file( $place['s3'], $object_key, $staged, $digest ) ) { return failure( 'Immutable blob could not be stored.' ); }
+			$ok = $wpdb->insert( table(), array( 'blob_id' => $id, 'content_hash' => $digest, 'size' => $size, 'content_type' => 'application/octet-stream', 'storage_backend' => 's3', 'storage_root' => $place['root'], 'storage_path' => $object_key, 'created_at' => gmdate( 'Y-m-d H:i:s' ) ) );
+			// An object without a row is an orphan a later sweep can find; it is never served.
+			if ( false === $ok ) { return failure( 'Blob metadata could not be stored.' ); }
+			// wp-admin checks for rows in other stores and saves new settings under this same lock, so
+			// a row is either seen by that check or recorded against the settings it now names.
+			if ( ! store_lock() ) {
+				$wpdb->delete( table(), array( 'blob_id' => $id, 'storage_root' => $place['root'] ) );
+				S3\delete( $place['s3'], $object_key );
+				return failure( 'Storage settings are being changed; try again.' );
+			}
+			try {
+				$moved = S3\fresh_store_id() !== $place['root'];
+				if ( $moved ) { $wpdb->delete( table(), array( 'blob_id' => $id, 'storage_root' => $place['root'] ) ); }
+			} finally {
+				store_unlock();
+			}
+			if ( $moved ) {
+				S3\delete( $place['s3'], $object_key );
+				return failure( 'S3-compatible settings changed during the upload; try again.' );
+			}
 		} else {
 			$relative = blob_shard( $id ) . '/' . $id;
 			$directory = $place['root'] . '/' . dirname( $relative );
@@ -320,7 +448,7 @@ function store( string $account, array $file, bool $http_upload = false ) {
 			$target = $directory . '/' . $id;
 			if ( file_exists( $target ) || is_link( $target ) || ! rename( $staged, $target ) ) { return failure( 'Immutable blob could not be stored.' ); }
 			$staged = null; $destination = $target;
-			$ok = $wpdb->insert( table(), array( 'blob_id' => $id, 'content_hash' => $digest, 'size' => $size, 'content_type' => 'application/octet-stream', 'storage_root' => $place['root'], 'storage_path' => $relative, 'created_at' => gmdate( 'Y-m-d H:i:s' ) ) );
+			$ok = $wpdb->insert( table(), array( 'blob_id' => $id, 'content_hash' => $digest, 'size' => $size, 'content_type' => 'application/octet-stream', 'storage_backend' => 'fs', 'storage_root' => $place['root'], 'storage_path' => $relative, 'created_at' => gmdate( 'Y-m-d H:i:s' ) ) );
 			if ( false === $ok ) { return failure( 'Blob metadata could not be stored.' ); }
 			// Keep valid content on upload-row failure; a later sweep can reclaim the orphan.
 			$destination = null;
@@ -360,7 +488,78 @@ function row( string $account, string $id ) {
 	return $row;
 }
 
+/**
+ * Configuration for a row written to S3-compatible storage. The current constants must name the
+ * same endpoint and bucket the row recorded; otherwise the bytes are unavailable rather than
+ * looked up in a different bucket.
+ */
+/** Serialises recording an S3 row against changing which store the settings name. Short: no network inside. */
+function store_lock() : bool {
+	global $wpdb;
+	return '1' === (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 10)', 'axblob:' . substr( hash( 'sha256', $wpdb->prefix . 's3-store' ), 0, 48 ) ) );
+}
+
+function store_unlock() : void {
+	global $wpdb;
+	$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', 'axblob:' . substr( hash( 'sha256', $wpdb->prefix . 's3-store' ), 0, 48 ) ) );
+}
+
+/**
+ * S3 stores that hold rows but are not $store_id, with their row counts. Judged from what the rows
+ * record, not from the saved credentials, so it still protects them when the secret cannot be read.
+ */
+function s3_stores_except( string $store_id ) {
+	global $wpdb;
+	$found = array();
+	$wpdb->last_error = '';
+	$stores = $wpdb->get_results( $wpdb->prepare( 'SELECT storage_root, COUNT(*) AS n FROM %i WHERE storage_backend = %s AND storage_root <> %s GROUP BY storage_root', table(), 's3', $store_id ), ARRAY_A );
+	// An unanswered question is not "no rows": callers allow a bucket change only on a real empty answer.
+	if ( ! is_array( $stores ) || '' !== $wpdb->last_error ) { return failure( 'Stored blobs could not be checked; the storage settings were not changed.' ); }
+	foreach ( $stores as $store ) {
+		$found[ $store['storage_root'] ] = (int) $store['n'];
+	}
+	return $found;
+}
+
+function remote_config( array $row ) {
+	$config = S3\config();
+	if ( 's3' !== ( $row['storage_backend'] ?? '' ) || null === $config || ! hash_equals( S3\store_id( $config ), (string) ( $row['storage_root'] ?? '' ) )
+		|| ! valid_storage_path( $row['storage_path'] ?? null ) || basename( (string) $row['storage_path'] ) !== ( $row['blob_id'] ?? null ) ) {
+		return failure( 'Blob bytes are unavailable.', 404 );
+	}
+	return $config;
+}
+
+/**
+ * A local file holding the row's verified bytes. For S3 rows it is a temporary copy the caller
+ * must delete ('temporary' => true). Size and digest are checked for both backends before any
+ * byte is served.
+ */
+function materialize( array $row ) {
+	if ( 's3' === ( $row['storage_backend'] ?? 'fs' ) ) {
+		$config = remote_config( $row );
+		if ( is_wp_error( $config ) ) { return $config; }
+		$file = private_temp_file( 'jmap-blob' );
+		if ( is_wp_error( $file ) ) { return $file; }
+		$temporary = true;
+		if ( ! S3\get_to_file( $config, $row['storage_path'], $file ) ) { wp_delete_file( $file ); return failure( 'Blob bytes are unavailable.', 404 ); }
+	} else {
+		$file = path( $row );
+		if ( is_wp_error( $file ) ) { return $file; }
+		$temporary = false;
+	}
+	clearstatcache( true, $file );
+	$digest = hash_file( 'sha256', $file );
+	if ( (int) filesize( $file ) !== (int) $row['size'] || ! is_string( $digest ) || ! hash_equals( (string) $row['content_hash'], $digest ) ) {
+		if ( $temporary ) { wp_delete_file( $file ); }
+		return failure( 'Blob integrity check failed.', 500 );
+	}
+	return array( 'file' => $file, 'temporary' => $temporary );
+}
+
+/** Filesystem rows only. */
 function path( array $row ) {
+	if ( 'fs' !== ( $row['storage_backend'] ?? 'fs' ) ) { return failure( 'Blob bytes are unavailable.', 404 ); }
 	$relative = $row['storage_path'] ?? null;
 	$root = $row['storage_root'] ?? null;
 	if ( ! valid_storage_path( $relative ) || basename( $relative ) !== ( $row['blob_id'] ?? null ) || ! is_string( $root ) || ! path_is_absolute( $root ) || str_contains( $root, '://' ) ) { return failure( 'Blob bytes are unavailable.', 404 ); }
@@ -420,6 +619,13 @@ function collect_content( array $entry ) {
 		$count = $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE blob_id=%s', $table, $id ) );
 		if ( $wpdb->last_error || null === $count ) { return failure( 'Blob bindings could not be checked.' ); }
 		if ( (int) $count ) { return true; }
+	}
+	if ( 's3' === ( $entry['storage_backend'] ?? 'fs' ) ) {
+		$config = remote_config( $entry );
+		// Keep the row while its bucket is unreachable or unconfigured, so the object can still be found.
+		if ( is_wp_error( $config ) ) { return $config; }
+		if ( ! S3\delete( $config, $entry['storage_path'] ) ) { return failure( 'Blob object could not be removed.' ); }
+		return false !== $wpdb->delete( table(), array( 'blob_id' => $id ) ) ? true : failure( 'Blob row could not be removed.' );
 	}
 	$file = path( $entry );
 	if ( ! is_wp_error( $file ) ) {

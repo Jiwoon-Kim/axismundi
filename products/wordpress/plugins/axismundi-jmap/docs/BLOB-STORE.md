@@ -44,7 +44,7 @@ Core 업로드 처리 전후 해시·크기를 대조해 바이트 변환을 허
 기록한 뒤, 내용 테이블의 account_identity_id·uploader_user_id·expires_at을 제거한다.
 전환은 기존 ID·바이트·파일 위치를 바꾸지 않고 재실행해도 기록 경로를 덮어쓰지 않는다.
 
-사이트 관리자는 Tools > JMAP Blobs에서 비공개 절대 경로를 설정할 수 있다.
+사이트 관리자는 Settings > Media 의 "JMAP blob storage" 섹션에서 비공개 절대 경로를 설정할 수 있다.
 빈 값은 기본 uploads 경로다. 다른 경로는 알려진 웹 루트·content·uploads의
 내부 또는 상위 경로이면 거부한다. 운영자는 별도 웹 서버 alias가 그 경로를
 노출하지 않는지도 확인해야 한다. 임시 /tmp 경로는 로컬 UI 시험에만 사용했으며
@@ -248,7 +248,7 @@ RFC 8620 §6.1이 `uploadUrl`을 Session 필수 속성으로 두므로 숨기면
 ## S3 호환 백엔드 (2026-12-12)
 
 파일 백엔드가 기본값이다. S3 호환 저장소(Cloudflare R2, Amazon S3, MinIO)는 관리자가
-Tools > JMAP Blobs 에서 명시적으로 고른다. 비공개 경로가 없는 호스트(WP.com)에서 비공개
+Settings > Media 의 "JMAP blob storage" 섹션에서 명시적으로 고른다. 비공개 경로가 없는 호스트(WP.com)에서 비공개
 blob 을 여는 길이다. 프로브 실패 시 S3 로 자동 전환하지 않는다.
 
 ```txt
@@ -280,6 +280,19 @@ blob 을 여는 길이다. 프로브 실패 시 S3 로 자동 전환하지 않�
 ```
 
 ### 설정과 자격 증명
+
+위치 (2026-12-12): 저장소 설정은 Settings > Media 의 "JMAP blob storage" 섹션, Account 별 blob
+목록·다운로드·삭제와 "Verify Storage" 는 Tools > JMAP Blobs. 둘 다 axismundi-jmap 이 소유한다 —
+통합 메뉴 플러그인이 없어도 JMAP 단독으로 설정·검증할 수 있어야 하기 때문이다. 통합 메뉴가
+생기면 이 화면으로 링크만 건다(폼·저장 로직 복제 금지).
+
+미디어 화면은 페이지 전체가 options.php 폼 하나라 폼을 중첩할 수 없다. 섹션의 컨트롤은 모두
+`form="ax-jmap-blob-storage"` 속성으로 admin_footer 에 출력한 별도 admin-post.php 폼에 속한다.
+그래서 일반 미디어 설정 저장(Save Changes)에는 blob 필드가 실리지 않고 R2 요청도 없으며,
+blob 설정 저장은 별도 nonce·권한 검사와 후보 검증을 거친다. register_setting() sanitize
+콜백에서 프로브·저장하는 방식은 쓰지 않는다 (WordPress 가 옵션을 직접 update_option 한다).
+2026-12-12 Chrome 에서 측정: 미디어 폼 FormData 에 blob 필드 0개, blob 폼에는 blob 필드만,
+저장 후 "Completed." 와 "Storage verified" 로 미디어 섹션에 돌아옴.
 
 wp-admin 입력칸이 기본이다. WP.com 은 wp-config 를 편집하기 어렵기 때문이다.
 `AXISMUNDI_JMAP_S3_ENDPOINT` 가 정의되면 `AXISMUNDI_JMAP_S3_*` 상수 전체가 설정이 되고

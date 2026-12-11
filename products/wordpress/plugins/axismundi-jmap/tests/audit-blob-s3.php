@@ -2,7 +2,7 @@
 /**
  * S3-compatible blob backend against a real bucket (Cloudflare R2, Amazon S3 or MinIO).
  *
- * Needs S3 settings (Tools > JMAP Blobs) or the AXISMUNDI_JMAP_S3_* constants; refuses to run without them rather than passing.
+ * Needs S3 settings (Settings > Media, JMAP blob storage) or the AXISMUNDI_JMAP_S3_* constants; refuses to run without them rather than passing.
  * Writes only under the configured key prefix and removes every object it creates.
  *
  *   docker exec --user 33:33 -e AX_JMAP_HTTP_ORIGIN=http://wordpress <cli> wp eval-file \
@@ -18,7 +18,7 @@ $assert = static function ( $ok, string $label ) use ( &$checks ) : void {
 	++$checks; echo "PASS $label\n";
 };
 $config = S3\config();
-if ( null === $config ) { throw new RuntimeException( 'S3-compatible storage is not configured (Tools > JMAP Blobs or AXISMUNDI_JMAP_S3_* constants); nothing was tested.' ); }
+if ( null === $config ) { throw new RuntimeException( 'S3-compatible storage is not configured (Settings > Media or AXISMUNDI_JMAP_S3_* constants); nothing was tested.' ); }
 $origin = rtrim( getenv( 'AX_JMAP_HTTP_ORIGIN' ) ?: home_url(), '/' );
 $home = wp_parse_url( home_url() );
 $host = $home['host'] . ( isset( $home['port'] ) ? ':' . $home['port'] : '' );

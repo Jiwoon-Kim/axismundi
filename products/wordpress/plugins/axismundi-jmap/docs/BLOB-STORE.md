@@ -221,7 +221,19 @@ WP Cloud 문서는 SSH 홈 디렉터리를 "files placed there are not served by
 and are not available to PHP code handling a web request"로 설명하고, `/srv/htdocs`를
 웹 루트로, `/tmp`를 "temporary work that does not need to persist"로 둔다. 따라서 이
 플랫폼에 "웹 루트 밖 + 웹 요청 PHP가 읽고 쓰는 + 영속" 경로가 존재하는지는 확인되지
-않았다. 지원팀에 문의 중이다.
+않았다. 2026-11-10 포럼 답변으로 **없다**가 확정됐다.
+
+- uploads 아래 특정 경로의 정적 서빙 차단: 불가. nginx 가 .htaccess 를 무시하고 서버 설정을
+  바꿀 수 없으며, wp-content/ 아래 파일은 PHP 를 거치지 않고 직접 서빙된다.
+- 웹 요청 PHP 가 쓸 수 있고 영속이며 공개되지 않는 디렉터리: 없다. 모든 사이트 파일은 웹
+  루트에 있고, 플러그인이 디스크에 쓴 파일은 URL 로 도달 가능하다고 봐야 한다.
+- 권고: 비공개 외부 저장소(Amazon S3, Cloudflare R2). 버킷을 비공개로 두고 인증된 PHP
+  엔드포인트가 가져오거나 짧은 수명의 서명 URL 을 준다.
+- 삭제한 테스트 파일도 CDN 캐시에 남을 수 있다고 덧붙였다(당시 노출된 것은 진단용 난수뿐).
+
+따라서 이 플랫폼의 파일시스템 백엔드는 fail-closed 가 정상 상태다. 비공개 blob 을 열려면
+S3 호환 백엔드가 필요하다. DB 백엔드는 배포마다 뜨는 DB 덤프에 변하지 않은 바이트까지
+싣게 되므로 첫 구현에서 뺀다(후보로만 남긴다, 아래 후속 선택지).
 근거: [WP Cloud access models](https://wp.cloud/docs/site-access/ssh-sftp/access-models/),
 [문의 스레드](https://wordpress.com/forums/topic/private-file-storage-for-a-custom-plugin/).
 

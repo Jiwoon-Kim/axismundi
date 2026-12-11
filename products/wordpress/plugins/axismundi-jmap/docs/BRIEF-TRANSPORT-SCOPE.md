@@ -94,7 +94,8 @@ Stalwart       jmap-proto/src/request/capability.rs:35  event_source_url: String
                :379-385  /jmap/ · /jmap/upload/{accountId}/ · 동일 구조
 ```
 
-**후보 (ㄷ) "필드를 비운다" 는 근거가 약하다.** 비우는 구현을 찾지 못했고 둘 다 타입
+**후보 (ㄷ) "필드를 비운다" 는 근거가 약하다.** 비우는 구현을 찾지 못했고(→ 아래
+"정정 (2026-12-11)": Group-Office 가 비운다. 다만 비적합이다) 둘 다 타입
 수준에서 non-optional 이다. 다만 **이 증거는 한계가 있다** -- James 와 Stalwart 는
 EventSource 를 **구현한** 서버이므로, 둘이 필드를 항상 내보낸다는 사실이 "미지원 서버는
 어떻게 하는가" 를 증명하지 않는다. 구현자를 측정해 미구현자에게 일반화할 수 없다.
@@ -122,11 +123,41 @@ state 이벤트          StateChange 객체를 싣고 새 event id 가 따라온
 ### M3 결론: 조사 완료, 구현 방식 미확정
 
 ```txt
-확정된 것   필드를 비우는 길은 근거가 없다 (다만 위 한계 참조)
+확정된 것   필드를 비우는 길은 비적합이다 (비우는 구현은 있다 — 아래 정정)
             ping-and-close 는 구현이 아니다
 미확정      SSE 를 지원하지 않기로 할 때 eventSourceUrl 에 무엇을 둘 것인가
             state 이벤트를 낼 수 있게 하려면 무엇이 선행인가 (Account 별 상태·변경 추적)
 ```
+
+### 정정 (2026-12-11) — 필드를 비우는 구현이 있다: Group-Office
+
+위의 "비우는 구현을 찾지 못했다" 는 **틀렸다.** PHP 구현인 Group-Office 는 SSE 가 꺼져 있으면
+`eventSourceUrl` 을 `null` 로 낸다.
+
+```txt
+Group-Office   www/go/core/auth/State.php
+                 getEventSourceUrl(): ?string
+                   return go()->getConfig()['sseEnabled'] ? $this->getBaseUrl() . '/sse.php' : null;
+               www/go/core/jmap/State.php 가 이 값을 Session 의 eventSourceUrl 에 그대로 싣는다
+```
+
+이것은 앞 절의 한계("구현자를 측정해 미구현자에게 일반화할 수 없다")가 실제로 맞았다는
+증거다. James·Stalwart 는 SSE 를 항상 구현하므로 non-optional 이고, **SSE 를 끌 수 있는**
+서버는 비웠다.
+
+그러나 이것이 (ㄷ) 를 정당화하지는 않는다.
+
+```txt
+RFC 8620 §2   eventSourceUrl: "String"   — null 을 허용하는 "String|null" 이 아니다
+              → null 은 비적합이다. 반례는 "그렇게 하는 구현이 있다" 이지 "허용된다" 가 아니다
+같은 구현의 다른 비적합   uploadUrl 에 {accountId} 가 없고 downloadUrl 은 ?blob={blobId} 뿐이다
+              (§2 의 downloadUrl 은 accountId·blobId·type·name 네 변수를 요구한다)
+              → Group-Office 는 적합성의 기준이 아니라 "PHP 로 이렇게 돌린다" 의 사례다
+```
+
+결론은 바뀌지 않는다: 우리는 eventSourceUrl 을 광고하고, 구현 전까지 501 problem+json 을
+돌려준다. 바뀌는 것은 근거의 문장이다 — "비우는 구현이 없다" 가 아니라 "비우는 구현은
+있지만 비적합이다".
 
 ```txt
 핀   이 질문으로 전송 슬라이스 전체를 막지 않는다. 나머지 셋(apiUrl·upload·download)은

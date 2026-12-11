@@ -121,7 +121,7 @@ function build( array $raw ) : ?array {
 	$key_id = trim( (string) ( $raw['access_key_id'] ?? '' ) );
 	$secret = trim( (string) ( $raw['secret_access_key'] ?? '' ) );
 	$region = trim( (string) ( $raw['region'] ?? '' ) ) ?: 'auto';
-	$prefix = trim( trim( (string) ( $raw['prefix'] ?? '' ) ) ?: 'axismundi-jmap', '/' );
+	$prefix = trim( trim( (string) ( $raw['prefix'] ?? '' ) ) ?: 'axismundi-jmap-blob', '/' );
 	if ( '' === $endpoint || '' === $bucket || '' === $key_id || '' === $secret ) { return null; }
 	$parts = wp_parse_url( $endpoint );
 	if ( ! is_array( $parts ) || empty( $parts['host'] ) || isset( $parts['query'] ) || isset( $parts['fragment'] ) || isset( $parts['user'] ) || '' !== trim( $parts['path'] ?? '', '/' ) ) { return null; }

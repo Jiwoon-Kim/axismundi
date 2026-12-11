@@ -76,6 +76,8 @@ try {
 	$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE blob_id=%s', Blobs\table(), $id ), ARRAY_A );
 	$key = S3\object_key( $config, Blobs\blob_shard( $id ) . '/' . $id );
 	$assert( 's3' === $row['storage_backend'] && $place['root'] === $row['storage_root'] && $key === $row['storage_path'], 'Row records backend, bucket identity and object key' );
+	// The default prefix names what the bucket holds (blob bytes); it is not a capability name.
+	if ( 'settings' === S3\source() && '' === trim( (string) ( get_option( S3\OPTION, array() )['prefix'] ?? '' ) ) ) { $assert( str_starts_with( $row['storage_path'], 'axismundi-jmap-blob/' ), 'An unset prefix stores objects under axismundi-jmap-blob/' ); }
 	$assert( strlen( $bytes ) === S3\head_size( $config, $key ), 'Object exists with the uploaded length' );
 	// The upload lock must be free once store() returns, or the same user's next upload gets 429.
 	$assert( null === $wpdb->get_var( $wpdb->prepare( 'SELECT IS_USED_LOCK(%s)', 'axblob:' . substr( hash( 'sha256', $wpdb->prefix . 'upload:' . $user ), 0, 48 ) ) ), 'The upload lock is released after an S3 upload' );

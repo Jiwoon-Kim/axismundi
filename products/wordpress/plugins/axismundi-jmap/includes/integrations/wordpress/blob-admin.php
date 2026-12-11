@@ -33,7 +33,7 @@ function s3_fields( ?array $s3 ) : void {
 		'endpoint' => array( __( 'Endpoint', 'axismundi-jmap' ), 'https://<account>.r2.cloudflarestorage.com' ),
 		'bucket' => array( __( 'Bucket', 'axismundi-jmap' ), '' ),
 		'region' => array( __( 'Region', 'axismundi-jmap' ), 'auto' ),
-		'prefix' => array( __( 'Key prefix', 'axismundi-jmap' ), 'axismundi-jmap' ),
+		'prefix' => array( __( 'Key prefix', 'axismundi-jmap' ), 'axismundi-jmap-blob' ),
 		'access_key_id' => array( __( 'Access key ID', 'axismundi-jmap' ), '' ),
 	);
 	foreach ( $rows as $field => [ $label, $placeholder ] ) {

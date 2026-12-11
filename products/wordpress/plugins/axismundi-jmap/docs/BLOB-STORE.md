@@ -254,7 +254,10 @@ blob 을 여는 길이다. 프로브 실패 시 S3 로 자동 전환하지 않�
 ```txt
 옮기는 것       바이트만. blobId·Account/업로더 권한·참조·만료·중복제거는 그대로 WP 테이블
 행 기록         storage_backend ('fs' | 's3', 스키마 5), storage_root = s3://host/bucket,
-                storage_path = 객체 키 ({prefix}/{shard}/{blobId}, 기본 prefix axismundi-jmap)
+                storage_path = 객체 키 ({prefix}/{shard}/{blobId}, 기본 prefix axismundi-jmap-blob)
+                기본 prefix 는 2026-12-12 axismundi-jmap 에서 axismundi-jmap-blob 으로 바꿨다. 버킷에
+                든 것(blob 바이트)의 이름이지 capability(blob/blob2)가 아니다. 이미 쓴 객체는 행에
+                기록된 전체 키로 계속 읽는다(옮기지 않음). 저장소 ID 는 prefix 를 포함하지 않는다
 읽기·삭제       행에 기록된 백엔드와 버킷으로만. 현재 설정이 다른 버킷을 가리키면 그 행은
                 "unavailable" 이고 다른 버킷에서 찾지 않는다. 관리 화면이 그런 행 수를 경고한다
 전환            기본 저장소 변경은 새 blob 에만 적용된다. fs 행과 s3 행이 공존한다

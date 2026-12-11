@@ -79,7 +79,7 @@ Account 접근 판정은 Actors의 프로토콜 중립 작업 공간 API에 위�
 Session·Account의 in-process 투영과 명시적 capability provider 등록을 추가했다.
 Todo PoC 데이터 provider를 제공하며 전체 Session 조립은 URL·Core 제한값을 명시적으로 요구한다.
 쿠키+nonce 및 Application Password 인증 REST API와 Todo 관리자 경로를 제공한다.
-Session 발견과 인증된 Session GET은 axismundi/jmap 아래로 노출한다.
+Session 발견과 인증된 Session GET은 axismundi/jmap/v1 아래로 노출한다(apiUrl은 그 namespace 루트).
 Account별 blob 업로드·인증 다운로드 및 Tools의 JMAP Blobs 화면을 제공한다.
 blobId는 `b` + SHA-256이며 내용 행과 Account·업로더별 업로드 행을 분리한다.
 저장 전 정적 접근 차단을 검사하고 실패하면 업로드를 열지 않는다. Apache에서는

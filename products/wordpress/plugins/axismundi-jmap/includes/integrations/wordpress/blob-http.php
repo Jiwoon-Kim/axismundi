@@ -63,7 +63,7 @@ add_filter( 'rest_pre_serve_request', static function ( $served, $response, $req
 
 // Prevent REST JSON/form parameter parsing from interpreting raw file bytes or overriding path parameters.
 add_filter( 'rest_pre_dispatch', static function ( $result, $server, $request ) {
-	if ( null !== $result || 'POST' !== $request->get_method() || ! preg_match( '#\A/axismundi/jmap/upload/(a[1-9][0-9]*)\z#D', $request->get_route(), $match ) ) { return $result; }
+	if ( null !== $result || 'POST' !== $request->get_method() || ! preg_match( '#\A/' . preg_quote( \Axismundi\Jmap\Http\REST_NAMESPACE, '#' ) . '/upload/(a[1-9][0-9]*)\z#D', $request->get_route(), $match ) ) { return $result; }
 	$allowed = \Axismundi\Jmap\Http\permission( $request );
 	if ( true !== $allowed ) { return $allowed; }
 	$request->set_url_params( array( 'accountId' => $match[1] ) );
@@ -71,6 +71,6 @@ add_filter( 'rest_pre_dispatch', static function ( $result, $server, $request ) 
 }, 9, 3 );
 
 add_action( 'rest_api_init', static function () : void {
-	register_rest_route( 'axismundi/jmap', '/upload/(?P<accountId>a[1-9][0-9]*)', array( 'methods' => 'POST', 'permission_callback' => '\\Axismundi\\Jmap\\Http\\permission', 'callback' => __NAMESPACE__ . '\\upload' ) );
-	register_rest_route( 'axismundi/jmap', '/download/(?P<accountId>a[1-9][0-9]*)/(?P<blobId>' . ID_PATTERN . ')/(?P<name>[^/]+)', array( 'methods' => 'GET', 'permission_callback' => '\\Axismundi\\Jmap\\Http\\permission', 'callback' => __NAMESPACE__ . '\\download' ) );
+	register_rest_route( \Axismundi\Jmap\Http\REST_NAMESPACE, '/upload/(?P<accountId>a[1-9][0-9]*)', array( 'methods' => 'POST', 'permission_callback' => '\\Axismundi\\Jmap\\Http\\permission', 'callback' => __NAMESPACE__ . '\\upload' ) );
+	register_rest_route( \Axismundi\Jmap\Http\REST_NAMESPACE, '/download/(?P<accountId>a[1-9][0-9]*)/(?P<blobId>' . ID_PATTERN . ')/(?P<name>[^/]+)', array( 'methods' => 'GET', 'permission_callback' => '\\Axismundi\\Jmap\\Http\\permission', 'callback' => __NAMESPACE__ . '\\download' ) );
 } );

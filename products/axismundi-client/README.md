@@ -86,11 +86,11 @@ because it would only ever work against the server it was written for.
 ```bash
 axismundi discover http://localhost:8884
 axismundi discover https://localhost:18881 --jmap
-axismundi session --session-url http://localhost:8884/wp-json/axismundi/v1/users/me/session
-axismundi echo    --session-url http://localhost:8884/wp-json/axismundi/v1/users/me/session
-axismundi todo    --session-url http://localhost:8884/wp-json/axismundi/v1/users/me/session
-axismundi changes --session-url http://localhost:8884/wp-json/axismundi/v1/users/me/session [--since STATE]
-axismundi todo-set --session-url http://localhost:8884/wp-json/axismundi/v1/users/me/session [--account ID]
+axismundi session --session-url http://localhost:8884/wp-json/axismundi/jmap/v1/session
+axismundi echo    --session-url http://localhost:8884/wp-json/axismundi/jmap/v1/session
+axismundi todo    --session-url http://localhost:8884/wp-json/axismundi/jmap/v1/session
+axismundi changes --session-url http://localhost:8884/wp-json/axismundi/jmap/v1/session [--since STATE]
+axismundi todo-set --session-url http://localhost:8884/wp-json/axismundi/jmap/v1/session [--account ID]
 axismundi contacts --session-url http://127.0.0.1:18880/jmap/session --db contacts.sqlite --profile local-stalwart
 axismundi contacts-offline --db contacts.sqlite --profile local-stalwart --account ACCOUNT_ID
 ```

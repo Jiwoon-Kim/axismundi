@@ -20,7 +20,7 @@ function download_url( string $account, array $entry ) : string {
 	$extension = wp_get_default_extension_for_mime_type( strtolower( trim( explode( ';', $type )[0] ) ) );
 	$extension = is_string( $extension ) && preg_match( '/\A[a-z0-9]+\z/iD', $extension ) ? $extension : 'bin';
 	$name = $entry['blob_id'] . '.' . $extension;
-	return add_query_arg( array( '_wpnonce' => wp_create_nonce( 'wp_rest' ), 'type' => $type ), rest_url( 'axismundi/jmap/download/' . $account . '/' . $entry['blob_id'] . '/' . rawurlencode( $name ) ) );
+	return add_query_arg( array( '_wpnonce' => wp_create_nonce( 'wp_rest' ), 'type' => $type ), rest_url( \Axismundi\Jmap\Http\REST_NAMESPACE . '/download/' . $account . '/' . $entry['blob_id'] . '/' . rawurlencode( $name ) ) );
 }
 
 function page() : void {

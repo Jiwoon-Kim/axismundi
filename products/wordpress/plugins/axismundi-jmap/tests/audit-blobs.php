@@ -143,7 +143,7 @@ try {
 	$assert( is_wp_error( Blobs\actor( $account ) ), 'Unrelated User cannot resolve the Account' );
 	wp_set_current_user( $users[0] );
 	$assert( is_wp_error( Blobs\row( 'a99999999', $id ) ), 'blobId cannot cross Account scope' );
-	$oversize = new WP_REST_Request( 'POST', '/axismundi/jmap/upload/' . $account );
+	$oversize = new WP_REST_Request( 'POST', '/axismundi/jmap/v1/upload/' . $account );
 	$oversize->set_url_params( array( 'accountId' => $account ) );
 	$oversize->set_body( str_repeat( 'x', Blobs\max_size() + 1 ) );
 	$large_error = Blobs\upload( $oversize );
@@ -156,13 +156,13 @@ try {
 	$collaborator_app = WP_Application_Passwords::create_new_application_password( $users[1], array( 'name' => 'Disposable dedup audit' ) );
 	$collaborator_auth = array( 'Authorization' => 'Basic ' . base64_encode( get_userdata( $users[1] )->user_login . ':' . $collaborator_app[0] ) );
 	$start = hrtime( true );
-	$duplicate = $http( 'POST', '/wp-json/axismundi/jmap/upload/' . $account, array_merge( $collaborator_auth, array( 'Content-Type' => 'text/plain' ) ), $bytes );
+	$duplicate = $http( 'POST', '/wp-json/axismundi/jmap/v1/upload/' . $account, array_merge( $collaborator_auth, array( 'Content-Type' => 'text/plain' ) ), $bytes );
 	echo 'DIAGNOSTIC duplicate-upload-seconds=' . ( ( hrtime( true ) - $start ) / 1e9 ) . "\n";
 	$duplicate_data = json_decode( wp_remote_retrieve_body( $duplicate ), true );
 	$assert( 201 === wp_remote_retrieve_response_code( $duplicate ) && $duplicate_data === $entry, 'A second uploader gets the same ID and identical response fields' );
 	$assert( 2 === (int) $GLOBALS['wpdb']->get_var( $GLOBALS['wpdb']->prepare( 'SELECT COUNT(*) FROM %i WHERE blob_id=%s', Blobs\uploads_table(), $id ) ), 'Identical bytes have two independent uploader bindings' );
 	foreach ( array( $auth, $collaborator_auth ) as $download_auth ) {
-		$both = $http( 'GET', '/wp-json/axismundi/jmap/download/' . $account . '/' . $id . '/same.txt', $download_auth );
+		$both = $http( 'GET', '/wp-json/axismundi/jmap/v1/download/' . $account . '/' . $id . '/same.txt', $download_auth );
 		$assert( 200 === wp_remote_retrieve_response_code( $both ) && $bytes === wp_remote_retrieve_body( $both ), 'Each uploader can download their own identical unreferenced upload' );
 	}
 	wp_set_current_user( $users[1] );
@@ -174,10 +174,10 @@ try {
 	$assert( strlen( $bytes ) === Blobs\usage( $account ) && is_array( Blobs\row( $account, $id ) ), 'The remaining uploader retains access and logical usage' );
 	Blobs\lock( $id );
 	try {
-		$locked_duplicate = $http( 'POST', '/wp-json/axismundi/jmap/upload/' . $account, array_merge( $collaborator_auth, array( 'Content-Type' => 'text/plain' ) ), $bytes );
+		$locked_duplicate = $http( 'POST', '/wp-json/axismundi/jmap/v1/upload/' . $account, array_merge( $collaborator_auth, array( 'Content-Type' => 'text/plain' ) ), $bytes );
 		$assert( 409 === wp_remote_retrieve_response_code( $locked_duplicate ) && is_file( $disk ), 'Content lock serializes another HTTP upload with collection' );
 	} finally { Blobs\unlock( $id ); }
-	$download_path = '/wp-json/axismundi/jmap/download/' . $account . '/' . $id . '/' . rawurlencode( '사진.txt' ) . '?type=text%2Fplain';
+	$download_path = '/wp-json/axismundi/jmap/v1/download/' . $account . '/' . $id . '/' . rawurlencode( '사진.txt' ) . '?type=text%2Fplain';
 	$r = $http( 'GET', $download_path, $auth );
 	if ( is_wp_error( $r ) || $bytes !== wp_remote_retrieve_body( $r ) ) { echo 'DOWNLOAD ERROR: ' . ( is_wp_error( $r ) ? $r->get_error_message() : wp_remote_retrieve_response_code( $r ) . ' ' . substr( wp_remote_retrieve_body( $r ), 0, 600 ) ) . "\n"; }
 	$assert( ! is_wp_error( $r ) && 200 === wp_remote_retrieve_response_code( $r ) && $bytes === wp_remote_retrieve_body( $r ), 'Authenticated HTTP download returns exactly the uploaded bytes' );
@@ -195,17 +195,17 @@ try {
 	$assert( ! is_wp_error( $anon ) && in_array( wp_remote_retrieve_response_code( $anon ), array( 401, 403 ), true ) && ! str_contains( wp_remote_retrieve_body( $anon ), substr( $bytes, 0, 16 ) ), 'Anonymous authenticated-route request does not expose bytes' );
 	$raw_bytes = $bytes . 'raw';
 	$start = hrtime( true );
-	$raw = $http( 'POST', '/wp-json/axismundi/jmap/upload/' . $account, array_merge( $auth, array( 'Content-Type' => 'text/plain' ) ), $raw_bytes );
+	$raw = $http( 'POST', '/wp-json/axismundi/jmap/v1/upload/' . $account, array_merge( $auth, array( 'Content-Type' => 'text/plain' ) ), $raw_bytes );
 	echo 'DIAGNOSTIC new-http-upload-seconds=' . ( ( hrtime( true ) - $start ) / 1e9 ) . "\n";
 	$raw_data = json_decode( wp_remote_retrieve_body( $raw ), true );
 	$assert( ! is_wp_error( $raw ) && 201 === wp_remote_retrieve_response_code( $raw ) && isset( $raw_data['blobId'] ), 'Real raw HTTP upload uses the same blob store' );
 	$files[] = $raw_data['blobId'];
 	$start = hrtime( true );
-	$raw_again = $http( 'POST', '/wp-json/axismundi/jmap/upload/' . $account, array_merge( $auth, array( 'Content-Type' => 'text/plain' ) ), $raw_bytes );
+	$raw_again = $http( 'POST', '/wp-json/axismundi/jmap/v1/upload/' . $account, array_merge( $auth, array( 'Content-Type' => 'text/plain' ) ), $raw_bytes );
 	echo 'DIAGNOSTIC same-http-upload-hit-seconds=' . ( ( hrtime( true ) - $start ) / 1e9 ) . "\n";
 	$assert( wp_remote_retrieve_response_code( $raw ) === wp_remote_retrieve_response_code( $raw_again ) && wp_remote_retrieve_body( $raw ) === wp_remote_retrieve_body( $raw_again ) && 1 === (int) $GLOBALS['wpdb']->get_var( $GLOBALS['wpdb']->prepare( 'SELECT COUNT(*) FROM %i WHERE blob_id=%s', Blobs\uploads_table(), $raw_data['blobId'] ) ), 'Repeat upload returns identical HTTP status/body and renews one binding rather than charging twice' );
 	Blobs\lock( 'upload:' . $users[0] );
-	try { $busy = $http( 'POST', '/wp-json/axismundi/jmap/upload/' . $account, array_merge( $auth, array( 'Content-Type' => 'text/plain' ) ), $bytes ); }
+	try { $busy = $http( 'POST', '/wp-json/axismundi/jmap/v1/upload/' . $account, array_merge( $auth, array( 'Content-Type' => 'text/plain' ) ), $bytes ); }
 	finally { Blobs\unlock( 'upload:' . $users[0] ); }
 	$assert( 429 === wp_remote_retrieve_response_code( $busy ), 'Concurrent upload limit is enforced across HTTP workers' );
 	$assert( $raw_data['accountId'] === $account && $raw_data['type'] === 'text/plain' && $raw_data['size'] === strlen( $raw_bytes ), 'Upload response reports accountId/blobId/type/size' );
@@ -241,7 +241,7 @@ try {
 		$assert( basename( wp_parse_url( $url, PHP_URL_PATH ) ) === $id . '.' . $extension, 'Admin download extension follows MIME or safely falls back: ' . $mime );
 	}
 	foreach ( array( str_repeat( '0', 64 ), 'b098951e1-2a08-421e-889e-1c5239d17347' ) as $old_id ) {
-		$old_response = $http( 'GET', '/wp-json/axismundi/jmap/download/' . $account . '/' . $old_id . '/old.txt', $auth );
+		$old_response = $http( 'GET', '/wp-json/axismundi/jmap/v1/download/' . $account . '/' . $old_id . '/old.txt', $auth );
 		$assert( 404 === wp_remote_retrieve_response_code( $old_response ), 'Unreleased old ID format has no public route' );
 	}
 	$boundary = 'blob-audit-' . bin2hex( random_bytes( 12 ) );
@@ -272,13 +272,13 @@ try {
 		$assert( $deep_row['storage_path'] === Blobs\blob_shard( $deep['blobId'] ) . '/' . $deep['blobId'] && file_get_contents( Blobs\path( $deep_row ) ) === $deep_bytes, 'Two-level relative path is recorded with unchanged bytes' );
 	} finally { remove_filter( 'axismundi_jmap_blob_shard_depth', $deeper_shards ); }
 	$assert( is_array( Blobs\verify_storage() ), 'Restoring the allocation policy re-verifies its static path before subsequent uploads' );
-	$deep_http = $http( 'GET', '/wp-json/axismundi/jmap/download/' . $account . '/' . $deep['blobId'] . '/deep.txt', $auth );
+	$deep_http = $http( 'GET', '/wp-json/axismundi/jmap/v1/download/' . $account . '/' . $deep['blobId'] . '/deep.txt', $auth );
 	$assert( 200 === wp_remote_retrieve_response_code( $deep_http ) && $deep_bytes === wp_remote_retrieve_body( $deep_http ), 'A two-level blob still downloads when the active allocation policy returns to one level' );
 	$assert( true === Blobs\remove( $account, $deep['blobId'] ), 'Deletion uses the recorded path rather than the current shard policy' );
-	$session = json_decode( wp_remote_retrieve_body( $http( 'GET', '/wp-json/axismundi/jmap/session', $auth ) ), true );
+	$session = json_decode( wp_remote_retrieve_body( $http( 'GET', '/wp-json/axismundi/jmap/v1/session', $auth ) ), true );
 	$assert( false === $session['accounts'][$account]['isReadOnly'], 'A Core blob writer Account is not advertised as read-only' );
 	$assert( Blobs\max_size() === $session['capabilities']['urn:ietf:params:jmap:core']['maxSizeUpload'] && 1 === $session['capabilities']['urn:ietf:params:jmap:core']['maxConcurrentUpload'], 'Session advertises the implemented upload limits' );
-	$reject = $http( 'POST', '/wp-json/axismundi/jmap/upload/' . $account, array_merge( $auth, array( 'Content-Type' => 'text/html' ) ), '<script>alert(1)</script>' );
+	$reject = $http( 'POST', '/wp-json/axismundi/jmap/v1/upload/' . $account, array_merge( $auth, array( 'Content-Type' => 'text/html' ) ), '<script>alert(1)</script>' );
 	$assert( 415 === wp_remote_retrieve_response_code( $reject ), 'Disallowed media does not bypass Core upload policy' );
 	$assert( true === Blobs\reference( $account, $id, 'TestObject', 'fixture' ), 'Trusted repository can pin a readable blob' );
 	$assert( is_wp_error( Blobs\row( $account, $id ) ), 'Referenced blob requires a reference-level read grant even for uploader' );
@@ -311,12 +311,12 @@ try {
 	$group = axismundi_actors_create_local( array( 'actor_type' => 'Group', 'initial_owner_user_id' => $users[0], 'display_name' => 'Blob Group fixture' ) );
 	$assert( $group instanceof Axismundi_Actor, 'Group Account fixture created' ); $actors[] = $group;
 	$group_account = 'a' . $group->get_identity_id();
-	$group_upload = $http( 'POST', '/wp-json/axismundi/jmap/upload/' . $group_account, array_merge( $auth, array( 'Content-Type' => 'text/plain' ) ), $bytes );
+	$group_upload = $http( 'POST', '/wp-json/axismundi/jmap/v1/upload/' . $group_account, array_merge( $auth, array( 'Content-Type' => 'text/plain' ) ), $bytes );
 	$group_data = json_decode( wp_remote_retrieve_body( $group_upload ), true );
 	$assert( 201 === wp_remote_retrieve_response_code( $group_upload ) && isset( $group_data['blobId'] ), 'Group and Person use the same HTTP upload service' );
 	$files[] = $group_data['blobId'];
 	$assert( is_wp_error( Blobs\row( $account, $group_data['blobId'] ) ), 'Group blob cannot be read through the Person Account' );
-	$cross = $http( 'POST', '/wp-json/axismundi/jmap/upload/' . $account, array_merge( $auth, array( 'Content-Type' => 'text/plain' ) ), $bytes );
+	$cross = $http( 'POST', '/wp-json/axismundi/jmap/v1/upload/' . $account, array_merge( $auth, array( 'Content-Type' => 'text/plain' ) ), $bytes );
 	$cross_data = json_decode( wp_remote_retrieve_body( $cross ), true );
 	$assert( 201 === wp_remote_retrieve_response_code( $cross ) && $cross_data['blobId'] === $group_data['blobId'], 'Two Accounts receive the same content-derived ID' );
 	$group_row = Blobs\row( $group_account, $group_data['blobId'] );
@@ -331,7 +331,7 @@ try {
 	remove_filter( 'axismundi_jmap_blob_reference_readable', $grant );
 	$manager = $GLOBALS['wpdb']->get_row( $GLOBALS['wpdb']->prepare( 'SELECT * FROM %i WHERE identity_id=%d AND principal_kind=%s AND principal_id=%d', axismundi_actors_managers_table(), $group->get_identity_id(), 'wp_user', $users[0] ), ARRAY_A );
 	$GLOBALS['wpdb']->delete( axismundi_actors_managers_table(), array( 'identity_id' => $group->get_identity_id(), 'principal_kind' => 'wp_user', 'principal_id' => $users[0] ) );
-	$revoked = $http( 'POST', '/wp-json/axismundi/jmap/upload/' . $group_account, array_merge( $auth, array( 'Content-Type' => 'text/plain' ) ), $bytes );
+	$revoked = $http( 'POST', '/wp-json/axismundi/jmap/v1/upload/' . $group_account, array_merge( $auth, array( 'Content-Type' => 'text/plain' ) ), $bytes );
 	$assert( 403 === wp_remote_retrieve_response_code( $revoked ), 'Valid App Password cannot upload after Account access is revoked' );
 	$GLOBALS['wpdb']->insert( axismundi_actors_managers_table(), $manager );
 	$assert( true === Blobs\remove( $group_account, $group_data['blobId'] ), 'Restored Group authority can remove its unreferenced blob' );

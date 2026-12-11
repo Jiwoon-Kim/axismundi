@@ -3,13 +3,13 @@ import test from "node:test";
 import { wordpressRows } from "./wordpress-discovery.ts";
 
 const found = {index_url: "https://designbusan.ai.kr/wp-json/", found_by: "link_header", name: "Axismundi",
-  namespaces: ["oembed/1.0", "axismundi/v1", "axismundi/jmap", "axismundi-media/v1", "wp/v2", "jetpack/v4"], ap_session_advertised: true};
+  namespaces: ["oembed/1.0", "axismundi/v1", "axismundi/jmap/v1", "axismundi-media/v1", "wp/v2", "jetpack/v4"], ap_session_advertised: true};
 
 test("WordPress, the site, the Axismundi plugins and the sign-in method are separate rows", () => {
   assert.deepEqual(wordpressRows({...found, application_passwords: "https://designbusan.ai.kr/wp-admin/authorize-application.php"}), [
     {label: "WordPress REST", value: "https://designbusan.ai.kr/wp-json/ · wp/v2 · found by Link header"},
     {label: "Site name", value: "Axismundi"},
-    {label: "Axismundi REST", value: "axismundi/v1 · axismundi/jmap · axismundi-media/v1"},
+    {label: "Axismundi REST", value: "axismundi/v1 · axismundi/jmap/v1 · axismundi-media/v1"},
     {label: "Application Passwords", value: "Advertised · can be authorized in the browser"},
   ]);
 });

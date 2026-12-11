@@ -3,8 +3,13 @@
 namespace Axismundi\Jmap\Http;
 defined( 'ABSPATH' ) || exit;
 
-const SESSION_NAMESPACE = 'axismundi/v1';
-const SESSION_ROUTE = '/users/me/session';
+/**
+ * Every JMAP transport URL lives under this one namespace: its root is apiUrl, and Session,
+ * upload, download and EventSource sit beside it (the shape Stalwart serves under /jmap/).
+ * Management and configuration stay outside it, on ordinary WordPress REST routes.
+ */
+const REST_NAMESPACE = 'axismundi/jmap/v1';
+const SESSION_ROUTE = '/session';
 
 function permission( \WP_REST_Request $request ) {
 	// A request with no authenticated principal is told to authenticate (401), not that it is
@@ -42,7 +47,7 @@ function dispatch( \WP_REST_Request $request ) {
 }
 
 function session_transport() : \stdClass {
-	$base = rest_url( 'axismundi/jmap/' );
+	$base = rest_url( REST_NAMESPACE . '/' );
 	return (object) array(
 		'apiUrl' => untrailingslashit( $base ),
 		'uploadUrl' => $base . 'upload/{accountId}',
@@ -66,7 +71,7 @@ function unavailable() : \WP_REST_Response {
 // WordPress validates JSON parameters before the route callback can reject the envelope.
 add_filter( 'rest_pre_dispatch', function ( $result, $server, $request ) {
 	if ( null !== $result || 'POST' !== $request->get_method()
-		|| ! in_array( $request->get_route(), array( '/axismundi/jmap', '/axismundi/jmap/todo' ), true ) ) {
+		|| ! in_array( $request->get_route(), array( '/' . REST_NAMESPACE, '/' . REST_NAMESPACE . '/todo' ), true ) ) {
 		return $result;
 	}
 	try { json_decode( $request->get_body(), false, 512, JSON_THROW_ON_ERROR ); }
@@ -80,8 +85,7 @@ add_filter( 'rest_pre_dispatch', function ( $result, $server, $request ) {
 }, 10, 3 );
 
 add_filter( 'rest_post_dispatch', function ( $response, $server, $request ) {
-	if ( 0 === strcasecmp( '/' . SESSION_NAMESPACE . SESSION_ROUTE, untrailingslashit( $request->get_route() ) )
-		|| preg_match( '#^/axismundi/jmap(?:/|$)#i', $request->get_route() ) ) {
+	if ( preg_match( '#^/' . preg_quote( REST_NAMESPACE, '#' ) . '(?:/|$)#i', $request->get_route() ) ) {
 		$response = rest_ensure_response( $response );
 		$response->header( 'Cache-Control', 'private, no-store' );
 		$response->header( 'Vary', 'Authorization, Cookie' );
@@ -91,18 +95,20 @@ add_filter( 'rest_post_dispatch', function ( $response, $server, $request ) {
 
 add_action( 'rest_api_init', function () {
 	$session = array( 'methods' => 'GET', 'permission_callback' => __NAMESPACE__ . '\\permission', 'callback' => __NAMESPACE__ . '\\session' );
-	register_rest_route( SESSION_NAMESPACE, SESSION_ROUTE, $session );
-	register_rest_route( 'axismundi/jmap', '/session', $session );
-	register_rest_route( 'axismundi/jmap', '/eventsource', array( 'methods' => 'GET', 'permission_callback' => __NAMESPACE__ . '\\permission', 'callback' => __NAMESPACE__ . '\\unavailable' ) );
+	register_rest_route( REST_NAMESPACE, SESSION_ROUTE, $session );
+	register_rest_route( REST_NAMESPACE, '/eventsource', array( 'methods' => 'GET', 'permission_callback' => __NAMESPACE__ . '\\permission', 'callback' => __NAMESPACE__ . '\\unavailable' ) );
 	/*
 	 * The method batch is the namespace path itself, because JMAP advertises a single apiUrl.
-	 * register_rest_route() cannot express that: it builds the full route as
+	 * Core has the same shape: /batch/v1 is a namespace root that accepts a POST envelope of
+	 * requests and answers with an envelope of responses. Unlike batch/v1, this root also keeps
+	 * core's GET namespace index; RFC 8620 defines no GET on apiUrl, so the two do not collide.
+	 * register_rest_route() cannot express a root route: it builds the full route as
 	 * '/' . $namespace . '/' . trim( $route, '/' ), so an empty route still yields a trailing
-	 * slash and POST would land on /axismundi/jmap/ instead. Registering on the server merges our
-	 * POST handler onto the same route key core uses for its GET namespace index, so discovery
-	 * keeps working on the same path. Measured, not assumed: see audit-http-transport.
+	 * slash and POST would land on /axismundi/jmap/v1/ instead. Registering on the server merges
+	 * our POST handler onto the same route key core uses for its GET namespace index, so
+	 * discovery keeps working on the same path. Measured, not assumed: see audit-http-transport.
 	 */
-	rest_get_server()->register_route( 'axismundi/jmap', '/axismundi/jmap', array(
+	rest_get_server()->register_route( REST_NAMESPACE, '/' . REST_NAMESPACE, array(
 		array(
 			'methods' => 'POST',
 			'permission_callback' => __NAMESPACE__ . '\\permission',
@@ -121,7 +127,7 @@ add_action( 'parse_request', function ( \WP $wp ) : void {
 	if ( ! in_array( $method, array( 'GET', 'HEAD' ), true ) ) {
 		status_header( 405 ); header( 'Allow: GET, HEAD' ); exit;
 	}
-	wp_safe_redirect( rest_url( SESSION_NAMESPACE . SESSION_ROUTE ), 302 );
+	wp_safe_redirect( rest_url( REST_NAMESPACE . SESSION_ROUTE ), 302 );
 	exit;
 
 }, 0 );

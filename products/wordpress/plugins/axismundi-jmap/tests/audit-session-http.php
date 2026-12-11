@@ -31,10 +31,10 @@ try {
 	$cookie = wp_generate_auth_cookie( $user, $expires, 'logged_in', $token );
 	$_COOKIE[LOGGED_IN_COOKIE] = $cookie;
 	$auth = array( 'Cookie' => LOGGED_IN_COOKIE . '=' . $cookie, 'X-WP-Nonce' => wp_create_nonce( 'wp_rest' ) );
-	$base = '/wp-json/axismundi/jmap';
-	$session_path = '/wp-json/axismundi/v1/users/me/session';
+	$base = '/wp-json/axismundi/jmap/v1';
+	$session_path = $base . '/session';
 	$discovery = $request( 'GET', '/.well-known/jmap' );
-	$assert( 302 === $discovery[0] && rest_url( 'axismundi/v1/users/me/session' ) === (string) $discovery[2]['location'], 'Discovery redirects to the canonical Session' );
+	$assert( 302 === $discovery[0] && rest_url( 'axismundi/jmap/v1/session' ) === (string) $discovery[2]['location'], 'Discovery redirects to the canonical Session' );
 	$assert( 405 === $request( 'POST', '/.well-known/jmap' )[0], 'Discovery does not redirect POST' );
 	foreach ( array( array(), array( 'Cookie' => $auth['Cookie'] ), array_merge( $auth, array( 'X-WP-Nonce' => 'invalid' ) ) ) as $bad ) {
 		$r = $request( 'GET', $session_path, $bad );
@@ -45,17 +45,19 @@ try {
 	$assert( 200 === $session[0] && isset( $session[1]['capabilities']['urn:ietf:params:jmap:core'], $session[1]['accounts'], $session[1]['state'] ), 'Authenticated browser gets a complete Session' );
 	$assert( isset( $session[1]['accounts']['a' . $actor->get_identity_id()] ), 'Session contains the accessible Actor Account' );
 	$assert( str_contains( (string) $session[2]['cache-control'], 'no-store' ), 'Canonical Session is not cacheable' );
-	$legacy = $request( 'GET', $base . '/session', $auth );
-	$assert( 200 === $legacy[0] && $session[1] === $legacy[1] && empty( $legacy[2]['location'] ), 'Legacy Session returns the same document without redirecting' );
+	// The Session has one URL. The two it replaced must stop serving it, not merely stop being advertised.
+	foreach ( array( '/wp-json/axismundi/v1/users/me/session', '/wp-json/axismundi/jmap/session' ) as $gone ) {
+		$assert( 404 === $request( 'GET', $gone, $auth )[0], 'Retired Session path is gone over real HTTP: ' . $gone );
+	}
 	foreach ( array( 'apiUrl', 'downloadUrl', 'uploadUrl', 'eventSourceUrl' ) as $field ) {
 		$url = (string) ( $session[1][ $field ] ?? '' );
 		// apiUrl is the namespace path itself, so requiring a trailing slash there would pass only
 		// while it was wrong, and a substring test would also accept the retired /api suffix.
-		$ok = 'apiUrl' === $field ? str_ends_with( $url, '/axismundi/jmap' ) : str_contains( $url, '/axismundi/jmap/' );
+		$ok = 'apiUrl' === $field ? str_ends_with( $url, '/axismundi/jmap/v1' ) : str_contains( $url, '/axismundi/jmap/v1/' );
 		$assert( '' !== $url && $ok, 'Canonical Session URL: ' . $field );
 	}
 	$body = wp_json_encode( array( 'using' => array( 'urn:ietf:params:jmap:core' ), 'methodCalls' => array( array( 'Core/echo', (object) array( 'hello' => 'world' ), 'e' ) ) ) );
-	foreach ( array( '/wp-json/axismundi/jmap/api', '/wp-json/axismundi-jmap/v1/api', '/wp-json/axismundi-jmap/v1/todo' ) as $gone ) {
+	foreach ( array( '/wp-json/axismundi/jmap', '/wp-json/axismundi/jmap/v1/api', '/wp-json/axismundi-jmap/v1/api', '/wp-json/axismundi-jmap/v1/todo' ) as $gone ) {
 		$assert( 404 === $request( 'POST', $gone, $auth, $body )[0], 'Retired API path is gone over real HTTP: ' . $gone );
 	}
 	foreach ( array( $base, $base . '/todo' ) as $path ) {
@@ -64,6 +66,20 @@ try {
 		$assert( $r[1]['sessionState'] === $session[1]['state'], 'API sessionState agrees with Session GET' );
 		$assert( 400 === $request( 'POST', $path, $auth, '{' )[0], 'Malformed JSON remains a request-level error' );
 	}
+	// Walk the chain a client walks: no hard-coded path after /.well-known/jmap. Each hop uses
+	// the URL the previous response handed out, so a Location or apiUrl that points anywhere
+	// else fails here even when the hard-coded routes above still answer.
+	$follow = static function ( string $url ) use ( $assert ) : string {
+		$parts = wp_parse_url( $url );
+		$assert( is_array( $parts ) && wp_parse_url( home_url(), PHP_URL_HOST ) === ( $parts['host'] ?? null ), 'Advertised URL stays on this site: ' . $url );
+		return ( $parts['path'] ?? '/' ) . ( isset( $parts['query'] ) ? '?' . $parts['query'] : '' );
+	};
+	$hop = $request( 'GET', '/.well-known/jmap', $auth );
+	$assert( 302 === $hop[0], 'Chain: discovery answers with a redirect' );
+	$chained = $request( 'GET', $follow( (string) $hop[2]['location'] ), $auth );
+	$assert( 200 === $chained[0] && $chained[1] === $session[1], 'Chain: the Location serves the Session' );
+	$echo = $request( 'POST', $follow( (string) $chained[1]['apiUrl'] ), $auth, $body );
+	$assert( 200 === $echo[0] && 'world' === ( $echo[1]['methodResponses'][0][1]['hello'] ?? null ), 'Chain: Core/echo runs at the advertised apiUrl' );
 	foreach ( array( array( 'POST', '/upload/a0', 404 ), array( 'GET', '/download/a1/b1/name?type=text%2Fplain', 404 ), array( 'GET', '/eventsource?types=*&closeafter=state&ping=30', 501 ) ) as [$method, $path, $expected] ) {
 		$r = $request( $method, $base . $path, $auth );
 		$assert( $expected === $r[0], 'Invalid blob route or unimplemented EventSource is rejected' );

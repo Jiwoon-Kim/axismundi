@@ -125,5 +125,7 @@ Managed actors 페이지(`admin.php?page=axismundi-managed-actors`)와 Actor Pro
 - **CMS "managed" 목록** = 이 WP 사용자가 편집할 수 있는 Group(위 규칙).
 - **공개 Group 디렉터리·검색·개수**는 관계가 아니라 Actor 자신의 공개 속성으로 고른다: `actor_type='Group'`, 상태 public,
   핸들 잠김, `discoverable`이 false가 아님. managers·작성자 유무를 조건에 쓰지 않는다.
-- **Calendar 기본 캘린더 backfill**: 로컬·public·핸들 잠긴 Actor 전부(캘린더는 Account의 데이터라 운영 관계와 무관).
-  대상이 넓어지므로 적용 전 대상 수를 dry-run으로 보고.
+- **Calendar는 Actor가 아니다(소유자).** 캘린더는 JMAP 프로토콜 아래로 격리할 대상이다 — Actor 목록을 돌며 캘린더를
+  만들거나(backfill) Actor 관계로 달력 권한을 정하지 않는다. 그래서 Calendar 호출부(`primary-calendar.php` backfill,
+  `event-actor.php`, `admin-calendars.php`)는 Forum·Note처럼 **이번 범위 밖**: 재설계하지 않고, managers 테이블을 직접 읽는
+  SQL이 남는다는 사실을 "알려진 예외 — JMAP 격리 작업에서 제거"로 표에 적는다. 교체 후 Calendar 감사가 깨지면 목록으로 보고.

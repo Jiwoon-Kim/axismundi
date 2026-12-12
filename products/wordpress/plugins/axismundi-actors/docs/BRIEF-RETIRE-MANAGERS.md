@@ -19,6 +19,13 @@
   JMAP 위임 테이블(설계 §4 `ax_jmap_account_access`)은 이 브리프 밖.
 - 시스템 Actor의 `manage_options` 분기는 지금 동작 그대로 둔다(`SYSTEM-ACTOR.md` 방향은 별도 작업).
 
+## 범위 밖 — Forum·Note (소유자 2026-12-13)
+
+`axismundi-forum`과 `axismundi-note`는 걷어낼 대상이다(Forum은 Topic CPT 말고는 남길 가치가 없다). 두 플러그인의 managers
+호출부는 1단계 표에 "제거 대상 — 손대지 않음"으로만 적고 재설계하지 않는다. 그 감사가 managers 교체로 깨지면 고치지 말고
+목록으로 보고한다. Forum의 "명시 멤버십 + managers" 모더레이터 집합(`axismundi-forum/includes/moderators.php` 316행 근처)도
+고치지 않는다 — Actors 쪽 모더레이터 판정만 명시 멤버십으로.
+
 ## 선행 조건
 
 `BRIEF-ACTOR-AUTHOR-SESSION.md` 1단계(`actor_author` 칼럼·이관)가 먼저 들어와 있어야 한다. 두 작업이 같은 파일을 만지면
@@ -30,7 +37,7 @@
 
 `rg -n "ax_actor_managers|actors_managers_table|account_role|principal_account_role|can_act_as|can_access_workspace|group_managers"`
 — bare token, 테스트 제외. 2026-12-13 기준 비-테스트 약 45개 파일(Actors·Activities·OP·JMAP·Forum·Media Library·Contacts·
-Calendar·S2S bridge). 파일·함수마다 **무엇을 묻는지** 한 줄로 표를 만든다:
+Calendar·S2S bridge; Forum·Note는 위 '범위 밖'). 파일·함수마다 **무엇을 묻는지** 한 줄로 표를 만든다:
 
 | 묻는 것 | 바꿀 것 |
 |---|---|

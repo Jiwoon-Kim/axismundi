@@ -168,6 +168,32 @@ P7 url 결함    (a) C2S Note 의 url = id 저장 중단, (b) object_html_url() 
   (wp-env 67 · 스테이징 3).  원격 수신 794 중 4 건은 Activity `url == id`, 6 건은 object `url == id` —
   받은 원문은 보존하고, 이런 `url` 을 HTML 주소로 믿지 않는다.
 
+## 4a. Actor 컬렉션 role 부착은 시스템이 정한다 (소유자 2026-12-13)
+
+**관측.** 모든 로컬 Actor에 모든 컬렉션 kind가 발급돼 있다. `Axismundi_Act_Collections::seed_fixed()`가
+`axismundi_act_collection_read_providers` 필터의 키 전부(기본 inbox·outbox·followers·following·liked·sent에 Actors가
+`featured`·`moderators`를 더함)를 Actor type·동작 프로필과 상관없이 `ax_ap_collections`에 `fixed_slot`으로 넣는다.
+그래서 Person에도 `moderators` UUID가 있고, 광고(`attributedTo`)만 커뮤니티 Group에 제한돼 있다. 광고하지 않는 것과
+컬렉션이 존재·조회되는 것은 다르다.
+
+**결정.**
+
+- **부착은 하드코딩이 아니라 조작 가능한 시스템이다.** "Person에는 moderators를 붙이지 않는다" 같은 type 분기로 고치지
+  않는다. 동작 프로필(페르소나 — Lemmy 커뮤니티, PeerTube 채널, 개인 …)은 **기본값을 제안**하고, **Actor별 설정이**
+  어떤 role을 붙일지와 각 role을 Actor 문서의 어느 필드에 광고할지(`moderators` → `attributedTo`, `featured` →
+  `featured`, …)를 **정한다**. AS2 type이 JMAP 역할을 *제안*만 하는 것과 같은 규칙.
+- **세 상태는 다르다.** ① 부착 안 됨 — 슬롯이 없다. 조회 라우트·CMS 목록·Add/Remove 모두 404. ② 부착됐지만 광고 안 함 —
+  슬롯이 있고 id로 조회되지만 Actor 문서 어느 필드에도 나오지 않는다. ③ 부착·광고. `seed_fixed()`는 부착된 role만
+  슬롯을 만든다(발급 = 부착).
+- **확인된 오발급 행만 완전히 삭제한다.** 부착 정책에 없는 role로 `seed_fixed()`가 일괄 발급한 슬롯(지금 Person의
+  `moderators` 등)은 행을 지운다. 삭제된 주소는 404이고 tombstone·410·별칭·UUID 예약을 남기지 않는다. 이 정리는 그 오발급
+  행에만 적용한다 — 현재 투영·멤버·로그에 흔적이 없다는 것만으로 과거에 한 번도 광고되지 않았다고 증명할 수는 없으므로,
+  정상적으로 쓰인 컬렉션을 끄는 정책(tombstone 규칙, 410 vs 404)과 섞지 않는다.
+- **UUID 재발급.** 다시 부착할 때 자동 발급은 새 UUID를 쓴다. 관리자가 예전 UUID를 명시했고 지금 다른 컬렉션이 그 UUID를
+  쓰고 있지 않으면 그 UUID로 다시 발급할 수 있다.
+- **멤버 데이터.** `moderators`의 멤버는 Actor이고(`ax_actor_moderators`·`_state`·`_log`), 부착이 꺼진 Actor에 남은 멤버 행이 있으면
+  지우기 전에 목록으로 보고한다 — 조용히 버리지 않는다.
+
 ## 5. 미결 — 지금 정하지 않는다
 
 ```txt

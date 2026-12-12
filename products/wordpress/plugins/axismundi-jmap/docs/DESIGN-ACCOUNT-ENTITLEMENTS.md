@@ -71,22 +71,66 @@ Group의 `editor`로 지정하면 그 Group으로 글을 올릴 수 있고, 동�
 **분리 후**
 
 ```txt
-Actors     정체성·생명주기·개인 소유(personal_owner_user_id)
+Actors     정체성·생명주기·작성자(actor_author = wp_users.ID, 바꿀 수 있음)
            ax_actors_managers = "이 Actor로 행동(발행)할 수 있는 사람"  → C2S 전용
-JMAP       ax_jmap_account_access(account_id, user_id, relation, rights, granted_by, …)
-             relation = personal | delegate    → Session isPersonal 은 이것의 결과
+JMAP       isPersonal = (이 Account의 Actor의 actor_author == 이 User)   → 파생, 저장 안 함
+           ax_jmap_account_access(account_id, user_id, rights, granted_by, …)
+             = 위임(delegate)만 저장. 작성자 아닌 User에게 준 Account 접근
            ax_jmap_access_permissions(account_id, user_id, permission, effect)
              = 프리셋에 대한 이 User만의 권한 가감(§5.3)
            = "이 Account의 데이터를 JMAP으로 다룰 수 있는 사람"        → JMAP 전용
 ```
 
-- **`isPersonal`도 JMAP 소유다.** Actors의 `personal_owner_user_id`는 Actor(발행 정체성)의 소유이고,
-  JMAP의 `relation=personal`은 "이 User의 개인 Account"라는 JMAP 관계다. 관리자가 JMAP 쪽을 바꿔도
-  Actor 소유권·C2S 발행 권한은 바뀌지 않는다(반대도 마찬가지).
-- **유일한 자동 행: 개인 Account 시드.** Actor 생성 hook(`provision_account()`)에서 개인 Person Actor면
-  그 `personal_owner_user_id`에게 `relation=personal, rights=write` 한 행을 만든다. 사용자 생성 →
-  개인 Account가 바로 쓰이게 하는 최소 규칙이고, 이후에는 독립적으로 편집된다. 활성화 backfill도
-  기존 개인 Actor에 대해서만 같은 행을 만든다(현재 `isPersonal` 동작 보존).
+- **프로토콜은 독립이되 값은 일부 상속한다(소유자 2026-12-13).** REST·AP·JMAP은 서로의 판정에 기대지 않지만,
+  정체성 값은 원천에서 받아 온다: JMAP Session `username`은 wp_users에서, Account `name`은 Actor(WebFinger)에서,
+  **`isPersonal`은 Actor의 작성자 관계에서** 파생한다. 권한(무엇을 할 수 있나)은 각 프로토콜이 따로 정하고,
+  관계(누구의 것인가)는 원천 하나를 따른다.
+- **`isPersonal` = 작성자 관계, AS2 type과 무관.** RFC 8620의 `isPersonal`은 "인증한 사용자 자신의 Account"다.
+  Person이든 Group·Organization이든 그 Actor의 `actor_author`가 이 User면 `true`. 이전 안(개인 Person Actor에만
+  `relation=personal` 행을 시드해 JMAP이 따로 들고 있기)은 버린다 — 작성자는 바뀔 수 있으므로 복사본은 어긋난다.
+- **`actor_author`는 `post_author`와 같은 성격이다.** 만든 사람(불변)이 아니라 지금의 작성자이고, 권한 있는
+  관리자가 바꿀 수 있다. 바꾸면 새 작성자의 Session에서 그 Account가 `isPersonal:true`가 되고, 이전 작성자에게서는
+  빠진다(위임 행이 따로 있으면 `isPersonal:false`로 남는다). 기본 Account는 각 User의 기존 값이 유효하면 유지(§4 규칙).
+  이름을 `user_id`로 하지 않는 이유: actors 테이블에 이미 User를 가리키는 칼럼이 셋(`local_user_id`·
+  `transport_user_id`·`personal_owner_user_id`)이라 관계가 안 읽힌다.
+- **네 가지는 서로 다른 축이다(소유자 2026-12-13).** 하나로 다른 것을 추론하지 않는다.
+
+  | 축 | 무엇 | 어디 | 파생 |
+  |---|---|---|---|
+  | 작성자 | 이 Actor가 지금 누구에게 귀속되나 (wp_users.ID, 바꿀 수 있음) | Actors `actor_author` | JMAP `isPersonal` |
+  | principal | 이 Actor의 outbox로 행동할 수 있는 사람 = **ActivityPub 세션에 이 Actor가 나오는가** | 작성자 + AP 세션 위임 | C2S 발행 권한 |
+  | 모더레이터 | 커뮤니티의 AP `moderators` 컬렉션 멤버(Lemmy식 `attributedTo`), 컬렉션 role `actor_moderators` | Actors moderators | 연합 표면 |
+  | 페르소나 | 같은 `Group`이 Lemmy 커뮤니티처럼 행동하나 PeerTube 채널처럼 행동하나 | Actor 동작 프로필 | 연합 동작 |
+
+  작성자를 A→B로 바꿔도 C2S 운영 권한·모더레이터·페르소나·기존 JMAP 위임은 자동으로 바뀌지 않는다. 이것이 감사의
+  핵심 문장이다.
+- **principal을 새로 잡는다(소유자 2026-12-13).** principal은 "ActivityPub 세션이 이 Actor의 outbox로 행동할 수 있다"는
+  뜻이다. JMAP과 같은 모양이 된다: JMAP Session의 Account = 작성자 Account(`isPersonal`) + 위임 행, AP 세션의 Actor =
+  작성자 Actor + AP 위임 행. 두 위임은 다른 테이블이고 서로를 함의하지 않는다. 작성자라는 사실 자체가 C2S 권한은
+  아니다 — 작성자 Actor가 세션에 나오는 것은 AP 쪽 기본 규칙이다. 세션은 판정 결과를 보여 줄 뿐이고, outbox는
+  요청마다 다시 검사한다.
+- **다음에 정할 것(미결).** AP에서 행동 주체가 될 수 있는 Principal의 범위(WP 사용자만인가, 앱 비밀번호·OAuth
+  클라이언트 단위로 좁히는가)와, Principal에게 Actor별 행동 권한을 부여·회수하는 표면. 이것이 정해져야 managers 없이
+  지금 동작을 보존할 수 있다.
+- **`ax_actors_managers`는 폐기 대상이다.** 위 모델로 C2S 권한을 이관한 뒤 걷어 낸다. 그 행을 `actor_moderators`
+  멤버십으로 옮기지 않는다. owner/editor role 하나로 C2S 발행과 JMAP Account 노출(`can_access_workspace()`)을
+  동시에 정하던 것이 이 문서가 풀려는 결합 그 자체다(`axismundi_actors_can_act_as()`가 지금 `can_access_workspace()`를
+  부른다). 작성자는 `actor_author`로, 행동 권한은 AP 세션 위임으로, Account 접근은 JMAP 위임으로 나눈 뒤 걷어 낸다
+  (7개 파일 23줄, 함수 삭제 체크리스트대로).
+- **모더레이터는 행동 권한이 아니다.** 커뮤니티 모더레이터는 자기 Person으로 행동하고, 컬렉션은 그 사실을 연합에 알리는
+  role이다. 모더레이터라서 Group의 outbox로 발행할 수 있게 되지 않는다(반대도 마찬가지). 멤버는 WP 사용자가 아니라
+  Actor이고, 작성자를 바꿔도 멤버십은 바뀌지 않는다.
+- **`personal_owner_user_id`는 폐기 대상이다.** `actor_author`로 값을 이관한 뒤 걷어 낸다. 단 이 칼럼은 지금 "사용자
+  소유 Actor인가 관리형 Actor인가" 분류에도 쓰인다(`axismundi-actors/includes/repository.php` `get_personal_owner_user_id()`
+  호출부, 2899행 Person 조건 등). 이관할 때 그 분류를 `actor_author IS NULL`로 기계 치환하지 않는다 — 작성자가 있는
+  Group도 여러 운영자가 다루는 관리형일 수 있다. 분류가 실제로 필요한 곳마다 위 네 축 중 무엇을 묻는지 정해서 바꾼다.
+  호출부 전수 grep과 감사는 함수 삭제 체크리스트대로.
+- **moderators 컬렉션 정리(별도 작업).** Person에도 `moderators` 슬롯이 발급돼 있다. 해결은 컬렉션 role 부착 시스템과
+  잘못 발급된 슬롯을 완전히 잊는 정리로 한다 — `axismundi-activities/docs/DESIGN-COLLECTION-MODELS.md` §4a.
+  `actor_author` 이관과 분리한 작업.
+- **AS2 type은 생성 시 역할 제안에만 쓴다.** Account를 만들 때 type별 기본 JMAP 역할을 제안할 수 있지만(Group →
+  그룹용 역할), 저장되는 것은 JMAP 역할이고 이후 type을 따라 바뀌지 않는다. Stalwart가 개인·그룹 계정에 같은
+  Role 체계를 쓰고 그룹엔 소속원을 따로 붙이는 방식이 참고다.
 - **JMAP 접근 권한**은 JMAP이 소유하고, `account_actors()`·`resolve_account_actor()`·blob 업로드가
   Actors 운영 역할 대신 이것을 본다. `read`/`write`/`admin`은 권한 목록의 프리셋이다(§5.2).
 - **C2S 쪽**은 바꾸지 않는다. JMAP 접근을 받았다고 `can_act_as()`가 참이 되지 않는다.
@@ -94,7 +138,8 @@ JMAP       ax_jmap_account_access(account_id, user_id, relation, rights, granted
   이 API를 다른 플러그인이 접근 판정으로 쓰고 있으면 먼저 호출부를 감사한다.
   주의: 지금 `can_act_as()`는 `can_access_workspace()`(= managers 역할 존재)에 기대고 있으므로,
   분리할 때 managers 판정을 `can_act_as()` 안으로 옮겨 C2S 동작이 그대로인지 확인해야 한다.
-- **개인 소유가 없는 Actor**(Group 등)에는 자동 JMAP 접근이 없다. Actor 최초 owner에게도 주지 않는다.
+- **작성자가 없는 Actor**(`actor_author` NULL — 시스템·이관 Actor 등)에는 자동 JMAP 접근이 없다. 작성자가 있으면
+  type과 상관없이 작성자에게 `isPersonal`로 나온다(위 항목).
   생성 화면이 두 권한(발행 managers·JMAP 접근)을 함께 줄 수는 있지만 각각 명시적 부여다.
   managers에 사람을 추가해도 JMAP 접근은 늘지 않는다.
 - **누가 위임하나.** 첫 버전은 **사이트 관리자만** 다른 User에게 JMAP 접근을 부여·회수한다(§5.2a).
@@ -107,7 +152,7 @@ JMAP       ax_jmap_account_access(account_id, user_id, relation, rights, granted
 - **기본 Account(`primaryAccounts`)도 JMAP 소유.** User × capability → Account를 JMAP이 저장한다.
   Actors purpose 기본값은 값이 없을 때의 초기 힌트일 뿐이고, ActivityPub 발행 Actor를 바꿔도 JMAP
   기본 Account는 바뀌지 않는다. 후보가 그 기능을 실제로 못 쓰면 그 항목을 내지 않는다.
-  **기본값 규칙(소유자 2026-12-12)**: 저장된 선택이 없을 때 그 capability를 쓸 수 있는 `relation=personal`
+  **기본값 규칙(소유자 2026-12-12)**: 저장된 선택이 없을 때 그 capability를 쓸 수 있는 개인(`actor_author` = 이 User)
   Account가 **하나면 그것이 기본값**이다. **둘 이상이면 원래 있던 것**(가장 먼저 생긴 개인 Account —
   보통 사용자 생성 때 시드된 것)이 기본값이고, User Session 프로필의 Default 칸(§9, edit 컨텍스트)에서
   수동으로 바꿀 수 있다. 기본값은 **서비스(capability)별**이고, 이미 있는 기본값이 아직 유효하면 개인 Account가
@@ -453,7 +498,8 @@ Session 하나만 읽어 다음 열을 만든다. WordPress JMAP 서버가 이 �
 **사용자 JMAP Session 화면** (Codex 제안 + 소유자 요구 2026-12-12)
 
 ```txt
-Accounts       이 User에게 나갈 Account 연결: relation(personal / delegate), rights(read / write)
+Accounts       이 User에게 나갈 Account 연결: 작성자 Account(읽기 전용 표시, Actor 화면에서 작성자 변경) +
+               위임(delegate) 행 rights(read / write)
                 → 결과가 isPersonal·isReadOnly
 Permissions    Account별 권한 표: [A(account) 실효값 — 읽기 전용, Account 프로필 링크] /
                [JMAP 역할 프리셋] / [상속·병합·대체] / [명시적 허용·거부]

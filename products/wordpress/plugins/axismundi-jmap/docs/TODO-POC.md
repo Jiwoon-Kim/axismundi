@@ -47,8 +47,12 @@ Todo 외 capability도 같은 registry·engine을 사용한다. 기존 `/todo` P
 ## 구현 계약
 
 capability는 예제 문자열 `urn:com.example:jmap:todo`다. `TodoPoc` 네임스페이스의
-상수 한 곳에서 정의하며, 실제 제품 capability로 승격할 때는 소유 URI와 버전 계약을
-별도로 정한다. `TodoList`는 `name`, `isSubscribed`, `myRights`, `shareWith`를,
+상수 한 곳에서 정의한다.
+
+**이 이름 그대로 출시한다**(소유자 결정 2026-12-12: WordPress.org 제출본과 MS Store 클라이언트 모두).
+이 capability는 RFC 8620·9670 예제가 정의한 Todo를 **문자 그대로** 지원한다는 뜻이다.
+그래서 예제에 없는 속성·메서드·동작을 이 URI 아래에 더하지 않는다. 확장이 필요해지면 확장분을
+Axismundi 소유 capability로 옮기고, 예제 capability는 예제 범위로 남긴다. `TodoList`는 `name`, `isSubscribed`, `myRights`, `shareWith`를,
 `Todo`는 `todoListId`, `title`, `keywords`를 가진다. 완료 UI는 `keywords.done`을 쓴다.
 RFC 8620 예제의 가상 추정 기능은 구현하지 않는다.
 

@@ -50,7 +50,7 @@ maxConcurrentUpload는 사용자당 1이다.
 [Discovery](https://www.rfc-editor.org/rfc/rfc8620.html#section-2.2).
 과거 BRIEF-TRANSPORT-SCOPE.md의 업로드·공개 attachment 설계는 이번 구현 지시가 아니다.
 비공개 blob, 불변성, Account·업로더·참조 객체별 접근과 수명은 BLOB-STORE.md에 분리했다.
-Todo PoC의 urn:com.example:jmap:todo 교체도 공개 출시 전 별도 작업으로 남긴다.
+Todo의 `urn:com.example:jmap:todo`는 교체하지 않고 그대로 출시한다(소유자 결정 2026-12-12, TODO-POC.md).
 
 HTTPS 검증은 유지한다. 개발용 wp-env를 위해 WP 환경이 local/development이고
 호스트가 localhost·127.0.0.1·::1인 경우만 HTTP를 허용하는 NON-STANDARD 예외를

@@ -71,14 +71,38 @@ export class FilesPage {
   private readonly query = toSignal(this.route.queryParamMap, {requireSync: true});
   protected readonly folderId = computed(() => this.query().get("folder"));
 
-  /** The connection and the Account that holds files: the FileNode primary, else the first that has it. */
+  /** Accounts whose accountCapabilities carry FileNode. */
+  protected readonly fileAccounts = computed(() => this.connection.accounts().filter(account => account.capabilities.includes(FILENODE)));
+  /**
+   * "My files" (DESIGN-SERVICES-AND-ACCOUNTS.md §3): the FileNode primary, else the user's own Account, else the
+   * first. Other FileNode Accounts are not a range to switch to; their top folders sit under "Shared with me".
+   */
+  protected readonly home = computed(() => {
+    const accounts = this.fileAccounts(), primary = this.connection.connected()?.jmap_primary_accounts?.[FILENODE];
+    return accounts.find(item => item.id === primary) ?? accounts.find(item => item.isPersonal) ?? accounts[0] ?? null;
+  });
+  protected readonly shared = computed(() => this.fileAccounts().filter(account => account.id !== this.home()?.id));
+  /** The Account the open folder belongs to: `?account=` when it names a FileNode Account, else home. */
   private readonly scope = computed<Scope | null>(() => {
     const connection = this.connection.connected();
     if (!connection) return null;
-    const accounts = this.connection.accounts().filter(account => account.capabilities.includes(FILENODE));
-    const account = accounts.find(item => item.id === connection.jmap_primary_accounts?.[FILENODE]) ?? accounts[0];
+    const asked = this.query().get("account");
+    const account = this.fileAccounts().find(item => item.id === asked) ?? this.home();
     return account ? {connectionId: connection.id, accountId: account.id, readOnly: account.isReadOnly} : null;
   }, {equal: sameScope});
+  protected readonly atHome = computed(() => this.scope()?.accountId === this.home()?.id);
+  protected readonly accountName = (id: string | undefined) => this.fileAccounts().find(item => item.id === id)?.name || id || "";
+  /** The tree's root: "My files" at home, the sharing Account's name elsewhere. */
+  protected readonly rootLabel = computed(() => this.atHome() ? "My files" : this.accountName(this.scope()?.accountId));
+  /** Query params for a folder in the open Account; home carries no `account`. */
+  protected readonly at = (folder: string | null, accountId = this.scope()?.accountId) => {
+    const params: Record<string, string> = {};
+    if (accountId && accountId !== this.home()?.id) params["account"] = accountId;
+    if (folder) params["folder"] = folder;
+    return params;
+  };
+  /** Top-level items each shared Account lets this user see, read when the Accounts change. */
+  protected readonly sharedRoots = signal<ReadonlyMap<string, readonly FileNode[] | "loading" | {error: string}>>(new Map());
   /** The sort this server can do; empty means its own order, which the table says. */
   protected readonly sort = computed(() => {
     const scope = this.scope();
@@ -314,6 +338,23 @@ export class FilesPage {
       this.scope();
       if (open && node) untracked(() => this.requestPreview(node));
     });
+    // Shared Accounts: list what each one shows at its top, for the "Shared with me" section.
+    effect(() => {
+      const connectionId = this.connection.connected()?.id, accounts = this.shared();
+      untracked(() => {
+        this.sharedRoots.set(new Map(accounts.map(account => [account.id, "loading" as const])));
+        if (connectionId === undefined) return;
+        for (const account of accounts) {
+          const scope = {connectionId, accountId: account.id, readOnly: account.isReadOnly};
+          void invoke<Listing>("files_list", {...scope, parentId: null, sort: [], position: 0, limit: PAGE}).then(
+            listing => listing.nodes, error => ({error: String(error)})).then(result => {
+            if (this.connection.connected()?.id === connectionId && this.sharedRoots().has(account.id)) {
+              this.sharedRoots.set(new Map(this.sharedRoots()).set(account.id, result));
+            }
+          });
+        }
+      });
+    });
     // A new connection or Account starts a new tree.
     effect(() => {
       const scope = this.scope();
@@ -412,7 +453,7 @@ export class FilesPage {
   }
   protected openFolder(id: string): void {
     this.drawer.set(false);
-    void this.router.navigate([], {relativeTo: this.route, queryParams: id === ROOT ? {} : {folder: id}});
+    void this.router.navigate([], {relativeTo: this.route, queryParams: this.at(id === ROOT ? null : id)});
   }
 
   /** The breadcrumb from the root to the open folder, from one FileNode/get with fetchParents. */
@@ -433,11 +474,12 @@ export class FilesPage {
   protected loadMore(): void { void this.load(this.scope(), this.folderId(), true); }
   protected open(node: FileNode): void {
     if (mayPreview(node)) return this.openLightbox(node);
-    if (isFolder(node)) void this.router.navigate([], {relativeTo: this.route, queryParams: {folder: node.id}});
+    if (isFolder(node)) void this.router.navigate([], {relativeTo: this.route, queryParams: this.at(node.id)});
   }
   protected select(node: FileNode): void { this.selectedId.set(node.id); }
   protected details(node: FileNode): void { this.selectedId.set(node.id); this.detailsOpen.set(true); }
   protected readonly isFolder = isFolder;
+  protected readonly isList = (value: unknown): value is readonly FileNode[] => Array.isArray(value);
   protected readonly kindLabel = kindLabel;
   protected readonly fileKind = fileKind;
   protected readonly formatBytes = formatBytes;

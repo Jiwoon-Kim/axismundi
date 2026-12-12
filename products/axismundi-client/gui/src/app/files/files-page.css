@@ -146,3 +146,11 @@ td.mat-column-size, td.mat-column-kind, td.mat-column-modified { white-space: no
 .view-switch { display: none; }
 .narrow-action { display: none; }
 @container pane (width < 480px) { .view-toggle, .wide-action { display: none; } .view-switch, .narrow-action { display: inline-flex; } }
+
+/* "My files" link and the "Shared with me" section, styled like the tree rows above them. */
+.nav-heading { font: var(--mat-sys-title-small); color: var(--mat-sys-on-surface); margin: 16px 16px 4px; }
+.nav-row { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px 0 28px; border-radius: 100px;
+  color: var(--mat-sys-on-surface-variant); text-decoration: none; font: var(--mat-sys-label-large); }
+.nav-row:hover { background: color-mix(in srgb, var(--mat-sys-on-surface) 8%, transparent); }
+.nav-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-note { display: block; padding: 4px 16px 4px 28px; font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }

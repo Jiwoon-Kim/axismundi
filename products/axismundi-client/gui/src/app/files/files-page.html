@@ -97,11 +97,15 @@
     <!-- Folder tree (CDK tree pattern, as the Mail mailbox tree: one tab stop, arrow keys move, Right/Left
          expand). A folder is listed the first time it is expanded; until then it keeps its toggle. -->
     <nav class="folder-nav" aria-label="Folders">
+      @if (!atHome() && home()) {
+        <a class="nav-row" routerLink="/files" [queryParams]="{}"><mat-icon aria-hidden="true">home_storage</mat-icon><span class="name">My files</span></a>
+        <h2 class="nav-heading">Shared with me</h2>
+      }
       <mat-tree #tree class="folder-tree" aria-label="Folders" [dataSource]="folderRoots()"
         [childrenAccessor]="folderChildren" [expansionKey]="folderKey" [trackBy]="trackFolder">
         <mat-tree-node *matTreeNodeDef="let folder; let level = level" [style.padding-inline-start.px]="4 + level * 16"
           [isExpandable]="expandable(folder)" [class.more]="folder.more !== undefined" [class.active]="folder.id === activeFolder()"
-          [attr.aria-current]="folder.id === activeFolder() ? 'page' : null" [title]="folder.more !== undefined ? 'Some folders are not shown here. Open the folder to see all of it.' : folder.node?.name ?? 'All files'"
+          [attr.aria-current]="folder.id === activeFolder() ? 'page' : null" [title]="folder.more !== undefined ? 'Some folders are not shown here. Open the folder to see all of it.' : folder.node?.name ?? rootLabel()"
           (expandedChange)="$event && listFolders(folder.id)" (click)="openFolder(folder.more ?? folder.id)" (activation)="openFolder(folder.more ?? folder.id)">
           <!-- Leading disclosure, as file trees do: it moves with the indent, so depth reads at a glance.
                A folder with nothing to expand keeps the space, so the folder icons stay in one column. -->
@@ -115,11 +119,31 @@
             <mat-icon aria-hidden="true">more_horiz</mat-icon>
             <span class="name">More folders</span>
           } @else {
-            <mat-icon aria-hidden="true">{{ folder.node ? (folder.id === activeFolder() ? "folder_open" : "folder") : "home_storage" }}</mat-icon>
-            <span class="name">{{ folder.node?.name ?? "All files" }}</span>
+            <mat-icon aria-hidden="true">{{ folder.node ? (folder.id === activeFolder() ? "folder_open" : "folder") : (atHome() ? "home_storage" : "folder_shared") }}</mat-icon>
+            <span class="name">{{ folder.node?.name ?? rootLabel() }}</span>
           }
         </mat-tree-node>
       </mat-tree>
+      @if (shared().length) {
+        @if (atHome()) { <h2 class="nav-heading">Shared with me</h2> }
+        @for (account of shared(); track account.id) {
+          @if (account.id !== scope()?.accountId) {
+            @let roots = sharedRoots().get(account.id);
+            @let by = account.isPersonal ? accountName(account.id) : "Shared by " + accountName(account.id);
+            @if (roots === "loading" || roots === undefined) {
+              <span class="nav-note">{{ accountName(account.id) }}: loading…</span>
+            } @else if (!isList(roots)) {
+              <a class="nav-row" routerLink="/files" [queryParams]="at(null, account.id)" [matTooltip]="by">
+                <mat-icon aria-hidden="true">folder_shared</mat-icon><span class="name">{{ accountName(account.id) }}</span></a>
+            } @else {
+              @for (node of roots; track node.id) {
+                <a class="nav-row" routerLink="/files" [queryParams]="at(isFolder(node) ? node.id : null, account.id)" [matTooltip]="by" matTooltipPosition="right">
+                  <mat-icon aria-hidden="true">{{ isFolder(node) ? "folder_shared" : "draft" }}</mat-icon><span class="name">{{ node.name }}</span></a>
+              }
+            }
+          }
+        }
+      }
     </nav>
     <section class="storage" aria-label="Storage">
       <h2>Storage</h2>
@@ -225,11 +249,11 @@
           <button matIconButton type="button" aria-label="Folders" (click)="drawer.set(true)"><mat-icon>menu</mat-icon></button>
         }
         <nav class="crumbs" aria-label="Folder path">
-          <a routerLink="/files" [queryParams]="{}">Files</a>
+          <a routerLink="/files" [queryParams]="at(null)">{{ rootLabel() }}</a>
           @for (node of path(); track node.id; let last = $last) {
             <mat-icon aria-hidden="true">chevron_right</mat-icon>
             @if (last) { <span aria-current="page">{{ node.name }}</span> }
-            @else { <a routerLink="/files" [queryParams]="{folder: node.id}">{{ node.name }}</a> }
+            @else { <a routerLink="/files" [queryParams]="at(node.id)">{{ node.name }}</a> }
           }
         </nav>
         <mat-chip class="experimental" disabled [matTooltip]="'Follows ' + revision + ', an Internet-Draft'">Experimental</mat-chip>

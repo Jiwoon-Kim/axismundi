@@ -17,10 +17,11 @@ use serde_json::{Value, json};
 use crate::connection::{Active, Connection, failure};
 
 /// The JMAP Session a connection signed in with, and that login's Mail cache.
+#[derive(Clone)]
 pub struct Mail {
     pub session: Session,
-    store: Mutex<cache::Store>,
-    compose: Mutex<ComposeState>,
+    store: Arc<Mutex<cache::Store>>,
+    compose: Arc<Mutex<ComposeState>>,
     ledger_root: PathBuf,
     ledger_origin: String,
     ledger_login: String,
@@ -45,8 +46,8 @@ impl Mail {
             .origin().ascii_serialization();
         Ok(Self {
             session,
-            store: Mutex::new(store),
-            compose: Mutex::default(),
+            store: Arc::new(Mutex::new(store)),
+            compose: Default::default(),
             ledger_root: data_dir.join("mail-blobs"),
             ledger_origin,
             ledger_login: profile,
@@ -56,7 +57,7 @@ impl Mail {
     fn prune_attachment_refs(&self, store: &cache::Store) -> Result<(), String> {
         let mut ledger = Ledger::open(&self.ledger_root, &self.ledger_origin, CACHE_LIMIT)?;
         ledger.retain(&self.ledger_login, |account, email, blob| {
-            self.session.accounts.contains_key(account) && store.email(account, email).is_ok_and(|entry|
+            store.email(account, email).is_ok_and(|entry|
                 entry["available"] == true && entry["document"]["attachments"].as_array()
                     .is_some_and(|parts| parts.iter().any(|part| part["blobId"] == blob)))
         })
@@ -305,7 +306,7 @@ pub async fn mail_write_mailbox(
     change: MailboxWrite,
     state: tauri::State<'_, Connection>,
 ) -> Result<MailboxWriteResult, String> {
-    with_mail(&state, connection_id, move |active, mail, _| {
+    with_mail(&state, connection_id, &account_id.clone(), move |active, mail, _| {
         let change = match &change {
             MailboxWrite::Create { parent, name, role } =>
                 mailbox::Change::Create { parent: parent.as_deref(), name, role: role.as_deref() },
@@ -495,12 +496,17 @@ fn explain(error: Box<dyn std::error::Error>) -> String {
 
 /// Runs `work` against the connection's Mail state off the async runtime, and drops the answer if
 /// the user signed out or in again meanwhile.
-async fn with_mail<T, F>(state: &Connection, connection_id: u32, work: F) -> Result<T, String>
+async fn with_mail<T, F>(state: &Connection, connection_id: u32, account_id: &str, work: F) -> Result<T, String>
 where
     T: Send + 'static,
     F: FnOnce(&Active, &Mail, &mut cache::Store) -> Result<T, String> + Send + 'static,
 {
     let active: Arc<Active> = state.current(connection_id)?;
+    let mail = active.mail.as_ref().ok_or("Mail is not available on this connection")?;
+    if !mail.session.accounts_with(axismundi_client_core::jmap::mail::CAPABILITY).contains(&account_id) {
+        return Err("Mail Account is not available on this connection.".into());
+    }
+    let original = Arc::clone(&active);
     let value = tauri::async_runtime::spawn_blocking(move || {
         let mail = active.mail.as_ref().ok_or("Mail is not available on this connection")?;
         let mut store = mail.store.lock().map_err(|_| "Mail cache is unavailable")?;
@@ -508,7 +514,9 @@ where
     })
     .await
     .map_err(|_| "Mail request did not complete")??;
-    state.current(connection_id)?;
+    if !Arc::ptr_eq(&original, &state.current(connection_id)?) {
+        return Err("JMAP Session changed during the Mail request.".into());
+    }
     Ok(value)
 }
 
@@ -525,7 +533,7 @@ pub async fn mail_identities(
     account_id: String,
     state: tauri::State<'_, Connection>,
 ) -> Result<Vec<ComposeIdentity>, String> {
-    with_mail(&state, connection_id, move |active, mail, _| {
+    with_mail(&state, connection_id, &account_id.clone(), move |active, mail, _| {
         let (identity_state, identities) = compose::identities(&active.client, &mail.session, &account_id)
             .map_err(|error| failure("Mail identities", &error))?;
         let choices = identities.iter().map(|identity| ComposeIdentity {
@@ -544,7 +552,7 @@ pub async fn mail_compose_source(
     email_id: String,
     state: tauri::State<'_, Connection>,
 ) -> Result<compose::ComposeSource, String> {
-    with_mail(&state, connection_id, move |active, mail, _| {
+    with_mail(&state, connection_id, &account_id.clone(), move |active, mail, _| {
         compose::source(&active.client, &mail.session, &account_id, &email_id)
             .map_err(|error| match error {
                 compose::SourceError::UnsupportedDraft => "unsupportedDraft".into(),
@@ -583,7 +591,7 @@ pub async fn mail_compose_discard(
     ids: Vec<String>,
     state: tauri::State<'_, Connection>,
 ) -> Result<bool, String> {
-    with_mail(&state, connection_id, move |active, mail, store| {
+    with_mail(&state, connection_id, &account_id.clone(), move |active, mail, store| {
         let compose_state = mail.compose.lock().map_err(|_| "Compose state is unavailable")?;
         if ids.iter().any(|id| compose_state.uncertain.contains(&(account_id.clone(), format!("draft:{id}")))) {
             return Err("Cannot discard a draft whose send could not be confirmed.".into());
@@ -606,7 +614,7 @@ pub async fn mail_compose_save(
     send: bool,
     state: tauri::State<'_, Connection>,
 ) -> Result<ComposeResult, String> {
-    with_mail(&state, connection_id, move |active, mail, store| {
+    with_mail(&state, connection_id, &account_id.clone(), move |active, mail, store| {
         let mut compose_state = mail.compose.lock().map_err(|_| "Compose state is unavailable")?;
         if compose_state.uncertain.contains(&(account_id.clone(), compose_id.clone()))
             || previous.iter().any(|id| compose_state.uncertain.contains(&(account_id.clone(), format!("draft:{id}"))))
@@ -688,7 +696,7 @@ pub async fn mail_sync(
     state: tauri::State<'_, Connection>,
 ) -> Result<ListView, String> {
     let rows = self::rows(&rows)?;
-    with_mail(&state, connection_id, move |active, mail, store| {
+    with_mail(&state, connection_id, &account_id.clone(), move |active, mail, store| {
         let view = cache::sync(&active.client, &mail.session, store, &account_id, mailbox_id.as_deref(), rows)
             .map_err(explain)?;
         let _ = mail.prune_attachment_refs(store);
@@ -713,7 +721,7 @@ pub async fn mail_search(
         (None, None) => None,
         _ => return Err("Search paging requires a position and query state.".into()),
     };
-    with_mail(&state, connection_id, move |active, mail, _| {
+    with_mail(&state, connection_id, &account_id.clone(), move |active, mail, _| {
         let cursor = cursor.as_ref().map(|(position, state)| search::Cursor { position: *position, state });
         let view = search::search(&active.client, &mail.session, &account_id, &text, retained, cursor)
             .map_err(|error| match error {
@@ -735,7 +743,7 @@ pub async fn mail_more(
     state: tauri::State<'_, Connection>,
 ) -> Result<ListView, String> {
     let rows = self::rows(&rows)?;
-    with_mail(&state, connection_id, move |active, mail, store| {
+    with_mail(&state, connection_id, &account_id.clone(), move |active, mail, store| {
         let view = cache::more(&active.client, &mail.session, store, &account_id, mailbox_id.as_deref(), rows)
             .map_err(explain)?;
         account_list_view(&view, &mail.session, &account_id)
@@ -753,7 +761,7 @@ pub async fn mail_view(
     state: tauri::State<'_, Connection>,
 ) -> Result<ListView, String> {
     let rows = self::rows(&rows)?;
-    with_mail(&state, connection_id, move |_, mail, store| {
+    with_mail(&state, connection_id, &account_id.clone(), move |_, mail, store| {
         let view = store
             .view(&account_id, mailbox_id.as_deref(), rows)
             .map_err(explain)?;
@@ -770,7 +778,7 @@ pub async fn mail_read(
     email_id: String,
     state: tauri::State<'_, Connection>,
 ) -> Result<DetailView, String> {
-    with_mail(&state, connection_id, move |active, mail, store| {
+    with_mail(&state, connection_id, &account_id.clone(), move |active, mail, store| {
         let entry = cache::read(&active.client, &mail.session, store, &account_id, &email_id)
             .map_err(explain)?;
         detail_view(&entry)
@@ -855,7 +863,7 @@ pub async fn mail_part_bytes(
     preview: Option<bool>,
     state: tauri::State<'_, Connection>,
 ) -> Result<tauri::ipc::Response, String> {
-    with_mail(&state, connection_id, move |active, mail, store| {
+    with_mail(&state, connection_id, &account_id.clone(), move |active, mail, store| {
         let part = attachment_part(store, &account_id, &email_id, &part_id)?;
         let preview = preview.unwrap_or_default();
         if !preview && !part["cid"].as_str().is_some_and(|cid| !cid.is_empty()) {
@@ -885,7 +893,7 @@ pub async fn mail_attachment_export<R: tauri::Runtime>(
         None
     } else {
         let (account, email, part) = (account_id.clone(), email_id.clone(), part_id.clone());
-        let name = with_mail(&state, connection_id, move |_, _, store| {
+        let name = with_mail(&state, connection_id, &account.clone(), move |_, _, store| {
             let part = attachment_part(store, &account, &email, &part)?;
             Ok(attachment_name(part["name"].as_str().unwrap_or("attachment")))
         }).await?;
@@ -900,7 +908,7 @@ pub async fn mail_attachment_export<R: tauri::Runtime>(
         let Some(path) = path else { return Ok(false); };
         Some(path)
     };
-    let (name, bytes) = with_mail(&state, connection_id, move |active, mail, store| {
+    let (name, bytes) = with_mail(&state, connection_id, &account_id.clone(), move |active, mail, store| {
         let part = attachment_part(store, &account_id, &email_id, &part_id)?;
         let name = attachment_name(part["name"].as_str().unwrap_or("attachment"));
         if open && !may_open(part["type"].as_str().unwrap_or_default(), &name) {
@@ -999,7 +1007,7 @@ pub async fn mail_set_keywords(
         "flagged" => axismundi_client_core::jmap::mail::Keyword::Flagged,
         _ => return Err("keyword takes seen or flagged".into()),
     };
-    with_mail(&state, connection_id, move |active, mail, store| {
+    with_mail(&state, connection_id, &account_id.clone(), move |active, mail, store| {
         let results = cache::set_keywords(&active.client, &mail.session, store, &account_id, &email_ids, keyword, on)
             .map_err(explain)?;
         Ok(update_view(results))
@@ -1026,7 +1034,7 @@ pub async fn mail_move(
     if from.as_deref() == Some(to.as_str()) {
         return Err("Move: the message is already in that mailbox.".into());
     }
-    with_mail(&state, connection_id, move |active, mail, store| {
+    with_mail(&state, connection_id, &account_id.clone(), move |active, mail, store| {
         let results = if let Some(from) = from {
             cache::move_emails(&active.client, &mail.session, store, &account_id, &email_ids, &from, &to, exclusive)
         } else {
@@ -1047,7 +1055,7 @@ pub async fn mail_check(
     email_ids: Vec<String>,
     state: tauri::State<'_, Connection>,
 ) -> Result<Vec<MailRow>, String> {
-    with_mail(&state, connection_id, move |active, mail, store| {
+    with_mail(&state, connection_id, &account_id.clone(), move |active, mail, store| {
         let entries = cache::read_keywords(&active.client, &mail.session, store, &account_id, &email_ids)
             .map_err(explain)?;
         entries.iter().map(mail_row).collect()
@@ -1063,7 +1071,7 @@ pub async fn mail_thread(
     thread_id: String,
     state: tauri::State<'_, Connection>,
 ) -> Result<ThreadView, String> {
-    with_mail(&state, connection_id, move |active, mail, store| {
+    with_mail(&state, connection_id, &account_id.clone(), move |active, mail, store| {
         let result = cache::thread(&active.client, &mail.session, store, &account_id, &thread_id)
             .map_err(explain)?;
         thread_view(&result)

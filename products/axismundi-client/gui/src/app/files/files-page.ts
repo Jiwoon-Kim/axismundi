@@ -69,7 +69,10 @@ export class FilesPage {
   protected readonly expanded = toSignal(inject(BreakpointObserver).observe(EXPANDED).pipe(map(state => state.matches)), {requireSync: true});
   protected readonly drawer = signal(false);
   private readonly query = toSignal(this.route.queryParamMap, {requireSync: true});
-  protected readonly folderId = computed(() => this.query().get("folder"));
+  protected readonly folderId = computed(() => {
+    const account = this.query().get("account");
+    return account && !this.fileAccounts().some(item => item.id === account) ? null : this.query().get("folder");
+  });
 
   /** Accounts whose accountCapabilities carry FileNode. */
   protected readonly fileAccounts = computed(() => this.connection.accounts().filter(account => account.capabilities.includes(FILENODE)));
@@ -313,6 +316,12 @@ export class FilesPage {
   protected readonly dialogText = signal({title: "", action: "", note: ""});
 
   constructor() {
+    effect(() => {
+      const account = this.query().get("account");
+      if (account && this.connection.connected() && !this.fileAccounts().some(item => item.id === account)) {
+        void this.router.navigate([], {relativeTo: this.route, queryParams: {}, replaceUrl: true});
+      }
+    });
     effect(() => {
       const scope = this.scope(), folder = this.folderId();
       untracked(() => { this.lightboxRef?.close(); this.thumbQueue.clear(); this.selectedId.set(null); this.checked.set(new Set()); void this.load(scope, folder); });

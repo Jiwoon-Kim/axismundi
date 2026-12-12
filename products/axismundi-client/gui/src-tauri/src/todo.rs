@@ -122,6 +122,7 @@ async fn run<T: Send + 'static>(
     work: impl FnOnce(&Active, &Session, &str) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     let active = state.current(connection_id)?;
+    let original = std::sync::Arc::clone(&active);
     let session = active.todo_session.clone().ok_or("Todo is not available on this connection.")?;
     // Only an Account the Session says offers Todo; the GUI never names an arbitrary one.
     if !session.accounts_with(todo::CAPABILITY).contains(&account_id.as_str()) {
@@ -130,7 +131,9 @@ async fn run<T: Send + 'static>(
     let value = tauri::async_runtime::spawn_blocking(move || work(&active, &session, &account_id))
         .await
         .map_err(|_| "Todo command did not complete.")?;
-    state.current(connection_id)?;
+    if !std::sync::Arc::ptr_eq(&original, &state.current(connection_id)?) {
+        return Err("JMAP Session changed during the Todo request.".into());
+    }
     value
 }
 

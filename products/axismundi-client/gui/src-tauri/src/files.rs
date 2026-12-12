@@ -81,10 +81,13 @@ async fn run<T: Send + 'static>(
     work: impl FnOnce(&Active, &Session, &str) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     let (active, session, account) = context(state, connection, account)?;
+    let original = Arc::clone(&active);
     let value = tauri::async_runtime::spawn_blocking(move || work(&active, &session, &account))
         .await
         .map_err(|_| "Files command did not complete.")?;
-    state.current(connection)?;
+    if !Arc::ptr_eq(&original, &state.current(connection)?) {
+        return Err("JMAP Session changed during the Files request.".into());
+    }
     value
 }
 

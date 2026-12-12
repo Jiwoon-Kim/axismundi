@@ -133,6 +133,7 @@ fn proxy_slot(
     slot
 }
 
+#[derive(Clone)]
 pub(crate) struct Active {
     summary: Connected,
     /// Origin, username and auth method: one live connection per login, whichever services it
@@ -140,7 +141,8 @@ pub(crate) struct Active {
     login: (String, String, &'static str),
     /// The saved-connection key whose secret this connection was signed in with, if saved.
     saved: Option<String>,
-    pub(crate) client: Client,
+    pub(crate) client: Arc<Client>,
+    jmap_address: Option<String>,
     /// The JMAP Session and Mail cache, when the connection signed in to a Mail server.
     pub(crate) mail: Option<crate::mail::Mail>,
     pub(crate) contacts: Option<crate::contacts::Contacts>,
@@ -148,14 +150,14 @@ pub(crate) struct Active {
     /// The JMAP Session, when an Account offers the RFC example Todo capability.
     pub(crate) todo_session: Option<axismundi_client_core::jmap::Session>,
     pub(crate) wordpress_me: Option<Url>,
-    pub(crate) wordpress_types: Mutex<Option<Arc<Vec<axismundi_client_core::wordpress::WpType>>>>,
-    pub(crate) wordpress_taxonomies: Mutex<std::collections::BTreeMap<String, Arc<Value>>>,
+    pub(crate) wordpress_types: Arc<Mutex<Option<Arc<Vec<axismundi_client_core::wordpress::WpType>>>>>,
+    pub(crate) wordpress_taxonomies: Arc<Mutex<std::collections::BTreeMap<String, Arc<Value>>>>,
     actors_url: Option<Url>,
     ap_session_url: Option<String>,
     actor_ids: Vec<String>,
-    actor_documents: Mutex<std::collections::BTreeMap<String, Value>>,
-    outboxes: Mutex<std::collections::BTreeMap<String, String>>,
-    collection_reads: Mutex<std::collections::BTreeMap<(String, String), ProxyRead>>,
+    actor_documents: Arc<Mutex<std::collections::BTreeMap<String, Value>>>,
+    outboxes: Arc<Mutex<std::collections::BTreeMap<String, String>>>,
+    collection_reads: Arc<Mutex<std::collections::BTreeMap<(String, String), ProxyRead>>>,
 }
 
 impl Active {
@@ -279,6 +281,72 @@ struct AccountSummary {
     is_personal: bool,
     is_read_only: bool,
     capabilities: Vec<String>,
+}
+
+fn summarize_jmap(summary: &mut Connected, session: &axismundi_client_core::jmap::Session, document: Value) {
+    summary.jmap = Some(session.accounts.iter().map(|(id, account)| AccountSummary {
+        id: id.clone(),
+        name: account.name.clone(),
+        is_personal: account.is_personal,
+        is_read_only: account.is_read_only,
+        capabilities: account.account_capabilities.keys().cloned().collect(),
+    }).collect());
+    summary.jmap_primary_accounts = Some(session.primary_accounts.clone());
+    summary.jmap_document = Some(document);
+}
+
+#[tauri::command]
+pub async fn jmap_session_refresh<R: tauri::Runtime>(
+    connection_id: u32,
+    app: tauri::AppHandle<R>,
+    state: tauri::State<'_, Connection>,
+) -> Result<Connected, String> {
+    use axismundi_client_core::jmap::{contacts, filenode, mail, todo};
+    let current = state.current(connection_id)?;
+    let original = Arc::clone(&current);
+    let dir = data_dir(&app);
+    let next = tauri::async_runtime::spawn_blocking(move || {
+        let address = original.jmap_address.as_deref().ok_or("No JMAP Session for this connection.")?;
+        let (session, document) = original.client.session_document(address).map_err(|error| failure("JMAP", &error))?;
+        if !same_origin(address, &session.api_url) {
+            return Err("JMAP API origin differs from the approved Session origin.".into());
+        }
+        let mut next = (*original).clone();
+        summarize_jmap(&mut next.summary, &session, document);
+        next.files_session = (!session.accounts_with(filenode::CAPABILITY).is_empty()).then(|| session.clone());
+        next.todo_session = (!session.accounts_with(todo::CAPABILITY).is_empty()).then(|| session.clone());
+        next.contacts = if session.accounts_with(contacts::CAPABILITY).is_empty() {
+            None
+        } else if let Some(mut existing) = next.contacts.filter(|c| c.session.api_url == session.api_url) {
+            existing.session = session.clone();
+            Some(existing)
+        } else {
+            let dir = dir.as_deref().ok_or("Contacts cache: no app data folder.")?;
+            Some(crate::contacts::Contacts::open(dir, session.clone(), &next.summary.username)?)
+        };
+        next.mail = if session.accounts_with(mail::CAPABILITY).is_empty() {
+            None
+        } else if let Some(mut existing) = next.mail.filter(|m| m.session.api_url == session.api_url) {
+            existing.session = session;
+            Some(existing)
+        } else {
+            let dir = dir.as_deref().ok_or("Mail cache: no app data folder.")?;
+            Some(crate::mail::Mail::open(dir, session, &next.summary.username)?)
+        };
+        Ok::<_, String>(Arc::new(next))
+    }).await.map_err(|_| "JMAP Session refresh did not complete.")??;
+    let mut guard = state.lock()?;
+    if !guard.connections.get(&connection_id).is_some_and(|live| Arc::ptr_eq(live, &current)) {
+        return Err("The connection changed during Session refresh.".into());
+    }
+    let watch = guard.mail_watch.as_ref().is_some_and(|(id, _)| *id == connection_id);
+    if watch {
+        guard.mail_watch = crate::mail_push::Worker::start(app, connection_id, Arc::clone(&next))
+            .ok().flatten().map(|worker| (connection_id, worker));
+    }
+    let summary = next.summary.clone();
+    guard.connections.insert(connection_id, next);
+    Ok(summary)
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -1571,27 +1639,13 @@ fn connect(
                 if let Some(reason) = session.empty_account_diagnostic() {
                     connected.errors.push(format!("JMAP: {reason}"));
                 }
-                connected.jmap_document = Some(document);
+                summarize_jmap(&mut connected, &session, document);
                 if !session.accounts_with(axismundi_client_core::jmap::filenode::CAPABILITY).is_empty() {
                     files_session = Some(session.clone());
                 }
                 if !session.accounts_with(axismundi_client_core::jmap::todo::CAPABILITY).is_empty() {
                     todo_session = Some(session.clone());
                 }
-                connected.jmap_primary_accounts = Some(session.primary_accounts.clone());
-                connected.jmap = Some(
-                    session
-                        .accounts
-                        .iter()
-                        .map(|(id, account)| AccountSummary {
-                            id: id.clone(),
-                            name: account.name.clone(),
-                            is_personal: account.is_personal,
-                            is_read_only: account.is_read_only,
-                            capabilities: account.account_capabilities.keys().cloned().collect(),
-                        })
-                        .collect(),
-                );
                 if session.capabilities.contains_key(axismundi_client_core::jmap::contacts::CAPABILITY) {
                     match data_dir.as_deref() {
                         Some(dir) => match crate::contacts::Contacts::open(dir, session.clone(), &username) {
@@ -1645,20 +1699,21 @@ fn connect(
             summary: Connected::default(),
             login,
             saved: None,
-            client,
+            client: Arc::new(client),
+            jmap_address: connected.jmap.as_ref().and(plan.jmap.clone()),
             mail,
             contacts,
             files_session,
             todo_session,
             wordpress_me,
-            wordpress_types: Mutex::new(None),
-            wordpress_taxonomies: Mutex::new(Default::default()),
+            wordpress_types: Default::default(),
+            wordpress_taxonomies: Default::default(),
             actors_url,
             ap_session_url: plan.activitypub.clone(),
             actor_ids,
-            actor_documents: Mutex::new(Default::default()),
-            outboxes: Mutex::new(Default::default()),
-            collection_reads: Mutex::new(Default::default()),
+            actor_documents: Default::default(),
+            outboxes: Default::default(),
+            collection_reads: Default::default(),
     };
     if let Some(session) = active.ap_session_url.as_deref() {
         for id in &active.actor_ids {
@@ -1914,20 +1969,21 @@ mod tests {
             summary: Connected::default(),
             login: ("https://mail.test".into(), user.into(), crate::saved::PASSWORD),
             saved: None,
-            client: Client::without_redirects(Credentials { user: user.into(), secret: "secret".into() }),
+            client: Arc::new(Client::without_redirects(Credentials { user: user.into(), secret: "secret".into() })),
+            jmap_address: None,
             mail: None,
             contacts: None,
             files_session: None,
             todo_session: None,
             wordpress_me: None,
-            wordpress_types: Mutex::new(None),
-            wordpress_taxonomies: Mutex::new(Default::default()),
+            wordpress_types: Default::default(),
+            wordpress_taxonomies: Default::default(),
             actors_url: None,
             ap_session_url: None,
             actor_ids: vec![],
-            actor_documents: Mutex::new(Default::default()),
-            outboxes: Mutex::new(Default::default()),
-            collection_reads: Mutex::new(Default::default()),
+            actor_documents: Default::default(),
+            outboxes: Default::default(),
+            collection_reads: Default::default(),
         })
     }
 
@@ -2044,7 +2100,7 @@ mod tests {
         let mut typed = persist(&dir, "conn-a");
         typed.secret = "typed-again".into();
         let mut fresh = unwrap(offline("alice"));
-        fresh.client = Client::without_redirects(Credentials { user: "alice".into(), secret: "typed-again".into() });
+        fresh.client = Arc::new(Client::without_redirects(Credentials { user: "alice".into(), secret: "typed-again".into() }));
         let again = finish_sign_in(&state, epoch, fresh, Connected::default(), Some(typed), Some((dir.clone(), "conn-a".into())), &secrets).unwrap();
         assert_eq!(again.id, first.id);
         assert_eq!(again.saved_key.as_deref(), Some("conn-a"));
@@ -2147,23 +2203,24 @@ Connection: close
             summary: Connected::default(),
             login: (String::new(), "user".into(), crate::saved::PASSWORD),
             saved: None,
-            client: Client::without_redirects(Credentials {
+            client: Arc::new(Client::without_redirects(Credentials {
                 user: "user".into(),
                 secret: "secret".into(),
-            }),
+            })),
+            jmap_address: None,
             mail: None,
             contacts: None,
             files_session: None,
             todo_session: None,
             wordpress_me: None,
-            wordpress_types: Mutex::new(None),
-            wordpress_taxonomies: Mutex::new(Default::default()),
+            wordpress_types: Default::default(),
+            wordpress_taxonomies: Default::default(),
             actors_url: Some(root),
             ap_session_url: None,
             actor_ids: vec![id.into()],
-            actor_documents: Mutex::new(Default::default()),
-            outboxes: Mutex::new(Default::default()),
-            collection_reads: Mutex::new(Default::default()),
+            actor_documents: Default::default(),
+            outboxes: Default::default(),
+            collection_reads: Default::default(),
         };
         assert_eq!(active.actor_document_url(id).unwrap().as_str(), id);
         assert!(

@@ -23,9 +23,7 @@ import { type AccountView, type CapabilityRow, capabilityInfo, compareCapability
 const tabs = ["overview", "accounts", "capabilities", "session"] as const;
 
 /**
- * One connection's JMAP Session, read only (docs/BRIEF-SETTINGS-JMAP-SESSION.md). It reads the
- * Session that connection already holds: opening it neither switches the app's connection nor its
- * selected Account, and nothing here makes a request.
+ * One connection's JMAP Session. Opening the page does not switch connections or fetch data.
  */
 @Component({
   imports: [NgTemplateOutlet, MatButton, MatIconButton, MatCard, MatCardContent, MatCardHeader, MatCardTitle,
@@ -47,6 +45,25 @@ export class ConnectionDetailPage {
   protected readonly item = computed(() =>
     this.connection.connections().find(item => String(item.id) === this.params().get("id")) ?? null);
   protected readonly document = computed(() => this.item()?.jmap_document ?? null);
+  protected readonly refreshing = signal(false);
+  protected async refreshSession(): Promise<void> {
+    const item = this.item();
+    if (!item || this.refreshing()) return;
+    this.refreshing.set(true);
+    try {
+      const refreshed = await this.connection.refreshJmapSession(item.id);
+      const before = new Set(item.jmap?.map(account => account.id));
+      const after = new Set(refreshed.jmap?.map(account => account.id));
+      const added = [...after].filter(id => !before.has(id)).length;
+      const removed = [...before].filter(id => !after.has(id)).length;
+      const changes = [added ? `${added} added` : "", removed ? `${removed} removed` : ""].filter(Boolean);
+      this.snackBar.open(changes.length ? `Session refreshed: ${changes.join(", ")}` : "Session refreshed", undefined, {duration: 3000});
+    } catch (error) {
+      this.snackBar.open(String(error), undefined, {duration: 6000});
+    } finally {
+      this.refreshing.set(false);
+    }
+  }
   protected readonly view = computed(() => this.document() ? sessionView(this.document()) : null);
   protected readonly sessionJson = computed(() => JSON.stringify(this.document(), null, 2));
   protected readonly tabIndex = computed(() => Math.max(0, tabs.indexOf(this.query().get("tab") as typeof tabs[number])));

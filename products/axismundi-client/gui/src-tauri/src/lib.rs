@@ -83,6 +83,7 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             contacts::contacts_update,
             connection::discover_server,
             connection::connect_server,
+            connection::jmap_session_refresh,
             connection::disconnect_server,
             connection::disconnect_all,
             connection::saved_connections,

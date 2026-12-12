@@ -114,6 +114,14 @@ export class ConnectionService {
     if (this.native) void this.restoreSaved();
   }
 
+  async refreshJmapSession(id: number): Promise<Connected> {
+    const refreshed = await invoke<Connected>("jmap_session_refresh", {connectionId: id});
+    this.connections.update(list => list.map(item => item.id === id ? {...item,
+      jmap: refreshed.jmap, jmap_primary_accounts: refreshed.jmap_primary_accounts,
+      jmap_document: refreshed.jmap_document} : item));
+    return refreshed;
+  }
+
   /** Signs saved connections back in, one at a time, keeping any that cannot as entries. */
   private async restoreSaved(): Promise<void> {
     try {
@@ -172,8 +180,13 @@ export class ConnectionService {
    * Resets when the connection changes. The server's primary Mail Account comes first, then a
    * personal one. Choosing another changes only this app's selection, never the server's Session.
    */
-  readonly accountId = linkedSignal(() => {
-    return defaultAccount(this.accounts(), this.connected()?.jmap_primary_accounts?.[MAIL]);
+  readonly accountId = linkedSignal<{connectionId: number | null; accounts: Account[]; primary: string | undefined}, string | null>({
+    source: () => ({connectionId: this.activeId(), accounts: this.accounts(), primary: this.connected()?.jmap_primary_accounts?.[MAIL]}),
+    computation: ({connectionId, accounts, primary}, previous) => {
+      if (previous?.source.connectionId === connectionId && accounts.some(account =>
+        account.id === previous.value && account.capabilities.includes(MAIL))) return previous.value;
+      return defaultAccount(accounts, primary);
+    },
   });
   readonly actorId = linkedSignal(() => this.actors()[0]?.id ?? null);
 

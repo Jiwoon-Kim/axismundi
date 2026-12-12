@@ -38,6 +38,16 @@ Bulwark는 admin 화면에 "Shared with me › alice folder"를 바로 보였다
 **합격(실제 창):** admin 연결을 유지한 채 Refresh → Files "Shared with me"에 alice folder가 나타남. alice가 공유를
 회수 → Refresh → 사라지고, 그 폴더를 열고 있었다면 My files로 돌아감. 재로그인 없음.
 
+구현: 승인한 Session 주소로 다시 읽고, 같은 출처의 API인지 확인한 뒤 연결 ID를 유지한 채
+서비스별 Session을 교체한다. Mail과 Contacts의 API 주소가 같으면 열린 캐시를 재사용한다.
+주소가 바뀌면 새 주소에 해당하는 캐시를 열되 기존 캐시를 삭제하지 않는다. 화면에서 제거된 Mail
+Account는 캐시 읽기 명령으로도 열 수 없다. 새로고침에 실패하면 이전 Session을 유지한다.
+
+검증(2026-12-13, 실제 창, Opus): admin 연결 유지 상태에서 alice가 Bulwark로 공유 → 새로고침 후 Account `b,c`,
+Files "Shared with me › alice folder". alice가 회수 → 그 Account를 열어 둔 채(`?account=c`) 새로고침 → Account `b`,
+화면은 My files로 돌아가고 Shared with me 구역이 사라짐. 회수 뒤 Session `state`는 공유 전과 같은 `d5af8fb9`로
+돌아왔다 — Stalwart의 state도 내용 기준 값으로 보인다(2단계 측정의 첫 관측).
+
 ### 2. `sessionState` 비교로 자동 갱신 (측정 뒤)
 
 - 먼저 **측정**: 공유 부여·회수 때 API 응답의 `sessionState`가 실제로 바뀌는가 — Stalwart와 WordPress JMAP

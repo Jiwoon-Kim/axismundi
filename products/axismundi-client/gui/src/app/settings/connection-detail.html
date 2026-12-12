@@ -38,6 +38,11 @@
       <h1>JMAP</h1>
       <p>{{ connection.username }} · {{ connection.server }}</p>
     </div>
+    @if (document()) {
+      <button matButton type="button" [disabled]="refreshing()" (click)="refreshSession()">
+        <mat-icon>refresh</mat-icon> {{ refreshing() ? "Refreshing session..." : "Refresh session" }}
+      </button>
+    }
   } @else {
     <h1>Connection not found</h1>
   }

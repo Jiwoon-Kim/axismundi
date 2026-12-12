@@ -1,4 +1,4 @@
-use std::{path::Path, sync::Mutex};
+use std::{path::Path, sync::{Arc, Mutex}};
 
 use axismundi_client_core::jmap::{Session, contacts as core};
 use serde::{Deserialize, Serialize};
@@ -6,9 +6,10 @@ use serde_json::{Value, json};
 
 use crate::connection::{Active, Connection};
 
+#[derive(Clone)]
 pub(crate) struct Contacts {
-    session: Session,
-    store: Mutex<core::Store>,
+    pub(crate) session: Session,
+    store: Arc<Mutex<core::Store>>,
 }
 
 impl Contacts {
@@ -20,7 +21,7 @@ impl Contacts {
             .map_err(|error| error.to_string())?;
         Ok(Self {
             session,
-            store: Mutex::new(store),
+            store: Arc::new(Mutex::new(store)),
         })
     }
 }
@@ -180,6 +181,7 @@ async fn run<T: Send + 'static>(
     action: impl FnOnce(&Active, &Session, &mut core::Store, &str) -> core::Result<T> + Send + 'static,
 ) -> Result<T, String> {
     let active = state.current(connection_id)?;
+    let original = Arc::clone(&active);
     let result = tauri::async_runtime::spawn_blocking(move || {
         let contacts = active
             .contacts
@@ -195,7 +197,9 @@ async fn run<T: Send + 'static>(
     })
     .await
     .map_err(|_| "Contacts command did not complete.")?;
-    state.current(connection_id)?;
+    if !Arc::ptr_eq(&original, &state.current(connection_id)?) {
+        return Err("JMAP Session changed during the Contacts request.".into());
+    }
     result
 }
 

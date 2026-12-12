@@ -39,7 +39,7 @@
 ## 단계 — 단계마다 커밋
 
 1. **등록부 + 질의 함수 + 하드코딩 교체.** 동작이 바뀌지 않아야 한다: 프로필 기본값이 지금 광고를 그대로 재현함을 감사로
-   보인다(Person·community Group·프로필 없는 Group·site Actor 각각 Actor 문서 필드 집합 전후 동일).
+   보인다(로컬 Actor 전부를 AS2 type × 동작 프로필 설정 유무로 묶어 Actor 문서 필드 집합 전후 동일. 사이트 role이 가리키는 Actor도 그 안에 포함).
 2. **발급 제한.** `seed_fixed()`·seed-on-read가 부착된 role만. 미부착 role의 경로는 404.
 3. **오발급 정리 — dry-run 먼저.** 부착 정책상 미부착인데 슬롯이 있는 행을 목록으로 낸다(actor, role, uuid,
   멤버 행 수 — `ax_actor_moderators`·`_state`·`_log`, featured 멤버 등). **이 목록을 Opus/소유자에게 보이고 승인받은 뒤**
@@ -50,7 +50,7 @@
 
 ## 감사
 
-- 단계 1 회귀 0(위 네 종류 Actor의 Actor 문서 필드 집합 동일).
+- 단계 1 회귀 0(로컬 Actor 전부, AS2 type × 프로필 설정 유무별 Actor 문서 필드 집합 동일).
 - Person에서 `moderators` 미부착 → 경로·CMS·Add 모두 404, 다시 부착 → 새 UUID 발급·조회됨, 예전 UUID 명시 재발급 성공,
   사용 중 UUID 명시는 거절.
 - community Group에서 `moderators` 광고 끔 → 슬롯·멤버 유지, `attributedTo` 사라짐, id 조회는 됨(상태 ②).
@@ -60,6 +60,11 @@
 ## 하지 말 것
 
 - type 분기를 새로 쓰지 않는다("Person이면 …"). 판정은 등록부·프로필·Actor 설정만.
+- **Actor에 AS2 type 외의 종류 분류를 만들지 않는다(소유자 2026-12-13).** "community Group"은 Group + 프로필 설정이고,
+  "사이트 액터"는 Actor의 종류가 아니라 사이트가 어떤 Actor를 가리키는 사이트 수준 role이다(`site_logo`가 첨부를
+  가리키는 것, CMS의 `shared_inbox`와 같은 층; NodeInfo 인스턴스 액터 광고도 그 포인터를 광고할 뿐). 지금 코드의 사이트
+  액터 처리를 이 모양으로 바꾸는 일은 `axismundi-actors/docs/SYSTEM-ACTOR.md`를 읽은 뒤 별도 작업 — 이 브리프에서는
+  사이트 액터를 위한 새 분기를 만들지만 않는다.
 - 광고된 적 있는 컬렉션을 끄는 정책(tombstone)은 만들지 않는다 — 범위 밖.
 - `ax_actor_managers`·`actor_author`(BRIEF-ACTOR-AUTHOR-SESSION) 쪽은 건드리지 않는다. 두 작업이 같은 파일
   (`axismundi-actors/includes/repository.php` 등)을 만지면 먼저 알릴 것.

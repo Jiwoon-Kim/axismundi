@@ -180,3 +180,33 @@ JMAP Mail 플러그인   존재하지 않는다.  modules/ 에 rfc8620 하나뿐
                      core · error 둘이다
 myRights             구현 0건.  관찰 투영과 shareWith 가 같은 조각을 쓴다
 RSVP 전송             axismundi-calendar/docs/RSVP-TRANSPORT.md
+
+## 사이트 role 포인터 — 권한 분기 정리 방향 (소유자 2026-12-13)
+
+모델은 이미 맞다: 시스템 Actor는 평범한 `Application` Actor이고 `ax_actors_system_actor_id`가 그것을 가리키는
+**사이트 role**이다(type이 아니다 — `PRINCIPAL-BOUNDARIES.md` 마지막 절 "Actor는 조인 키"). 사이트 제목·아이콘을
+조회 시점에 읽는 것은 값 상속이라 원칙에 맞고 그대로 둔다. 기본 `preferredUsername`은 `wordpress`가 맞다(소유자) —
+다른 이름(`blog`, `noreply` …)의 Actor가 필요해지면 그때 일반 Actor로 추가한다.
+
+어긋나는 것은 role 포인터로 **권한**을 판정하는 분기다(2026-12-13 실측):
+
+| 곳 | 지금 |
+|---|---|
+| `axismundi-jmap/modules/todo-poc/runtime.php` 70행 근처, `store.php` `operator()` | `manage_options`면 시스템 Account를 보여 주고 쓰기 허용 |
+| `includes/principals.php` 105·198행 근처, 27행 근처 | 시스템 Actor는 manager 부여·참여 금지 |
+| `includes/account-access.php` 30행 근처 | 접근 판정의 시스템 예외 |
+| `includes/deletion.php` 8행, `includes/repository.php` 2703행 근처 | tombstone 전이 거부 |
+
+**방향.**
+
+- **권한은 프로토콜 층의 규칙으로.** Actors가 "시스템이면 관리자에게 열어 준다"를 판정하지 않는다. 각 프로토콜이
+  "사이트 role이 가리키는 Account/Actor는 `manage_options` 사용자에게 위임된다"를 자기 규칙으로 표현한다 — JMAP 위임,
+  AP 세션 principal 각각(`axismundi-jmap/docs/DESIGN-ACCOUNT-ENTITLEMENTS.md` §4). 시스템 Actor의 `actor_author`는
+  NULL이라 누구에게도 `isPersonal`이 아니다.
+- **삭제 보호는 사이트 role 일반 규칙으로.** "사이트 role이 가리키는 Actor는 role을 다른 Actor로 옮기기 전에는 tombstone
+  전이할 수 없다." 시스템 전용 분기 대신 role 등록부를 본다.
+- **사이트 role 등록부.** `system`(코어 메일·`wp_users` 주소록 관찰 투영의 주체, 있음), `instance`(NodeInfo 인스턴스
+  액터 광고·인스턴스 서명 기본값, 아직 연결 안 됨), 컬렉션 쪽 `shared_inbox`가 같은 층이다. 여러 role이 한 Actor를
+  가리키는 것은 허용된다.
+
+구현은 `managers` 폐기(AP 세션 principal 확정 후)와 함께 한다. 그 전까지 위 분기는 현재 동작 기록이다.

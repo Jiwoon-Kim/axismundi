@@ -115,3 +115,15 @@ Managed actors 페이지(`admin.php?page=axismundi-managed-actors`)와 Actor Pro
 
 선행 확인: 이 기준에서 Actors 구현에 `actor_author` 칼럼이나 조회가 아직 없다.
 2단계 전까지 이관 SQL과 권한을 바꾸지 않는다. 공개 디렉터리 미결 및 검토표를 먼저 확인받는다.
+
+### 1단계 검토 결정 (소유자·Opus 2026-12-13)
+
+- **관계 축은 둘로 충분하다: `actor_author`와 moderators 컬렉션(`attributedTo`) 멤버십.** managers가 대신하던 운영
+  관계는 이 둘 중 하나로 옮기거나 없앤다. 셋째 관계를 만들지 않는다.
+- **Group Actor 자체 편집** = 작성자(+ 기존 `manage_options` 관리자 예외). 모더레이터에게 Group 편집을 줄지는 Lemmy
+  동작을 확인한 뒤 나중에 — 이번에는 주지 않는다.
+- **CMS "managed" 목록** = 이 WP 사용자가 편집할 수 있는 Group(위 규칙).
+- **공개 Group 디렉터리·검색·개수**는 관계가 아니라 Actor 자신의 공개 속성으로 고른다: `actor_type='Group'`, 상태 public,
+  핸들 잠김, `discoverable`이 false가 아님. managers·작성자 유무를 조건에 쓰지 않는다.
+- **Calendar 기본 캘린더 backfill**: 로컬·public·핸들 잠긴 Actor 전부(캘린더는 Account의 데이터라 운영 관계와 무관).
+  대상이 넓어지므로 적용 전 대상 수를 dry-run으로 보고.

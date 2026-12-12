@@ -6,7 +6,7 @@
 ## 범위
 
 Actors가 원천(`actor_author`)을 갖고, JMAP Session이 거기서 `isPersonal`과 `primaryAccounts`를 파생한다.
-**하지 않는 것:** AP 세션 principal 재정의와 `ax_actors_managers` 폐기(Principal 범위 미결), 컬렉션 role 부착
+**하지 않는 것:** AP 세션 principal 재정의와 `ax_actor_managers` 폐기(Principal 범위 미결), 컬렉션 role 부착
 시스템(`axismundi-activities/docs/DESIGN-COLLECTION-MODELS.md` §4a, 별도 작업), 클라이언트 변경.
 
 ## 지금 코드 (읽고 시작할 곳)
@@ -62,6 +62,6 @@ Actors가 원천(`actor_author`)을 갖고, JMAP Session이 거기서 `isPersona
 
 ## 하지 말 것
 
-- `ax_actors_managers` 행을 지우거나 `actor_moderators`로 옮기지 않는다.
+- `ax_actor_managers` 행을 지우거나 `actor_moderators`로 옮기지 않는다.
 - `personal_owner_user_id` 칼럼을 삭제하지 않는다(1단계 끝 = 읽는 곳 0).
 - designbusan 스테이징에 쓰지 않는다. wp-env에서만.

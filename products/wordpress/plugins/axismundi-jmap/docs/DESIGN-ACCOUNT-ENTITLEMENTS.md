@@ -28,7 +28,7 @@ Principal·공유                누가 무엇을 공유받았나               
 | 서버 지원 기능 | 레지스트리에 등록된 capability. Session 최상위 `capabilities`는 사용자와 무관하게 등록된 것 전부 | `modules/rfc8620/session.php` `build()` |
 | Account 존재 | 로컬 Actor = Account(`a<identity id>`). Actor 생성 hook으로 행 생성, 활성화 시 backfill | `account-store.php` `provision_account()` |
 | Account별 관리자 허가 | `ax_jmap_account_capabilities(account_id, capability_uri, enabled, limits_json, …)`. **행 없음 = 거부**. `manage_options`만, CAS | `account-store.php` `account_policy()`·`set_account_policy()` |
-| 사용자–Account 관계 | Actors 운영 역할(`owner`/`manager`/`editor`, `ax_actors_managers`)을 **C2S 발행과 함께 씀**. 역할이 하나라도 있으면 Session에 Account가 나오고, owner/editor면 쓰기 | `workspaces.php`·`session.php` `project_account()` |
+| 사용자–Account 관계 | Actors 운영 역할(`owner`/`manager`/`editor`, `ax_actor_managers`)을 **C2S 발행과 함께 씀**. 역할이 하나라도 있으면 Session에 Account가 나오고, owner/editor면 쓰기 | `workspaces.php`·`session.php` `project_account()` |
 | 한도 집행 | `check_account_limit()` — 기능 backend가 자기 잠금 안에서 호출 | `runtime.php` |
 | WP 역할 | `current_user_can('read')` 하나 | `http.php` |
 | 객체 `myRights` | todo-poc에만 | `modules/todo-poc/methods.php` |
@@ -59,7 +59,7 @@ Actor가 C2S POST(outbox)로 할 수 있는 것과, 같은 Actor의 Account에�
 
 ```txt
 현재
-  ax_actors_managers(identity, principal, role)
+  ax_actor_managers(identity, principal, role)
      ├─ axismundi_actors_can_act_as()            → C2S outbox, 발행, Like/Follow …   (Activities)
      └─ axismundi_actors_resolve_workspace()      → JMAP Account 노출                 (JMAP)
         axismundi_actors_account_role() owner/editor → JMAP 쓰기, blob 업로드
@@ -72,7 +72,7 @@ Group의 `editor`로 지정하면 그 Group으로 글을 올릴 수 있고, 동�
 
 ```txt
 Actors     정체성·생명주기·작성자(actor_author = wp_users.ID, 바꿀 수 있음)
-           ax_actors_managers = "이 Actor로 행동(발행)할 수 있는 사람"  → C2S 전용
+           ax_actor_managers = "이 Actor로 행동(발행)할 수 있는 사람"  → C2S 전용
 JMAP       isPersonal = (이 Account의 Actor의 actor_author == 이 User)   → 파생, 저장 안 함
            ax_jmap_account_access(account_id, user_id, rights, granted_by, …)
              = 위임(delegate)만 저장. 작성자 아닌 User에게 준 Account 접근
@@ -112,7 +112,7 @@ JMAP       isPersonal = (이 Account의 Actor의 actor_author == 이 User)   →
 - **다음에 정할 것(미결).** AP에서 행동 주체가 될 수 있는 Principal의 범위(WP 사용자만인가, 앱 비밀번호·OAuth
   클라이언트 단위로 좁히는가)와, Principal에게 Actor별 행동 권한을 부여·회수하는 표면. 이것이 정해져야 managers 없이
   지금 동작을 보존할 수 있다.
-- **`ax_actors_managers`는 폐기 대상이다.** 위 모델로 C2S 권한을 이관한 뒤 걷어 낸다. 그 행을 `actor_moderators`
+- **`ax_actor_managers`는 폐기 대상이다.** 위 모델로 C2S 권한을 이관한 뒤 걷어 낸다. 그 행을 `actor_moderators`
   멤버십으로 옮기지 않는다. owner/editor role 하나로 C2S 발행과 JMAP Account 노출(`can_access_workspace()`)을
   동시에 정하던 것이 이 문서가 풀려는 결합 그 자체다(`axismundi_actors_can_act_as()`가 지금 `can_access_workspace()`를
   부른다). 작성자는 `actor_author`로, 행동 권한은 AP 세션 위임으로, Account 접근은 JMAP 위임으로 나눈 뒤 걷어 낸다

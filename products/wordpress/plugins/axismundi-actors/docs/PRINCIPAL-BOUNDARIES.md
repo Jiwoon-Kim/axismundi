@@ -552,3 +552,28 @@ de-facto wire      피어가 구속          문서가 없으니 예고 없이 �
 
 **CG-FINAL 은 인용할 정의를 주지 의무를 주지 않는다.** 그리고 **정책을 실은 속성도 여전히
 정책이다** -- `posting_restricted_to_mods` 가 와이어에 있다고 제한이 표준이 되지 않는다.
+
+## Actor는 조인 키다 — 권한은 각 프로토콜이 갖는다 (소유자 2026-12-13)
+
+Actor가 사실상 User·JMAP Account·Activity·로컬 Object를 잇는 유일한 층이 됐다.
+
+```txt
+wp_users ──actor_author──▶ Actor ◀── JMAP Account (a<identity id>, isPersonal 파생)
+                            │  ◀── Activity.actor (outbox 원장)
+                            │  ◀── Local Object attributedTo
+                            └── collections (부착 등록부가 정함)
+```
+
+**Actor가 갖는 것은 정체성과 관계뿐이다.** 누구인가(id·핸들·프로필), 지금 누구에게 귀속되는가(`actor_author`,
+`post_author`처럼 바꿀 수 있음), 어떤 컬렉션 role이 붙는가. **권한은 갖지 않는다.** JMAP 위임·역할, AP 세션
+principal(이 Actor의 outbox로 행동할 수 있는가), 모더레이터 role(`actor_moderators`), REST capability는 각 프로토콜
+층이 따로 정하고 서로를 함의하지 않는다. 값(정체성)은 원천 하나에서 상속하고, 판정(권한)은 상속하지 않는다.
+
+`ax_actor_managers`가 이 경계를 어긴 예다 — owner/editor role 하나가 C2S 발행과 JMAP Account 노출을 동시에 정했다.
+그래서 위 "Identity and Account Operation"의 managers 서술은 현재 동작 기록일 뿐 방향이 아니다. 폐기 계획은
+`axismundi-jmap/docs/DESIGN-ACCOUNT-ENTITLEMENTS.md` §4, 컬렉션 부착은
+`axismundi-activities/docs/DESIGN-COLLECTION-MODELS.md` §4a.
+
+Actor를 거치지 않는 연결도 남는다: `wp_posts.post_author`는 User를 직접 가리키고(글의 AP 투영이 별도 규칙으로 Actor에
+잇는다), JMAP Session `username`은 wp_users에서 온다. 정확히는 **User 단위 로그인과 객체·Account 단위 정체성을 잇는
+유일한 층**이다.

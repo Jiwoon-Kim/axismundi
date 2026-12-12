@@ -54,7 +54,7 @@ capability는 예제 문자열 `urn:com.example:jmap:todo`다. `TodoPoc` 네임�
 그래서 예제에 없는 속성·메서드·동작을 이 URI 아래에 더하지 않는다. 확장이 필요해지면 확장분을
 Axismundi 소유 capability로 옮기고, 예제 capability는 예제 범위로 남긴다. `TodoList`는 `name`, `isSubscribed`, `myRights`, `shareWith`를,
 `Todo`는 `todoListId`, `title`, `keywords`를 가진다. 완료 UI는 `keywords.done`을 쓴다.
-RFC 8620 예제의 가상 추정 기능은 구현하지 않는다.
+RFC 8620 예제의 가상 속성 `neuralNetworkTimeEstimation`(server-set, 단위 초)은 구현하지 않는다.
 
 - `TodoList/get,set,changes`, `Todo/get,set,changes`를 구현한다.
 - 목록 권리는 RFC 9670 예제의 `mayRead`, `mayWrite`, `mayAdmin`이다.
@@ -177,7 +177,9 @@ RFC 8620 §5.3에 따라 update의 서버 설정 속성은 패치 전 값과 동
 아니지만, 변경이 없으면 화면을 유지하는 `/changes` 설계와는 어긋난다. 저장
 직전에 patch 결과가 기존 행과 동일한지 보고 쓰기와 `touch()`를 건너뛰는 것이
 해결 방향이며, 아직 구현하지 않았다. §5.7의 `neuralNetworkTimeEstimation`은 구현하지
-않으며, 숫자 오탈자로 보이는 예제 값을 별도 거부 계약으로 고정하지 않는다.
+않는다(2026-12-12 결정). 예제 값 3600·5400·18000은 오탈자가 아니라 초 단위(1시간·1시간 30분·5시간)지만,
+server-set 속성의 모양을 보이려는 가상 속성이라 실제 추정기 없이 구현하면 지어낸 값만 남는다.
+`properties`로 명시해 요청하면 모르는 속성이므로 `invalidArguments`(§5.1).
 변이는 디스크 파일 대신 현재 patch 함수의 프로세스 내 복사본만 변경한다.
 
 ```sh

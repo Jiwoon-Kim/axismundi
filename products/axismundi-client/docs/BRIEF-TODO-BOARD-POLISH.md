@@ -12,7 +12,9 @@
 - `urn:com.example:jmap:todo`는 **RFC 예제를 문자 그대로** 지원한다. 예제에 있는 속성·메서드는
   **가능한 한 전부** 지원하고, 예제에 없는 것은 이 URI 아래에 더하지 않는다(마감일·메모·별표·순서 없음).
   품질은 기능 수가 아니라 **조작감**으로 맞춘다.
-- 이 결정은 TODO-POC.md의 "`neuralNetworkTimeEstimation`은 구현하지 않는다"를 **뒤집는다**. 그 줄을 함께 고칠 것.
+- 예외 하나: `neuralNetworkTimeEstimation`은 **지원하지 않는다**(소유자 결정 2026-12-12). 예제가 server-set 속성의
+  모양을 보이려고 든 가상 속성이고, 표준 키워드도 실제 추정 API도 아니다. 구현하면 지어낸 값이나 빈 자리만 남는다.
+  클라이언트가 `properties`에 이 이름을 명시하면 서버는 모르는 속성이므로 `invalidArguments`(RFC 8620 §5.1).
 - 전체 보기는 표시 범위일 뿐이다. 쓰기는 항상 그 객체가 있는 Account로.
 - 클라이언트 규칙은 `gui/AGENTS.md`대로: JMAP 요청은 Rust core가 만들고, GUI는 의도만 넘긴다.
 
@@ -23,7 +25,7 @@ RFC 8620 §5.7 부분은 원문을 한 번 더 대조할 것(이 표는 요약�
 | 항목 | 정의 | 서버 PoC | 클라이언트 |
 |---|---|---|---|
 | Todo `id` `title` `keywords` | — | 있음 | 있음(`keywords.done`만 씀) |
-| Todo `neuralNetworkTimeEstimation` | Number, **server-set**. /get 응답과, 요청하지 않은 변경으로 /set `updated`에 나옴 | **없음** | 없음 |
+| Todo `neuralNetworkTimeEstimation` | Number(초), server-set, 예제의 가상 속성 | **지원 안 함(결정)** | 지원 안 함 |
 | Todo `subTodoIds` | Id[]\|null. 같은 요청의 생성 id 참조(`#k15`) 허용 | **없음** | 없음 |
 | Todo `todoListId` | 예제에 이름 없음("각 Todo는 TodoList 하나에 속한다"). PoC의 필수 연결 속성 | 있음 | 있음 |
 | `Todo/query` (hasKeyword, AND/OR, sort title, position/limit) | §5.5 예제 | 있음 | 없음 |
@@ -54,19 +56,9 @@ RFC 8620 §5.7 부분은 원문을 한 번 더 대조할 것(이 표는 요약�
 - 서버 `modules/todo-poc`:
   - `subTodoIds`: Id[]\|null. 같은 Account의 Todo id만, 자기 자신·순환 금지(`invalidProperties`), 같은 요청의
     `#creationId` 참조 해석. 하위 Todo가 지워지면 부모의 배열에서 빠지는지(또는 그대로 두는지)를 정하고 감사로 고정.
-  - `neuralNetworkTimeEstimation`: **server-set Number, 단위 초**. RFC 8620 §5.7은 제목과 키워드를 입력으로
-    서버가 정하는 예상 소요 시간(초)으로 설명한다(예제 값 3600·5400·18000 = 1시간·1시간 30분·5시간, 반올림 규칙 없음 —
-    원문 대조할 것). 클라이언트가 보내면 `invalidProperties`.
-    - **계산 규칙을 지어내지 않는다.** 추정기는 교체 가능한 자리(filter 등)로 두고, 제목·키워드가 바뀌면 다시 계산한다.
-    - 추정기가 없을 때 무엇을 돌려줄지(생략·null 등)는 RFC 본문의 타입과 대조해 정하고, 표준과 다르면 `NON-STANDARD` 주석.
-    - 감사는 **고정값을 돌려주는 시험용 추정기**로: 제목·키워드 변경 → 서버가 바꾼 값이 `Todo/set` `updated[id]`로 오고
-      (§5.3, 요청하지 않은 값이 돌아오는 바로 그 경우) → 이후 `Todo/get`이 같은 값을 읽는다.
-    - 클라이언트: 실제 추정기가 없으면 **배포 UI에 시간을 보이지 않는다**(미지원 범위로 명시). 값을 읽고 상태에 반영하는
-      경로만 만들어 둔다.
   - `Todo/queryChanges` 등록. `/query`의 queryState와 맞물리게.
-  - TODO-POC.md ③ 항목과 위 "구현하지 않는다" 문장 갱신, 기존 감사(`tests/audit-todo-*`)에 단언 추가.
-- 클라이언트: 하위 할 일은 부모 아래 들여 써서 보이고, 카드에서 하위 할 일 추가. 시간 추정은 위 규칙대로
-  (추정기가 없으면 표시하지 않음).
+  - TODO-POC.md ③ 항목 갱신, 기존 감사(`tests/audit-todo-*`)에 단언 추가.
+- 클라이언트: 하위 할 일은 부모 아래 들여 써서 보이고, 카드에서 하위 할 일 추가.
 
 ### C. 공유 편집 (서버는 이미 있음, 클라이언트)
 
@@ -83,8 +75,8 @@ RFC 8620 §5.7 부분은 원문을 한 번 더 대조할 것(이 표는 요약�
 - A: 같은 카드에 **할 일 세 개를 연속으로 추가**(Enter, 포커스 유지) → **하나 완료**(즉시 반영, 그 항목만 처리 중)
   → 완료됨(1)으로 접힘 → 제목 하나를 제자리에서 수정 → **읽기 전용 공유 목록은 편집 컨트롤이 없음**.
   읽기 전용 목록에 쓰기를 IPC로 직접 보내면 그 항목만 되돌아가고 `forbidden`이 보인다. 다른 카드는 그동안 계속 조작 가능.
-- B: `subTodoIds`를 `#creationId`로 만든 요청이 한 번에 성공, 순환은 거부. 클라이언트가 추정값을 보내면 거부,
-  시험용 추정기로 제목·키워드를 바꾸면 새 값이 /set `updated`로 오고 `Todo/get`도 같은 값. `Todo/queryChanges`가 `/query`와 같은 queryState로 동작.
+- B: `subTodoIds`를 `#creationId`로 만든 요청이 한 번에 성공, 순환은 거부.
+  `properties: ["neuralNetworkTimeEstimation"]`은 `invalidArguments`. `Todo/queryChanges`가 `/query`와 같은 queryState로 동작.
 - C: 다른 사용자에게 읽기로 공유 → 그 사용자 화면에서 Read only. 소유자 Principal 추가 시 서버 거부가 화면에 보임.
 - 테스트: `cargo test`(core·src-tauri, fixture 갱신), `node --test "gui/src/**/*.spec.ts"`, `npm --prefix gui run build`,
   서버 `python tools/wp-env/run_audits.py run --audit audit-todo-*.php`.

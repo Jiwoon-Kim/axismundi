@@ -1,5 +1,13 @@
 # Brief — Todo 보드 손질과 RFC 예제 전체 지원 (2026-12-12, Codex용)
 
+> **상태 (2026-12-12): 동결.** A(조작감)·B(`subTodoIds`·`Todo/queryChanges`) 완료, 레이아웃은 보드형 작업 앱의
+> 측정값으로 다시 짰다(패널 256px·32px 알약 줄·366px 카드·원형 체크·행 ⋮ 메뉴, Create·Create new list 대화상자).
+> Todo는 Files·Contacts·Calendar로 가져갈 구조(서비스 안 Account 범위, My/Shared with me, 항목 단위 쓰기)를
+> 증명하는 자리였고 그 목적은 끝났다. **C(공유 편집 UI)는 보류.** 백로그: 다른 목록으로 옮기기(같은 Account는
+> `todoListId`, 다른 Account는 `Todo/copy` — 둘 다 서버 지원, 클라이언트 Rust 명령 추가 필요), 제목의 `#태그`를
+> `keywords`로 저장·칩 표시(`hasKeyword` 필터는 서버에 있음), 패널 긴 이름 말줄임표. 메모·본문은 예제에 없어
+> 넣지 않는다 — 제대로 된 할 일은 JMAP Tasks(Calendar)에서. `sessionState` 자동 갱신은 별도 작업.
+
 읽을 것: [DESIGN-SERVICES-AND-ACCOUNTS.md](DESIGN-SERVICES-AND-ACCOUNTS.md)(범위·보드),
 [BRIEF-TODO-SET-SHARING.md](BRIEF-TODO-SET-SHARING.md)(공유 모델·소유자 함정),
 서버 `products/wordpress/plugins/axismundi-jmap/docs/TODO-POC.md`.

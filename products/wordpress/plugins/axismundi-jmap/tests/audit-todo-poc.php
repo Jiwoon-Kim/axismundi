@@ -268,12 +268,15 @@ try {
 		(object) array( 'hasKeyword' => 'not-present' ), (object) array( 'hasKeyword' => 'audit-query' ),
 	) ), 'sort' => array( (object) array( 'property' => 'title', 'isAscending' => false ) ), 'calculateTotal' => true );
 	$owned_query = $call( 'Todo/query', $query );
+	$assert( isset( $owned_query->ids ), 'Owner query returns results: ' . wp_json_encode( $owned_query ) );
 	$assert( '' !== $hidden && array( $hidden, $todo ) === $owned_query->ids && 2 === $owned_query->total, 'Owner sees both keyword matches in descending title order' );
 	wp_set_current_user( $b );
 	$shared_query = $call( 'Todo/query', $query );
 	$assert( in_array( $todo, $shared_query->ids, true ), 'Shared query includes the matching readable Todo' );
 	$assert( ! in_array( $hidden, $shared_query->ids, true ), 'Shared query excludes the matching private Todo ID' );
-	$assert( 1 === $shared_query->total && false === $shared_query->canCalculateChanges, 'Shared total excludes the private match and does not promise deltas' );
+	$assert( 1 === $shared_query->total && true === $shared_query->canCalculateChanges, 'Shared total excludes the private match and retains a delta snapshot' );
+	$delta_args = array( 'sinceQueryState' => $shared_query->queryState ) + $query;
+	$assert( 'cannotCalculateChanges' === $call( 'Todo/queryChanges', array( 'sinceQueryState' => $owned_query->queryState ) + $query )->type, 'Query state cannot be reused by another user' );
 	$page = $call( 'Todo/query', array( 'calculateTotal' => false, 'position' => -1, 'limit' => 0 ) + $query );
 	$assert( array() === $page->ids && 0 === $page->position && ! property_exists( $page, 'total' )
 		&& $page->queryState === $shared_query->queryState, 'Zero limit omits IDs and total without changing the query state' );
@@ -284,6 +287,17 @@ try {
 	$call( 'Todo/set', array( 'accountId' => $aa, 'update' => (object) array( $hidden => (object) array( 'title' => 'Private edit' ) ) ) );
 	wp_set_current_user( $b );
 	$assert( $shared_query->queryState === $call( 'Todo/query', $query )->queryState, 'Private writes do not change a reader query state' );
+	$delta = $call( 'Todo/queryChanges', $delta_args );
+	$assert( array() === $delta->removed && array() === $delta->added, 'Shared query delta does not expose private writes' );
+	wp_set_current_user( $a );
+	$call( 'Todo/set', array( 'accountId' => $aa, 'update' => (object) array( $todo => (object) array( 'title' => 'Visible edit' ) ) ) );
+	wp_set_current_user( $b );
+	$delta = $call( 'Todo/queryChanges', $delta_args );
+	$assert( array( $todo ) === $delta->removed && $todo === $delta->added[0]->id && 0 === $delta->added[0]->index, 'A mutable sort value is removed and reinserted at its current index' );
+	$assert( $delta->newQueryState === $call( 'Todo/query', $query )->queryState, 'The delta terminates at the state returned by query' );
+	$assert( 'tooManyChanges' === $call( 'Todo/queryChanges', array( 'maxChanges' => 1 ) + $delta_args )->type, 'Query delta enforces maxChanges' );
+	delete_transient( \Axismundi\Jmap\TodoPoc\todo_query_cache_key( $aa, $a ) );
+	delete_transient( \Axismundi\Jmap\TodoPoc\todo_query_cache_key( $aa, $b ) );
 	$destination = $call( 'TodoList/set', array( 'accountId' => $ab, 'create' => (object) array( 'copyList' => (object) array( 'name' => 'Copy destination' ) ) ) )->created->copyList->id;
 	$source_state = $call( 'Todo/get', array( 'accountId' => $aa ) )->state;
 	$destination_state = $call( 'Todo/get', array( 'accountId' => $ab ) )->state;
@@ -379,6 +393,21 @@ try {
 	$destroy = $call( 'Todo/set', array( 'accountId' => $aa, 'ifInState' => $state, 'destroy' => array( $todo ) ) );
 	$delta = $call( 'Todo/changes', array( 'accountId' => $aa, 'sinceState' => $state ) );
 	$assert( array( $todo ) === $destroy->destroyed && $state !== $destroy->newState && array( $todo ) === $delta->destroyed && array() === $delta->created && array() === $delta->updated, 'Destroy advances state and reports exact changes' );
+	$tree = $call( 'Todo/set', array( 'accountId' => $aa, 'create' => (object) array(
+		'parent' => (object) array( 'title' => 'Parent', 'todoListId' => $list, 'subTodoIds' => array( '#child' ) ),
+		'child' => (object) array( 'title' => 'Child', 'todoListId' => $list ),
+	) ) );
+	$parent = $tree->created->parent->id ?? '';
+	$child = $tree->created->child->id ?? '';
+	$assert( $parent && $child, 'Forward creation reference resolves in a single Todo/set' );
+	$get = static fn( array $ids ) => $call( 'Todo/get', array( 'accountId' => $aa, 'ids' => $ids ) );
+	$assert( array( $child ) === $get( array( $parent ) )->list[0]->subTodoIds, 'Parent returns persisted child ID' );
+	$cycle = $call( 'Todo/set', array( 'accountId' => $aa, 'update' => (object) array( $child => (object) array( 'subTodoIds' => array( $parent ) ) ) ) );
+	$assert( 'invalidProperties' === ( $cycle->notUpdated->{$child}->type ?? null ), 'Subtodo cycle is rejected' );
+	$call( 'Todo/set', array( 'accountId' => $aa, 'destroy' => array( $child ) ) );
+	$assert( array() === $get( array( $parent ) )->list[0]->subTodoIds, 'Destroying a child removes its parent reference' );
+	$unknown = $call( 'Todo/get', array( 'accountId' => $aa, 'ids' => array(), 'properties' => array( 'neuralNetworkTimeEstimation' ) ) );
+	$assert( 'invalidArguments' === ( $unknown->type ?? null ), 'Unsupported example property is rejected even on an empty get' );
 } finally {
 	$_COOKIE = $cookies;
 	wp_set_current_user( $initial_user );

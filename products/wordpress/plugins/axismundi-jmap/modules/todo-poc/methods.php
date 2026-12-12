@@ -68,7 +68,56 @@ function list_object( array $row, int $user ) : \stdClass {
 
 function todo_object( array $row ) : \stdClass {
 	return (object) array( 'id' => $row['id'], 'todoListId' => $row['list_id'], 'title' => $row['title'],
-		'keywords' => json_decode( $row['keywords_json'], false, 32, JSON_THROW_ON_ERROR ) );
+		'keywords' => json_decode( $row['keywords_json'], false, 32, JSON_THROW_ON_ERROR ),
+		'subTodoIds' => sub_todo_ids( $row ) );
+}
+
+function sub_todo_ids( array $row ) : ?array {
+	return json_decode( $row['sub_todo_ids_json'] ?? 'null', true, 32, JSON_THROW_ON_ERROR );
+}
+
+function list_todo_rows( string $account, string $list ) : array {
+	global $wpdb;
+	$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, sub_todo_ids_json FROM %i WHERE account_id=%s AND list_id=%s', table( 'todos' ), $account, $list ), ARRAY_A );
+	check_db();
+	return array_column( $rows, null, 'id' );
+}
+
+function validate_sub_todos( mixed $input, string $id, string $account, string $list, Context $context, array $created ) : ?array {
+	if ( null === $input ) { return null; }
+	$invalid = static fn() => new MethodError( 'invalidProperties', 'subTodoIds', array( 'subTodoIds' ) );
+	if ( ! is_array( $input ) || ! array_is_list( $input ) ) { throw $invalid(); }
+	$rows = list_todo_rows( $account, $list );
+	$children = array();
+	foreach ( $input as $ref ) {
+		$child = is_string( $ref ) ? ( $created[ $ref ] ?? $context->resolve_id( $ref ) ) : null;
+		if ( null === $child || ! isset( $rows[ $child ] ) || in_array( $child, $children, true ) ) { throw $invalid(); }
+		$children[] = $child;
+	}
+	$pending = $children;
+	$seen = array();
+	while ( $pending ) {
+		$child = array_pop( $pending );
+		if ( $child === $id ) { throw $invalid(); }
+		if ( isset( $seen[ $child ] ) || ! isset( $rows[ $child ] ) ) { continue; }
+		$seen[ $child ] = true;
+		foreach ( sub_todo_ids( $rows[ $child ] ) ?? array() as $next ) { $pending[] = $next; }
+	}
+	return $children;
+}
+
+function unlink_sub_todo( string $account, string $list, string $id ) : void {
+	global $wpdb;
+	foreach ( list_todo_rows( $account, $list ) as $parent ) {
+		$ids = sub_todo_ids( $parent ) ?? array();
+		if ( ! in_array( $id, $ids, true ) ) { continue; }
+		$revision = read_clock( $account ) + 1;
+		$remaining = array_values( array_diff( $ids, array( $id ) ) );
+		if ( false === $wpdb->update( table( 'todos' ), array( 'sub_todo_ids_json' => wp_json_encode( $remaining ), 'revision' => $revision ), array( 'id' => $parent['id'], 'account_id' => $account ) ) ) {
+			throw new \RuntimeException( 'Subtodo unlink failed.' );
+		}
+		touch( $account, 'Todo', $parent['id'], 'update' );
+	}
 }
 
 function visible_objects( string $account, string $type, int $user ) : array {
@@ -82,6 +131,13 @@ function visible_objects( string $account, string $type, int $user ) : array {
 }
 
 function get_objects( \stdClass $args, Context $context, string $type ) : \stdClass {
+	$fields = 'Todo' === $type ? array( 'id', 'title', 'keywords', 'todoListId', 'subTodoIds' )
+		: array( 'id', 'name', 'isSubscribed', 'myRights', 'shareWith' );
+	$properties = $args->properties ?? null;
+	if ( null !== $properties ) {
+		if ( ! is_array( $properties ) || ! array_is_list( $properties ) ) { throw new MethodError( 'invalidArguments' ); }
+		foreach ( $properties as $field ) { if ( ! in_array( $field, $fields, true ) ) { throw new MethodError( 'invalidArguments' ); } }
+	}
 	$objects = visible_objects( $args->accountId, $type, $context->user_id );
 	$indexed = array();
 	foreach ( $objects as $object ) { $indexed[ $object->id ] = $object; }
@@ -138,6 +194,10 @@ function todo_query_filter( mixed $filter, int $depth = 0 ) : \Closure {
 }
 
 function todo_query( \stdClass $args, Context $context ) : \stdClass {
+	return todo_query_result( $args, $context, false );
+}
+
+function todo_query_result( \stdClass $args, Context $context, bool $delta ) : \stdClass {
 	$account = $args->accountId;
 	$match = todo_query_filter( $args->filter ?? null );
 	$sort = $args->sort ?? array();
@@ -146,6 +206,9 @@ function todo_query( \stdClass $args, Context $context ) : \stdClass {
 	$anchor = $args->anchor ?? null;
 	$limit = $args->limit ?? null;
 	$total_requested = property_exists( $args, 'calculateTotal' ) ? $args->calculateTotal : false;
+	if ( $delta && ( ! is_string( $args->sinceQueryState ?? null )
+		|| ( isset( $args->maxChanges ) && ( ! is_int( $args->maxChanges ) || $args->maxChanges < 0 ) )
+		|| ( isset( $args->upToId ) && ! valid_id( $args->upToId ) ) ) ) { throw new MethodError( 'invalidArguments' ); }
 	if ( ! is_array( $sort ) || ! array_is_list( $sort ) || ! is_int( $position ) || ! is_int( $offset )
 		|| ( null !== $anchor && ! valid_id( $anchor ) ) || ( null !== $limit && ( ! is_int( $limit ) || $limit < 0 ) )
 		|| ! is_bool( $total_requested ) ) { throw new MethodError( 'invalidArguments' ); }
@@ -177,14 +240,69 @@ function todo_query( \stdClass $args, Context $context ) : \stdClass {
 		} elseif ( $position < 0 ) {
 			$position = max( 0, $total + $position );
 		}
-		// Only the ordered, visible results affect this token, not private rows or the requested page.
-		$token = hash_hmac( 'sha256', wp_json_encode( array( $account, $context->user_id, $ids ) ), wp_salt( 'auth' ) );
-		$result = (object) array( 'accountId' => $account, 'queryState' => $token, 'canCalculateChanges' => false,
-			'position' => $position, 'ids' => array_slice( $ids, $position, $limit ) );
+		// Keep a bounded history of visible results only, scoped to the authenticated user.
+		$scope = hash( 'sha256', wp_json_encode( canonical_query_value( array( $account, $context->user_id, $args->filter ?? null, $sort ) ) ) );
+		$signatures = array();
+		foreach ( $objects as $todo ) {
+			$keywords = (array) $todo->keywords;
+			ksort( $keywords, SORT_STRING );
+			$signatures[ $todo->id ] = hash( 'sha256', wp_json_encode( array( $sort ? $todo->title : null, isset( $args->filter ) ? $keywords : null ) ) );
+		}
+		$token = hash_hmac( 'sha256', wp_json_encode( array( $scope, $signatures ) ), wp_salt( 'auth' ) );
+		$cache_key = todo_query_cache_key( $account, $context->user_id );
+		$history = get_transient( $cache_key );
+		$history = is_array( $history ) ? $history : array();
+		if ( $delta ) {
+			$old = $history[ $args->sinceQueryState ] ?? null;
+			if ( $total > 500 || ! is_array( $old ) || $old['scope'] !== $scope ) { throw new MethodError( 'cannotCalculateChanges' ); }
+			$result = todo_query_delta( $args, $old['rows'], $signatures, $token );
+		} else {
+			$result = (object) array( 'accountId' => $account, 'queryState' => $token, 'canCalculateChanges' => $total <= 500,
+				'position' => $position, 'ids' => array_slice( $ids, $position, $limit ) );
+		}
 		if ( $total_requested ) { $result->total = $total; }
 		commit();
+		if ( $total <= 500 ) {
+			unset( $history[ $token ] );
+			$history[ $token ] = array( 'scope' => $scope, 'rows' => $signatures );
+			set_transient( $cache_key, array_slice( $history, -8, null, true ), HOUR_IN_SECONDS );
+		}
 		return $result;
 	} catch ( \Throwable $error ) { rollback(); throw $error; }
+}
+
+function todo_query_changes( \stdClass $args, Context $context ) : \stdClass {
+	return todo_query_result( $args, $context, true );
+}
+
+function todo_query_cache_key( string $account, int $user ) : string {
+	return 'ax_jmap_todo_q_' . hash_hmac( 'sha256', wp_json_encode( array( $account, $user ) ), wp_salt( 'auth' ) );
+}
+
+function canonical_query_value( mixed $value ) : mixed {
+	if ( $value instanceof \stdClass ) {
+		$properties = get_object_vars( $value );
+		ksort( $properties, SORT_STRING );
+		return (object) array_map( __NAMESPACE__ . '\\canonical_query_value', $properties );
+	}
+	return is_array( $value ) ? array_map( __NAMESPACE__ . '\\canonical_query_value', $value ) : $value;
+}
+
+function todo_query_delta( \stdClass $args, array $old, array $current, string $token ) : \stdClass {
+	$removed = array();
+	$added = array();
+	$old_limit = isset( $args->upToId ) ? array_search( $args->upToId, array_keys( $old ), true ) : false;
+	$new_limit = isset( $args->upToId ) ? array_search( $args->upToId, array_keys( $current ), true ) : false;
+	foreach ( array_keys( $old ) as $index => $id ) {
+		if ( ( $old[ $id ] !== ( $current[ $id ] ?? null ) ) && ( false === $old_limit || $index <= $old_limit ) ) { $removed[] = $id; }
+	}
+	foreach ( array_keys( $current ) as $index => $id ) {
+		if ( ( $current[ $id ] !== ( $old[ $id ] ?? null ) ) && ( false === $new_limit || $index <= $new_limit ) ) {
+			$added[] = (object) array( 'id' => $id, 'index' => $index );
+		}
+	}
+	if ( isset( $args->maxChanges ) && count( $removed ) + count( $added ) > $args->maxChanges ) { throw new MethodError( 'tooManyChanges' ); }
+	return (object) array( 'accountId' => $args->accountId, 'oldQueryState' => $args->sinceQueryState, 'newQueryState' => $token, 'removed' => $removed, 'added' => $added );
 }
 
 /** Return only complete change sets; clients can refetch when ACLs changed. */
@@ -280,7 +398,7 @@ function validate_shares( mixed $shares, string $account ) : void {
 	}
 }
 
-function save_object( string $account, string $type, ?string $id, \stdClass $values, Context $context ) : \stdClass {
+function save_object( string $account, string $type, ?string $id, \stdClass $values, Context $context, array $created = array() ) : \stdClass {
 	global $wpdb;
 	$user = $context->user_id;
 	$create = null === $id;
@@ -319,13 +437,16 @@ function save_object( string $account, string $type, ?string $id, \stdClass $val
 		$source = $row ? list_row( $row['list_id'], $account ) : null;
 		if ( ! $create && ( ! $row || ! $source || ! rights( $source, $user )->mayRead ) ) { throw new MethodError( 'notFound' ); }
 		if ( $source && ! rights( $source, $user )->mayWrite ) { throw new MethodError( 'forbidden' ); }
-		$new = patch( $row ? todo_object( $row ) : (object) array( 'title' => '', 'keywords' => new \stdClass(), 'todoListId' => '' ), $values, array( 'title', 'keywords', 'todoListId' ), $create ? array() : array( 'id' ) );
+		$new = patch( $row ? todo_object( $row ) : (object) array( 'title' => '', 'keywords' => new \stdClass(), 'todoListId' => '', 'subTodoIds' => null ), $values, array( 'title', 'keywords', 'todoListId', 'subTodoIds' ), $create ? array() : array( 'id' ) );
 		if ( ! is_string( $new->todoListId ) || ! is_string( $new->title ) || '' === trim( $new->title ) || strlen( $new->title ) > 10000 || ! $new->keywords instanceof \stdClass ) { throw new MethodError( 'invalidProperties' ); }
 		$destination_id = $context->resolve_id( $new->todoListId );
 		$destination = $destination_id ? list_row( $destination_id, $account ) : null;
 		if ( ! $destination || ! rights( $destination, $user )->mayRead || ! rights( $destination, $user )->mayWrite ) { throw new MethodError( 'forbidden' ); }
 		foreach ( $new->keywords as $key => $value ) { if ( true !== $value || '' === (string) $key ) { throw new MethodError( 'invalidProperties', 'keywords' ); } }
-		$data = array( 'account_id' => $account, 'list_id' => $destination_id, 'title' => $new->title, 'keywords_json' => wp_json_encode( $new->keywords ), 'revision' => read_clock( $account ) + 1 );
+		$sub_todos = validate_sub_todos( $new->subTodoIds, $id, $account, $destination_id, $context, $created );
+		if ( $row && $row['list_id'] !== $destination_id ) { unlink_sub_todo( $account, $row['list_id'], $id ); }
+		$data = array( 'account_id' => $account, 'list_id' => $destination_id, 'title' => $new->title, 'keywords_json' => wp_json_encode( $new->keywords ),
+			'sub_todo_ids_json' => null === $sub_todos ? null : wp_json_encode( $sub_todos ), 'revision' => read_clock( $account ) + 1 );
 		$ok = $create ? $wpdb->insert( table( 'todos' ), array_merge( array( 'id' => $id ), $data ) ) : $wpdb->update( table( 'todos' ), $data, array( 'account_id' => $account, 'id' => $id ) );
 		if ( false === $ok ) { throw new \RuntimeException( 'Todo write failed.' ); }
 		if ( $row && $row['list_id'] !== $destination_id ) { bump_acl_revision( $account ); }
@@ -383,6 +504,9 @@ function todo_copy( \stdClass $args, Context $context ) : \stdClass {
 				unset( $source['id'] );
 				// Omitted properties inherit from the source, but its list is not a destination.
 				if ( $from !== $to ) { unset( $source['todoListId'] ); }
+				if ( $from !== $to || ( isset( $values['todoListId'] ) && $values['todoListId'] !== ( $source['todoListId'] ?? null ) ) ) {
+					unset( $source['subTodoIds'] );
+				}
 				$created->{$key} = save_object( $to, 'Todo', null, (object) ( $values + $source ), $context );
 				$originals[ $id ] = $id;
 			} catch ( MethodError $error ) {
@@ -416,10 +540,29 @@ function destroy_object( string $account, string $type, string $id, int $user ) 
 		$list = $row ? list_row( $row['list_id'], $account ) : null;
 		if ( ! $list || ! rights( $list, $user )->mayRead ) { throw new MethodError( 'notFound' ); }
 		if ( ! rights( $list, $user )->mayWrite ) { throw new MethodError( 'forbidden' ); }
+		unlink_sub_todo( $account, $row['list_id'], $id );
 		$target = table( 'todos' );
 	}
 	if ( false === $wpdb->delete( $target, array( 'id' => $id, 'account_id' => $account ) ) ) { throw new \RuntimeException( 'Destroy failed.' ); }
 	touch( $account, $type, $id, 'destroy' );
+}
+
+function order_todo_creates( \stdClass $entries ) : array {
+	$ordered = array();
+	$visiting = array();
+	$visit = static function ( string $key ) use ( &$visit, &$ordered, &$visiting, $entries ): void {
+		if ( isset( $visiting[ $key ] ) || array_key_exists( $key, $ordered ) ) { return; }
+		$visiting[ $key ] = true;
+		$input = $entries->{$key};
+		foreach ( is_array( $input->subTodoIds ?? null ) ? $input->subTodoIds : array() as $id ) {
+			if ( is_string( $id ) && str_starts_with( $id, '#' ) && property_exists( $entries, substr( $id, 1 ) ) ) {
+				$visit( substr( $id, 1 ) );
+			}
+		}
+		$ordered[ $key ] = $input;
+	};
+	foreach ( $entries as $key => $_ ) { $visit( (string) $key ); }
+	return $ordered;
 }
 
 function set_objects( \stdClass $args, Context $context, string $type ) : \stdClass {
@@ -436,6 +579,7 @@ function set_objects( \stdClass $args, Context $context, string $type ) : \stdCl
 		if ( isset( $args->ifInState ) && $args->ifInState !== $result->oldState ) { throw new MethodError( 'stateMismatch' ); }
 		foreach ( array( 'create', 'update', 'destroy' ) as $operation ) {
 			$entries = $args->{$operation} ?? ( 'destroy' === $operation ? array() : new \stdClass() );
+			if ( 'Todo' === $type && 'create' === $operation ) { $entries = order_todo_creates( $entries ); }
 			foreach ( $entries as $key => $value ) {
 				$id = 'destroy' === $operation ? $value : (string) $key;
 				$bucket = array( 'create' => 'notCreated', 'update' => 'notUpdated', 'destroy' => 'notDestroyed' )[ $operation ];
@@ -445,7 +589,8 @@ function set_objects( \stdClass $args, Context $context, string $type ) : \stdCl
 					if ( ! valid_id( $id ) || ( 'destroy' !== $operation && ! $value instanceof \stdClass ) ) { throw new MethodError( 'invalidProperties' ); }
 					if ( 'destroy' === $operation ) { destroy_object( $account, $type, $id, $context->user_id ); $result->destroyed[] = $id; }
 					else {
-						$saved = save_object( $account, $type, 'create' === $operation ? null : $id, $value, $context );
+						$references = array_combine( array_map( static fn( $key ) => '#' . $key, array_keys( $created ) ), array_values( $created ) );
+						$saved = save_object( $account, $type, 'create' === $operation ? null : $id, $value, $context, $references );
 						$success = 'create' === $operation ? 'created' : 'updated';
 						$result->{$success}->{$id} = 'create' === $operation ? $saved : null;
 						if ( 'create' === $operation ) { $created[ $id ] = $saved->id; }

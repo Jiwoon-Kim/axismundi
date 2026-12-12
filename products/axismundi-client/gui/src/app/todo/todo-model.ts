@@ -6,7 +6,7 @@ export const TODO = "urn:com.example:jmap:todo";
 
 export interface Rights { mayRead: boolean; mayWrite: boolean; mayAdmin: boolean }
 export interface TodoList { id: string; name: string; isSubscribed: boolean; myRights: Rights; sharedWith: number | null }
-export interface Todo { id: string; todoListId: string; title: string; done: boolean }
+export interface Todo { id: string; todoListId: string; title: string; done: boolean; subTodoIds: string[] }
 export interface Snapshot { accountId: string; lists: TodoList[]; todos: Todo[]; listState: string; todoState: string }
 
 export type Change =
@@ -14,6 +14,7 @@ export type Change =
   | {kind: "renameList"; id: string; name: string}
   | {kind: "destroyList"; id: string}
   | {kind: "createTodo"; listId: string; title: string}
+  | {kind: "createSubTodo"; listId: string; parentId: string; title: string}
   | {kind: "renameTodo"; id: string; title: string}
   | {kind: "setDone"; id: string; done: boolean}
   | {kind: "destroyTodo"; id: string};
@@ -42,12 +43,42 @@ export function applyChange(snapshot: Snapshot, change: Change, createdId: strin
       myRights: {mayRead: true, mayWrite: true, mayAdmin: true}, sharedWith: null}]};
     case "renameList": return {...snapshot, lists: lists.map(list => list.id === change.id ? {...list, name: change.name} : list)};
     case "destroyList": return {...snapshot, lists: lists.filter(list => list.id !== change.id), todos: todos.filter(todo => todo.todoListId !== change.id)};
-    case "createTodo": return todos.some(todo => todo.id === createdId) ? snapshot
-      : {...snapshot, todos: [...todos, {id: createdId, todoListId: change.listId, title: change.title, done: false}]};
+    case "createTodo":
+    case "createSubTodo": {
+      const next = todos.some(todo => todo.id === createdId) ? todos
+        : [...todos, {id: createdId, todoListId: change.listId, title: change.title, done: false, subTodoIds: []}];
+      if (change.kind === "createTodo") return next === todos ? snapshot : {...snapshot, todos: next};
+      return {...snapshot, todos: next.map(todo => todo.id === change.parentId && !todo.subTodoIds.includes(createdId)
+        ? {...todo, subTodoIds: [...todo.subTodoIds, createdId]} : todo)};
+    }
     case "renameTodo": return {...snapshot, todos: todos.map(todo => todo.id === change.id ? {...todo, title: change.title} : todo)};
     case "setDone": return {...snapshot, todos: todos.map(todo => todo.id === change.id ? {...todo, done: change.done} : todo)};
-    case "destroyTodo": return {...snapshot, todos: todos.filter(todo => todo.id !== change.id)};
+    case "destroyTodo": return {...snapshot, todos: todos.filter(todo => todo.id !== change.id).map(todo =>
+      todo.subTodoIds.includes(change.id) ? {...todo, subTodoIds: todo.subTodoIds.filter(id => id !== change.id)} : todo)};
   }
+}
+
+export function todoRows(todos: Todo[]): {todo: Todo; depth: number; completed: boolean}[] {
+  const items = new Map(todos.map(todo => [todo.id, todo]));
+  const children = new Set(todos.flatMap(todo => todo.subTodoIds));
+  const visited = new Set<string>();
+  const rows: {todo: Todo; depth: number; completed: boolean}[] = [];
+  const visit = (root: Todo) => {
+    const stack = [{todo: root, depth: 0}];
+    while (stack.length) {
+      const {todo, depth} = stack.pop()!;
+      if (visited.has(todo.id)) continue;
+      visited.add(todo.id);
+      rows.push({todo, depth, completed: root.done});
+      for (const id of [...todo.subTodoIds].reverse()) {
+        const child = items.get(id);
+        if (child) stack.push({todo: child, depth: depth + 1});
+      }
+    }
+  };
+  todos.filter(todo => !children.has(todo.id)).forEach(visit);
+  todos.forEach(visit);
+  return rows;
 }
 
 /** A refusal in words: the server's type always, its description when it sent one. */

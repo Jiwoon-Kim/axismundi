@@ -9,7 +9,7 @@ use function Axismundi\Jmap\{account_actor, account_actors, account_policy, copy
 
 /** Capability availability is policy AND resource access, not an Actor manager grant. */
 function grant( string $account, int $user ) : ?AccountCapability {
-	if ( '1' !== get_option( 'ax_jmap_todo_poc_version' ) || ! live_account( $account ) || ! user_can( $user, 'read' ) ) { return null; }
+	if ( '2' !== get_option( 'ax_jmap_todo_poc_version' ) || ! live_account( $account ) || ! user_can( $user, 'read' ) ) { return null; }
 	global $wpdb;
 	$exists = $wpdb->get_var( $wpdb->prepare( 'SELECT account_id FROM %i WHERE account_id=%s', table( 'accounts' ), $account ) );
 	if ( null === $exists ) { return null; }
@@ -29,7 +29,7 @@ function available( string $account, int $user ) : bool {
 }
 
 function shared_accounts( int $user, bool $subscribed_only ) : array {
-	if ( '1' !== get_option( 'ax_jmap_todo_poc_version' ) ) { return array(); }
+	if ( '2' !== get_option( 'ax_jmap_todo_poc_version' ) ) { return array(); }
 	global $wpdb;
 	$accounts = $wpdb->get_col( 'SELECT account_id FROM ' . table( 'accounts' ) . ' ORDER BY account_id' );
 	$result = array();
@@ -153,6 +153,7 @@ function register( Registry $registry ) : void {
 		$registry->register_method( $type . '/changes', CAPABILITY, static fn( $a, $c ) => read_method( $a, $c, $type, true ), true );
 	}
 	$registry->register_method( 'Todo/query', CAPABILITY, __NAMESPACE__ . '\\todo_query', true );
+	$registry->register_method( 'Todo/queryChanges', CAPABILITY, __NAMESPACE__ . '\\todo_query_changes', true );
 	$registry->register_method( 'Todo/copy', CAPABILITY, __NAMESPACE__ . '\\todo_copy', true, true );
 	$registry->register_type( 'Principal', PRINCIPALS, 'https://jmap.io/spec/rfc9670/#section-2' );
 	$registry->register_method( 'Principal/get', PRINCIPALS, __NAMESPACE__ . '\\principal_get', true );
@@ -173,7 +174,7 @@ function execute( string $json ) : \stdClass {
 }
 
 function retire_principal( int $actor, string $status ) : void {
-	if ( 'tombstone' !== $status || '1' !== get_option( 'ax_jmap_todo_poc_version' ) ) { return; }
+	if ( 'tombstone' !== $status || '2' !== get_option( 'ax_jmap_todo_poc_version' ) ) { return; }
 	global $wpdb;
 	$principal = principal_for_account( 'a' . $actor );
 	if ( null !== $principal ) {
@@ -199,7 +200,7 @@ add_action( 'axismundi_jmap_register', __NAMESPACE__ . '\\register' );
 add_filter( 'axismundi_jmap_account_projection', __NAMESPACE__ . '\\decorate_account', 10, 3 );
 add_action( 'axismundi_actors_status_changed', __NAMESPACE__ . '\\retire_principal', 10, 2 );
 add_action( 'deleted_user', static function ( int $user ): void {
-	if ( '1' !== get_option( 'ax_jmap_todo_poc_version' ) ) { return; }
+	if ( '2' !== get_option( 'ax_jmap_todo_poc_version' ) ) { return; }
 	global $wpdb;
 	$wpdb->delete( table( 'subscriptions' ), array( 'user_id' => $user ) );
 } );

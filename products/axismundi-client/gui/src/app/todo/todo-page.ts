@@ -1,12 +1,12 @@
-import { Component, computed, DestroyRef, effect, inject, signal, TemplateRef, untracked, viewChild } from "@angular/core";
+import { afterNextRender, Component, computed, DestroyRef, Directive, effect, ElementRef, inject, signal, TemplateRef, untracked, viewChild } from "@angular/core";
 import { NgTemplateOutlet } from "@angular/common";
 import { BreakpointObserver } from "@angular/cdk/layout";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { firstValueFrom, map } from "rxjs";
-import { MatButton, MatFabButton, MatIconButton } from "@angular/material/button";
+import { MatButton, MatIconButton } from "@angular/material/button";
 import { MatCheckbox } from "@angular/material/checkbox";
 import { MatDialog, MatDialogActions, MatDialogClose, MatDialogContent, MatDialogTitle } from "@angular/material/dialog";
-import { MatFormField, MatLabel } from "@angular/material/form-field";
+import { MatFormField, MatLabel, MatPrefix } from "@angular/material/form-field";
 import { MatIcon } from "@angular/material/icon";
 import { MatInput } from "@angular/material/input";
 import { MatMenu, MatMenuItem, MatMenuTrigger } from "@angular/material/menu";
@@ -17,7 +17,7 @@ import { MatTooltip } from "@angular/material/tooltip";
 import { invoke } from "@tauri-apps/api/core";
 import { type Account, ConnectionService } from "../connection.service";
 import { EXPANDED, Scaffold } from "../shell/scaffold";
-import { access, accessLabel, applyChange, type Change, type Outcome, refusal, type Snapshot, TODO, type Todo, type TodoList } from "./todo-model";
+import { access, accessLabel, applyChange, type Change, type Outcome, refusal, type Snapshot, TODO, type Todo, type TodoList, todoRows } from "./todo-model";
 import { listKey, newListTarget, partition, storageKey } from "./todo-scope";
 
 type Load = {kind: "loading"} | {kind: "loaded"; snapshot: Snapshot} | {kind: "failed"; error: string};
@@ -28,8 +28,17 @@ const read = (key: string) => { try { return localStorage.getItem(key); } catch 
 const write = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* this run only */ } };
 type PendingChange = {accountId: string; change: Change; key: string};
 
+/** Focuses an input that appears in place (add row, inline edit); the `autofocus` attribute only works on page load. */
+@Directive({selector: "[focusOnShow]"})
+class FocusOnShow {
+  constructor() {
+    const element = inject<ElementRef<HTMLInputElement>>(ElementRef).nativeElement;
+    afterNextRender(() => element.focus());
+  }
+}
+
 @Component({
-  imports: [MatButton, MatCheckbox, MatDialogActions, MatDialogClose, MatDialogContent, MatDialogTitle, MatFabButton, MatFormField, MatIcon, MatIconButton, MatInput, MatLabel, MatMenu, MatMenuItem, MatMenuTrigger, MatOption, MatSelect, MatSidenav, MatSidenavContainer, MatSidenavContent, MatTooltip, NgTemplateOutlet],
+  imports: [FocusOnShow, MatButton, MatCheckbox, MatDialogActions, MatDialogClose, MatDialogContent, MatDialogTitle, MatFormField, MatIcon, MatIconButton, MatInput, MatLabel, MatPrefix, MatMenu, MatMenuItem, MatMenuTrigger, MatOption, MatSelect, MatSidenav, MatSidenavContainer, MatSidenavContent, MatTooltip, NgTemplateOutlet],
   templateUrl: "./todo-page.html",
   styleUrl: "./todo-page.css",
 })
@@ -38,6 +47,8 @@ export class TodoPage {
   private readonly snackBar = inject(MatSnackBar);
   private readonly dialog = inject(MatDialog);
   private readonly deleteDialog = viewChild.required<TemplateRef<unknown>>("deleteDialog");
+  private readonly createDialog = viewChild.required<TemplateRef<unknown>>("createDialog");
+  private readonly listDialog = viewChild.required<TemplateRef<unknown>>("listDialog");
   private readonly scaffold = inject(Scaffold);
   private readonly appBarLeading = viewChild<TemplateRef<unknown>>("appBarLeading");
   protected readonly expanded = toSignal(inject(BreakpointObserver).observe(EXPANDED).pipe(map(state => state.matches)), {requireSync: true});
@@ -60,8 +71,9 @@ export class TodoPage {
   protected readonly active = (accountId: string, kind: "todo" | "list", id: string) =>
     this.changes().some(entry => entry.key === JSON.stringify([accountId, kind, id]));
   protected readonly todoKey = (item: BoardList, todo: Todo) => listKey(item.accountId, todo.id);
-  protected readonly completed = (item: BoardList) => item.todos.filter(todo => todo.done);
-  protected readonly composing = signal(false);
+  protected readonly rows = todoRows;
+  protected readonly completedCount = (rows: ReturnType<typeof todoRows>) => rows.filter(row => row.completed && row.todo.done).length;
+  protected readonly childEditor = signal<string | null>(null);
   protected readonly target = signal<string | null>(null);
   protected readonly access = access;
   protected readonly accessLabel = accessLabel;
@@ -97,9 +109,9 @@ export class TodoPage {
         this.changes.set([]);
         this.editing.set(null);
         this.listEdits.set(null);
+        this.childEditor.set(null);
         this.hidden.set(new Set(JSON.parse((key && read(key + ":hidden")) || "[]") as string[]));
         this.loads.set({});
-        this.composing.set(false);
         for (const account of accounts) void this.refresh(account.id);
       });
     });
@@ -142,6 +154,7 @@ export class TodoPage {
     if (connectionId === undefined || this.loads()[accountId]?.kind !== "loaded") return false;
     const generation = this.generation;
     const key = "id" in change ? JSON.stringify([accountId, change.kind.endsWith("List") ? "list" : "todo", change.id])
+      : change.kind === "createSubTodo" ? JSON.stringify([accountId, "todo", change.parentId])
       : JSON.stringify([accountId, "new", ++this.sequence]);
     if (this.changes().some(entry => entry.key === key)) return false;
     const entry = {accountId, change, key};
@@ -179,6 +192,15 @@ export class TodoPage {
     return this.active(item.accountId, "todo", todo.id) || this.changes().some(entry => entry.key === todo.id);
   }
 
+  protected async addChild(item: BoardList, parent: Todo, input: HTMLInputElement): Promise<void> {
+    const title = input.value.trim();
+    if (!title) return;
+    if (await this.change(item.accountId, {kind: "createSubTodo", listId: item.list.id, parentId: parent.id, title}, "Added")) {
+      input.value = "";
+      this.childEditor.set(null);
+    }
+  }
+
   protected rename(item: BoardList, value: string, todo?: Todo): void {
     const title = value.trim();
     if (todo) this.editing.set(null); else this.listEdits.set(null);
@@ -196,18 +218,49 @@ export class TodoPage {
       : {kind: "destroyList", id: item.list.id}, "Deleted");
   }
 
-  /** Opens the new-list form; `accountId` comes from a section's add button, else the default target. */
-  protected compose(accountId?: string): void {
+  /** Lists a new todo can go to: writable ones, own first. */
+  protected readonly writableLists = computed(() => this.lists().filter(item => item.list.myRights.mayWrite));
+  /** Accounts a new list can go to. */
+  protected readonly writableAccounts = computed(() => this.accounts().filter(account => !account.isReadOnly));
+
+  /** Create: a todo in a list the user picks in the dialog (the first shown writable list to start). */
+  protected openCreate(): void {
     this.drawer.set(false);
-    this.target.set(accountId ?? newListTarget(this.accounts(), this.connection.connected()?.jmap_primary_accounts?.[TODO]));
-    this.composing.set(true);
+    const first = this.writableLists().find(item => !this.hidden().has(item.key)) ?? this.writableLists()[0];
+    this.target.set(first?.key ?? null);
+    this.dialog.open(this.createDialog(), {autoFocus: "first-tabbable", width: "min(560px, 92vw)"});
+  }
+
+  protected async createTodo(input: HTMLInputElement): Promise<void> {
+    const title = input.value.trim();
+    const item = this.lists().find(list => list.key === this.target());
+    if (!title || !item) return;
+    this.dialog.closeAll();
+    await this.change(item.accountId, {kind: "createTodo", listId: item.list.id, title}, "Added");
+  }
+
+  /** New list: the target Account is shown and changeable; preselected only by newListTarget's rule. */
+  protected openCreateList(): void {
+    this.drawer.set(false);
+    this.target.set(newListTarget(this.accounts(), this.connection.connected()?.jmap_primary_accounts?.[TODO]));
+    this.dialog.open(this.listDialog(), {autoFocus: "first-tabbable", width: "min(480px, 92vw)"});
   }
 
   protected async addList(input: HTMLInputElement): Promise<void> {
     const name = input.value.trim();
     const target = this.target();
     if (!name || !target) return;
-    if (await this.change(target, {kind: "createList", name}, "List created")) { input.value = ""; this.composing.set(false); }
+    this.dialog.closeAll();
+    await this.change(target, {kind: "createList", name}, "List created");
+  }
+
+  /** The card whose "Add a todo" row is open. */
+  protected readonly adding = signal<string | null>(null);
+  protected readonly folded = signal<ReadonlySet<string>>(new Set());
+  protected fold(section: string): void {
+    const next = new Set(this.folded());
+    if (next.has(section)) next.delete(section); else next.add(section);
+    this.folded.set(next);
   }
 
   protected readonly listsIn = (accountId: string) => this.lists().filter(item => item.accountId === accountId);

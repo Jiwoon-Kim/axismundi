@@ -9,39 +9,46 @@
   <mat-sidenav [mode]="expanded() ? 'side' : 'over'" [opened]="expanded() || drawer()"
     (openedChange)="!expanded() && drawer.set($event)">
   <nav class="side" aria-label="Todo lists">
-    <h1>Todo</h1>
-    <button matFab extended type="button" [disabled]="listCreation() || !accounts().length" (click)="compose()"><mat-icon>add</mat-icon> New list</button>
+    <div class="create-row">
+      <button type="button" class="create" [disabled]="!writableLists().length" (click)="openCreate()">
+        <mat-icon>add</mat-icon> Create
+      </button>
+      <button matIconButton type="button" aria-label="Refresh" matTooltip="Refresh" (click)="refreshAll()"><mat-icon>refresh</mat-icon></button>
+    </div>
+
     @if (sections().mine.length) {
-      <section class="group" aria-labelledby="todo-mine">
-        <h2 id="todo-mine">My lists</h2>
-        @for (account of sections().mine; track account.id) {
-          @if (sections().mine.length > 1) { <h3>{{ accountName(account.id) }}</h3> }
-          <ng-container *ngTemplateOutlet="accountLists; context: {$implicit: account, shared: false}"></ng-container>
-        }
-      </section>
+      <ng-container *ngTemplateOutlet="section; context: {$implicit: 'mine', title: 'My lists', accounts: sections().mine, shared: false}"></ng-container>
     }
     @if (sections().shared.length) {
-      <section class="group" aria-labelledby="todo-shared">
-        <h2 id="todo-shared">Shared with me</h2>
-        @for (account of sections().shared; track account.id) {
-          <ng-container *ngTemplateOutlet="accountLists; context: {$implicit: account, shared: true}"></ng-container>
+      <ng-container *ngTemplateOutlet="section; context: {$implicit: 'shared', title: 'Shared with me', accounts: sections().shared, shared: true}"></ng-container>
+    }
+    <button type="button" class="list-row new-list" [disabled]="!writableAccounts().length || listCreation()" (click)="openCreateList()">
+      <mat-icon>add</mat-icon> Create new list
+    </button>
+
+    <ng-template #section let-id let-title="title" let-accounts="accounts" let-shared="shared">
+      <section class="group" [attr.aria-label]="title">
+        <button type="button" class="section-head" [attr.aria-expanded]="!folded().has(id)" (click)="fold(id)">
+          <span>{{ title }}</span><mat-icon>{{ folded().has(id) ? "expand_more" : "expand_less" }}</mat-icon>
+        </button>
+        @if (!folded().has(id)) {
+          @for (account of accounts; track account.id) {
+            @if (!shared && accounts.length > 1) { <h3>{{ accountName(account.id) }}</h3> }
+            @for (item of listsIn(account.id); track item.key) {
+              <div class="list-row" [matTooltip]="shared ? 'Shared by ' + accountName(account.id) : ''" matTooltipPosition="right">
+                <mat-checkbox [checked]="!hidden().has(item.key)" (change)="toggle(item.key, $event.checked)"><span class="ellipsis">{{ item.list.name || "(untitled list)" }}</span></mat-checkbox>
+                <span class="count">{{ item.todos.length }}</span>
+              </div>
+            }
+            @switch (loads()[account.id]?.kind) {
+              @case ("loading") { <span class="meta pad">Loading…</span> }
+              @case ("failed") { <span class="meta pad error">{{ accountName(account.id) }}: could not load</span> }
+              @case ("loaded") { @if (!shared && !listsIn(account.id).length) { <span class="meta pad">No lists yet</span> } }
+            }
+          }
         }
       </section>
-    }
-    <ng-template #accountLists let-account let-shared="shared">
-      @for (item of listsIn(account.id); track item.key) {
-        <mat-checkbox [checked]="!hidden().has(item.key)" (change)="toggle(item.key, $event.checked)"
-          [matTooltip]="shared ? 'Shared by ' + accountName(account.id) : ''" matTooltipPosition="right">
-          {{ item.list.name || "(untitled list)" }} <span class="count">{{ item.todos.length }}</span>
-        </mat-checkbox>
-      }
-      @switch (loads()[account.id]?.kind) {
-        @case ("loading") { <span class="meta">{{ shared ? accountName(account.id) + ": " : "" }}Loading…</span> }
-        @case ("failed") { <span class="meta error">{{ accountName(account.id) }}: could not load</span> }
-        @case ("loaded") { @if (!shared && !listsIn(account.id).length) { <span class="meta">No lists yet</span> } }
-      }
     </ng-template>
-    <button matButton type="button" (click)="refreshAll()"><mat-icon>refresh</mat-icon> Refresh</button>
   </nav>
   </mat-sidenav>
 
@@ -53,113 +60,167 @@
       <p class="state error" role="alert">{{ accountName(failure.account.id) }}: could not load Todo ({{ failure.error }})</p>
     }
 
-    @if (composing()) {
-      <form class="card compose" (submit)="$event.preventDefault(); addList(listName)">
-        <h2>New list</h2>
-        <mat-form-field appearance="outline" subscriptSizing="dynamic">
-          <mat-label>Account</mat-label>
-          <mat-select [value]="target()" (valueChange)="target.set($event)" required>
-            @for (account of accounts(); track account.id) {
-              <mat-option [value]="account.id">{{ account.name || account.id }}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
-        <mat-form-field appearance="outline" subscriptSizing="dynamic">
-          <mat-label>Name</mat-label>
-          <input matInput #listName [disabled]="listCreation()">
-        </mat-form-field>
-        <div class="actions">
-          <button matButton type="button" (click)="composing.set(false)">Cancel</button>
-          <button matButton="filled" type="submit" [disabled]="listCreation() || !target()">Create</button>
-        </div>
-      </form>
-    }
-
     @for (item of shown(); track item.key) {
       @let rights = access(item.list);
+      @let canWrite = item.list.myRights.mayWrite;
       <article class="card" [attr.aria-label]="item.list.name">
         <header>
           <div class="title">
             @if (listEdits() === item.key) {
               <form (submit)="$event.preventDefault(); rename(item, listTitle.value)">
-                <input #listTitle aria-label="List name" [value]="item.list.name" (keydown.escape)="listEdits.set(null)">
+                <input #listTitle class="field" aria-label="List name" [value]="item.list.name" (keydown.escape)="listEdits.set(null)"
+                  (blur)="rename(item, listTitle.value)">
               </form>
             } @else {
               <h2>{{ item.list.name || "(untitled list)" }}</h2>
             }
-            @if (!isPersonal(item.accountId)) { <span class="account">Shared by {{ accountName(item.accountId) }}</span> }
+            @if (!isPersonal(item.accountId)) {
+              <span class="sub">Shared by {{ accountName(item.accountId) }} · {{ accessLabel[rights] }}</span>
+            } @else if (item.list.sharedWith) {
+              <span class="sub">Shared with {{ item.list.sharedWith }}</span>
+            }
           </div>
-          <span class="badge" [class.read]="rights === 'read'">{{ accessLabel[rights] }}</span>
-          @if (item.list.myRights.mayWrite || item.list.myRights.mayAdmin) {
+          @if (canWrite || item.list.myRights.mayAdmin) {
             <button matIconButton type="button" aria-label="List actions" matTooltip="List actions"
               [disabled]="active(item.accountId, 'list', item.list.id)" [matMenuTriggerFor]="listActions"><mat-icon>more_vert</mat-icon></button>
             <mat-menu #listActions="matMenu">
-              @if (item.list.myRights.mayWrite) {
-                <button mat-menu-item (click)="listEdits.set(item.key)"><mat-icon>edit</mat-icon> Rename list</button>
-              }
-              @if (item.list.myRights.mayAdmin) {
-                <button mat-menu-item (click)="remove(item)"><mat-icon>delete</mat-icon> Delete list</button>
-              }
+              @if (canWrite) { <button mat-menu-item (click)="listEdits.set(item.key)"><mat-icon>edit</mat-icon> Rename list</button> }
+              @if (item.list.myRights.mayAdmin) { <button mat-menu-item (click)="remove(item)"><mat-icon>delete</mat-icon> Delete list</button> }
             </mat-menu>
           }
         </header>
-        @if (item.list.sharedWith) { <p class="meta">Shared with {{ item.list.sharedWith }}</p> }
-        @if (item.list.myRights.mayWrite) {
-          <form class="add" (submit)="$event.preventDefault(); addTodo(item, title)">
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
-              <mat-label>Add a todo</mat-label>
-              <input matInput #title>
-            </mat-form-field>
-          </form>
+
+        @if (canWrite) {
+          @if (adding() === item.key) {
+            <form class="add-row" (submit)="$event.preventDefault(); addTodo(item, title)">
+              <mat-icon class="lead">radio_button_unchecked</mat-icon>
+              <input #title class="field" aria-label="New todo title" placeholder="Title" focusOnShow
+                (keydown.escape)="adding.set(null)" (blur)="!title.value.trim() && adding.set(null)">
+            </form>
+          } @else {
+            <button type="button" class="add-button" (click)="adding.set(item.key)"><mat-icon>add_task</mat-icon> Add a todo</button>
+          }
         }
+
+        @let tree = rows(item.todos);
         <ul>
-          @for (todo of item.todos; track todo.id) {
-            @if (!todo.done) { <ng-container *ngTemplateOutlet="todoRow; context: {$implicit: todo}"></ng-container> }
+          @for (row of tree; track row.todo.id) {
+            @if (!row.completed) { <ng-container *ngTemplateOutlet="todoRow; context: {$implicit: row}"></ng-container> }
           }
-          @if (!item.todos.length) { <li class="state">No todos.</li> }
         </ul>
-        @if (completed(item); as done) {
-          @if (done.length) {
-            <details class="completed">
-              <summary>Completed ({{ done.length }})</summary>
-              <ul>
-                @for (todo of done; track todo.id) {
-                  <ng-container *ngTemplateOutlet="todoRow; context: {$implicit: todo}"></ng-container>
-                }
-              </ul>
-            </details>
-          }
+        @if (!item.todos.length) { <p class="meta empty">No todos yet</p> }
+        @let doneCount = completedCount(tree);
+        @if (doneCount) {
+          <details class="completed">
+            <summary><mat-icon>expand_more</mat-icon> Completed ({{ doneCount }})</summary>
+            <ul>
+              @for (row of tree; track row.todo.id) {
+                @if (row.completed) { <ng-container *ngTemplateOutlet="todoRow; context: {$implicit: row}"></ng-container> }
+              }
+            </ul>
+          </details>
         }
-        <ng-template #todoRow let-todo>
+
+        <ng-template #todoRow let-row>
+          @let todo = row.todo;
           @let saving = pendingTodo(item, todo);
-          <li [attr.aria-busy]="saving">
-            <mat-checkbox [checked]="todo.done" [disabled]="saving || !item.list.myRights.mayWrite"
-              [aria-label]="'Complete ' + todo.title"
-              (change)="change(item.accountId, {kind: 'setDone', id: todo.id, done: $event.checked}, $event.checked ? 'Done' : 'Reopened')"></mat-checkbox>
+          <li [attr.aria-busy]="saving" [class.done]="todo.done" [style.padding-inline-start.px]="12 + (row.depth > 4 ? 4 : row.depth) * 34">
+            <button type="button" class="check" role="checkbox" [attr.aria-checked]="todo.done" [attr.aria-label]="'Complete ' + todo.title"
+              [disabled]="saving || !canWrite"
+              (click)="change(item.accountId, {kind: 'setDone', id: todo.id, done: !todo.done}, todo.done ? 'Reopened' : 'Done')">
+              <mat-icon class="off">radio_button_unchecked</mat-icon><mat-icon class="on">check</mat-icon>
+            </button>
             @if (editing() === todoKey(item, todo)) {
-              <form class="inline-edit" (submit)="$event.preventDefault(); rename(item, editTitle.value, todo)">
-                <input #editTitle aria-label="Todo title" [value]="todo.title" (keydown.escape)="editing.set(null)">
+              <form class="grow" (submit)="$event.preventDefault(); rename(item, editTitle.value, todo)">
+                <input #editTitle class="field" aria-label="Todo title" [value]="todo.title" focusOnShow
+                  (keydown.escape)="editing.set(null)" (blur)="rename(item, editTitle.value, todo)">
               </form>
-            } @else if (item.list.myRights.mayWrite) {
-              <button class="todo-title" type="button" [disabled]="saving" (click)="editing.set(todoKey(item, todo))">{{ todo.title }}</button>
+            } @else if (canWrite) {
+              <button class="todo-title grow" type="button" [disabled]="saving" (click)="editing.set(todoKey(item, todo))">{{ todo.title }}</button>
             } @else {
-              <span class="todo-title">{{ todo.title }}</span>
+              <span class="todo-title grow">{{ todo.title }}</span>
             }
             @if (saving) { <span class="meta" role="status">Saving…</span> }
-            @if (item.list.myRights.mayWrite) {
-              <button matIconButton type="button" [attr.aria-label]="'Delete ' + todo.title" [disabled]="saving"
-                (click)="remove(item, todo)"><mat-icon>close</mat-icon></button>
+            @if (canWrite && !saving) {
+              <button matIconButton type="button" class="row-menu" [attr.aria-label]="'Todo options: ' + todo.title" [matMenuTriggerFor]="todoActions">
+                <mat-icon>more_vert</mat-icon></button>
+              <mat-menu #todoActions="matMenu">
+                <button mat-menu-item (click)="childEditor.set(todoKey(item, todo))"><mat-icon>subdirectory_arrow_right</mat-icon> Add subtodo</button>
+                <button mat-menu-item (click)="remove(item, todo)"><mat-icon>delete</mat-icon> Delete</button>
+              </mat-menu>
             }
           </li>
+          @if (childEditor() === todoKey(item, todo) && canWrite) {
+            <li [style.padding-inline-start.px]="12 + ((row.depth > 3 ? 3 : row.depth) + 1) * 34">
+              <form class="add-row grow" (submit)="$event.preventDefault(); addChild(item, todo, childTitle)">
+                <mat-icon class="lead">radio_button_unchecked</mat-icon>
+                <input #childTitle class="field" aria-label="Subtodo title" placeholder="Title" focusOnShow
+                  (keydown.escape)="childEditor.set(null)" (blur)="!childTitle.value.trim() && childEditor.set(null)">
+              </form>
+            </li>
+          }
         </ng-template>
       </article>
     }
     @if (accounts().length && !pending().length && !lists().length && !failures().length) {
-      <p class="state">No lists yet. Create one with New list.</p>
+      <p class="state">No lists yet. Create one with Create new list.</p>
     }
   </main>
   </mat-sidenav-content>
 </mat-sidenav-container>
+
+<ng-template #createDialog>
+  <form (submit)="$event.preventDefault(); createTodo(newTitle)">
+    <mat-dialog-content class="dialog-form">
+      <mat-form-field appearance="fill" subscriptSizing="dynamic">
+        <mat-label>Title</mat-label>
+        <input matInput #newTitle required>
+      </mat-form-field>
+      <mat-form-field appearance="fill" subscriptSizing="dynamic">
+        <mat-icon matPrefix>list</mat-icon>
+        <mat-label>List</mat-label>
+        <mat-select [value]="target()" (valueChange)="target.set($event)" required>
+          @for (item of writableLists(); track item.key) {
+            <mat-option [value]="item.key">{{ item.list.name || "(untitled list)" }}{{ isPersonal(item.accountId) ? "" : " · " + accountName(item.accountId) }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    </mat-dialog-content>
+    <mat-dialog-actions align="end">
+      <button matButton type="button" mat-dialog-close>Cancel</button>
+      <button matButton="filled" type="submit" [disabled]="!target()">Save</button>
+    </mat-dialog-actions>
+  </form>
+</ng-template>
+
+<ng-template #listDialog>
+  <h2 mat-dialog-title>Create new list</h2>
+  <form (submit)="$event.preventDefault(); addList(listName)">
+    <mat-dialog-content class="dialog-form">
+      <mat-form-field appearance="fill" subscriptSizing="dynamic">
+        <mat-label>Name</mat-label>
+        <input matInput #listName required>
+      </mat-form-field>
+      @if (writableAccounts().length > 1 || !target()) {
+        <mat-form-field appearance="fill" subscriptSizing="dynamic">
+          <mat-label>Account</mat-label>
+          <mat-select [value]="target()" (valueChange)="target.set($event)" required>
+            @for (account of writableAccounts(); track account.id) {
+              <mat-option [value]="account.id">{{ accountName(account.id) }}{{ account.isPersonal ? "" : " · shared" }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      } @else {
+        <p class="meta">In {{ accountName(target()!) }}</p>
+      }
+    </mat-dialog-content>
+    <mat-dialog-actions align="end">
+      <button matButton type="button" mat-dialog-close>Cancel</button>
+      <button matButton="filled" type="submit" [disabled]="!target()">Done</button>
+    </mat-dialog-actions>
+  </form>
+</ng-template>
+
 <ng-template #deleteDialog let-data>
   <h2 mat-dialog-title>{{ data.list ? "Delete list?" : "Delete todo?" }}</h2>
   <mat-dialog-content>

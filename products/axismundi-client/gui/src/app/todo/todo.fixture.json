@@ -6,8 +6,9 @@
       {"id": "L2", "name": "Shared to me", "isSubscribed": false, "myRights": {"mayRead": true, "mayWrite": false, "mayAdmin": false}, "sharedWith": null}
     ],
     "todos": [
-      {"id": "T1", "todoListId": "L1", "title": "Open", "done": false},
-      {"id": "T2", "todoListId": "L2", "title": "Finished", "done": true}
+      {"id": "T1", "todoListId": "L1", "title": "Open", "done": false, "subTodoIds": ["T3"]},
+      {"id": "T3", "todoListId": "L1", "title": "Child", "done": false, "subTodoIds": []},
+      {"id": "T2", "todoListId": "L2", "title": "Finished", "done": true, "subTodoIds": []}
     ],
     "listState": "ls",
     "todoState": "ts"

@@ -34,6 +34,7 @@ pub(crate) struct TodoRow {
     todo_list_id: String,
     title: String,
     done: bool,
+    sub_todo_ids: Vec<String>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -70,6 +71,8 @@ fn todo_row(item: &Value) -> Option<TodoRow> {
         todo_list_id: item["todoListId"].as_str()?.to_owned(),
         title: item["title"].as_str().unwrap_or_default().to_owned(),
         done: item["keywords"]["done"].as_bool().unwrap_or(false),
+        sub_todo_ids: item["subTodoIds"].as_array().into_iter().flatten()
+            .filter_map(|id| id.as_str().map(str::to_owned)).collect(),
     })
 }
 
@@ -91,6 +94,7 @@ pub(crate) enum Change {
     RenameList { id: String, name: String },
     DestroyList { id: String },
     CreateTodo { list_id: String, title: String },
+    CreateSubTodo { list_id: String, parent_id: String, title: String },
     RenameTodo { id: String, title: String },
     SetDone { id: String, done: bool },
     DestroyTodo { id: String },
@@ -103,6 +107,7 @@ impl From<Change> for todo::Change {
             Change::RenameList { id, name } => todo::Change::RenameList { id, name },
             Change::DestroyList { id } => todo::Change::DestroyList { id },
             Change::CreateTodo { list_id, title } => todo::Change::CreateTodo { list_id, title },
+            Change::CreateSubTodo { list_id, parent_id, title } => todo::Change::CreateSubTodo { list_id, parent_id, title },
             Change::RenameTodo { id, title } => todo::Change::RenameTodo { id, title },
             Change::SetDone { id, done } => todo::Change::SetDone { id, done },
             Change::DestroyTodo { id } => todo::Change::DestroyTodo { id },
@@ -172,7 +177,8 @@ mod tests {
                        "myRights":{"mayRead":true,"mayWrite":false,"mayAdmin":false},"shareWith":null}),
             ],
             todos: vec![
-                json!({"id":"T1","todoListId":"L1","title":"Open","keywords":{}}),
+                json!({"id":"T1","todoListId":"L1","title":"Open","keywords":{},"subTodoIds":["T3"]}),
+                json!({"id":"T3","todoListId":"L1","title":"Child","keywords":{}}),
                 json!({"id":"T2","todoListId":"L2","title":"Finished","keywords":{"done":true}}),
             ],
             list_state: "ls".into(),

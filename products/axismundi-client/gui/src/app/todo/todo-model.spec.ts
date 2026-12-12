@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { access, applyChange, type Outcome, refusal, type Snapshot, todosIn } from "./todo-model.ts";
+import { access, applyChange, type Outcome, refusal, type Snapshot, todoRows, todosIn } from "./todo-model.ts";
 
 const fixture: {snapshot: Snapshot; outcome: {applied: Outcome; rejected: Outcome}} =
   JSON.parse(readFileSync(new URL("todo.fixture.json", import.meta.url), "utf8"));
@@ -37,4 +37,13 @@ test("a create acknowledged after a refresh does not duplicate its server id", (
   const after = applyChange(fixture.snapshot, change, "new-id");
   assert.equal(after.todos.at(-1)?.id, "new-id");
   assert.equal(applyChange(after, change, "new-id"), after);
+});
+
+test("subtodos render below their parent and become standalone when their parent is deleted", () => {
+  const snapshot = fixture.snapshot;
+  assert.deepEqual(todoRows(todosIn(snapshot, "L1")).map(({todo, depth}) => [todo.id, depth]), [
+    ["T1", 0], ["T3", 1],
+  ]);
+  const removed = applyChange(snapshot, {kind: "destroyTodo", id: "T1"}, "T1");
+  assert.deepEqual(todoRows(todosIn(removed, "L1")).map(({todo, depth}) => [todo.id, depth]), [["T3", 0]]);
 });

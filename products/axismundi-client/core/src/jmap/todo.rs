@@ -28,6 +28,7 @@ pub enum Change {
     RenameList { id: String, name: String },
     DestroyList { id: String },
     CreateTodo { list_id: String, title: String },
+    CreateSubTodo { list_id: String, parent_id: String, title: String },
     RenameTodo { id: String, title: String },
     SetDone { id: String, done: bool },
     DestroyTodo { id: String },
@@ -58,6 +59,9 @@ impl Change {
         let (key, value) = match self {
             Change::CreateList { name } => ("create", json!({ ITEM: { "name": name } })),
             Change::CreateTodo { list_id, title } => {
+                ("create", json!({ ITEM: { "todoListId": list_id, "title": title } }))
+            }
+            Change::CreateSubTodo { list_id, title, .. } => {
                 ("create", json!({ ITEM: { "todoListId": list_id, "title": title } }))
             }
             Change::RenameList { id, name } => ("update", json!({ id: { "name": name } })),
@@ -107,7 +111,7 @@ fn list_of(invocation: &Invocation) -> Result<(Vec<Value>, String), Error> {
 /// Read the outcome of the single item a Change named.
 pub fn outcome(change: &Change, arguments: &Value) -> Result<Outcome, Error> {
     let (done, failed, id) = match change {
-        Change::CreateList { .. } | Change::CreateTodo { .. } => ("created", "notCreated", ITEM.to_owned()),
+        Change::CreateList { .. } | Change::CreateTodo { .. } | Change::CreateSubTodo { .. } => ("created", "notCreated", ITEM.to_owned()),
         Change::DestroyList { id } | Change::DestroyTodo { id } => ("destroyed", "notDestroyed", id.clone()),
         Change::RenameList { id, .. } | Change::RenameTodo { id, .. } | Change::SetDone { id, .. } => {
             ("updated", "notUpdated", id.clone())
@@ -151,12 +155,32 @@ impl Client {
 
     pub fn todo_change(&self, session: &Session, account: &str, change: &Change) -> Result<Outcome, Error> {
         let method = change.method();
+        let mut args = change.arguments(account);
+        if let Change::CreateSubTodo { list_id, parent_id, .. } = change {
+            let batch = self.request(session, &[CORE_CAPABILITY, CAPABILITY],
+                vec![("Todo/get", json!({"accountId": account, "ids": [parent_id]}), "parent")])?;
+            let (items, state) = list_of(answer(&batch, "parent", "Todo/get")?)?;
+            let parent = items.iter().find(|todo| todo["id"].as_str() == Some(parent_id.as_str())
+                && todo["todoListId"].as_str() == Some(list_id.as_str()))
+                .ok_or_else(|| Error::Shape("Parent todo is unavailable".into()))?;
+            let mut children = parent["subTodoIds"].as_array().cloned().unwrap_or_default();
+            children.push(json!(format!("#{ITEM}")));
+            args["ifInState"] = json!(state);
+            args["update"] = json!({ parent_id: {"subTodoIds": children} });
+        }
         let batch = self.request(
             session,
             &[CORE_CAPABILITY, CAPABILITY],
-            vec![(method, change.arguments(account), "set")],
+            vec![(method, args, "set")],
         )?;
-        outcome(change, &answer(&batch, "set", method)?.arguments)
+        let response = &answer(&batch, "set", method)?.arguments;
+        let result = outcome(change, response)?;
+        if let Change::CreateSubTodo { parent_id, .. } = change {
+            if matches!(result, Outcome::Applied { .. }) && !response["updated"].as_object().is_some_and(|map| map.contains_key(parent_id)) {
+                return Err(Error::Shape("Todo was created, but the server did not link it to its parent".into()));
+            }
+        }
+        Ok(result)
     }
 }
 

@@ -57,6 +57,7 @@ function install() : void {
 			list_id {$id} NOT NULL,
 			title text NOT NULL,
 			keywords_json longtext NOT NULL,
+			sub_todo_ids_json longtext NULL,
 			revision bigint(20) unsigned NOT NULL DEFAULT 0,
 			PRIMARY KEY  (id),
 			KEY account_list (account_id,list_id)",
@@ -98,9 +99,15 @@ function install() : void {
 			db_execute( $wpdb->prepare( 'ALTER TABLE %i ADD CONSTRAINT %i FOREIGN KEY (' . $columns . ') REFERENCES %i (' . $keys . ') ON DELETE CASCADE', table( $child ), $name, table( $parent ) ) );
 		}
 	}
-	update_option( 'ax_jmap_todo_poc_version', '1', false );
-	if ( '1' !== get_option( 'ax_jmap_todo_poc_version' ) ) { throw new \RuntimeException( 'Could not record Todo schema version.' ); }
+	update_option( 'ax_jmap_todo_poc_version', '2', false );
+	if ( '2' !== get_option( 'ax_jmap_todo_poc_version' ) ) { throw new \RuntimeException( 'Could not record Todo schema version.' ); }
 }
+
+add_action( 'plugins_loaded', static function () : void {
+	if ( '1' !== get_option( 'ax_jmap_todo_poc_version' ) ) { return; }
+	try { install(); }
+	catch ( \Throwable $error ) { error_log( 'JMAP Todo schema upgrade failed: ' . get_class( $error ) ); }
+}, 31 );
 
 function live_account( string $account ) : bool {
 	$actor = \Axismundi\Jmap\account_actor( $account );

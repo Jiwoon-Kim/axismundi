@@ -71,7 +71,11 @@ RFC 8620 예제의 가상 속성 `neuralNetworkTimeEstimation`(server-set, 단�
   계산할 수 없으면 `cannotCalculateChanges`다.
 - capability 정책 변경과 Todo 읽기/쓰기는 JMAP Account 행 잠금을 공유한다.
   동일 요청 배치에서도 매 호출마다 권리를 다시 확인한다.
-- `/query`, `/queryChanges`, `/copy`는 미구현이다. 알 수 없는 메서드는 오류다.
+- Todo는 `/query`, `/queryChanges`, `/copy`를 지원한다. 알 수 없는 메서드는 오류다.
+- `subTodoIds`는 같은 목록의 항목만 가리킨다. 목록의 공유 경계를 넘어 ID가 노출되지
+  않도록 한다. 생성 참조를 해석하고 순환을 거부하며, 하위 항목 삭제 시 부모 참조도 정리한다.
+- `/queryChanges`는 사용자·Account별 최근 쿼리 스냅샷 8개(결과당 최대 500개)를
+  1시간 만료 캐시에 둔다. 상태가 만료됐거나 지워졌으면 `cannotCalculateChanges`로 재조회를 요청한다.
 
 ## 수동 동기화
 
@@ -246,7 +250,7 @@ Contacts(RFC 9610)는 Todo 가 궤도에 오른 뒤에 착수한다. 그 판단 
     eventSource 가 없으므로 부분 갱신은 수동 Refresh 가 전부다.
     Blob/ 메서드도 없다.
 
-③  RFC 8620 §5.7 예제 미재현
+③  RFC 8620 §5.7 예제 지원 (구현)
     /query · hasKeyword 필터 · sort · position/limit
     /queryChanges
     /copy + onSuccessDestroyOriginal

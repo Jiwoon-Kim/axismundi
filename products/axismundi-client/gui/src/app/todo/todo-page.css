@@ -1,30 +1,89 @@
 :host { display: block; height: 100%; overflow: hidden; }
-.todo { height: 100%; }
-mat-sidenav { width: min(280px, 90vw); }
-.side { display: flex; flex-direction: column; gap: 12px; padding: 16px; overflow: auto; border-inline-end: 1px solid var(--mat-sys-outline-variant); }
-.side h1 { font: var(--mat-sys-title-large); margin: 0; }
-.side h2 { font: var(--mat-sys-label-large); color: var(--mat-sys-on-surface-variant); margin: 8px 0 0; }
-.group { display: flex; flex-direction: column; }
-.side h3 { font: var(--mat-sys-label-medium); color: var(--mat-sys-on-surface-variant); margin: 4px 0 0; }
-.count { color: var(--mat-sys-on-surface-variant); margin-inline-start: 4px; }
-.board { display: flex; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; gap: 16px; padding: 16px; overflow: auto; }
-.board > .state { flex-basis: 100%; }
+.todo { height: 100%; background: var(--mat-sys-surface); }
+/* Measurements taken from a common board-style task app (2026-12-12): 256px panel, 32px pill rows inset 8px,
+   56px create button, 366px cards with 16px corners, 18px list titles, 14px todo titles, 28px round check. */
+mat-sidenav { width: min(256px, 90vw); border-inline-end: 0; background: var(--mat-sys-surface); }
+
+.side { display: flex; flex-direction: column; padding: 12px 8px 16px; }
+.create-row { display: flex; align-items: center; justify-content: space-between; padding: 0 0 20px 8px; }
+.create { display: inline-flex; align-items: center; gap: 12px; height: 56px; padding: 0 20px 0 16px; border: 0; border-radius: 16px;
+  background: var(--mat-sys-surface-container-highest); color: var(--mat-sys-on-surface); font: var(--mat-sys-label-large);
+  box-shadow: var(--mat-sys-level1); cursor: pointer; }
+.create:hover { box-shadow: var(--mat-sys-level2); }
+.create:disabled { opacity: .38; cursor: default; box-shadow: none; }
+.group { display: flex; flex-direction: column; padding-block: 8px; }
+.section-head { display: flex; align-items: center; justify-content: space-between; border: 0; background: transparent;
+  color: var(--mat-sys-on-surface); font: var(--mat-sys-title-small); height: 32px; padding: 0 16px; border-radius: 100px; cursor: pointer; }
+.section-head mat-icon { color: var(--mat-sys-on-surface-variant); }
+.section-head:hover, .list-row:hover { background: color-mix(in srgb, var(--mat-sys-on-surface) 8%, transparent); }
+.side h3 { font: var(--mat-sys-label-medium); color: var(--mat-sys-on-surface-variant); margin: 8px 16px 2px; }
+.list-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 32px; padding: 0 24px 0 4px;
+  border-radius: 100px; }
+.list-row mat-checkbox { min-width: 0; flex: 1; overflow: hidden; --mat-checkbox-state-layer-size: 32px; }
+.list-row mat-checkbox ::ng-deep .mdc-form-field { width: 100%; }
+.list-row mat-checkbox ::ng-deep label { min-width: 0; overflow: hidden; }
+.ellipsis { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.count { font: var(--mat-sys-label-medium); color: var(--mat-sys-on-surface-variant); }
+.new-list { justify-content: flex-start; gap: 12px; padding-inline: 16px 24px; border: 0; background: transparent; color: var(--mat-sys-on-surface);
+  font: var(--mat-sys-body-large); cursor: pointer; margin-top: 4px; }
+.new-list:disabled { opacity: .38; cursor: default; }
+.pad { padding: 4px 16px; }
+
+/* Board: cards sit right under the app bar and scroll sideways. */
+.board { display: flex; align-items: flex-start; padding: 0 4px 8px 12px; overflow: auto; height: 100%; box-sizing: border-box; }
+.board > .state { flex-basis: 100%; padding: 16px; }
 .state, .meta { font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); margin: 0; }
 .error { color: var(--mat-sys-error); }
-.card { width: 320px; max-width: 100%; box-sizing: border-box; background: var(--mat-sys-surface-container); border-radius: 8px; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
-.card header { display: flex; align-items: center; gap: 8px; }
-.title { flex: 1; min-width: 0; }
-.card h2 { font: var(--mat-sys-title-medium); margin: 0; overflow-wrap: anywhere; }
-.account { font: var(--mat-sys-label-medium); color: var(--mat-sys-on-surface-variant); }
-.badge { font: var(--mat-sys-label-medium); padding: 2px 8px; border-radius: 8px; background: var(--mat-sys-secondary-container); color: var(--mat-sys-on-secondary-container); white-space: nowrap; }
-.badge.read { background: var(--mat-sys-surface-container-highest); color: var(--mat-sys-on-surface); }
-.add mat-form-field, .compose mat-form-field { width: 100%; }
-.actions { display: flex; justify-content: flex-end; gap: 8px; }
+.card { flex: 0 0 366px; max-width: calc(100vw - 32px); box-sizing: border-box; margin: 0 4px 4px; padding-bottom: 8px;
+  background: var(--mat-sys-surface-container-lowest); border-radius: 16px; display: flex; flex-direction: column;
+  max-height: 100%; overflow: hidden auto; }
+.card header { display: flex; align-items: flex-start; min-height: 48px; padding-inline-end: 8px; }
+.title { flex: 1; min-width: 0; display: flex; flex-direction: column; margin: 8px 0 0 16px; }
+.card h2 { font-size: 18px; line-height: 24px; font-weight: 400; margin: 0; padding-block: 8px 0; overflow-wrap: anywhere; }
+.card header [matIconButton] { margin-top: 8px; }
+.sub { font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }
+
+.add-button { display: flex; align-items: center; gap: 12px; height: 32px; margin: 4px 8px; padding: 0 16px 0 8px; border: 0;
+  border-radius: 20px; background: transparent; color: var(--mat-sys-primary); font: var(--mat-sys-label-large); cursor: pointer; }
+.add-button:hover { background: color-mix(in srgb, var(--mat-sys-primary) 8%, transparent); }
+.add-row { display: flex; align-items: center; gap: 12px; padding: 6px 12px 6px 16px; }
+.lead { color: var(--mat-sys-on-surface-variant); font-size: 20px; width: 20px; height: 20px; }
+.field { width: 100%; box-sizing: border-box; border: 0; border-bottom: 2px solid var(--mat-sys-primary); background: transparent;
+  color: var(--mat-sys-on-surface); font-size: 14px; line-height: 20px; padding: 4px 0; outline: none; }
+.empty { padding: 8px 16px; }
+
 ul { list-style: none; padding: 0; margin: 0; }
-li { display: flex; align-items: center; gap: 4px; min-height: 48px; }
-.todo-title, .inline-edit { flex: 1; min-width: 0; }
-.todo-title { overflow-wrap: anywhere; text-align: start; }
-button.todo-title { border: 0; background: transparent; color: inherit; font: inherit; padding: 8px 0; cursor: pointer; }
+li { display: flex; align-items: flex-start; gap: 8px; min-height: 40px; padding: 4px 4px 4px 12px; overflow: hidden; }
+li:hover { background: color-mix(in srgb, var(--mat-sys-on-surface) 6%, transparent); }
+.grow { flex: 1; min-width: 0; }
+.todo-title { overflow-wrap: anywhere; text-align: start; font-size: 14px; line-height: 20px; color: var(--mat-sys-on-surface); padding: 4px 0; }
+button.todo-title { border: 0; background: transparent; cursor: text; }
 button.todo-title:disabled { cursor: default; }
-.inline-edit input, .title input { width: 100%; box-sizing: border-box; font: inherit; color: inherit; }
-.completed summary { cursor: pointer; padding-block: 8px; }
+li.done .todo-title { text-decoration: line-through; color: var(--mat-sys-on-surface-variant); }
+
+/* Round check: empty circle, a check on hover, a primary check when done. */
+.check { width: 28px; height: 28px; padding: 4px; border: 0; border-radius: 14px; background: transparent; color: var(--mat-sys-on-surface-variant);
+  cursor: pointer; display: grid; place-items: center; flex: none; }
+.check mat-icon { grid-area: 1 / 1; font-size: 20px; width: 20px; height: 20px; }
+.check .on { opacity: 0; color: var(--mat-sys-primary); }
+.check:hover:not(:disabled) .on, li.done .check .on { opacity: 1; }
+.check:hover:not(:disabled) .off { opacity: .6; }
+li.done .check .off { opacity: 0; }
+.check:disabled { cursor: default; }
+.check:focus-visible { outline: 2px solid var(--mat-sys-primary); }
+
+/* Row options appear on hover or keyboard focus; always reachable by Tab, always visible on touch. */
+.row-menu { opacity: 0; --mat-icon-button-state-layer-size: 28px; width: 28px; height: 28px; padding: 2px; margin-inline-end: 4px; }
+li:hover .row-menu, li:focus-within .row-menu, .row-menu[aria-expanded="true"] { opacity: 1; }
+@media (hover: none) { .row-menu { opacity: 1; } }
+
+.completed summary { display: flex; align-items: center; gap: 8px; cursor: pointer; height: 40px; padding: 0 16px; font: var(--mat-sys-title-small);
+  list-style: none; }
+.completed summary::-webkit-details-marker { display: none; }
+.completed summary mat-icon { color: var(--mat-sys-on-surface-variant); transition: transform 150ms; }
+.completed:not([open]) summary mat-icon { transform: rotate(-90deg); }
+.completed summary:hover { background: color-mix(in srgb, var(--mat-sys-on-surface) 6%, transparent); }
+@media (prefers-reduced-motion: reduce) { .completed summary mat-icon { transition: none; } }
+
+.dialog-form { display: flex; flex-direction: column; gap: 16px; padding-top: 8px !important; }
+.dialog-form mat-form-field { width: 100%; }

@@ -1,0 +1,72 @@
+<section class="todo">
+  <header>
+    <h1>Todo</h1>
+    <p class="note">The RFC 8620 example Todo (<code>urn:com.example:jmap:todo</code>), not JMAP Tasks. Online only: nothing is cached.</p>
+    <div class="bar">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Account</mat-label>
+        <mat-select [value]="accountId()" (valueChange)="accountId.set($event)">
+          @for (account of accounts(); track account.id) {
+            <mat-option [value]="account.id">{{ account.name || account.id }}{{ account.isPersonal ? "" : " · shared" }}{{ account.isReadOnly ? " · read only" : "" }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+      <button matIconButton type="button" aria-label="Refresh" matTooltip="Refresh" [disabled]="busy()" (click)="refresh()"><mat-icon>refresh</mat-icon></button>
+    </div>
+  </header>
+
+  @switch (load().kind) {
+    @case ("idle") { <p class="state">No Account offers Todo on this connection.</p> }
+    @case ("loading") { <p class="state" role="status">Loading…</p> }
+    @case ("failed") { <p class="state error" role="alert">Could not load Todo: {{ $any(load()).error }}</p> }
+  }
+
+  @if (load().kind === "loaded") {
+    @let snapshot = $any(load()).snapshot;
+    @if (!snapshot.lists.length) { <p class="state">This Account has no lists you can read.</p> }
+    @for (list of snapshot.lists; track list.id) {
+      @let rights = access(list);
+      <article class="list" [attr.aria-label]="list.name">
+        <div class="list-head">
+          <h2>{{ list.name || "(untitled list)" }}</h2>
+          <span class="badge" [class.read]="rights === 'read'">{{ accessLabel[rights] }}</span>
+          @if (list.sharedWith) { <span class="badge">Shared with {{ list.sharedWith }}</span> }
+          @if (rights === "owner") {
+            <button matIconButton type="button" [attr.aria-label]="'Delete list ' + list.name" matTooltip="Delete list" [disabled]="busy()"
+              (click)="change({kind: 'destroyList', id: list.id}, 'List deleted')"><mat-icon>delete</mat-icon></button>
+          }
+        </div>
+        <ul>
+          @for (todo of todosIn(snapshot, list.id); track todo.id) {
+            <li>
+              <mat-checkbox [checked]="todo.done" [disabled]="busy() || rights === 'read'"
+                (change)="change({kind: 'setDone', id: todo.id, done: $event.checked}, $event.checked ? 'Done' : 'Reopened')">{{ todo.title }}</mat-checkbox>
+              @if (rights !== "read") {
+                <button matIconButton type="button" [attr.aria-label]="'Delete ' + todo.title" [disabled]="busy()"
+                  (click)="change({kind: 'destroyTodo', id: todo.id}, 'Deleted')"><mat-icon>close</mat-icon></button>
+              }
+            </li>
+          } @empty { <li class="state">No todos.</li> }
+        </ul>
+        @if (rights !== "read") {
+          <form class="add" (submit)="$event.preventDefault(); addTodo(list, title)">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>New todo</mat-label>
+              <input matInput #title [disabled]="busy()">
+            </mat-form-field>
+            <button matButton="tonal" type="submit" [disabled]="busy()">Add</button>
+          </form>
+        }
+      </article>
+    }
+    @if (writable()) {
+      <form class="add" (submit)="$event.preventDefault(); addList(listName)">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>New list</mat-label>
+          <input matInput #listName [disabled]="busy()">
+        </mat-form-field>
+        <button matButton="tonal" type="submit" [disabled]="busy()">Create list</button>
+      </form>
+    }
+  }
+</section>

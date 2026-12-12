@@ -6,6 +6,7 @@ mod files_preview;
 mod mail;
 mod mail_push;
 mod saved;
+mod todo;
 mod wordpress;
 use tauri::Manager;
 
@@ -73,6 +74,8 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             wordpress::wp_media_get,
             wordpress::wp_media_upload,
             contacts::contacts_books,
+            todo::todo_snapshot,
+            todo::todo_change,
             contacts::contacts_card,
             contacts::contacts_sync,
             contacts::contacts_query,

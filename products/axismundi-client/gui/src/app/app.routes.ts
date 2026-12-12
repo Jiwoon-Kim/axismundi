@@ -3,6 +3,7 @@ import { CanActivateFn, Router, Routes } from "@angular/router";
 import { ConnectionService, MAIL } from "./connection.service";
 import { CONTACTS } from "./contacts/contact-model";
 import { FILENODE } from "./files/files-model";
+import { TODO } from "./todo/todo-model";
 
 /** A domain route opens only while the connection offers it; otherwise Settings. */
 const offered = (available: (connection: ConnectionService) => boolean): CanActivateFn =>
@@ -46,6 +47,11 @@ export const routes: Routes = [
     path: "files",
     canActivate: [offered(connection => connection.supports(FILENODE))],
     loadComponent: () => import("./files/files-page").then(m => m.FilesPage),
+  },
+  {
+    path: "todo",
+    canActivate: [offered(connection => connection.supports(TODO))],
+    loadComponent: () => import("./todo/todo-page").then(m => m.TodoPage),
   },
   // WordPress REST: the source names the route (/wordpress/…), so its media never mixes with JMAP /files.
   // Inside it, post types by the site's own slugs (docs/BRIEF-WP-REST-POSTS.md "타입"); no connection id in the URL.

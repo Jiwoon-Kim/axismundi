@@ -17,6 +17,7 @@ pub mod blob_ledger;
 pub mod contacts;
 pub mod filenode;
 pub mod mail;
+pub mod todo;
 pub mod websocket;
 
 pub use request::{Batch, Invocation, SetError, SetOutcome};

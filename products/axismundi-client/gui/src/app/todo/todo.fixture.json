@@ -1,0 +1,19 @@
+{
+  "snapshot": {
+    "accountId": "a1",
+    "lists": [
+      {"id": "L1", "name": "Mine", "isSubscribed": true, "myRights": {"mayRead": true, "mayWrite": true, "mayAdmin": true}, "sharedWith": 1},
+      {"id": "L2", "name": "Shared to me", "isSubscribed": false, "myRights": {"mayRead": true, "mayWrite": false, "mayAdmin": false}, "sharedWith": null}
+    ],
+    "todos": [
+      {"id": "T1", "todoListId": "L1", "title": "Open", "done": false},
+      {"id": "T2", "todoListId": "L2", "title": "Finished", "done": true}
+    ],
+    "listState": "ls",
+    "todoState": "ts"
+  },
+  "outcome": {
+    "applied": {"kind": "applied", "id": "T1"},
+    "rejected": {"kind": "rejected", "id": "L2", "errorType": "forbidden", "description": null}
+  }
+}

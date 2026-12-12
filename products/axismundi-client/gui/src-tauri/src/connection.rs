@@ -145,6 +145,8 @@ pub(crate) struct Active {
     pub(crate) mail: Option<crate::mail::Mail>,
     pub(crate) contacts: Option<crate::contacts::Contacts>,
     pub(crate) files_session: Option<axismundi_client_core::jmap::Session>,
+    /// The JMAP Session, when an Account offers the RFC example Todo capability.
+    pub(crate) todo_session: Option<axismundi_client_core::jmap::Session>,
     pub(crate) wordpress_me: Option<Url>,
     pub(crate) wordpress_types: Mutex<Option<Arc<Vec<axismundi_client_core::wordpress::WpType>>>>,
     pub(crate) wordpress_taxonomies: Mutex<std::collections::BTreeMap<String, Arc<Value>>>,
@@ -1519,6 +1521,7 @@ fn connect(
     let mut mail = None;
     let mut contacts = None;
     let mut files_session = None;
+    let mut todo_session = None;
     let mut connected = Connected {
         username: username.clone(),
         server,
@@ -1571,6 +1574,9 @@ fn connect(
                 connected.jmap_document = Some(document);
                 if !session.accounts_with(axismundi_client_core::jmap::filenode::CAPABILITY).is_empty() {
                     files_session = Some(session.clone());
+                }
+                if !session.accounts_with(axismundi_client_core::jmap::todo::CAPABILITY).is_empty() {
+                    todo_session = Some(session.clone());
                 }
                 connected.jmap_primary_accounts = Some(session.primary_accounts.clone());
                 connected.jmap = Some(
@@ -1643,6 +1649,7 @@ fn connect(
             mail,
             contacts,
             files_session,
+            todo_session,
             wordpress_me,
             wordpress_types: Mutex::new(None),
             wordpress_taxonomies: Mutex::new(Default::default()),
@@ -1911,6 +1918,7 @@ mod tests {
             mail: None,
             contacts: None,
             files_session: None,
+            todo_session: None,
             wordpress_me: None,
             wordpress_types: Mutex::new(None),
             wordpress_taxonomies: Mutex::new(Default::default()),
@@ -2146,6 +2154,7 @@ Connection: close
             mail: None,
             contacts: None,
             files_session: None,
+            todo_session: None,
             wordpress_me: None,
             wordpress_types: Mutex::new(None),
             wordpress_taxonomies: Mutex::new(Default::default()),

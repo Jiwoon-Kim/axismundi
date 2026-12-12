@@ -62,7 +62,7 @@ final class Axismundi_Actors_CMS {
 			$item += array(
 				'identity_id' => $id, 'status' => $actor->get_status(),
 				'created_at' => self::date( $row['created_at'] ), 'updated_at' => self::date( $row['updated_at'] ),
-				'local_user_id' => $actor->get_local_user_id(), 'personal_owner_user_id' => $actor->get_personal_owner_user_id(),
+				'local_user_id' => $actor->get_local_user_id(), 'personal_owner_user_id' => $actor->get_actor_author(),
 				'discoverable' => $actor->get_policy_flag( 'discoverable' ), 'indexable' => $actor->get_policy_flag( 'indexable' ),
 				'manually_approves_followers' => $actor->get_policy_flag( 'manually_approves_followers' ),
 				'fetch' => $fetch ? array(

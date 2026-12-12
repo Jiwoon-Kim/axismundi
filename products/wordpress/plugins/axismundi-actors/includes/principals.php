@@ -127,7 +127,7 @@ function axismundi_actors_set_principal_role( int $account_id, string $kind, int
 			}
 		}
 		if ( ! $system_target && 'wp_user' === $kind && 'owner' !== $role ) {
-			if ( $id === $account->get_personal_owner_user_id() ) {
+			if ( $id === $account->get_actor_author() ) {
 				return new WP_Error( 'ax_actors_personal_owner', 'Transfer personal ownership before changing its owner access.' );
 			}
 			$existing = $wpdb->get_var( $wpdb->prepare( 'SELECT role FROM %i WHERE identity_id = %d AND principal_kind = %s AND principal_id = %d', axismundi_actors_managers_table(), $account_id, $kind, $id ) );

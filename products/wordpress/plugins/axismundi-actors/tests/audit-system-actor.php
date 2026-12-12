@@ -15,7 +15,7 @@ $before = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . axismundi_actors_actor
 $key = axismundi_actors_signing_key_snapshot( $actor );
 $assert( $actor->is_local() && 'Application' === $actor->get_type(), 'Local Application body' );
 $assert( 'wordpress' === $actor->get_preferred_username(), 'Default wordpress handle' );
-$assert( null === $actor->get_local_user_id() && null === $actor->get_personal_owner_user_id(), 'No WP user or personal owner binding' );
+$assert( null === $actor->get_local_user_id() && null === $actor->get_actor_author(), 'No WP user or actor author binding' );
 $assert( is_array( $retirement ) && ! in_array( $id, $retirement['ids'], true ), 'Retired instance Actor not reused' );
 $assert( is_array( $key ), 'Local signing key provisioned' );
 foreach ( range( 1, 3 ) as $_ ) {

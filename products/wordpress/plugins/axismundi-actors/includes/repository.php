@@ -9,7 +9,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-const AXISMUNDI_ACTORS_DB_VERSION = '39.0';
+const AXISMUNDI_ACTORS_DB_VERSION = '40.0';
 
 require_once __DIR__ . '/actor-body.php';
 require_once __DIR__ . '/scope-retirement.php';
@@ -117,10 +117,26 @@ function axismundi_actors_address_hash( string $type, string $address ) : string
  *
  * @return void
  */
+function axismundi_actors_upgrade_actor_author() : bool {
+	global $wpdb;
+	if ( AXISMUNDI_ACTORS_DB_VERSION === (string) get_option( 'ax_actors_db_version', '' ) ) { return true; }
+	$table = axismundi_actors_actors_table();
+	$columns = $wpdb->get_col( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $table ) );
+	if ( $wpdb->last_error || ! in_array( 'personal_owner_user_id', $columns, true ) ) { return false; }
+	if ( ! in_array( 'actor_author', $columns, true ) && false === $wpdb->query( $wpdb->prepare(
+		'ALTER TABLE %i ADD COLUMN actor_author bigint(20) unsigned DEFAULT NULL, ADD KEY actor_author (actor_author)', $table
+	) ) ) { return false; }
+	$index = $wpdb->get_var( $wpdb->prepare( "SHOW INDEX FROM %i WHERE Key_name='actor_author' AND Column_name='actor_author'", $table ) );
+	if ( ! $index || $wpdb->last_error ) { return false; }
+	return false !== $wpdb->query( $wpdb->prepare(
+		'UPDATE %i SET actor_author=personal_owner_user_id WHERE actor_author IS NULL AND personal_owner_user_id IS NOT NULL', $table
+	) );
+}
+
 function axismundi_actors_install() : void {
 	global $wpdb;
 	if ( axismundi_actors_body_installed() ) {
-		if ( axismundi_actors_finish_body_migration() ) { update_option( 'ax_actors_db_version', AXISMUNDI_ACTORS_DB_VERSION, false ); }
+		if ( axismundi_actors_finish_body_migration() && axismundi_actors_upgrade_actor_author() ) { update_option( 'ax_actors_db_version', AXISMUNDI_ACTORS_DB_VERSION, false ); }
 		return;
 	}
 	require_once ABSPATH . 'wp-admin/includes/upgrade.php';
@@ -734,7 +750,7 @@ function axismundi_actors_install() : void {
 	) {
 		update_option( 'ax_actors_principal_schema_version', AXISMUNDI_ACTORS_PRINCIPAL_SCHEMA_VERSION, false );
 		if ( axismundi_actors_migrate_account_access() ) {
-			if ( axismundi_actors_migrate_body() ) { update_option( 'ax_actors_db_version', AXISMUNDI_ACTORS_DB_VERSION, false ); }
+			if ( axismundi_actors_migrate_body() && axismundi_actors_upgrade_actor_author() ) { update_option( 'ax_actors_db_version', AXISMUNDI_ACTORS_DB_VERSION, false ); }
 		}
 	}
 }
@@ -898,8 +914,8 @@ final class Axismundi_Actor {
 	}
 
 	/** Personal attribution, not a manager's owner role or an upstream WP-user binding. */
-	public function get_personal_owner_user_id() : ?int {
-		$value = $this->row['personal_owner_user_id'] ?? null;
+	public function get_actor_author() : ?int {
+		$value = $this->row['actor_author'] ?? null;
 		return null === $value ? null : (int) $value;
 	}
 
@@ -910,7 +926,7 @@ final class Axismundi_Actor {
 	public function get_scope() : ?string {
 		// Deprecated presentation adapter; authorization must never consume this label.
 		if ( ! $this->is_local() ) { return null; }
-		return $this->get_personal_owner_user_id() ? 'user' : ( $this->has_principals() ? 'managed' : null );
+		return $this->get_actor_author() ? 'user' : ( $this->has_principals() ? 'managed' : null );
 	}
 
 	public function get_status() : string {
@@ -925,7 +941,7 @@ final class Axismundi_Actor {
 	public function is_managed() : bool {
 		// Retired Note clients still consume this display label; never authorize with it.
 		return $this->is_local()
-			&& null === $this->get_personal_owner_user_id() && $this->has_principals();
+			&& null === $this->get_actor_author() && $this->has_principals();
 	}
 
 	/** Relationship existence, not proof of the requesting principal's authority. */
@@ -1057,7 +1073,8 @@ function axismundi_actors_create_local( array $args ) {
 	}
 	$uid   = isset( $args['local_user_id'] ) ? (int) $args['local_user_id'] : null;
 	$route_user = $uid > 0 && ! axismundi_actors_get_transport_actor_for_user( $uid ) ? $uid : null;
-	$personal_owner = isset( $args['personal_owner_user_id'] ) ? (int) $args['personal_owner_user_id'] : null;
+	$author = $args['actor_author'] ?? $args['personal_owner_user_id'] ?? null;
+	$personal_owner = null !== $author ? (int) $author : null;
 	if ( null !== $personal_owner && ( $personal_owner <= 0 || ! get_userdata( $personal_owner ) ) ) {
 		return new WP_Error( 'ax_actors_account_owner', __( 'A personal account requires a valid user.', 'axismundi-actors' ) );
 	}
@@ -1135,6 +1152,7 @@ function axismundi_actors_create_local( array $args ) {
 			'transport_kind'     => 'actor',
 			'transport_user_id'  => $route_user,
 			'personal_owner_user_id' => $personal_owner,
+			'actor_author' => $personal_owner,
 			'display_name'       => isset( $args['display_name'] ) ? sanitize_text_field( (string) $args['display_name'] ) : null,
 			'default_language'   => '' !== $language ? $language : null,
 			'host'               => axismundi_actors_body_summary( $uri )['host'],
@@ -2331,7 +2349,7 @@ function axismundi_actors_ensure_for_user( int $user_id ) {
 	return axismundi_actors_create_local(
 		array(
 			'actor_type'    => 'Person',
-			'personal_owner_user_id' => $user_id,
+			'actor_author' => $user_id,
 			'local_user_id' => $user_id,
 			'status'        => 'public',
 		)
@@ -2896,7 +2914,7 @@ function axismundi_actors_tombstone_for_user( int $user_id ) : void {
 	$ids = $wpdb->get_col( $wpdb->prepare(
 		"SELECT a.identity_id FROM %i a INNER JOIN %i i ON i.id = a.identity_id
 		 WHERE i.origin = 'local' AND
-		 (a.personal_owner_user_id = %d OR (a.personal_owner_user_id IS NULL AND a.actor_type = 'Person' AND a.local_user_id = %d))",
+		 (a.actor_author = %d OR (a.actor_author IS NULL AND a.actor_type = 'Person' AND a.local_user_id = %d))",
 		axismundi_actors_actors_table(), axismundi_actors_identities_table(), $user_id, $user_id
 	) );
 	foreach ( $ids as $id ) {

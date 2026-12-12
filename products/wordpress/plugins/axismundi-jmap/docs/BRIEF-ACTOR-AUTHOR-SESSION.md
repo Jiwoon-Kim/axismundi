@@ -31,6 +31,21 @@ Actors가 원천(`actor_author`)을 갖고, JMAP Session이 거기서 `isPersona
   principal을 묻는 호출부는 지금 동작을 보존한 채 두고 표에 "principal — 후속 작업"으로 표시한다.
 - 칼럼 삭제는 이 브리프에서 하지 않는다. 읽는 곳이 0이 되었음을 보이는 데까지.
 
+#### 1단계 호출부 전수 분류 (스키마 40)
+
+| 호출부 | 축과 처리 |
+|---|---|
+| Actors `repository.php`: 스키마·업그레이드·과거 언어 기본값 | 작성자. 이전 칼럼은 이관과 역사적 설치 경로에만 사용 |
+| Actors `repository.php`: `get_actor_author()`, `create_local()`, `ensure_for_user()` | 작성자. 신규 호출자는 새 키 사용, 이전 생성 인자와 칼럼 쓰기는 롤백 호환용 |
+| Actors `repository.php`: `get_scope()` 계열, 사용자 조회 | 옛 분류/라우팅 호환. managers 및 Person 전송 fallback 유지. 작성자 편집 전에 이 호출부의 독립성을 재확인 |
+| Actors `account-access.php` | 작성자 조회는 새 칼럼. 기존 personal 판정의 owner 검사와 역사적 principal 이관은 유지 |
+| Actors `account-operations.php`, `cms-directory.php` | 작성자 입력/표시. CMS 응답의 기존 키 이름은 호환 유지 |
+| Actors `principals.php` | principal 회수 보호. 이 단계에서는 양쪽 작성자 값이 같으므로 권한 변화 없음. 작성자 편집 전 보호 규칙 분리 필요 |
+| Activities `c2s-session.php` | 작성자 표시만 새 칼럼. AP 세션 후보 및 C2S 권한 관리는 그대로 |
+
+이 단계는 칼럼과 기존 귀속값만 옮긴다. managers에서 작성자 추정, 작성자 변경 UI,
+JMAP `primaryAccounts`와 권한 변경은 포함하지 않는다.
+
 ### 2. 작성자 변경 표면
 
 - Actor 편집 화면(CMS)에서 작성자를 바꿀 수 있다. 권한은 `post_author` 변경과 같은 결 — 관리자(정확한 capability는

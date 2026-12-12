@@ -43,7 +43,7 @@ function axismundi_act_c2s_session_v1() {
 		if ( $uri !== axismundi_ap_rest_url( '/actors/' . $actor->get_uuid() ) ) { continue; }
 		$accounts[ $uri ] = array(
 			'name'                => $actor->get_display_name(),
-			'isPersonal'          => $user->ID === $actor->get_personal_owner_user_id(),
+			'isPersonal'          => $user->ID === $actor->get_actor_author(),
 			'isReadOnly'          => false,
 			'accountCapabilities' => (object) array( $core => (object) array() ),
 		);

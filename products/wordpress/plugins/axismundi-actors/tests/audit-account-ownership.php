@@ -32,7 +32,7 @@ try {
 	$legacy_id = $legacy->get_identity_id();
 	$legacy_uri = $legacy->get_uri();
 	$legacy_uuid = $legacy->get_uuid();
-	$assert( $users[0] === $legacy->get_local_user_id() && $users[0] === $legacy->get_personal_owner_user_id(), 'Legacy compatibility and personal attribution both present' );
+	$assert( $users[0] === $legacy->get_local_user_id() && $users[0] === $legacy->get_actor_author(), 'Legacy compatibility and personal attribution both present' );
 	$assert( 'owner' === axismundi_actors_account_role( $legacy_id, $users[0] ), 'Creation seeds owner atomically' );
 	$assert( axismundi_actors_account_is_personal( $legacy, $users[0] ), 'Personal ownership recognized' );
 	$assert( is_wp_error( axismundi_actors_remove_manager( $legacy_id, $users[0] ) ), 'Legacy removal cannot detach personal ownership' );
@@ -81,13 +81,13 @@ try {
 		$wpdb->suppress_errors( $prior_errors );
 	}
 	$assert( ! $failed && ! axismundi_actors_account_access_ready(), 'SQL failure does not mark migration complete' );
-	$assert( $users[0] === axismundi_actors_get_by_identity( $legacy_id )->get_personal_owner_user_id(), 'Failed access repair preserves explicit personal attribution' );
+	$assert( $users[0] === axismundi_actors_get_by_identity( $legacy_id )->get_actor_author(), 'Failed access repair preserves explicit personal attribution' );
 	$assert( axismundi_actors_migrate_account_access(), 'Migration resumes successfully' );
 	$after = axismundi_actors_get_by_identity( $legacy_id );
 	$assert( $legacy_uri === $after->get_uri() && $legacy_uuid === $after->get_uuid() && $legacy_id === $after->get_identity_id(), 'Identity, UUID and URI preserved' );
 	$assert( 'owner' === axismundi_actors_account_role( $legacy_id, $users[0] ), 'Legacy ownership backfilled' );
 	$assert( axismundi_actors_migrate_account_access() && 3 === count( axismundi_actors_workspace_options( $users[0] ) ), 'Repeated migration is stable' );
-	$assert( null === $organization->get_personal_owner_user_id(), 'Managed roles are never inferred as personal ownership' );
+	$assert( null === $organization->get_actor_author(), 'Managed roles are never inferred as personal ownership' );
 	$wpdb->update( axismundi_actors_managers_table(), array( 'role' => 'editor' ), array( 'identity_id' => $legacy_id, 'user_id' => $users[0] ) );
 	delete_option( 'ax_actors_account_access_version' );
 	$assert( ! axismundi_actors_migrate_account_access(), 'Conflicting personal-owner role blocks completion' );

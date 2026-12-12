@@ -107,6 +107,12 @@ JMAP       ax_jmap_account_access(account_id, user_id, relation, rights, granted
 - **기본 Account(`primaryAccounts`)도 JMAP 소유.** User × capability → Account를 JMAP이 저장한다.
   Actors purpose 기본값은 값이 없을 때의 초기 힌트일 뿐이고, ActivityPub 발행 Actor를 바꿔도 JMAP
   기본 Account는 바뀌지 않는다. 후보가 그 기능을 실제로 못 쓰면 그 항목을 내지 않는다.
+  **기본값 규칙(소유자 2026-12-12)**: 저장된 선택이 없을 때 그 capability를 쓸 수 있는 `relation=personal`
+  Account가 **하나면 그것이 기본값**이다. **둘 이상이면 자동으로 고르지 않고** User Session 프로필의
+  Default 칸(§9)에서 관리자가 고른다(고르기 전엔 그 항목을 내지 않음). 개인 Account가 없으면 내지 않는다.
+  위임·공유 Account는 저장된 선택으로만 기본값이 된다. 측정(2026-12-12): wp-env admin Session에서 관리 Actor의
+  Account(a4)가 `isPersonal:true`로 나온다 — relation 분리 전 현재 구현의 판정이며, 분리 후엔 `delegate`라
+  기본값 후보가 아니다.
 
 ## 5. 실효 판정식 — 기능이 아니라 동작 권한(Permissions)을 Account에 할당하고 User에게 나눠 준다
 

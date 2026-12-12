@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { access, type Outcome, refusal, type Snapshot, todosIn } from "./todo-model.ts";
+import { access, applyChange, type Outcome, refusal, type Snapshot, todosIn } from "./todo-model.ts";
 
 const fixture: {snapshot: Snapshot; outcome: {applied: Outcome; rejected: Outcome}} =
   JSON.parse(readFileSync(new URL("todo.fixture.json", import.meta.url), "utf8"));
@@ -19,4 +19,22 @@ test("the Rust fixture exposes the fields Todo reads", () => {
 test("a per-item refusal reads as the server's type", () => {
   assert.equal(refusal(fixture.outcome.applied), null);
   assert.equal(refusal(fixture.outcome.rejected), "forbidden");
+});
+
+test("Todo mutations affect only their item and leave the original snapshot available for rollback", () => {
+  const snapshot = fixture.snapshot;
+  const [first, second] = snapshot.todos;
+  const completed = applyChange(snapshot, {kind: "setDone", id: first.id, done: !first.done}, first.id);
+  const renamed = applyChange(completed, {kind: "renameTodo", id: second.id, title: "Renamed"}, second.id);
+  assert.equal(renamed.todos[0].done, !first.done);
+  assert.equal(renamed.todos[1].title, "Renamed");
+  assert.equal(completed.todos[1], second);
+  assert.equal(snapshot.todos[0], first);
+});
+
+test("a create acknowledged after a refresh does not duplicate its server id", () => {
+  const change = {kind: "createTodo", listId: "L1", title: "New"} as const;
+  const after = applyChange(fixture.snapshot, change, "new-id");
+  assert.equal(after.todos.at(-1)?.id, "new-id");
+  assert.equal(applyChange(after, change, "new-id"), after);
 });

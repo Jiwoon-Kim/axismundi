@@ -34,6 +34,22 @@ export function todosIn(snapshot: Snapshot, listId: string): Todo[] {
   return snapshot.todos.filter(todo => todo.todoListId === listId);
 }
 
+/** Apply one intent without replacing unrelated objects from the same Account. */
+export function applyChange(snapshot: Snapshot, change: Change, createdId: string): Snapshot {
+  const {lists, todos} = snapshot;
+  switch (change.kind) {
+    case "createList": return lists.some(list => list.id === createdId) ? snapshot : {...snapshot, lists: [...lists, {id: createdId, name: change.name, isSubscribed: true,
+      myRights: {mayRead: true, mayWrite: true, mayAdmin: true}, sharedWith: null}]};
+    case "renameList": return {...snapshot, lists: lists.map(list => list.id === change.id ? {...list, name: change.name} : list)};
+    case "destroyList": return {...snapshot, lists: lists.filter(list => list.id !== change.id), todos: todos.filter(todo => todo.todoListId !== change.id)};
+    case "createTodo": return todos.some(todo => todo.id === createdId) ? snapshot
+      : {...snapshot, todos: [...todos, {id: createdId, todoListId: change.listId, title: change.title, done: false}]};
+    case "renameTodo": return {...snapshot, todos: todos.map(todo => todo.id === change.id ? {...todo, title: change.title} : todo)};
+    case "setDone": return {...snapshot, todos: todos.map(todo => todo.id === change.id ? {...todo, done: change.done} : todo)};
+    case "destroyTodo": return {...snapshot, todos: todos.filter(todo => todo.id !== change.id)};
+  }
+}
+
 /** A refusal in words: the server's type always, its description when it sent one. */
 export function refusal(outcome: Outcome): string | null {
   if (outcome.kind === "applied") return null;

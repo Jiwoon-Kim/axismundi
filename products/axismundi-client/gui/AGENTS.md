@@ -36,9 +36,18 @@ Where the upstream file is ambiguous, this project decides:
   through named Tauri commands in `src-tauri/`. The GUI never builds a JMAP request, never runs
   SQL, and is never given a generic authenticated fetch.
 - **Keep the route shell thin.** The shared rail links to available domain routes, with Settings
-  at the bottom. The app bar's account popover keeps JMAP Account and ActivityPub Actor
-  selections independent, even when they share authentication. Domain screens own their pane
-  layout and use their protocol-specific identifiers and permissions.
+  at the bottom. Domain screens own their pane layout and use their protocol-specific identifiers
+  and permissions.
+- **Scope is not identity.** A JMAP Account answers *whose data is shown*. It is not switched with
+  a selector: each service's panel shows the user's own (`isPersonal`) Accounts first and other
+  Accounts' containers under "Shared with me", labelled "Shared by" the Account; what shows is
+  picked per container (checkbox or tree). `primaryAccounts` only sets the starting place and the
+  default target for a new container. An ActivityPub Actor answers *who acts* (whose outbox
+  is posted to, whose `proxyUrl` is used); it stays in the app bar. The two stay independent even
+  when they share authentication. A combined view is a display range only: writes go to the
+  Account holding the object, and a new container shows its target Account and lets the user change it. Todo follows
+  this; Mail, Files and Contacts still read the app bar Account until each is reworked. See
+  `docs/DESIGN-SERVICES-AND-ACCOUNTS.md` §0.
 - **Every state is visible.** Distinguish empty, loading, error, not cached and offline. A view
   built from the cache says so (`partialCache`, `queryStale`, `staleProperties`); never present a
   partial cache as the whole mailbox, or a truncated body as complete.

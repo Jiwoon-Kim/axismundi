@@ -1,23 +1,14 @@
-// Which Accounts the Todo board shows, per DESIGN-SERVICES-AND-ACCOUNTS.md §3. Angular-free for `node --test`.
-// "all" is a display range only: every write still goes to the Account that holds the list.
+// How Todo Accounts appear in the list panel, per DESIGN-SERVICES-AND-ACCOUNTS.md §3. Angular-free for `node --test`.
+// Accounts are not a range to switch between: every readable list is on the panel, the user's own first and
+// lists from other Accounts under "Shared with me" (Bulwark Files, Google Calendar "Other calendars").
+// Writes always go to the Account that holds the list.
 
-export type Scope = "all" | {accountId: string};
+interface PanelAccount {id: string; isPersonal: boolean; isReadOnly: boolean}
 
-interface ScopeAccount {id: string}
-
-/** Previous valid choice, then the server's Todo primary, then the service default (all Accounts). */
-export function initialScope(stored: string | null, accounts: readonly ScopeAccount[], primary: string | undefined): Scope {
-  const has = (id: string | undefined) => !!id && accounts.some(account => account.id === id);
-  if (stored === "all" && accounts.length) return "all";
-  if (stored?.startsWith("a:") && has(stored.slice(2))) return {accountId: stored.slice(2)};
-  if (has(primary)) return {accountId: primary!};
-  return "all";
+/** The user's own Accounts first, then Accounts that only reach the user through sharing. */
+export function partition<T extends PanelAccount>(accounts: readonly T[]): {mine: T[]; shared: T[]} {
+  return {mine: accounts.filter(account => account.isPersonal), shared: accounts.filter(account => !account.isPersonal)};
 }
-
-export const scopeValue = (scope: Scope) => scope === "all" ? "all" : `a:${scope.accountId}`;
-
-export const accountsIn = <T extends ScopeAccount>(scope: Scope, accounts: readonly T[]): T[] =>
-  scope === "all" ? [...accounts] : accounts.filter(account => account.id === scope.accountId);
 
 /** List ids are only unique within an Account. */
 export const listKey = (accountId: string, listId: string) => JSON.stringify([accountId, listId]);
@@ -28,11 +19,12 @@ export function storageKey(connection: {saved_key: string | null; server: string
 }
 
 /**
- * The Account a new list goes to. One Account in view names it; in the all view nothing is preselected
- * unless only one Account could take it, so the target is always a visible choice.
+ * The Account preselected in the new-list form, shown and changeable there. The server's Todo primary when it can
+ * be written, else the user's own writable Account when there is exactly one; otherwise nothing, so the user picks.
  */
-export function newListTarget(scope: Scope, accounts: readonly (ScopeAccount & {isReadOnly: boolean})[]): string | null {
-  if (scope !== "all") return scope.accountId;
+export function newListTarget(accounts: readonly PanelAccount[], primary: string | undefined): string | null {
   const writable = accounts.filter(account => !account.isReadOnly);
-  return writable.length === 1 ? writable[0].id : null;
+  if (primary && writable.some(account => account.id === primary)) return primary;
+  const own = writable.filter(account => account.isPersonal);
+  return own.length === 1 ? own[0].id : null;
 }

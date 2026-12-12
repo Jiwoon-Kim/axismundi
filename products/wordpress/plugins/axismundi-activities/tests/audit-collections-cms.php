@@ -50,7 +50,12 @@ try {
 
 	wp_set_current_user( $admin );
 	$root = $read( '/collections', $edit + array( 'per_page' => 2 ) );
-	$total = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE post_id IS NULL AND object_uuid IS NULL', $table ) );
+	$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT actor_identity_id,fixed_slot FROM %i WHERE post_id IS NULL AND object_uuid IS NULL', $table ), ARRAY_A );
+	$total = count( array_filter( $rows, static function ( array $row ): bool {
+		if ( 0 === (int) $row['actor_identity_id'] || null === $row['fixed_slot'] ) { return true; }
+		$owner = axismundi_actors_get_by_identity( (int) $row['actor_identity_id'] );
+		return $owner && Axismundi_Act_Collections::actor_role_attached( $owner, $row['fixed_slot'] );
+	} ) );
 	$check( 200 === $root->get_status() && $total === (int) $root->get_headers()['X-WP-Total']
 		&& (int) ceil( $total / 2 ) === (int) $root->get_headers()['X-WP-TotalPages']
 		&& 2 === count( $root->get_data() ), 'Admin default list paginates site and Actor rows only' );
@@ -80,6 +85,20 @@ try {
 	), 'A local Object IRI lists its own registered roles' );
 
 	$check( Axismundi_Act_Collections::seed_fixed( $actor ), 'Site slot does not interfere with Actor slot seeding' );
+	if ( ! axismundi_actors_is_community( $actor ) && null === axismundi_actors_get_meta( $actor->get_identity_id(), 'collection:attachment:moderators' ) ) {
+		$detached_path = '/actors/' . $actor->get_uuid() . '/moderators';
+		$check( $detached_path === Axismundi_Act_Collections::fixed_path( $detached_path )
+			&& 404 === $read( $detached_path )->get_status()
+			&& array() === $read( '/collections', $edit + array( 'actor' => $actor->get_uuid(), 'role' => 'moderators' ) )->get_data(),
+			'Unattached moderator role does not acquire an address and is omitted from CMS' );
+		$legacy = $wpdb->get_var( $wpdb->prepare( 'SELECT collection_uuid FROM %i WHERE actor_identity_id=%d AND fixed_slot=%s', $table, $actor->get_identity_id(), 'moderators' ) );
+		if ( $legacy ) {
+			$check( 404 === $read( '/collections/' . $legacy )->get_status()
+				&& 404 === $read( '/collections/' . $legacy, $edit )->get_status()
+				&& Axismundi_Act_Collections::detached_target( rest_url( AXISMUNDI_AP_ID_NAMESPACE . '/collections/' . $legacy ) ),
+				'Legacy UUID is hidden by AP and CMS and detected as detached by the outbox' );
+		}
+	}
 	$wpdb->insert( $table, array( 'collection_uuid' => $custom, 'actor_identity_id' => $actor->get_identity_id(), 'kind' => 'fixture' ) );
 	wp_set_current_user( $user );
 	$mine = $read( '/collections', $edit + array( 'actor' => $actor->get_uuid(), 'per_page' => 100 ) )->get_data();

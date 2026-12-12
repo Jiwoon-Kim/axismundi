@@ -80,7 +80,11 @@ function axismundi_act_submit_outbox( int $user_id, Axismundi_Actor $actor, arra
 		return axismundi_act_submit_question( $user_id, $actor, $payload, $retry_key );
 	}
 	if ( in_array( $type, array( 'Add', 'Remove', 'https://www.w3.org/ns/activitystreams#Add', 'https://www.w3.org/ns/activitystreams#Remove' ), true ) ) {
-		$group = is_string( $payload['target'] ?? null ) ? axismundi_actors_moderators_group_for_uri( $payload['target'] ) : null;
+		$target = $payload['target'] ?? null;
+		if ( is_string( $target ) && Axismundi_Act_Collections::detached_target( axismundi_actors_collection_target_uri( $target ) ) ) {
+			return new WP_Error( 'ax_c2s_collection_missing', 'Collection not found.', array( 'status' => 404 ) );
+		}
+		$group = is_string( $target ) ? axismundi_actors_moderators_group_for_uri( $target ) : null;
 		if ( $group ) { $payload['type'] = axismundi_act_type( $type ); return axismundi_act_submit_moderators( $user_id, $actor, $group, $payload, $retry_key ); }
 		return axismundi_act_submit_featured( $user_id, $actor, $payload, $retry_key );
 	}

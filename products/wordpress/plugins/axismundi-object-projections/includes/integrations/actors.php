@@ -529,7 +529,8 @@ add_action( 'rest_api_init', static function (): void {
 /** Summarize the newest visible content-management event per Object. */
 function axismundi_op_get_actor_sent( WP_REST_Request $request ) {
 	$actor = axismundi_actors_get_by_uuid( (string) $request['uuid'] );
-	if ( ! $actor instanceof Axismundi_Actor || ! $actor->is_local() || ! axismundi_op_actor_visible( $actor ) ) {
+	if ( ! $actor instanceof Axismundi_Actor || ! $actor->is_local() || ! axismundi_op_actor_visible( $actor )
+		|| ( function_exists( 'axismundi_actors_collection_attachment' ) && empty( axismundi_actors_collection_attachment( $actor, 'sent' )['attached'] ) ) ) {
 		return new WP_Error( 'ax_op_sent_not_found', __( 'The Actor Sent collection was not found.', 'axismundi-object-projections' ), array( 'status' => 404 ) );
 	}
 	$cursor = (string) $request['cursor'];
@@ -806,7 +807,8 @@ function axismundi_op_get_actor_followers( WP_REST_Request $request ) {
 	$pages_allowed = $actor instanceof Axismundi_Actor
 		&& function_exists( 'axismundi_actors_follow_collections_are_public' )
 		&& axismundi_actors_follow_collections_are_public( $actor );
-	if ( ! $actor instanceof Axismundi_Actor || ! $actor->is_local() || ! $source instanceof Axismundi_OP_Actor_Followers || ! axismundi_op_actor_followers_visible( $source ) || ( $page > 0 && ! $pages_allowed ) ) {
+	if ( ! $actor instanceof Axismundi_Actor || ! $actor->is_local() || ! $source instanceof Axismundi_OP_Actor_Followers || ! axismundi_op_actor_followers_visible( $source ) || ( $page > 0 && ! $pages_allowed )
+		|| ( function_exists( 'axismundi_actors_collection_attachment' ) && empty( axismundi_actors_collection_attachment( $actor, $kind )['attached'] ) ) ) {
 		return new WP_Error( 'ax_op_followers_not_found', __( 'The Actor followers collection was not found.', 'axismundi-object-projections' ), array( 'status' => 404 ) );
 	}
 	$collection = axismundi_op_transform_collection( $source );

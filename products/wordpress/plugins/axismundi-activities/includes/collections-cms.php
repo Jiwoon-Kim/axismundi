@@ -127,6 +127,9 @@ final class Axismundi_Act_Collections_CMS {
 			$where .= $object_scope ? ' AND kind=%s' : ' AND fixed_slot=%s';
 			$args[] = $role;
 		}
+		if ( ! $object_scope ) {
+			return self::actor_page( $where, $args, (int) $page, (int) $per_page );
+		}
 		$total = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE $where", $args ) );
 		if ( '' !== $wpdb->last_error ) { return self::error( 503, 'The collection registry could not be read.' ); }
 		$pages = (int) ceil( $total / (int) $per_page );
@@ -141,6 +144,30 @@ final class Axismundi_Act_Collections_CMS {
 		return self::response( $items, array( 'X-WP-Total' => $total, 'X-WP-TotalPages' => $pages ) );
 	}
 
+	/** Filter fixed slots before pagination, including legacy slots pending cleanup. */
+	private static function actor_page( string $where, array $args, int $page, int $per_page ) {
+		global $wpdb;
+		$total = $cursor = 0;
+		$offset = ( $page - 1 ) * $per_page;
+		$items = array();
+		do {
+			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM %i WHERE ($where) AND id>%d ORDER BY id LIMIT 256",
+				array_merge( $args, array( $cursor ) ) ), ARRAY_A );
+			if ( ! is_array( $rows ) || '' !== $wpdb->last_error ) { return self::error( 503, 'The collection registry could not be read.' ); }
+			foreach ( $rows as $row ) {
+				$cursor = (int) $row['id'];
+				if ( (int) $row['actor_identity_id'] > 0 && null !== $row['fixed_slot'] ) {
+					$actor = axismundi_actors_get_by_identity( (int) $row['actor_identity_id'] );
+					if ( ! $actor || ! Axismundi_Act_Collections::actor_role_attached( $actor, $row['fixed_slot'] ) ) { continue; }
+				}
+				if ( $total++ >= $offset && count( $items ) < $per_page ) { $items[] = self::item( $row, null ); }
+			}
+		} while ( 256 === count( $rows ) );
+		$pages = (int) ceil( $total / $per_page );
+		if ( $page > max( 1, $pages ) ) { return self::error( 400, 'Invalid collection page.' ); }
+		return self::response( $items, array( 'X-WP-Total' => $total, 'X-WP-TotalPages' => $pages ) );
+	}
+
 	public static function detail( WP_REST_Request $request ) {
 		global $wpdb;
 		$scope = self::scope( $request );
@@ -151,6 +178,10 @@ final class Axismundi_Act_Collections_CMS {
 		if ( ! $row ) { return self::error( 404, 'Collection not found.' ); }
 		$source = self::source( $row );
 		if ( is_wp_error( $source ) ) { return $scope[0] ? $source : self::error( 404, 'Collection not found.' ); }
+		if ( $source instanceof Axismundi_Actor && null !== $row['fixed_slot']
+			&& ! Axismundi_Act_Collections::actor_role_attached( $source, $row['fixed_slot'] ) ) {
+			return self::error( 404, 'Collection not found.' );
+		}
 		if ( ! $scope[0] ) {
 			$allowed = $source instanceof Axismundi_Actor
 				? isset( $scope[1][ $source->get_identity_id() ] )

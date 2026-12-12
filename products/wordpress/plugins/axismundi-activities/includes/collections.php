@@ -94,6 +94,7 @@ final class Axismundi_Act_Collections {
 			|| axismundi_ap_rest_url( '/actors/' . $actor->get_uuid() ) !== $actor->get_uri() ) {
 			return null;
 		}
+		if ( null !== $row['fixed_slot'] && ! self::actor_role_attached( $actor, $row['fixed_slot'] ) ) { return null; }
 		return array( 'actor' => $actor, 'kind' => $row['kind'], 'role' => $row['fixed_slot'] );
 	}
 
@@ -189,12 +190,44 @@ final class Axismundi_Act_Collections {
 	}
 
 	/** Provision fixed collection IDs without changing any advertised URL. */
+	public static function actor_role_attached( Axismundi_Actor $actor, string $role ) : bool {
+		if ( ! function_exists( 'axismundi_actors_collection_attachment' ) ) { return true; }
+		$attachment = axismundi_actors_collection_attachment( $actor, $role );
+		// Providers from older integrations still opt in via the original provider filter.
+		return null !== $attachment ? $attachment['attached'] : isset( apply_filters( 'axismundi_act_collection_read_providers', self::FIXED_COLLECTIONS )[ $role ] );
+	}
+
+	/** Identify a detached local target without minting an ID or granting access to it. */
+	public static function detached_target( string $uri ) : bool {
+		$prefix = rest_url( AXISMUNDI_AP_ID_NAMESPACE . '/' );
+		if ( ! str_starts_with( $uri, $prefix ) ) { return false; }
+		$path = substr( $uri, strlen( $prefix ) );
+		if ( preg_match( '~^actors/([a-f0-9-]{36})/([a-z_]+)$~D', $path, $match ) ) {
+			$actor = axismundi_actors_get_by_uuid( $match[1] );
+			$role = $match[2];
+			if ( ! isset( apply_filters( 'axismundi_act_collection_read_providers', self::FIXED_COLLECTIONS )[ $role ] ) ) { return false; }
+		} elseif ( self::ready() && preg_match( '~^collections/([a-f0-9-]{36})$~D', $path, $match ) ) {
+			global $wpdb;
+			$row = $wpdb->get_row( $wpdb->prepare(
+				'SELECT actor_identity_id, fixed_slot FROM %i WHERE collection_uuid=%s AND actor_identity_id>0 AND fixed_slot IS NOT NULL',
+				self::table(), $match[1]
+			), ARRAY_A );
+			if ( ! $row ) { return false; }
+			$actor = axismundi_actors_get_by_identity( (int) $row['actor_identity_id'] );
+			$role = $row['fixed_slot'];
+		} else {
+			return false;
+		}
+		return $actor && $actor->is_local() && ! self::actor_role_attached( $actor, $role );
+	}
+
 	public static function seed_fixed( Axismundi_Actor $actor ) : bool {
 		if ( ! $actor->is_local() || in_array( $actor->get_status(), array( 'disabled', 'tombstone' ), true ) ) { return true; }
 		global $wpdb;
 		$kinds = array_keys( apply_filters( 'axismundi_act_collection_read_providers', self::FIXED_COLLECTIONS ) );
 		foreach ( $kinds as $kind ) {
 			if ( ! is_string( $kind ) || ! preg_match( '/^[a-z_]{1,24}$/D', $kind ) || 'folder' === $kind ) { continue; }
+			if ( ! self::actor_role_attached( $actor, $kind ) ) { continue; }
 			if ( false === $wpdb->query( $wpdb->prepare(
 				'INSERT INTO %i (collection_uuid,actor_identity_id,kind,fixed_slot)
 				 VALUES (%s,%d,%s,%s) ON DUPLICATE KEY UPDATE id=id',
@@ -212,6 +245,8 @@ final class Axismundi_Act_Collections {
 			return '' !== $uuid ? '/collections/' . $uuid : $path;
 		}
 		if ( ! preg_match( '~^/actors/([a-f0-9-]{36})/([a-z_]+)$~D', $path, $match ) ) { return $path; }
+		$actor = axismundi_actors_get_by_uuid( $match[1] );
+		if ( ! $actor || ! self::actor_role_attached( $actor, $match[2] ) ) { return $path; }
 		self::install();
 		if ( self::SCHEMA_VERSION !== get_option( self::SCHEMA_OPTION ) ) { return $path; }
 		global $wpdb;
@@ -222,7 +257,6 @@ final class Axismundi_Act_Collections {
 			rest_url( AXISMUNDI_AP_ID_NAMESPACE . '/actors/' . $match[1] ), $match[2]
 		) );
 		if ( ! $uuid && self::$seed_on_read ) {
-			$actor = axismundi_actors_get_by_uuid( $match[1] );
 			$providers = apply_filters( 'axismundi_act_collection_read_providers', self::FIXED_COLLECTIONS );
 			if ( ! $actor || ! $actor->is_local() || ! isset( $providers[ $match[2] ] )
 				|| $actor->get_uri() !== rest_url( AXISMUNDI_AP_ID_NAMESPACE . '/actors/' . $match[1] )

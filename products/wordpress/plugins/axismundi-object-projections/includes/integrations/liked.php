@@ -66,7 +66,8 @@ function axismundi_op_liked_default_members( array $collection, ?Axismundi_Actor
 function axismundi_op_get_actor_liked( WP_REST_Request $request ) {
 	$actor = axismundi_actors_get_by_uuid( (string) $request->get_url_params()['uuid'] );
 	if ( ! $actor instanceof Axismundi_Actor || ! $actor->is_local() || ! axismundi_op_actor_visible( $actor )
-		|| ! function_exists( 'axismundi_act_get_liked_collection_page' ) ) {
+		|| ! function_exists( 'axismundi_act_get_liked_collection_page' )
+		|| ( function_exists( 'axismundi_actors_collection_attachment' ) && empty( axismundi_actors_collection_attachment( $actor, 'liked' )['attached'] ) ) ) {
 		return new WP_Error( 'ax_op_liked_not_found', 'The liked collection was not found.', array( 'status' => 404 ) );
 	}
 	$url = axismundi_op_actor_liked_url( $actor );

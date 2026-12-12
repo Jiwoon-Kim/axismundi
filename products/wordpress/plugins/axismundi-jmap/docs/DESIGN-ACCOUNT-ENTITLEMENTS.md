@@ -108,8 +108,11 @@ JMAP       ax_jmap_account_access(account_id, user_id, relation, rights, granted
   Actors purpose 기본값은 값이 없을 때의 초기 힌트일 뿐이고, ActivityPub 발행 Actor를 바꿔도 JMAP
   기본 Account는 바뀌지 않는다. 후보가 그 기능을 실제로 못 쓰면 그 항목을 내지 않는다.
   **기본값 규칙(소유자 2026-12-12)**: 저장된 선택이 없을 때 그 capability를 쓸 수 있는 `relation=personal`
-  Account가 **하나면 그것이 기본값**이다. **둘 이상이면 자동으로 고르지 않고** User Session 프로필의
-  Default 칸(§9)에서 관리자가 고른다(고르기 전엔 그 항목을 내지 않음). 개인 Account가 없으면 내지 않는다.
+  Account가 **하나면 그것이 기본값**이다. **둘 이상이면 원래 있던 것**(가장 먼저 생긴 개인 Account —
+  보통 사용자 생성 때 시드된 것)이 기본값이고, User Session 프로필의 Default 칸(§9, edit 컨텍스트)에서
+  수동으로 바꿀 수 있다. 기본값은 **서비스(capability)별**이고, 이미 있는 기본값이 아직 유효하면 개인 Account가
+  늘어도 그대로 둔다(규칙은 저장된 선택이 없을 때만 적용). ActivityPub에서 고른 Actor는 이 기본값에 영향을 주지 않는다. 개인 Account가
+  없으면 내지 않는다.
   위임·공유 Account는 저장된 선택으로만 기본값이 된다. 측정(2026-12-12): wp-env admin Session에서 관리 Actor의
   Account(a4)가 `isPersonal:true`로 나온다 — relation 분리 전 현재 구현의 판정이며, 분리 후엔 `delegate`라
   기본값 후보가 아니다.
@@ -443,8 +446,9 @@ Session 하나만 읽어 다음 열을 만든다. WordPress JMAP 서버가 이 �
 |---|---|---|
 | JMAP 관리 `admin.php?page=axismundi-jmap` | 서버 | Account 역할 목록·세트 편집, WP 역할 → Account 역할 대응표, 기능별 WP cap↔역할, Account 목록. blob 저장 위치는 설정 → 미디어 |
 | **Account 프로필** `admin.php?page=axismundi-jmap-account&account=aN` | 한 Account = A(account) | 역할, 덮어쓰기, 한도. 권한마다 **역할 기본값 → 개별 덮어쓰기 → Account 실효값** 세 칸(출처가 보이게). 이 Account에 접근하는 User 목록(relation·프리셋 → 각 User Session 화면 링크), Actor 화면 링크 |
-| **사용자 JMAP Session** `admin.php?page=axismundi-jmap-session&user_id=N` (user-edit.php에서 진입) | 한 User | 아래 |
-| 내 프로필 `profile.php`의 JMAP 섹션 | 나 | 내 Account·실효 기능 보기, 권한 있는 후보 중 기능별 기본 Account 선택, Session preview |
+| **사용자 JMAP Session** `users.php?page=axismundi-jmap-session&user_id=N` | 한 User | 아래 |
+| 내 JMAP Session `users.php?page=axismundi-jmap-session`(user_id 없음 = 나) | 나 | 내 Account·실효 기능 보기, 권한 있는 후보 중 기능별 기본 Account 선택, Session preview |
+| `profile.php`·`user-edit.php`의 JMAP 섹션 | 진입점 | 요약 몇 줄(Account 수, 기능별 기본 Account) + 위 화면 링크. 편집 칸은 두지 않는다 |
 
 **사용자 JMAP Session 화면** (Codex 제안 + 소유자 요구 2026-12-12)
 
@@ -466,7 +470,13 @@ Session preview  편집 대상 User 기준으로 계산한 Session JSON(관리�
 - Session preview는 `Session::build($target_user_id, …)`로 계산한다. provider·blob 판정이
   `current_user_can()`이나 현재 User에 기대는 곳이 있으면 preview가 관리자 기준으로 새어 나온다 —
   구현 전에 그런 호출부를 전부 `user_can($user_id, …)`로 바꾸고 감사로 고정한다.
-- Account가 많아져 화면이 커지면 Account별 상세로 나누고, user-edit.php는 진입점으로 남긴다.
+- **profile.php 안에 두지 않고 별도 페이지로 분리한다**(소유자·Opus 2026-12-12). WordPress에 profile.php의
+  하위 경로는 없다 — profile.php/user-edit.php는 `show_user_profile`·`edit_user_profile` 섹션을 모은 **한 폼**이고
+  한 번의 POST(`personal_options_update`·`edit_user_profile_update`)로 저장된다. 그 폼에 Session 편집을 넣으면
+  (1) 화면이 커지고 (2) `edit_users`로 제출되는 폼 안에 `manage_options` 전용 칸이 섞여 저장 권한 판정이
+  흐려진다. 그래서 Users 메뉴 아래 `add_users_page()`로 둔다(URL `users.php?page=…`, 메뉴 강조가 Users에 남음).
+  user_id 없음 = 나, 있음 = 그 User — profile.php / user-edit.php 짝과 같은 모양. users.php 목록 행 동작에도
+  "JMAP Session" 링크. Default 칸은 자기 자신도 바꿀 수 있고(후보 안에서), Accounts·Permissions는 관리자만.
 
 ## 10. 사용자 생성과의 연결
 

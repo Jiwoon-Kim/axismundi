@@ -70,6 +70,12 @@ Google Calendar "내 캘린더 / 다른 캘린더", Google Drive "내 드라이�
 
 - 서비스의 내비게이션 패널에 **내 것(`isPersonal`) 구역**을 먼저, **"Shared with me" 구역**을 다음에 둔다.
   공유 Account의 컨테이너는 그 구역에 놓고 "Shared by {Account 이름}"을 붙인다(툴팁·카드 부제).
+- **`isPersonal:false`가 곧 "Shared with me"는 아니다**(Codex 2026-12-12). 객체만 공유받은 Account는 그 컨테이너만
+  "Shared with me"에 놓고, Account 자체를 위임받은 경우(relation=delegate)는 **그 Account 이름의 별도 구역**
+  (작업 공간)으로 보인다. 어느 쪽이든 원래 `accountId`와 권한은 유지한다. "Shared by …"는 **실제 공유자를 알 때만**
+  쓴다(지금은 Account 이름을 쓰는데, 객체 공유에서는 그 Account의 소유자가 공유자다). 지금 Session에는 둘을 가를
+  신호가 없다 — RFC 8620·9670 어디에도 없으므로 서버가 relation을 Account 속성(vendor capability 속성)으로
+  내보낼지 entitlement 구현 때 정하고, 그 전까지 Todo는 비개인 Account를 모두 "Shared with me"에 둔다.
 - 무엇을 보일지는 Account가 아니라 **컨테이너별 체크박스**(Calendar·Tasks)나 트리 위치(Files)로 정한다.
   체크 상태는 연결마다 기억한다.
 - **`primaryAccounts`는 초기 위치·새 컨테이너의 기본 대상일 뿐 필수값이 아니다.** primary가 없어도 지원하는
@@ -114,4 +120,4 @@ Calendar의 Task를 만들게 되면 이 레이아웃을 따른다.
 서버(axismundi-jmap)가 capability마다 `primaryAccounts`를 채우면 초기 선택이 좋아진다. 다만 위 §3대로
 클라이언트는 그것 없이도 동작해야 한다. 2026-12-12 측정: wp-env admin Session의 `primaryAccounts`는 `{}`.
 서버 규칙은 [DESIGN-ACCOUNT-ENTITLEMENTS.md](../../wordpress/plugins/axismundi-jmap/docs/DESIGN-ACCOUNT-ENTITLEMENTS.md)
-§4: 개인 Account가 하나면 그것, 둘 이상이면 User Session 프로필에서 고른다.
+§4: 개인 Account가 하나면 그것, 둘 이상이면 원래 있던 것이 기본이고 User Session 프로필(edit)에서 바꾼다.

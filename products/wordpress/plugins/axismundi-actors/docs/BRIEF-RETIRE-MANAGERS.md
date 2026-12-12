@@ -89,3 +89,29 @@ Managed actors 페이지(`admin.php?page=axismundi-managed-actors`)와 Actor Pro
 - managers 테이블·행을 지우지 않는다.
 - 위임(작성자 아닌 사람의 발행) 대체물을 이 브리프에서 만들지 않는다.
 - designbusan 스테이징에 쓰지 않는다.
+
+## 1단계 검토표
+
+기준: `046783c`. 본문 검색어 외에도 `has_principals`, `managed_actor_can_manage`,
+`accounts_for_principal`, `workspace_options`, `acting_actor_options` 등 간접 호출을 확인했다.
+같은 대답을 소비하는 호출부는 한 행으로 묶었다. 아래는 교체 계획이지 적용된 정책이 아니다.
+
+| 호출부 | 현재 묻는 것 | 폐기 시 처리 |
+|---|---|---|
+| Actors `principals.php`: 초기 owner, role 조회·목록·쓰기·선택 Account로 위임; `account-access.php`: 마이그레이션, 개인 판정, Account 열거 | 저장된 사용자/Actor 부여와 귀속이 동시에 있는가 | 런타임 부여 조회·쓰기를 끊고 이관 자료만 보관. 작성자 조회와 프로토콜 접근 조회를 분리. 초기 Actor 생성에 managers 부여를 다시 만들지 않음 |
+| Actors `repository.php`: 스키마와 `has_principals()`; `vocabulary.php`; OP `object-registry.php` | 레거시 스키마 존재 / Actor에 아무 principal이나 존재 | 테이블 보존과 런타임 준비 판정을 분리. `has_principals()` 소비처는 아래 용도별로 처리 |
+| Actors `managed-groups.php`: 생성·claim·owner count·grant helpers·manageable 목록; `group-inventory.php` | 관리 UI의 운영 자격 및 기존 위임 증거 | 생성·편집은 귀속과 WP CMS 권한으로 분리. claim/grant 폐기. inventory의 과거 행은 이관 증거일 뿐 권한이 아님 |
+| Actors `managed-groups.php`: 전체 managed 목록, 공개 directory/search/count; Calendar `primary-calendar.php` | managers 행이 있어야 목록에 넣는가 | **미결.** CMS 목록, 공개 Group 검색, Calendar 제공은 서로 다른 질의. 기존 WP 관리 범위, 공개 상태·잠긴 핸들, Calendar 제공 조건으로 각각 정의해야 함. 작성자 유무로 대체 금지 |
+| Actors `admin.php`: profile 로딩, User별 역할 표시, Managers 렌더·저장·제거; `routing.php`, `actor-body.php` | WP CMS에서 프로필·가시성·liked 정책을 바꿀 수 있는가 | Managers UI와 쓰기 제거. 나머지는 별도 WordPress 편집 권한 및 작성자 관계로 검사하고, 기존 관리자 예외는 별도 검증 |
+| Actors `workspaces.php`, `account-selection.php`, `account-operations.php`, `integrations/wordpress/account-selection.php`, `acting-actor.php` | 선택을 복원할 수 있는가, 서비스 기본값인가, AP로 행동할 수 있는가 | AP 발행 후보를 작성자로 좁히되 CMS 선택·JMAP 기본값을 AP 선택에 연동하지 않음 |
+| Actors `signing-keys.php` 사전·잠금 안 owner 검사, `remote-discovery.php` signer; S2S `delivery.php` 재시도 | 서명·키 회전·재전송을 누가 할 수 있는가 | 작성자 기반 권한을 변경 직전에도 재검사. 자동 서명 및 시스템 Actor 규칙 유지 |
+| Activities `c2s-session.php`, `c2s.php`, `c2s-outbox.php`, `editor-selection.php`, `publish-command.php`, `post-lifecycle.php`, `post-attribution.php`, `local-social{,-ui}.php`, `admin-workflows.php` | 발행 Actor 노출·선택·요청별 C2S 권한 | 작성자 기반 AP 판정으로 전환. Auth·상태·객체별 검사와 WP 글 편집 권한 유지 |
+| Actors `moderators.php`, `community-migration.php`; Activities `community-posts.php` | 첫 모더레이터 지정의 운영권, 명시 모더레이터 여부, 커뮤니티 가시성 | 첫 지정의 운영권만 새 AP 판정 사용. 명시 멤버십을 유지하고 운영권을 멤버십으로 해석하지 않음. 비공개 가시성은 운영·중재 각각 확인 |
+| Actors `featured.php`; OP `proxy.php`, `activitystreams-api.php`, `integrations/actors.php`, `post-{attribution,settings}.php`, `admin-publishing-filters.php` | 요청자가 Actor로 조회·발행·고정할 수 있는가, CMS에 표시할 후보인가 | AP 동작은 작성자 판정과 기존 객체 검사, WP 관리자 지정은 별도 CMS 권한 유지 |
+| Activities `collections-cms.php`, `cms-ledger.php`, `inbox.php`; OP `application-object-read.php`, `objects-cms.php`; Actors `mention-search.php` | 운영 범위 내 컬렉션·원장·비공개 객체·검색을 볼 수 있는가 | 운영자 컨텍스트는 작성자 기준으로 좁힘. 기존 관리자 예외, 검색·공개 범위와 audience 검사는 별개로 유지 |
+| JMAP `modules/rfc8620/session.php`, `includes/integrations/wordpress/{accounts,blob-store}.php`, `modules/todo-poc/{runtime,store}.php` | Session Account 후보, 쓰기·blob·Todo 권한 | 작성자와 기존 객체 공유를 구분. 공유를 범용 Account/Blob 권한으로 승격하지 않음. 시스템 예외 유지 |
+| Contacts `address-books.php`, `dependencies.php`; Calendar `event-actor.php`, `admin-calendars.php`; Media Library `relations.php`; Notifications `deliveries.php` | 주소록 쓰기, 이벤트 발행·달력 관리, 비공개 미디어 접근, 알림 소유 | 발행과 각 서비스의 관리·데이터 접근을 따로 검사. WP/객체 가시성 조건 유지, 공통 managers role에 다시 묶지 않음 |
+| Forum `axismundi-forum.php`, `includes/{actor-policy,admin,moderators,repository,topics}.php`; Note | 레거시 Forum 관리·암묵 모더레이터 및 제거 대상 | 범위 밖. 새 권한 모델로 포팅하지 않고, 교체 후 실패 여부만 보고 |
+
+선행 확인: 이 기준에서 Actors 구현에 `actor_author` 칼럼이나 조회가 아직 없다.
+2단계 전까지 이관 SQL과 권한을 바꾸지 않는다. 공개 디렉터리 미결 및 검토표를 먼저 확인받는다.

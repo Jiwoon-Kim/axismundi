@@ -139,3 +139,20 @@ owner 없는 151·189·190은 작성자 NULL 유지. designbusan은 하지 않�
 **다음(Codex):** `axismundi-actors/tests/audit-account-ownership.php` 51행 단언("Storage support does not bypass handle
 activation")은 현재 규칙과 반대다 — 핸들은 선택 facet이고 Actor URI로 행동할 수 있는지를 정하지 않는다(`acting-actor.php`
 주석). 단언을 그 규칙으로 고친다(핸들 없는 public Actor도 작성자는 행동 가능). 그다음 3단계(판정 교체).
+
+**작성자 NULL의 뜻(소유자 2026-12-13).** 비워 두는 것은 허용된다 — `post_author`를 비울 수 있는 것과 같다. 그 결과 그 Actor는
+누구의 AP 세션에도 나오지 않고, 따라서 아무도 C2S로 그 Actor의 outbox에 쓸 수 없다. 서버가 스스로 내는 Activity(Group의
+Announce, 시스템 Actor의 서명·전달 등)는 C2S가 아니므로 이 규칙과 무관하다. 3단계 감사에 "작성자 NULL Actor: 모든 사용자의
+세션에 없음, outbox POST 403, 서버측 Announce는 계속"을 넣는다.
+
+**커뮤니티 수동 승인(소유자 2026-12-13).** Lemmy Group은 inbox로 받은 글을 outbox에 `Announce`로 그대로 echo한다(서버측, C2S
+아님). 우리는 그 사이에 C2S로 개입할 수 있다 — 대기 중인 제출을 Group outbox에 `Announce`(승인)하거나 하지 않는 것. 이것은
+**Group으로 행동하는 일이므로 작성자만** 할 수 있고, 모더레이터는 할 수 없다(모더레이터는 자기 Person으로 Remove·Lock 등
+중재). 승인 큐·자동 echo 기본값은 지금 동작 유지. 3단계 감사: 수동 승인 모드에서 작성자의 C2S Announce 성공, 모더레이터의
+같은 요청 403, 자동 모드의 서버측 echo 계속.
+
+**확정(소유자 2026-12-13): 승인은 작성자만.** 지금 `axismundi_act_review_community_post()`(`axismundi-activities/includes/
+community-posts.php` 92행 근처)와 `admin-workflows.php`의 대기 글 목록·결정 경로는 사용자가 **모더레이터 Person**으로 행동할
+수 있는지만 보고 그 모더레이터의 결정으로 Group이 Announce한다. 3단계에서 이 경로를 판정 교체 대상에 넣는다: 승인·거절은
+**Group의 작성자**(AP 세션에 그 Group이 나오는 사용자)만, 결정 기록의 행위자는 Group. 모더레이터의 같은 요청은 403. 기존
+모더레이터가 승인 권한을 잃는 것은 의도된 결과다.

@@ -97,6 +97,38 @@ try {
 				&& 404 === $read( '/collections/' . $legacy, $edit )->get_status()
 				&& Axismundi_Act_Collections::detached_target( rest_url( AXISMUNDI_AP_ID_NAMESPACE . '/collections/' . $legacy ) ),
 				'Legacy UUID is hidden by AP and CMS and detected as detached by the outbox' );
+		} elseif ( 'public' === $actor->get_status() ) {
+			$id = $actor->get_identity_id();
+			$slot_where = array( 'actor_identity_id' => $id, 'fixed_slot' => 'moderators' );
+			$key_where = array( 'actor_id' => $id, 'meta_key' => 'collection:attachment:moderators' );
+			$save = array( Axismundi_Act_Collections_CMS::class, 'save_attachment' );
+			try {
+				$check( 409 === $save( $actor, 'moderators', 'unlisted', $shared )->get_error_data()['status']
+					&& null === axismundi_actors_get_meta( $id, $key_where['meta_key'] ), 'Occupied UUID is refused without saving policy' );
+				wp_set_current_user( $user );
+				$check( 403 === $save( $actor, 'moderators', 'unlisted' )->get_error_data()['status'], 'Actor operator cannot change attachment' );
+				wp_set_current_user( $admin );
+				$before = axismundi_actors_can_act_as( $actor, $user );
+				$check( true === $save( $actor, 'moderators', 'unlisted' ), 'Attachment automatically issues a UUID' );
+				$fresh = basename( Axismundi_Act_Collections::fixed_path( $detached_path ) );
+				$check( wp_is_uuid( $fresh ) && 200 === $read( '/collections/' . $fresh )->get_status()
+					&& 200 === $read( $detached_path )->get_status()
+					&& $before === axismundi_actors_can_act_as( $actor, $user )
+					&& is_wp_error( axismundi_actors_read_moderators( $actor ) ), 'New slot is readable without granting C2S or moderator authority' );
+				$check( 409 === $save( $actor, 'moderators', 'off' )->get_error_data()['status'], 'An issued slot cannot be removed by the CMS' );
+				// Simulate a previously forgotten UUID using only the slot minted by this audit.
+				$wpdb->delete( $table, $slot_where + array( 'collection_uuid' => $fresh ) );
+				$wpdb->delete( axismundi_actors_meta_table(), $key_where );
+				$check( true === $save( $actor, 'moderators', 'unlisted', $fresh )
+					&& '/collections/' . $fresh === Axismundi_Act_Collections::fixed_path( $detached_path ), 'An unused prior UUID can be reissued explicitly' );
+				foreach ( array( 'inbox', 'outbox' ) as $required ) {
+					$check( 400 === $save( $actor, $required, 'off' )->get_error_data()['status'], 'Cannot turn off ' . $required );
+				}
+			} finally {
+				if ( isset( $fresh ) && wp_is_uuid( $fresh ) ) { $wpdb->delete( $table, $slot_where + array( 'collection_uuid' => $fresh ) ); }
+				$wpdb->delete( axismundi_actors_meta_table(), $key_where );
+				wp_set_current_user( $admin );
+			}
 		}
 	}
 	$wpdb->insert( $table, array( 'collection_uuid' => $custom, 'actor_identity_id' => $actor->get_identity_id(), 'kind' => 'fixture' ) );

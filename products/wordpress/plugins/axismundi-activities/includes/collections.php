@@ -357,6 +357,12 @@ final class Axismundi_Act_Collections {
 }
 
 add_filter( 'axismundi_ap_resource_path', array( Axismundi_Act_Collections::class, 'fixed_path' ) );
+add_filter( 'axismundi_actors_moderators_collection_owner', static function ( ?Axismundi_Actor $owner, string $uri ) : ?Axismundi_Actor {
+	if ( $owner || ! preg_match( '~/collections/([a-f0-9-]{36})$~D', $uri, $matches )
+		|| $uri !== rest_url( AXISMUNDI_AP_ID_NAMESPACE . '/collections/' . $matches[1] ) ) { return $owner; }
+	$slot = Axismundi_Act_Collections::resolve( $matches[1] );
+	return 'moderators' === ( $slot['role'] ?? null ) ? $slot['actor'] : null;
+}, 10, 2 );
 add_action( 'init', array( Axismundi_Act_Collections::class, 'install' ), 5 );
 
 add_action( 'rest_api_init', static function () : void {

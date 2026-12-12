@@ -77,6 +77,13 @@ try {
 	$added = axismundi_act_submit_outbox( $users[0], $people[0], $command( 'Add', $people[1]->get_uri() ), 'moderator-add' );
 	$assert( $added instanceof Axismundi_Activity, 'C2S Add reaches the Community writer' );
 	$assert( array( $people[0]->get_uri(), $people[1]->get_uri() ) === $moderator_read( $group )['items'], 'Local appointment order is oldest first' );
+	$before_unlist = $moderator_read( $group );
+	$slot_path = Axismundi_Act_Collections::fixed_path( '/actors/' . $group->get_uuid() . '/moderators' );
+	$assert( true === Axismundi_Act_Collections_CMS::save_attachment( $group, 'moderators', 'unlisted' ), 'Admin can unlist the moderator collection' );
+	$unlisted = rest_do_request( new WP_REST_Request( 'GET', '/' . AXISMUNDI_AP_ID_NAMESPACE . $slot_path ) );
+	$assert( ! isset( axismundi_op_actor_transform( $group )['attributedTo'] )
+		&& 200 === $unlisted->get_status() && $before_unlist === $moderator_read( $group ),
+		'Unlisting removes discovery but keeps the same slot, membership and local moderator reader' );
 	$assert( $added->get_uri() === axismundi_act_submit_outbox( $users[0], $people[0], $command( 'Add', $people[1]->get_uri() ), 'moderator-add' )->get_uri(), 'Same Idempotency-Key reuses the Add' );
 	$assert( is_wp_error( axismundi_act_submit_outbox( $users[0], $people[0], $command( 'Add', $people[2]->get_uri() ), 'moderator-add' ) ), 'Changed retry intent is refused' );
 	$wpdb->query( 'START TRANSACTION' );
@@ -97,6 +104,7 @@ try {
 	$response = rest_do_request( $request ); $wire = $response->get_data();
 	if ( 200 !== $response->get_status() ) { throw new RuntimeException( 'Moderator route: ' . wp_json_encode( $wire ) ); }
 	$assert( 200 === $response->get_status() && 'OrderedCollection' === $wire['type'] && array( $people[0]->get_uri(), $people[1]->get_uri() ) === $wire['orderedItems'] && ! isset( $wire['first'], $wire['next'], $wire['totalItems'] ) && ! array_key_exists( 'totalItems', $wire ), 'Serving preserves Person URI order without pages or totals' );
+	$assert( true === Axismundi_Act_Collections_CMS::save_attachment( $group, 'moderators', 'advertised' ), 'Admin can restore discovery without reissuing the slot' );
 	$assert( axismundi_actors_moderators_uri( $group ) === ( axismundi_op_actor_transform( $group )['attributedTo'] ?? '' ), 'Community Actor advertises the Actors moderator collection' );
 	$assert( array( 'Actor' ) === axismundi_op_collection_contract( 'ap-moderators' )['member_models'], 'Collection registry distinguishes Actor members' );
 	$promoted = axismundi_act_submit_outbox( $users[0], $people[0], $command( 'Add', $remote['a']->get_uri() ) );
@@ -180,6 +188,7 @@ try {
 		if ( ! $actor instanceof Axismundi_Actor ) { continue; } $id = $actor->get_identity_id();
 		foreach ( array( axismundi_actors_managers_table(), axismundi_actors_texts_table(), axismundi_actors_addresses_table(), axismundi_actors_endpoints_table(), axismundi_actors_keys_table(), axismundi_actors_signing_keys_table(), axismundi_actors_fetch_state_table() ) as $table ) { $wpdb->delete( $table, array( 'identity_id' => $id ) ); }
 		$wpdb->delete( axismundi_actors_meta_table(), array( 'actor_id' => $id ) ); $wpdb->delete( axismundi_actors_actors_table(), array( 'id' => $id ) );
+		$wpdb->delete( Axismundi_Act_Collections::table(), array( 'actor_identity_id' => $id ) );
 	}
 	wp_set_current_user( $previous_user );
 }

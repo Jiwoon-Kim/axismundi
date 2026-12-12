@@ -31,7 +31,8 @@ function axismundi_op_register_moderators_contract() : void {
 		'membership_source' => 'explicit:Add/Remove', 'membership_authority' => 'membership-row', 'append_policy' => 'owner-only',
 		'presentation' => 'bounded-members', 'ordering' => 'source-defined', 'collection_type' => 'OrderedCollection',
 		'total_capability' => 'unavailable', 'total_reason' => 'member-level-visibility',
-		'total_disclosure' => array( 'public' => 'never', 'owner' => 'never' ), 'reader' => 'axismundi_actors_read_moderators',
+		'total_disclosure' => array( 'public' => 'never', 'owner' => 'never' ),
+		'reader' => static fn( Axismundi_Actor $actor ) => axismundi_actors_read_moderators( $actor, true ),
 	) );
 }
 add_action( 'axismundi_op_register_collection_contracts', 'axismundi_op_register_moderators_contract' );

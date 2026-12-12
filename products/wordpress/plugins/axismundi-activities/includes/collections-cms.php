@@ -4,6 +4,116 @@ defined( 'ABSPATH' ) || exit;
 
 final class Axismundi_Act_Collections_CMS {
 	private const OBJECT_ROLES = array( 'replies', 'likes', 'shares' );
+	private const ATTACHMENT_ACTION = 'axismundi_act_collection_attachment';
+
+	private static function editable_actor( Axismundi_Actor $actor ) : bool {
+		return $actor->is_local() && wp_is_uuid( $actor->get_uuid() )
+			&& $actor->get_uri() === rest_url( AXISMUNDI_AP_ID_NAMESPACE . '/actors/' . $actor->get_uuid() )
+			&& ! in_array( $actor->get_status(), array( 'disabled', 'tombstone' ), true );
+	}
+
+	private static function slot( Axismundi_Actor $actor, string $role ) : ?string {
+		global $wpdb;
+		return $wpdb->get_var( $wpdb->prepare( 'SELECT collection_uuid FROM %i WHERE actor_identity_id=%d AND fixed_slot=%s',
+			Axismundi_Act_Collections::table(), $actor->get_identity_id(), $role ) );
+	}
+
+	public static function save_attachment( Axismundi_Actor $actor, string $role, string $state, string $uuid = '' ) {
+		global $wpdb;
+		if ( ! current_user_can( 'manage_options' ) ) { return self::error( 403, 'You cannot manage collection attachments.' ); }
+		if ( ! Axismundi_Act_Collections::ready() ) { return self::error( 503, 'The collection registry is unavailable.' ); }
+		$policy = function_exists( 'axismundi_actors_collection_attachment' ) ? axismundi_actors_collection_attachment( $actor, $role ) : null;
+		if ( ! self::editable_actor( $actor ) || ! $policy || ! preg_match( '/^[a-z_]{1,24}$/D', $role )
+			|| ! in_array( $state, array( 'off', 'unlisted', 'advertised' ), true )
+			|| $policy['required'] || ( 'advertised' === $state && null === $policy['field'] )
+			|| ( '' !== $uuid && ( 'off' === $state || ! wp_is_uuid( $uuid ) ) ) ) {
+			return self::error( 400, 'Invalid collection attachment settings.' );
+		}
+		if ( false === $wpdb->query( 'START TRANSACTION' ) ) { return self::error( 503, 'Collection settings could not be saved.' ); }
+		$committed = false;
+		try {
+			$locked = $wpdb->get_var( $wpdb->prepare( 'SELECT identity_id FROM %i WHERE identity_id=%d FOR UPDATE',
+				axismundi_actors_actors_table(), $actor->get_identity_id() ) );
+			$slot = self::slot( $actor, $role );
+			if ( ! $locked || $wpdb->last_error ) { return self::error( 503, 'Collection settings could not be read.' ); }
+			if ( $slot && ( 'off' === $state || '' !== $uuid ) ) {
+				return self::error( 409, 'An issued collection cannot be removed or assigned a different UUID here.' );
+			}
+			if ( ! $slot && 'off' !== $state ) {
+				$chosen = '' !== $uuid ? strtolower( $uuid ) : wp_generate_uuid4();
+				// The unique indexes arbitrate races with other Actors and seed-on-read.
+				$insert = $wpdb->query( $wpdb->prepare(
+					'INSERT INTO %i (collection_uuid,actor_identity_id,kind,fixed_slot) VALUES (%s,%d,%s,%s) ON DUPLICATE KEY UPDATE id=id',
+					Axismundi_Act_Collections::table(), $chosen, $actor->get_identity_id(), $role, $role
+				) );
+				if ( false === $insert ) { return self::error( 503, 'The collection UUID could not be issued.' ); }
+				if ( 1 !== $insert ) { return self::error( 409, 'This UUID or collection slot is already in use.' ); }
+			}
+			if ( ! axismundi_actors_store_meta( $actor->get_identity_id(), 'collection:attachment:' . $role, $state )
+				|| false === $wpdb->query( 'COMMIT' ) ) { return self::error( 503, 'Collection settings could not be saved.' ); }
+			$committed = true;
+			return true;
+		} finally {
+			if ( ! $committed ) { $wpdb->query( 'ROLLBACK' ); }
+		}
+	}
+
+	public static function attachment_panel( Axismundi_Actor $actor ) : void {
+		if ( ! current_user_can( 'manage_options' ) || ! self::editable_actor( $actor ) || ! Axismundi_Act_Collections::ready()
+			|| ! function_exists( 'axismundi_actors_collection_roles' ) ) { return; }
+		echo '<h2 id="ax-collection-attachments">Collections</h2>';
+		if ( isset( $_GET['ax_collection_saved'] ) ) {
+			echo '<div class="notice notice-success inline"><p>Collection settings saved.</p></div>';
+		}
+		echo '<table class="widefat striped"><thead><tr><th scope="col">Role</th><th scope="col">Collection UUID</th><th scope="col">Attachment</th></tr></thead><tbody>';
+		foreach ( axismundi_actors_collection_roles() as $role => $definition ) {
+			$policy = axismundi_actors_collection_attachment( $actor, $role );
+			$slot = self::slot( $actor, $role );
+			$state = ! $policy['attached'] ? 'off' : ( $policy['advertised'] ? 'advertised' : 'unlisted' );
+			$labels = array( 'off' => 'Not attached', 'unlisted' => 'Attached, not advertised', 'advertised' => 'Advertised' );
+			echo '<tr><th scope="row">' . esc_html( $role ) . '</th><td><code>' . esc_html( $slot ?? 'Not issued' ) . '</code></td><td>';
+			if ( $definition['required'] ) {
+				echo 'Required';
+			} else {
+				echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+				wp_nonce_field( self::ATTACHMENT_ACTION . ':' . $actor->get_uuid() . ':' . $role );
+				echo '<input type="hidden" name="action" value="' . esc_attr( self::ATTACHMENT_ACTION ) . '">';
+				echo '<input type="hidden" name="actor" value="' . esc_attr( $actor->get_uuid() ) . '">';
+				echo '<input type="hidden" name="role" value="' . esc_attr( $role ) . '">';
+				echo '<select name="state" aria-label="' . esc_attr( $role . ' attachment' ) . '">';
+				foreach ( $labels as $value => $label ) {
+					if ( 'off' === $value && $slot && 'off' !== $state ) { continue; }
+					if ( 'advertised' === $value && null === $definition['field'] ) { continue; }
+					echo '<option value="' . esc_attr( $value ) . '"' . selected( $state, $value, false ) . '>' . esc_html( $label ) . '</option>';
+				}
+				echo '</select> ';
+				if ( ! $slot ) {
+					echo '<input type="text" name="uuid" maxlength="36" placeholder="Optional UUID" aria-label="' . esc_attr( $role . ' UUID' ) . '"> ';
+				}
+				submit_button( 'Save', 'secondary', 'ax-collection-save-' . $role, false );
+				echo '</form>';
+			}
+			echo '</td></tr>';
+		}
+		echo '</tbody></table>';
+	}
+
+	public static function handle_attachment() : void {
+		if ( ! current_user_can( 'manage_options' ) ) { wp_die( 'You cannot manage collection attachments.', '', array( 'response' => 403 ) ); }
+		$post = static fn( string $key ): string => is_string( $_POST[ $key ] ?? null ) ? wp_unslash( $_POST[ $key ] ) : '';
+		$actor_uuid = $post( 'actor' );
+		$role = $post( 'role' );
+		check_admin_referer( self::ATTACHMENT_ACTION . ':' . $actor_uuid . ':' . $role );
+		$actor = wp_is_uuid( $actor_uuid ) ? axismundi_actors_get_by_uuid( $actor_uuid ) : null;
+		if ( ! $actor ) { wp_die( 'Actor not found.', '', array( 'response' => 404 ) ); }
+		$result = self::save_attachment( $actor, $role, $post( 'state' ), trim( $post( 'uuid' ) ) );
+		if ( is_wp_error( $result ) ) {
+			wp_die( esc_html( $result->get_error_message() ), '', array( 'response' => $result->get_error_data()['status'], 'back_link' => true ) );
+		}
+		$url = wp_get_referer() ?: add_query_arg( 'identity_id', $actor->get_identity_id(), axismundi_actors_admin_url() );
+		wp_safe_redirect( add_query_arg( 'ax_collection_saved', '1', $url ) . '#ax-collection-attachments' );
+		exit;
+	}
 
 	private static function error( int $status, string $message ) : WP_Error {
 		return new WP_Error( 'ax_collection_cms_' . $status, $message, array( 'status' => $status ) );
@@ -272,3 +382,5 @@ final class Axismundi_Act_Collections_CMS {
 }
 
 add_filter( 'axismundi_actors_cms_actor_scope', array( Axismundi_Act_Collections_CMS::class, 'actor_member_scope' ), 10, 3 );
+add_action( 'axismundi_actors_collection_admin_panel', array( Axismundi_Act_Collections_CMS::class, 'attachment_panel' ) );
+add_action( 'admin_post_axismundi_act_collection_attachment', array( Axismundi_Act_Collections_CMS::class, 'handle_attachment' ) );

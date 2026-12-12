@@ -90,7 +90,9 @@ function axismundi_actors_moderators_uri( Axismundi_Actor $group ) : string {
 
 /** Exact canonical local target; no suffix-based ownership or arbitrary host matching. */
 function axismundi_actors_moderators_group_for_uri( string $uri ) : ?Axismundi_Actor {
-	if ( ! preg_match( '#/actors/([a-f0-9-]{36})/moderators$#D', $uri, $matches ) ) { return null; }
+	if ( ! preg_match( '#/actors/([a-f0-9-]{36})/moderators$#D', $uri, $matches ) ) {
+		return apply_filters( 'axismundi_actors_moderators_collection_owner', null, $uri );
+	}
 	$group = axismundi_actors_get_by_uuid( $matches[1] );
 	return $group && ! empty( axismundi_actors_collection_attachment( $group, 'moderators' )['attached'] )
 		&& axismundi_actors_collection_target_uri( $uri ) === axismundi_actors_moderators_uri( $group ) ? $group : null;
@@ -106,10 +108,12 @@ function axismundi_actors_remote_moderators_reference( Axismundi_Actor $group, s
 }
 
 /** Public membership and authorization both exclude unresolved or no-longer-valid Actors. */
-function axismundi_actors_read_moderators( Axismundi_Actor $group ) {
+function axismundi_actors_read_moderators( Axismundi_Actor $group, bool $for_collection = false ) {
 	global $wpdb;
-	if ( '1' !== get_option( 'ax_actors_moderators_schema' ) || 'Group' !== $group->get_type() || 'public' !== $group->get_status()
-		|| ( $group->is_local() && ! axismundi_actors_is_community( $group ) ) ) { return new WP_Error( 'ax_mod_profile', 'Moderators require the Community profile.' ); }
+	$eligible = $for_collection && $group->is_local()
+		? ! empty( axismundi_actors_collection_attachment( $group, 'moderators' )['attached'] )
+		: 'Group' === $group->get_type() && ( ! $group->is_local() || axismundi_actors_is_community( $group ) );
+	if ( '1' !== get_option( 'ax_actors_moderators_schema' ) || ! $eligible || 'public' !== $group->get_status() ) { return new WP_Error( 'ax_mod_profile', 'Moderator membership is unavailable.' ); }
 	if ( ! $group->is_local() ) {
 		$state = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE group_id=%d', axismundi_actors_moderators_state_table(), $group->get_identity_id() ), ARRAY_A );
 		if ( ! $state || ! $state['fetched_at'] || $state['collection_uri'] !== axismundi_actors_moderators_uri( $group ) || ! axismundi_actors_remote_moderators_reference( $group, $state['collection_uri'] ) ) { return new WP_Error( 'ax_mod_unobserved', 'No complete referenced moderator snapshot is available.' ); }

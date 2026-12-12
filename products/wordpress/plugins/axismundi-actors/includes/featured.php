@@ -111,7 +111,8 @@ function axismundi_actors_write_featured( Axismundi_Actor $actor, string $uri, b
 /** No member URI leaks when a member is private, deleted, or no longer readable. No network. */
 function axismundi_actors_read_featured( Axismundi_Actor $actor ) {
 	global $wpdb;
-	if ( '2' !== get_option( 'ax_actors_featured_schema', '' ) || 'Person' !== $actor->get_type() ) { return new WP_Error( 'ax_featured_schema', 'Person featured storage is unavailable.', array( 'status' => 503 ) ); }
+	$eligible = $actor->is_local() ? ! empty( axismundi_actors_collection_attachment( $actor, 'featured' )['attached'] ) : 'Person' === $actor->get_type();
+	if ( '2' !== get_option( 'ax_actors_featured_schema', '' ) || ! $eligible ) { return new WP_Error( 'ax_featured_schema', 'Featured storage is unavailable.', array( 'status' => 503 ) ); }
 	if ( ! $actor->is_local() ) {
 		$state = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE actor_id=%d', axismundi_actors_featured_state_table(), $actor->get_identity_id() ), ARRAY_A );
 		if ( ! $state || ! $state['fetched_at'] || $state['collection_uri'] !== axismundi_actors_featured_uri( $actor ) ) { return new WP_Error( 'ax_featured_unobserved', 'No complete snapshot of this advertised collection is available.' ); }

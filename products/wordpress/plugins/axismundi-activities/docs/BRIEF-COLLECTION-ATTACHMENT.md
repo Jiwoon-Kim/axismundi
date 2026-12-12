@@ -43,8 +43,10 @@
 - 3단계 삭제: wp-env 후보 25건(`moderators` 17 · `featured` 8)을 소유자 승인 후 Opus가 삭제했다. 직전에 미부착·멤버/상태/
   로그 0건을 행마다 재확인, 25건 삭제·0건 건너뜀, 재실행 dry-run `[]`, 지운 경로 404(같은 Actor의 outbox는 200), 404 경로를
   읽어도 재발급 안 됨. designbusan은 하지 않았다(별도 승인).
-- **남은 것: 4단계 CMS.** 아래 "CMS"와 감사 항목 중 재부착·UUID 재발급·광고 끄기·필수 role 거절이 이 단계의 합격선이다.
-  UI 확인은 실제 wp-admin 화면에서(스크린샷).
+- **4단계 CMS:** Actor Profile과 Managed actors에 관리자가 편집할 수 있는 Collections 표를 추가했다.
+  기존 슬롯은 숨겨도 UUID와 멤버십을 유지하며, CMS에서는 슬롯 자체를 제거하지 않는다.
+  새 슬롯은 UUID 자동 발급과 미사용 UUID 명시 재발급을 지원한다. 실제 wp-admin에서 표를 확인했고,
+  wp-env에서 Collections CMS 및 Community moderators 감사를 통과했다.
 
 ## 단계 — 단계마다 커밋
 

@@ -129,3 +129,13 @@ Managed actors 페이지(`admin.php?page=axismundi-managed-actors`)와 Actor Pro
   만들거나(backfill) Actor 관계로 달력 권한을 정하지 않는다. 그래서 Calendar 호출부(`primary-calendar.php` backfill,
   `event-actor.php`, `admin-calendars.php`)는 Forum·Note처럼 **이번 범위 밖**: 재설계하지 않고, managers 테이블을 직접 읽는
   SQL이 남는다는 사실을 "알려진 예외 — JMAP 격리 작업에서 제거"로 표에 적는다. 교체 후 Calendar 감사가 깨지면 목록으로 보고.
+
+### 2단계 적용 (2026-12-13, 소유자 승인 · Opus 실행, wp-env만)
+
+dry-run(`5e81ef2`)의 작성자 배정 4건 적용: Organization 154·Group 155 → 사용자 77, Organization 213·Group 214 → 사용자 206
+(각 1행, `actor_author IS NULL`일 때만). 재실행 dry-run의 `proposed_authors`·`multiple_owners`·`current_c2s_losses`는 빈 목록.
+owner 없는 151·189·190은 작성자 NULL 유지. designbusan은 하지 않았다.
+
+**다음(Codex):** `axismundi-actors/tests/audit-account-ownership.php` 51행 단언("Storage support does not bypass handle
+activation")은 현재 규칙과 반대다 — 핸들은 선택 facet이고 Actor URI로 행동할 수 있는지를 정하지 않는다(`acting-actor.php`
+주석). 단언을 그 규칙으로 고친다(핸들 없는 public Actor도 작성자는 행동 가능). 그다음 3단계(판정 교체).

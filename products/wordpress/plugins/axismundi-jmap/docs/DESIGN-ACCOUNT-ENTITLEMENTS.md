@@ -298,7 +298,13 @@ ax_jmap_access_permissions(account_id, user_id, permission, effect)             
 ### L1 Account 역할 — 권한 세트 (Account당 하나)
 
 - 예: `user`(Mail·Contacts·Files 읽기·쓰기, Files 공유, 1 GiB), `group`(Files 읽기·쓰기,
-  공유 끔, 10 GiB), `directory`(Principals 읽기만). 이름과 구성은 관리자가 정한다. 플러그인은 빈 역할만 제안하고 권한을 미리 넣지 않는다.
+  공유 끔, 10 GiB), `directory`(Principals 읽기만). 이름과 구성은 관리자가 정한다.
+- **기본 역할은 권한을 미리 채워 만든다**(소유자 결정 2026-12-12, Stalwart처럼 설치 직후 동작). 첫 활성화 때
+  한 번만 만들고, 이후 관리자가 바꾼 역할은 업그레이드가 덮어쓰지 않는다(부여 기록 옵션, L3와 같은 방식).
+  **Todo(`urn:com.example:jmap:todo`)는 기본 역할의 기본 권한에 포함한다** — Todo 권한 전부와 Principal 읽기,
+  그리고 그에 따른 Session `accountCapabilities`. 다른 모듈의 권한을 기본 역할에 넣을지는 모듈마다 등록 때 선언한다.
+- **켜고 끄는 곳은 WordPress 관리 화면**이다: Account 프로필(역할·덮어쓰기)과 User Session 편집(G·좁힘).
+  지금의 Todo 관리 메뉴 "Enable" 버튼(`enable_account`)과 정책 행은 이 슬라이스에서 이 두 화면으로 대체·이관한다.
 - 여러 역할 합치기는 첫 버전에 없다 — 한 역할의 allow와 다른 역할의 deny, 서로 다른 한도 중 무엇이
   이기는지를 먼저 정해야 하기 때문이다. 예외는 Account 덮어쓰기로 처리한다.
 - **Account 종류(type)를 두지 않는다**(소유자 결정 2026-12-12). 개인·그룹·사이트 Account의 차이는
@@ -521,7 +527,8 @@ subscriber       (없음)      ← Account·Actor는 만들지만 JMAP 권한 0
 ## 11. 소유자 결정 필요
 
 1. ~~Account 종류 집합~~ — **종류를 두지 않고 역할로만 구분**(2026-12-12). Account당 역할 하나.
-   개인 Account 기본 역할은 WP 역할 대응표(§10.2). 남은 것: 첫 활성화 때 역할을 **미리 채워** 만들지(Stalwart처럼, 설치 직후 동작) **빈 역할**로 만들지(§3 원칙 유지).
+   개인 Account 기본 역할은 WP 역할 대응표(§10.2). 첫 활성화 때 역할은 **미리 채워** 만든다(2026-12-12, §5 L1) —
+   Todo는 기본 권한에 포함.
 2. ~~한도 덮어쓰기 방식~~ — **quota 키 단위 대체로 정리**(§5.1a·§5.3). 키마다 역할 값 → Account 값.
 3. **역할 게이트 세분도** — capability당 노출 cap 하나(제안) vs 읽기·쓰기 cap 둘.
 4. ~~quota 값 없는 Account의 업로드~~ — **정리**(§6): 용량은 관리자가 입력, 플러그인 기본값 없음, 값이 없으면 그 층은 제한 없음.

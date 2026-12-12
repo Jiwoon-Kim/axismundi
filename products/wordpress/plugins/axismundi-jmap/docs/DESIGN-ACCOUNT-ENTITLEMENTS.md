@@ -43,7 +43,7 @@ Principal·공유                누가 무엇을 공유받았나               
 이 설계는 아래를 바꾸지 않는다. 바꿔야 한다면 소유자 결정이 먼저다.
 
 - **관리자 결정 없이는 기능이 생기지 않는다.** 플러그인 설치·owner 역할·핸들 등록만으로
-  capability를 만들지 않는다(IMPLEMENTATION-SESSION). 아래의 Account 역할·종류별 기본 역할도
+  capability를 만들지 않는다(IMPLEMENTATION-SESSION). 아래의 Account 역할·WP 역할 대응표도
   관리자가 저장한 결정이므로 이 원칙 안에 있다. 역할과 개별 허가가 **둘 다 없으면 거부**.
 - **Actor owner는 자기 Account에 기능을 스스로 부여하지 못한다.** 역할·허가 저장은 `manage_options`.
 - **관리자 허가는 그 Actor를 운영할 권한이 아니다.** 허가를 저장한 관리자가 그 Account에 접근하게 되지 않는다.
@@ -233,8 +233,9 @@ U_S(user, account) = A(account) ∩ WP(user) ∩ (S 의 권리를 권한 이름�
 G 와 S 가 둘 다 있으면  U = U_G ∪ U_S 가 아니라, G 범위는 G 대로·S 범위는 객체 단위로 각각 판정
 ```
 
-- **첫 구현 범위:** 이 문서의 첫 구현(역할·Permissions·G·Session 편집)에는 객체 공유가 없다.
-  S 경로는 FileNode + RFC 9670 슬라이스에서 함께 구현한다. 그 전까지 Session의 Account는 G로만 나온다.
+- **구현 시점:** S도 첫 구현에 넣는다(§14, 가장 복잡한 경우부터). todo-poc가 이미 `shareWith`
+  (`mayRead`·`mayWrite`·`mayAdmin`)와 공유 Account의 Session 노출(`shared_actors()`)을 갖고 있으므로,
+  FileNode 없이 TodoList로 S 경로를 끝까지 검증하고 FileNode는 그 위에 얹는다.
 - 관리자의 "사용자 JMAP Session" 화면은 S로 나온 Account를 **읽기 전용**으로 보여 준다(출처: 공유).
   관리자가 거기서 S를 편집하지 않는다 — 공유는 객체 소유자의 행위다.
 - Account owner(personal)도 다른 User에게 Account 접근권을 주지 못한다 — 관리자에게 요청한다.
@@ -287,7 +288,7 @@ ax_jmap_access_permissions(account_id, user_id, permission, effect)             
 ```
 
 - 기존 `enabled=1` 행(todo-poc)은 이관 시 그 capability 소속 권한 전부 allow로 옮긴다 → 동작 변화 0.
-- 역할 편집 = 그 역할 Account 전부에 즉시 반영. 종류별 기본 역할 변경 = 새 Account에만(§12).
+- 역할 편집 = 그 역할 Account 전부에 즉시 반영. 대응표 변경 = "WP 역할을 따름" 상태 개인 Account 전부에 반영(§10.2).
   화면이 두 작업의 영향 범위를 다르게 표시한다.
 
 ### L0 서버
@@ -296,18 +297,17 @@ ax_jmap_access_permissions(account_id, user_id, permission, effect)             
 
 ### L1 Account 역할 — 권한 세트 (Account당 하나)
 
-- 예: `personal-standard`(Mail·Contacts·Files 읽기·쓰기, Files 공유, 1 GiB), `group-basic`(Files 읽기·쓰기,
-  공유 끔, 10 GiB). 이름과 구성은 관리자가 정한다. 플러그인은 빈 역할만 제안하고 권한을 미리 넣지 않는다.
+- 예: `user`(Mail·Contacts·Files 읽기·쓰기, Files 공유, 1 GiB), `group`(Files 읽기·쓰기,
+  공유 끔, 10 GiB), `directory`(Principals 읽기만). 이름과 구성은 관리자가 정한다. 플러그인은 빈 역할만 제안하고 권한을 미리 넣지 않는다.
 - 여러 역할 합치기는 첫 버전에 없다 — 한 역할의 allow와 다른 역할의 deny, 서로 다른 한도 중 무엇이
   이기는지를 먼저 정해야 하기 때문이다. 예외는 Account 덮어쓰기로 처리한다.
-- **Account 종류별 기본 역할**: 새 Account가 프로비저닝될 때 종류에 따라 붙일 역할(사이트 설정).
-  설정이 없으면 역할 없음 = 권한 없음. 기본값을 바꿔도 **기존 Account의 배정은 그대로**.
-
-```txt
-personal  personal_owner_user_id가 있는 Person — 사용자 개인 Account
-shared    그 밖의 로컬 managed Actor(Group/Organization/Service, 공동 운영 Person)
-system    axismundi_actors_is_system_actor() 가 참인 사이트 Actor
-```
+- **Account 종류(type)를 두지 않는다**(소유자 결정 2026-12-12). 개인·그룹·사이트 Account의 차이는
+  **어떤 역할을 붙였는가**로만 드러난다. Stalwart의 User/Group account 구분, AS2 Actor type,
+  RFC 9670 `Principal.type`에서 권한을 끌어오지 않는다(READING-RFC9670: 권한을 타입에서 유도하지 않음).
+- **개인 Account의 기본 역할은 WP 역할 → Account 역할 대응표**(§10.2)로 고른다. 역할 칸 기본값은
+  "WP 역할을 따름"이고, 관리자가 직접 고르면 고정된다. 대응이 없으면 역할 없음 = 권한 없음.
+- Group Actor 생성 화면·Account 프로필에서 관리자가 다른 역할을 고른다. 사이트 Actor Account도
+  다른 Account와 똑같이 역할로 다룬다(특수 종류 없음).
 
 ### L2 Account 덮어쓰기
 
@@ -359,8 +359,22 @@ quota 키  maxDiskBytes, maxPendingUploads   (JMAP 코어가 등록, 다른 키�
                (현행은 Actor 운영 역할 owner/editor — §4 분리 때 바뀜)
 ```
 
-`maxDiskBytes` 값이 없으면? 지금 업로드는 한도 없이 열려 있다. "값 없음 = 업로드 거부"로 바꾸면 스테이징에서
-검증한 동작이 바뀐다. §11-4.
+**용량 값은 관리자가 직접 넣는다**(소유자 2026-12-12). blob이 실제로 들어가는 곳이 호스팅 디스크(fs)일 수도,
+R2 같은 버킷일 수도 있고, 그 한계는 호스팅 요금제·버킷 정책이 정한다. 플러그인은 그 한계를 알 수 없으므로
+**기본값을 발명하지 않는다.**
+
+```txt
+저장소 전체 용량   (선택) 설정 → 미디어의 JMAP blob storage 옆. 백엔드의 성질이라 백엔드 설정과 같이 둔다.
+                   모든 Account 사용량 합이 이 값을 넘는 업로드를 거부.
+Account별 용량     역할·Account의 quota 키 maxDiskBytes. 관리자가 입력.
+값이 없을 때       그 층에서는 제한 없음(백엔드 자체 한계만). 지금 스테이징 동작과 같다.
+```
+
+- 입력 칸 옆에 판단 근거를 보여 준다: fs면 `disk_free_space()`로 읽은 남은 공간(읽을 수 있을 때만),
+  S3/R2면 "용량은 제공자 대시보드의 버킷 정책을 확인"이라는 안내와 현재 JMAP 사용량 합. 근거를 못 읽으면
+  못 읽었다고 적는다(추정치를 만들지 않는다).
+- 사용량은 백엔드와 무관하게 blob 행의 `size` 합으로 센다. 백엔드를 바꿔도 기존 행이 옛 저장소에 남아 있으므로
+  사용량에서 빠지지 않는다.
 
 ## 7. 변경이 클라이언트에 닿는 경로
 
@@ -379,7 +393,7 @@ Session 하나만 읽어 다음 열을 만든다. WordPress JMAP 서버가 이 �
 |---|---|---|
 | Server | `capabilities`에 URI가 있음 | L0 — 등록된 것 전부(사용자와 무관) |
 | 선택한 Account | 그 Account의 `accountCapabilities` | L1/L2 정책 ∧ L3 역할 ∧ L4 JMAP 접근 ∧ L5 provider |
-| Accounts | 그 URI를 가진 Account 수 | G로 나온 Account(개인·위임) + S로 나온 Account(객체 공유, §5.2a — FileNode 슬라이스부터) |
+| Accounts | 그 URI를 가진 Account 수 | G로 나온 Account(개인·위임) + S로 나온 Account(객체 공유, §5.2a) |
 | Default account | `primaryAccounts[URI]` | JMAP 소유 User×capability 기본 Account(§4), 그 기능을 쓸 수 있는 것만 |
 | App | 클라이언트 구현 여부 | 서버와 무관 |
 | 행 펼침 | 서버·Account 쪽 capability 속성 | 등록 시 server 속성, provider grant 속성(한도 반영) |
@@ -388,7 +402,7 @@ Session 하나만 읽어 다음 열을 만든다. WordPress JMAP 서버가 이 �
 
 - **Server Yes · Account No**가 "서버는 지원하지만 이 Account엔 허가 안 됨"을 뜻해야 한다. 그래서
   Session 최상위 `capabilities`를 사용자별로 줄이지 않는다(§11-5 정리).
-- **Account마다 다른 집합**이 나와야 한다 — 개인 Account와 Group Account의 역할(§5 L1, 종류별 기본 역할)이
+- **Account마다 다른 집합**이 나와야 한다 — 개인 Account와 Group Account에 붙인 역할(§5 L1)이
   다르고, 개별 덮어쓰기가 있으면 그 Account만 다르다. "Compare accounts"가 이 차이를 보여 준다.
 - **불변식:** `accountCapabilities`의 키 ⊆ `capabilities`의 키(RFC 8620 §2 "supported by the server").
   지금 구조상 성립(둘 다 레지스트리에서 나옴)하지만 감사로 고정한다. Stalwart 화면에는 Server No인데
@@ -415,7 +429,7 @@ Session 하나만 읽어 다음 열을 만든다. WordPress JMAP 서버가 이 �
 
 | 표면 | 대상 | 편집하는 것 |
 |---|---|---|
-| JMAP 관리 `admin.php?page=axismundi-jmap` | 서버 | Account 역할 목록·세트 편집, 종류별 기본 역할, 기능별 WP cap↔역할, Account 목록. blob 저장 위치는 설정 → 미디어 |
+| JMAP 관리 `admin.php?page=axismundi-jmap` | 서버 | Account 역할 목록·세트 편집, WP 역할 → Account 역할 대응표, 기능별 WP cap↔역할, Account 목록. blob 저장 위치는 설정 → 미디어 |
 | **Account 프로필** `admin.php?page=axismundi-jmap-account&account=aN` | 한 Account = A(account) | 역할, 덮어쓰기, 한도. 권한마다 **역할 기본값 → 개별 덮어쓰기 → Account 실효값** 세 칸(출처가 보이게). 이 Account에 접근하는 User 목록(relation·프리셋 → 각 User Session 화면 링크), Actor 화면 링크 |
 | **사용자 JMAP Session** `admin.php?page=axismundi-jmap-session&user_id=N` (user-edit.php에서 진입) | 한 User | 아래 |
 | 내 프로필 `profile.php`의 JMAP 섹션 | 나 | 내 Account·실효 기능 보기, 권한 있는 후보 중 기능별 기본 Account 선택, Session preview |
@@ -444,23 +458,77 @@ Session preview  편집 대상 User 기준으로 계산한 Session JSON(관리�
 
 ## 10. 사용자 생성과의 연결
 
-사용자 생성 → (Actors) 핸들 없는 개인 Person Actor → (JMAP) Account 행 + personal 연결 → **personal 기본 역할 적용**.
-"사용자를 만들면 기본 기능이 있는 Account가 생긴다"는 이 세 단계의 합이다. Actors 쪽
-`user_register` 연결과 소급 여부는 별도 결정(§11-6).
+**가입하면 Actor와 Account를 기본으로 만든다**(소유자 2026-12-12).
+
+```txt
+WP 가입(user_register) → (Actors) 핸들 없는 개인 Person Actor
+                       → (JMAP)  Account 행 + personal 연결
+                       → (JMAP)  Account 역할 = "WP 역할을 따름"
+```
+
+### 10.1 세 권한 어휘는 WP 역할과 같지 않다
+
+WordPress 역할은 **발행 모델**(글을 쓰고 내보내는 권한)이다. 구독자는 읽고 댓글 다는 사람이다.
+메일·파일 서버 사용자 권한(JMAP)과 소셜 커뮤니티 참여 권한(ActivityPub)은 다른 축이라, 셋이 어긋나는
+것이 정상이다.
+
+```txt
+WordPress  발행        subscriber < contributor < author < editor < administrator
+JMAP       데이터      Account 역할(권한 세트 + quota)            ← 이 문서
+ActivityPub 소셜       C2S 로 할 수 있는 Activity (Follow·Like·Reply·Create Note·Article …)  ← Activities 몫
+```
+
+그래서 WP 역할에서 권한을 **계산**하지 않고, WP 역할을 **기본값을 고르는 열쇠**로만 쓴다.
+
+ActivityPub 쪽 예(소유자 2026-12-12, Activities가 정할 몫 — 여기엔 참고로만 적는다): 구독자도 소셜 참여,
+즉 `inReplyTo`가 있는 Note(답글)와 Like는 할 수 있다고 볼 수 있다. 블로그 발행(Article, 자기 글 Create)은
+WP 발행 권한을 따른다. 현재 C2S outbox 실측(코드): Like/Undo는 `can_act_as()`만 보고, Create는 WP 글을
+가리킬 때 그 글의 `edit_post`를 보며, 인라인 Create는 Question만 받는다 — 답글 Note 인라인 Create는 아직 없다.
+즉 AP 쪽에도 "WP 역할 → 허용 Activity 기본값" 대응이 필요해질 것이고, JMAP 대응표와는 따로 둔다.
+
+### 10.2 WP 역할 → Account 역할 대응표 (사이트 설정)
+
+```txt
+WP 역할          기본 Account 역할(예시 — 값은 관리자가 정함)
+administrator    user
+editor           user
+author           user
+contributor      user-lite
+subscriber       (없음)      ← Account·Actor는 만들지만 JMAP 권한 0
+```
+
+- §5 L1의 "새 Account 기본 역할 하나"를 이 대응표로 바꾼다. 대응이 없는 WP 역할 = 역할 없음.
+- Account 역할 칸은 **"WP 역할을 따름"(inherit)** 이 기본값이다(Stalwart Inherited와 같은 모양).
+  - inherit면 WP 역할이 바뀔 때(`set_user_role`) 대응표대로 따라간다 — 구독자를 저자로 올리면 Account도 열린다.
+  - 관리자가 Account 프로필에서 역할을 직접 고르면 그때부터 고정, WP 역할 변경을 따라가지 않는다.
+  - 개인 Account에만 적용. Group·사이트 Account는 따라갈 WP User가 없으므로 항상 직접 지정.
+- 대응표를 바꾸면 inherit 상태인 개인 Account 전부가 바뀐다 — 화면에 영향 수를 보여 준다.
+- §5 L3 WP capability 게이트와는 다른 층이다. 게이트는 User 단위 상한(U를 자르는 칼), 대응표는 Account
+  역할을 고르는 기본값이다.
+
+### 10.3 구독자 Actor의 공개 범위 — 구현 전 확인
+
+모든 가입자에게 Actor를 만들면 그 Actor 문서가 공개 URL로 서는지가 문제다(가입 사실 노출).
+핸들이 없으면 WebFinger로는 찾을 수 없지만, `id` URL이 응답하는지는 **측정하지 않았다**.
+구현 전에 핸들 없는 Actor의 `id` GET·WebFinger·공유 inbox·팔로워 목록 노출을 실측하고,
+필요하면 "핸들 등록(계정 활성화) 전까지는 404/비공개"로 둔다. 이건 Actors 쪽 결정이다.
+
+### 10.4 Account 이름
 
 핸들도 표시 이름도 없는 Actor의 Account `name`은 빈 문자열이 된다. 대체값으로 Actor `id` IRI를 쓰는
 안을 제안한다(핸들이 생기면 acct 주소로 바뀜).
 
 ## 11. 소유자 결정 필요
 
-1. **Account 종류 집합**(기본 역할을 고르는 기준) — personal/shared/system 셋으로 충분한가. Group과 Organization을 나눌 필요?
-   (Account당 역할 하나로 정리, 2026-12-12.)
+1. ~~Account 종류 집합~~ — **종류를 두지 않고 역할로만 구분**(2026-12-12). Account당 역할 하나.
+   개인 Account 기본 역할은 WP 역할 대응표(§10.2). 남은 것: 첫 활성화 때 역할을 **미리 채워** 만들지(Stalwart처럼, 설치 직후 동작) **빈 역할**로 만들지(§3 원칙 유지).
 2. ~~한도 덮어쓰기 방식~~ — **quota 키 단위 대체로 정리**(§5.1a·§5.3). 키마다 역할 값 → Account 값.
 3. **역할 게이트 세분도** — capability당 노출 cap 하나(제안) vs 읽기·쓰기 cap 둘.
-4. **quota 값 없는 Account의 업로드** — 현행처럼 무제한 vs `maxDiskBytes` 필수(없으면 거부).
+4. ~~quota 값 없는 Account의 업로드~~ — **정리**(§6): 용량은 관리자가 입력, 플러그인 기본값 없음, 값이 없으면 그 층은 제한 없음.
+   저장소 전체 용량(선택)은 설정 → 미디어의 백엔드 설정 옆에.
 5. ~~Session 최상위 `capabilities`~~ — **현행 유지로 정리**(§7.1): 등록된 것 전부. 클라이언트 Capabilities 표의 Server 열이 이것이다.
-6. **사용자 생성 시 Actor** — 대상 역할, 기존 사용자 소급 여부, 이름 대체값.
-   (개인 Account의 JMAP `personal` 행 시드는 §4에서 정함.)
+6. **사용자 생성 시 Actor** — 가입 시 기본 생성으로 정리(§10). 남은 것: 기존 사용자 소급 여부, 핸들 없는 Actor의
+   공개 범위(§10.3 실측 후 Actors에서), Account 이름 대체값.
 7. **관리 API 전송** — WordPress REST vs JMAP 벤더 capability(Stalwart 방식). §13.
 8. ~~JMAP 접근 rights~~ — **정리(2026-12-12)**: 권한 목록 + 프리셋(§5.2). 위임 관리는 첫 버전 **사이트 관리자만**,
    공유는 **Account 상한 ∧ User 권한 ∧ 객체 ACL 셋 다 통과**(§5.2a).
@@ -470,7 +538,7 @@ Session preview  편집 대상 User 기준으로 계산한 Session JSON(관리�
 
 - **Replace가 위 층을 넘지 않는가**: User 부여 Replace 목록에 A(account)에 없는 권한·WP cap 없는 권한을 넣어도
   Session·메서드 실행·`myRights` 어디에도 나타나지 않는지. Account Replace가 등록 안 된 권한 이름을 받으면 거부되는지.
-- **공유 노출 경로(S, FileNode 슬라이스)**: 객체 하나만 공유받은 User의 Session에 그 Account가 `isPersonal:false`·
+- **공유 노출 경로(S, todo-poc로 첫 구현에서, FileNode에서 재검증)**: 객체 하나만 공유받은 User의 Session에 그 Account가 `isPersonal:false`·
   공유 타입 capability만으로 나오고, `/query`·`/changes`가 공유 객체 밖을 내지 않으며, G가 생기지 않는지.
   **업로드 연결 규칙**: 공유 폴더 쓰기 권리가 소유 Account의 범용 업로드 권한이 되지 않는지 —
   S로 올린 blob은 그 공유 폴더에 붙이는 용도로만 쓰이고(붙이지 않은 업로드는 만료·한도 별도),
@@ -483,7 +551,8 @@ Session preview  편집 대상 User 기준으로 계산한 Session JSON(관리�
 - 메서드 → 권한 매핑: `/set`의 create·update·destroy가 각각 다른 권한으로 막히는지(한 요청 안 섞인 경우 포함).
 - `myRights`의 true가 항상 U의 해당 권한을 함의하는지(객체 ACL이 owner여도).
 - 마이그레이션 동작 변화 0: 기존 허가 행·`read` 역할 상태에서 업그레이드 전후 Session 바이트 동일.
-- 종류별 기본 역할 변경 → 새로 프로비저닝되는 Account에만 적용(기존 Account의 역할은 그대로).
+- WP 역할 대응: inherit Account는 `set_user_role` 후 다음 요청에서 대응 역할, 직접 지정 Account는 그대로.
+  구독자 = Account·Actor는 있지만 Session `accountCapabilities` {}·`isReadOnly` true.
 - 역할 회수 → 다음 메서드에서 즉시 거부, Session `state` 변경.
 - **첫 감사의 핵심 — 권한이 교차하지 않는가.** 세 User를 따로 둔다:
   C2S 발행만(managers editor, JMAP 접근 없음) / JMAP 쓰기만 / JMAP 읽기만.
@@ -495,7 +564,7 @@ Session preview  편집 대상 User 기준으로 계산한 Session JSON(관리�
 - owner 자기 부여 거부, 관리자 허가 후에도 관리자에게 Account 접근 안 생김.
 - 포함 관계: 모든 fixture에서 U(user, account) ⊆ A(account) ⊆ L0, 한도도 단조 감소. 역할 세트 변경 → 그 역할 Account 전부·그 User들 Session이 바뀌고, 개별 덮어쓴 항목은 그대로.
 - Session 불변식: 모든 Account의 `accountCapabilities` 키 ⊆ `capabilities` 키, `primaryAccounts` 값은 그 URI를 가진 Account.
-- 클라이언트 표 재현: 개인·위임(G) Account fixture에서(공유 S Account는 FileNode 슬라이스 감사에서) Server/Account/Accounts/Default 열이 기대값과 같은지(Session JSON으로 단언).
+- 클라이언트 표 재현: 개인·위임(G) Account fixture에서(공유 S Account 포함 — todo-poc로) Server/Account/Accounts/Default 열이 기대값과 같은지(Session JSON으로 단언).
 - provider가 한도를 넓히려 하면 실패.
 - `maxDiskBytes` quota: 업로드 잠금 안에서 경계값 정확히(한도 = 사용량 + 증가분은 허용, +1은 거부).
 - known-positive: 판정을 일부러 우회한 변형(mutant)이 해당 단언에서 잡히는지.
@@ -521,7 +590,7 @@ Stalwart에는 JMAP 말고 관리 표면이 없어서 자연스러운 선택이�
 **제안: WordPress REST.** 같은 네임스페이스 아래 관리 경로를 둔다.
 
 ```txt
-GET/POST/PATCH /wp-json/axismundi/jmap/v1/admin/account-roles      (역할·세트, 종류별 기본 역할)
+GET/POST/PATCH /wp-json/axismundi/jmap/v1/admin/account-roles      (역할·세트, WP 역할 대응표)
 GET        /wp-json/axismundi/jmap/v1/admin/accounts            (WP 목록 관례: page·per_page·search, X-WP-Total)
 GET/PATCH  /wp-json/axismundi/jmap/v1/admin/accounts/{accountId}  (Account 프로필: 역할·덮어쓰기, revision 으로 CAS)
 GET        /wp-json/axismundi/jmap/v1/admin/roles               (capability별 WP cap·역할, 부여/회수는 PATCH)
@@ -533,3 +602,60 @@ GET        /wp-json/axismundi/jmap/v1/admin/users/{userId}/session  (그 User �
 - JMAP 엔드포인트(`apiUrl`·Session·upload·download)는 표준과 등록된 데이터 capability만 낸다.
 - 공유(RFC 9670 Principal·ShareNotification)는 **표준이므로 JMAP**으로 간다 — 관리 API가 아니다.
 - 나중에 JMAP 관리 객체가 필요해지면(예: 외부 JMAP 관리 도구 호환) 같은 저장소 위에 어댑터로 얹는다.
+
+## 14. 구현 순서 — 가장 복잡한 경우부터 (소유자 2026-12-12)
+
+흔한 경우(개인 Account 하나)부터 만들고 넓히지 않는다. **모든 층이 동시에 걸리는 경우를 먼저 만들고
+엣지 케이스를 잡은 뒤, 단순한 경우가 그 특수형으로 접히는지 확인한다.** 확장이 미래의 모든 경우를
+수용해야 하기 때문이다.
+
+### 14.1 첫 fixture — 한 사이트에 모든 관계를 동시에
+
+```txt
+User u1 (WP author)
+  A1  개인 Person Account     relation personal, 역할 "WP 역할을 따름" → user
+  A2  Group Account           G = write 프리셋, + 이 User만 jmap…Destroy deny
+  A3  Group Account           G = read 프리셋, Replace 목록에 A3 상한 밖 권한(무효여야 함)
+  A4  다른 사람 개인 Account  G 없음, TodoList 하나만 shareWith mayRead → S
+  A5  Group Actor             managers editor(C2S 발행 가능), JMAP G 없음 → Session에 없어야 함
+  A7  다른 사람 개인 Account  G = read 프리셋  ∧  S = TodoList L1 하나만 shareWith mayWrite
+                              (같은 Account에 G와 S 동시 — 범위가 섞이지 않아야 함)
+User u4 (WP author)
+  A8  Group Account           G = write 프리셋(JMAP 쓰기 가능), managers 행 없음 → C2S 발행 불가
+                              (A5의 반대 방향 — 양방향 분리 증명)
+User u2 (WP subscriber)
+  A6  개인 Account            대응표상 역할 없음 → accountCapabilities {}, isReadOnly true
+  A2  같은 Group Account      G = read → A2를 u1과 다른 모양으로 봄
+User u3 (WP editor, 역할 직접 지정으로 고정)
+  WP 역할을 subscriber로 내려도 Account 역할 그대로
+Admin a1
+  모든 역할·G를 편집하지만 자기 Session에는 자기 Account만
+```
+
+### 14.2 이 fixture가 한 번에 확인하는 것
+
+- 같은 Account(A2)가 User마다 다른 `accountCapabilities`·`isReadOnly`로 보인다(U ⊆ A).
+- C2S 권한(A5)과 JMAP 권한이 교차하지 않는다 — Session·outbox POST·JMAP `/set`·업로드 실제 호출로.
+- S(A4): 공유된 TodoList만 `/get`·`/query`·`/changes`에 나오고 G가 생기지 않는다.
+- **G와 S 동시(A7)**: 한 `TodoList/set`(또는 Todo 쓰기)에 L1과 다른 목록 L2의 변경을 함께 넣으면 L1만 성공,
+  L2는 `forbidden`(요청 전체가 아니라 항목별). 이어서 S를 회수하면 L1 쓰기만 사라지고 G의 읽기(L1·L2 `/get`)는 남는다.
+- **양방향 분리**: A5(C2S만) → outbox POST 201·Session에 없음·JMAP `accountNotFound`.
+  A8(JMAP만) → JMAP `/set` 성공·업로드 201·outbox POST 거부(403)·`can_act_as()` false.
+- deny 우선, Replace가 위 층을 못 넘음, WP cap 회수 즉시 반영, WP 역할 변경 시 inherit만 따라감.
+- 관리자 preview가 대상 User 기준이고 관리자 자신의 권한이 새지 않는다.
+- quota: A2의 `maxDiskBytes` 경계, 저장소 전체 용량 경계.
+- **TodoList가 대신하지 못하는 것 — FileNode 합격 조건으로 남김**: 공유 폴더 한정 업로드(S 쓰기가 범용 업로드가
+  되지 않음), 업로드 blob의 귀속(공유 범위 밖에서 못 읽음), S 사용자가 소유 Account quota를 공유 밖 용도로 소진 못 함.
+  TodoList 감사는 공유 범위와 권한 계산까지만 증명한다.
+- **마지막에 접힘 확인**: u2·A6처럼 관계가 하나뿐인 User의 Session이 "user = account" 단순 모델과
+  같은 모양인지(Account 1개, primaryAccounts 전부 그 Account, 위임 흔적 없음) — 단순 경로를 따로 만들지
+  않고 일반 경로의 특수형으로 나와야 한다.
+
+### 14.3 순서
+
+1. (Opus) 이 fixture와 교차 감사를 먼저 쓴다. 현재 코드에서 어느 단언이 왜 실패하는지 기록(known-positive).
+2. (Codex, 브리프로) 저장(§5.3)·판정식(§5.2)·S 경로·C2S 분리(§4)를 구현해 감사를 통과시킨다.
+   C2S 분리(`can_act_as()` 이동)는 별도 커밋 + Activities 감사 동반.
+3. 관리 표면(§9)과 REST(§13)를 같은 fixture 위에 올리고, 브라우저로 각 User 화면을 확인한다.
+4. 접힘 확인 후, 화면에서 단순한 경우는 한 줄로 접는다(층은 필요할 때만 펼침).
+

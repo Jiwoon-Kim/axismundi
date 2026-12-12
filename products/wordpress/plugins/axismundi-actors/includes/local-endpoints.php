@@ -20,10 +20,47 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/** Describe the role independently of the provisioned collection ID and its membership. */
+function axismundi_actors_collection_roles() : array {
+	$roles = array();
+	foreach ( array(
+		'inbox' => 'axismundi_op_get_actor_inbox', 'outbox' => 'axismundi_op_get_actor_outbox',
+		'followers' => 'axismundi_op_get_actor_followers', 'following' => 'axismundi_op_get_actor_followers',
+		'liked' => 'axismundi_op_get_actor_liked', 'sent' => 'axismundi_op_get_actor_sent',
+		'featured' => 'axismundi_op_get_actor_featured', 'moderators' => 'axismundi_op_get_actor_moderators',
+	) as $role => $reader ) {
+		$roles[ $role ] = array(
+			'reader' => $reader,
+			'field' => 'moderators' === $role ? 'attributedTo' : ( 'sent' === $role ? null : $role ),
+			'required' => in_array( $role, array( 'inbox', 'outbox' ), true ),
+			'default' => match ( $role ) {
+				'featured' => static fn( Axismundi_Actor $actor ): bool => 'Person' === $actor->get_type(),
+				'moderators' => 'axismundi_actors_is_community',
+				default => static fn( Axismundi_Actor $actor ): bool => true,
+			},
+		);
+	}
+	return apply_filters( 'axismundi_actors_collection_roles', $roles );
+}
+
+function axismundi_actors_collection_attachment( Axismundi_Actor $actor, string $role ) : ?array {
+	$definition = axismundi_actors_collection_roles()[ $role ] ?? null;
+	if ( ! $actor->is_local() || ! $definition ) { return null; }
+	$default = $definition['required'] || ( $definition['default'] )( $actor );
+	$setting = axismundi_actors_get_meta( $actor->get_identity_id(), 'collection:attachment:' . $role );
+	$attached = $definition['required'] || match ( $setting ) {
+		'off' => false,
+		'unlisted', 'advertised' => true,
+		default => $default,
+	};
+	return $definition + array(
+		'attached' => $attached,
+		'advertised' => $attached && null !== $definition['field'] && ( $definition['required'] || 'unlisted' !== $setting ),
+	);
+}
+
 add_filter( 'axismundi_act_collection_read_providers', static function ( array $providers ) : array {
-	$providers['featured'] = 'axismundi_op_get_actor_featured';
-	$providers['moderators'] = 'axismundi_op_get_actor_moderators';
-	return $providers;
+	return $providers + array_map( static fn( array $role ): string => $role['reader'], axismundi_actors_collection_roles() );
 } );
 
 const AXISMUNDI_AP_ID_NAMESPACE = 'axismundi/activitypub';

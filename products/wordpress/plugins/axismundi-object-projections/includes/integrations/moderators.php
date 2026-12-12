@@ -7,9 +7,18 @@ final class Axismundi_OP_Community_Moderators {
 }
 
 /** A collection may be empty; emptiness is not a discovery or initialization signal. */
+function axismundi_op_moderators_attachment( Axismundi_Actor $actor ) : array {
+	if ( function_exists( 'axismundi_actors_collection_attachment' ) ) {
+		return axismundi_actors_collection_attachment( $actor, 'moderators' ) ?? array();
+	}
+	$enabled = function_exists( 'axismundi_actors_is_community' ) && axismundi_actors_is_community( $actor );
+	return array( 'attached' => $enabled, 'advertised' => $enabled, 'field' => 'attributedTo' );
+}
+
 function axismundi_op_project_community_moderators( array $object, Axismundi_Actor $actor ) : array {
-	if ( function_exists( 'axismundi_actors_is_community' ) && axismundi_actors_is_community( $actor ) && axismundi_op_actor_visible( $actor ) ) {
-		$object['attributedTo'] = axismundi_actors_moderators_uri( $actor );
+	$attachment = axismundi_op_moderators_attachment( $actor );
+	if ( ! empty( $attachment['advertised'] ) && axismundi_op_actor_visible( $actor ) ) {
+		$object[ $attachment['field'] ] = axismundi_actors_moderators_uri( $actor );
 	}
 	return $object;
 }
@@ -36,13 +45,13 @@ add_action( 'axismundi_op_register_transformers', static function () : void {
 		'supports' => static fn( $source ) : bool => $source instanceof Axismundi_OP_Community_Moderators,
 		'collection_uri' => static fn( Axismundi_OP_Community_Moderators $source ) : string => axismundi_actors_moderators_uri( $source->actor ),
 		'transform' => 'axismundi_op_moderators_transform',
-		'visible' => static fn( Axismundi_OP_Community_Moderators $source ) : bool => axismundi_actors_is_community( $source->actor ) && axismundi_op_actor_visible( $source->actor ),
+		'visible' => static fn( Axismundi_OP_Community_Moderators $source ) : bool => ! empty( axismundi_op_moderators_attachment( $source->actor )['attached'] ) && axismundi_op_actor_visible( $source->actor ),
 	) );
 } );
 
 function axismundi_op_get_actor_moderators( WP_REST_Request $request ) {
 	$group = axismundi_actors_get_by_uuid( (string) ( $request->get_url_params()['uuid'] ?? '' ) );
-	if ( ! $group || ! axismundi_actors_is_community( $group ) || ! axismundi_op_actor_visible( $group ) ) { return new WP_Error( 'ax_op_moderators_missing', 'The Community moderator collection was not found.', array( 'status' => 404 ) ); }
+	if ( ! $group || empty( axismundi_op_moderators_attachment( $group )['attached'] ) || ! axismundi_op_actor_visible( $group ) ) { return new WP_Error( 'ax_op_moderators_missing', 'The Community moderator collection was not found.', array( 'status' => 404 ) ); }
 	$document = axismundi_op_transform_collection( new Axismundi_OP_Community_Moderators( $group ) );
 	return is_wp_error( $document ) ? $document : new WP_REST_Response( $document, 200, array( 'Content-Type' => 'application/activity+json', 'Cache-Control' => 'no-store', 'Access-Control-Allow-Origin' => '*' ) );
 }

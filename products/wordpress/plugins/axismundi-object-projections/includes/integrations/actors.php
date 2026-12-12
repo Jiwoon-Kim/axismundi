@@ -130,7 +130,8 @@ function axismundi_op_actor_transform( Axismundi_Actor $actor ) : array {
 		'summary'                 => $summary,
 		'manuallyApprovesFollowers' => (bool) apply_filters( 'axismundi_op_actor_manually_approves_followers', true === $actor->get_policy_flag( 'manually_approves_followers' ), $actor ),
 	);
-	if ( $actor->is_local() && function_exists( 'axismundi_act_get_liked_collection_page' ) ) {
+	if ( $actor->is_local() && function_exists( 'axismundi_act_get_liked_collection_page' )
+		&& ( ! function_exists( 'axismundi_actors_collection_attachment' ) || ! empty( axismundi_actors_collection_attachment( $actor, 'liked' )['advertised'] ) ) ) {
 		$object['liked'] = axismundi_op_actor_liked_url( $actor );
 	}
 	/*
@@ -250,6 +251,11 @@ function axismundi_op_actor_transform( Axismundi_Actor $actor ) : array {
 	$object['outbox']    = axismundi_op_actor_outbox_url( $actor );
 	$object['followers'] = axismundi_op_actor_followers_url( $actor );
 	$object['following'] = axismundi_op_actor_follow_collection_url( $actor, 'following' );
+	if ( $actor->is_local() && function_exists( 'axismundi_actors_collection_attachment' ) ) {
+		foreach ( array( 'followers', 'following' ) as $role ) {
+			if ( empty( axismundi_actors_collection_attachment( $actor, $role )['advertised'] ) ) { unset( $object[ $role ] ); }
+		}
+	}
 	foreach ( array( 'name', 'summary' ) as $field ) {
 		if ( '' === $object[ $field ] ) {
 			unset( $object[ $field ] );

@@ -32,8 +32,19 @@ function axismundi_op_register_featured_contract() : void {
 }
 add_action( 'axismundi_op_register_collection_contracts', 'axismundi_op_register_featured_contract' );
 
+function axismundi_op_featured_attachment( Axismundi_Actor $actor ) : array {
+	if ( function_exists( 'axismundi_actors_collection_attachment' ) ) {
+		return axismundi_actors_collection_attachment( $actor, 'featured' ) ?? array();
+	}
+	$enabled = $actor->is_local() && 'Person' === $actor->get_type();
+	return array( 'attached' => $enabled, 'advertised' => $enabled, 'field' => 'featured' );
+}
+
 add_filter( 'axismundi_op_actor_projection_fields', static function ( array $document, Axismundi_Actor $actor ) : array {
-	if ( $actor->is_local() && 'Person' === $actor->get_type() && function_exists( 'axismundi_actors_read_featured' ) ) { $document['featured'] = axismundi_op_actor_featured_url( $actor ); }
+	$attachment = axismundi_op_featured_attachment( $actor );
+	if ( ! empty( $attachment['advertised'] ) && function_exists( 'axismundi_actors_read_featured' ) ) {
+		$document[ $attachment['field'] ] = axismundi_op_actor_featured_url( $actor );
+	}
 	return $document;
 }, 10, 2 );
 
@@ -47,13 +58,13 @@ add_action( 'axismundi_op_register_transformers', static function () : void {
 		'supports' => static fn( $source ) : bool => $source instanceof Axismundi_OP_Actor_Featured,
 		'collection_uri' => static fn( Axismundi_OP_Actor_Featured $source ) : string => axismundi_op_actor_featured_url( $source->actor ),
 		'transform' => 'axismundi_op_actor_featured_transform',
-		'visible' => static fn( Axismundi_OP_Actor_Featured $source ) : bool => $source->actor->is_local() && 'Person' === $source->actor->get_type() && axismundi_op_actor_visible( $source->actor ),
+		'visible' => static fn( Axismundi_OP_Actor_Featured $source ) : bool => ! empty( axismundi_op_featured_attachment( $source->actor )['attached'] ) && axismundi_op_actor_visible( $source->actor ),
 	) );
 } );
 
 function axismundi_op_get_actor_featured( WP_REST_Request $request ) {
 	$actor = axismundi_actors_get_by_uuid( (string) ( $request->get_url_params()['uuid'] ?? '' ) );
-	if ( ! $actor || ! $actor->is_local() || 'Person' !== $actor->get_type() || ! axismundi_op_actor_visible( $actor ) ) {
+	if ( ! $actor || empty( axismundi_op_featured_attachment( $actor )['attached'] ) || ! axismundi_op_actor_visible( $actor ) ) {
 		return new WP_Error( 'ax_op_featured_missing', 'The featured collection was not found.', array( 'status' => 404 ) );
 	}
 	$document = axismundi_op_transform_collection( new Axismundi_OP_Actor_Featured( $actor ) );

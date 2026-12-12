@@ -92,7 +92,8 @@ function axismundi_actors_moderators_uri( Axismundi_Actor $group ) : string {
 function axismundi_actors_moderators_group_for_uri( string $uri ) : ?Axismundi_Actor {
 	if ( ! preg_match( '#/actors/([a-f0-9-]{36})/moderators$#D', $uri, $matches ) ) { return null; }
 	$group = axismundi_actors_get_by_uuid( $matches[1] );
-	return $group && axismundi_actors_is_community( $group ) && axismundi_actors_collection_target_uri( $uri ) === axismundi_actors_moderators_uri( $group ) ? $group : null;
+	return $group && ! empty( axismundi_actors_collection_attachment( $group, 'moderators' )['attached'] )
+		&& axismundi_actors_collection_target_uri( $uri ) === axismundi_actors_moderators_uri( $group ) ? $group : null;
 }
 
 /** Remote self-description defines the reference; only a fetched Person collection supplies roles. */

@@ -216,9 +216,11 @@ final class Axismundi_Act_Collections_CMS {
 			if ( $actor ) {
 				$status = 'tombstone' === $actor->get_status() ? 'tombstone' : ( axismundi_op_actor_visible( $actor ) ? 'active' : 'closed' );
 				if ( 'active' === $status && null !== $role ) {
-					$field = 'moderators' === $role ? 'attributedTo' : $role;
+					$field = function_exists( 'axismundi_actors_collection_roles' )
+						? ( axismundi_actors_collection_roles()[ $role ]['field'] ?? null )
+						: ( 'moderators' === $role ? 'attributedTo' : $role );
 					$doc = Axismundi_Act_Collections::without_seeding( static fn() => axismundi_op_actor_transform( $actor ) );
-					if ( $id === ( $doc[ $field ] ?? null ) ) { $advertised = $field; }
+					if ( null !== $field && $id === ( $doc[ $field ] ?? null ) ) { $advertised = $field; }
 				}
 			}
 		}

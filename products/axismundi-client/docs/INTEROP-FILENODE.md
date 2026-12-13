@@ -75,3 +75,26 @@ admin 할당량 설정은 변경하지 않았다. `Quota/get`은 `ids: null`로 
   다른 파일을 찾을 수 없다. 상세 패널은 "Not attached to any email · Checked: Mail" 로 범위를 함께 적는다.
 - `FileNode/query` 응답에 total 이 없다(calculateTotal 미요청 시 null). 페이지 끝은 응답 limit(서버가 줄였으면 그 값)보다
   짧은 페이지로 판정한다(files_list 가 limit 을 돌려준다).
+
+## 커버리지 표 — 서버 지원 × 클라이언트 UI (2026-12-13)
+
+기능은 프로토콜이 정하고 서버가 capability·메서드로 광고한다. GUI 개선은 새 기능이 아니라 **서버가 이미 하는 것 중
+어디까지 UI 컨트롤을 붙이느냐**(클라이언트 지원 범위 확대)다. Bulwark는 기능 출처가 아니라 같은 프로토콜 위 UX·정보
+구조 선례로 본다(코드가 아니라 동작을 참고). GUI 개선 브리프는 이 표의 빈칸을 채우는 것으로 쓴다.
+
+WP 서버 = `axismundi-jmap` + `axismundi-jmap-filenode` 3단계(b7f7717, local/development opt-in 미리보기).
+
+| FileNode 기능 | WP 서버 | Stalwart 1.1.0 | 클라이언트 UI |
+|---|---|---|---|
+| 업로드·폴더 생성·목록·다운로드 | ✓ | ✓ | ✓ |
+| 이동·이름변경·삭제 | ✓ | ✓ | 확인 필요 |
+| `onExists` rename / replace 선택 | ✓ (둘 다) | rename 확인 | 확인 필요 |
+| 같은 Account 복사 / 다른 Account 복사 | ✓ (blob 바이트 복제 없음) | 미측정 | 확인 필요 |
+| 하위 포함 삭제(`onDestroyRemoveChildren`) | ✓ | ✓ | 확인 필요 |
+| `mediaType` 수정·`executable` | ✓ | 미측정 | 확인 필요 |
+| 정렬 `id` | ✓ (초안 MUST) | ✗ (unsupportedSort) | 쓰지 않음 |
+| 사용처(Blob/lookup `FileNode`) | ✓ | ✗ (Email만) | Mail만 |
+| 공유(`shareWith`·`myRights`) | 4단계 | ✓ | Shared with me 읽기만 |
+| push(StateChange·EventSource) | ✗ (core 후속) | ✓ | 수동 Refresh session |
+
+"확인 필요"는 wp-env E2E에서 채운다.

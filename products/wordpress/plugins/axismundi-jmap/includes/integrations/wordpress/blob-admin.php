@@ -17,8 +17,7 @@ add_action( 'admin_menu', static function () : void {
 /** The manager has no original filename: supply an explicit name and the stored media type. */
 function download_url( string $account, array $entry ) : string {
 	$type = (string) $entry['content_type'];
-	$extension = wp_get_default_extension_for_mime_type( strtolower( trim( explode( ';', $type )[0] ) ) );
-	$extension = is_string( $extension ) && preg_match( '/\A[a-z0-9]+\z/iD', $extension ) ? $extension : 'bin';
+	$extension = Blobs\upload_extension( $type, get_current_user_id() ) ?? 'bin';
 	$name = $entry['blob_id'] . '.' . $extension;
 	return add_query_arg( array( '_wpnonce' => wp_create_nonce( 'wp_rest' ), 'type' => $type ), rest_url( \Axismundi\Jmap\Http\REST_NAMESPACE . '/download/' . $account . '/' . $entry['blob_id'] . '/' . rawurlencode( $name ) ) );
 }

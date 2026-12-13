@@ -18,10 +18,12 @@ try {
 } finally {
 	remove_filter( 'pre_option_ax_jmap_blob_extra_mimes', $extra );
 }
-$extra = static fn() => array( 'bin' => 'application/octet-stream', 'not|valid' => 'text/plain' );
+$core = get_allowed_mime_types( $user );
+$extra = static fn() => array( 'bin' => 'application/octet-stream', 'vcf' => 'text/vcard', 'not|valid' => 'text/plain' );
 add_filter( 'pre_option_ax_jmap_blob_extra_mimes', $extra );
 try {
 	$check( ! isset( allowed_upload_mimes( $user )['not|valid'] ), 'Malformed extra extension is ignored' );
+	$check( 'vcf' === \Axismundi\Jmap\Blobs\upload_extension( 'text/vcard', $user ) && $core === get_allowed_mime_types( $user ), 'JMAP extension lookup leaves the WordPress media list unchanged' );
 	$check( 'application/octet-stream' === detect_allowed_blob_mime( "\x00\xff\x04\xf0", $user ), 'Explicit extra MIME allows opaque bytes' );
 } finally {
 	remove_filter( 'pre_option_ax_jmap_blob_extra_mimes', $extra );

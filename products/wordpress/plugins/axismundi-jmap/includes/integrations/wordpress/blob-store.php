@@ -353,6 +353,17 @@ function allowed_upload_mimes( int $user_id ) : array {
 	return get_allowed_mime_types( $user_id ) + extra_upload_mimes();
 }
 
+function upload_extension( string $type, int $user_id ) : ?string {
+	$base_type = strtolower( trim( explode( ';', $type, 2 )[0] ) );
+	foreach ( allowed_upload_mimes( $user_id ) as $extensions => $mime ) {
+		if ( $mime === $base_type ) {
+			$extension = explode( '|', $extensions, 2 )[0];
+			if ( preg_match( '/\A[a-z0-9]+\z/iD', $extension ) ) { return $extension; }
+		}
+	}
+	return null;
+}
+
 /** Filename-free input trusts the detector, not the client's media type hint. */
 function detect_allowed_blob_mime( string $bytes, int $user_id ) : ?string {
 	if ( ! class_exists( '\finfo' ) ) { return null; }

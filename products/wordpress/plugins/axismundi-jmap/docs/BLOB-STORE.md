@@ -92,6 +92,11 @@ HTTP 성공 status와 응답 필드는 신규·중복에서 같고 적중 여부
 이미 REST 서버가 수신한 전체 본문을 메모리에서 읽는 구조이므로 스트리밍 ingress나
 계정별 총량 quota를 구현했다고 주장하지 않는다.
 허용 형식은 Core get_allowed_mime_types와 파일 검사에 따른다.
+
+JMAP 추가 MIME 목록은 JMAP 요청과 관리자 다운로드 이름에만 사용한다. WordPress
+Media Library의 전역 목록은 바꾸지 않는다. wp-env에서 GPX는 코어 목록에 있어
+추가 설정 없이 업로드됐고, vCard는 추가 목록이 있어도 코어의 마지막 전역 MIME
+검사에서 거절됐다. 추가 목록은 코어 검사 우회 수단이 아니다.
 raw HTTP 업로드는 임시 파일 후 wp_handle_sideload(), 관리자 multipart는
 wp_handle_upload()를 사용한다. upload_files를 Actor 권한으로 추론하지 않는다.
 RFC 9404 maxSizeBlobSet은 이 HTTP 경로의 상한이 아니다.

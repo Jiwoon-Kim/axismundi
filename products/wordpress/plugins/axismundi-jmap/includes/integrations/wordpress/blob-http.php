@@ -10,11 +10,7 @@ function upload( \WP_REST_Request $request ) {
 	$body = $request->get_body();
 	if ( strlen( $body ) > max_size() ) { return failure( 'Upload exceeds maxSizeUpload.', 413 ); }
 	$type = $request->get_header( 'Content-Type' ) ?: 'application/octet-stream';
-	$base_type = strtolower( trim( explode( ';', $type )[0] ) );
-	$extension = null;
-	foreach ( get_allowed_mime_types( get_current_user_id() ) as $extensions => $mime ) {
-		if ( $mime === $base_type ) { $extension = explode( '|', $extensions )[0]; break; }
-	}
+	$extension = upload_extension( $type, get_current_user_id() );
 	if ( null === $extension ) { return failure( 'This media type is not allowed by WordPress upload policy.', 415 ); }
 	require_once ABSPATH . 'wp-admin/includes/file.php';
 	// The raw body is plaintext private bytes; never write it where the web server may serve it.

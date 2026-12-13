@@ -100,7 +100,7 @@ try {
 	$actor = axismundi_actors_create_local( array( 'actor_type' => 'Person', 'personal_owner_user_id' => $users[0], 'initial_owner_user_id' => $users[0], 'display_name' => 'Blob Person fixture' ) );
 	$assert( $actor instanceof Axismundi_Actor, 'Person Account is available for blob upload' ); $actors[] = $actor;
 	$account = 'a' . $actor->get_identity_id();
-	axismundi_actors_write_manager_row( $actor->get_identity_id(), $users[1], 'editor' );
+	$GLOBALS['wpdb']->insert( \Axismundi\Jmap\delegates_table(), array( 'account_id' => $actor->get_identity_id(), 'user_id' => $users[1], 'rights' => 'write' ) );
 	$bytes = "JMAP immutable binary fixture\n" . bin2hex( random_bytes( 32 ) );
 	$temp = wp_tempnam( 'blob-audit' ); file_put_contents( $temp, $bytes );
 	$post_count = (int) $GLOBALS['wpdb']->get_var( "SELECT COUNT(*) FROM {$GLOBALS['wpdb']->posts} WHERE post_type='attachment'" );
@@ -156,6 +156,36 @@ try {
 	$app = WP_Application_Passwords::create_new_application_password( $users[0], array( 'name' => 'Disposable blob audit' ) );
 	$assert( is_array( $app ), 'Real Application Password created' );
 	$auth = array( 'Authorization' => 'Basic ' . base64_encode( get_userdata( $users[0] )->user_login . ':' . $app[0] ) );
+	$original_mimes = get_option( 'ax_jmap_blob_extra_mimes', null );
+	$extra = array( 'vcf' => 'text/vcard', 'gpx' => 'application/gpx+xml' );
+	$marker = wp_generate_uuid4();
+	$fixtures = array(
+		'vcf' => "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Blob audit $marker\r\nEND:VCARD\r\n",
+		'gpx' => "<?xml version=\"1.0\"?><gpx version=\"1.1\" creator=\"audit-$marker\" xmlns=\"http://www.topografix.com/GPX/1/1\"><wpt lat=\"1\" lon=\"2\"/></gpx>",
+	);
+	try {
+		foreach ( array( false, true ) as $enabled ) {
+			update_option( 'ax_jmap_blob_extra_mimes', $enabled ? $extra : array(), false );
+			foreach ( $fixtures as $ext => $content ) {
+				$files[] = 'b' . hash( 'sha256', $content );
+				$upload = $http( 'POST', '/wp-json/axismundi/jmap/v1/upload/' . $account, $auth + array( 'Content-Type' => $extra[ $ext ] ), $content );
+				$status = wp_remote_retrieve_response_code( $upload );
+				echo 'DIAGNOSTIC ' . $ext . ' extra=' . (int) $enabled . ' HTTP=' . $status . ' ' . wp_remote_retrieve_body( $upload ) . "\n";
+				$core_allowed = in_array( $extra[ $ext ], get_allowed_mime_types( $users[0] ), true );
+				$assert( $enabled ? in_array( $status, array( 201, 415 ), true ) : ( $core_allowed ? 201 : 415 ) === $status, 'Additional MIME HTTP policy exercised for ' . $ext );
+				if ( 201 === $status ) {
+					$assert( true === Blobs\remove( $account, end( $files ) ), 'Remove disposable MIME upload' );
+				}
+				if ( $enabled ) {
+					$link = Blobs\Admin\download_url( $account, array( 'blob_id' => end( $files ), 'content_type' => $extra[ $ext ] ) );
+					$assert( str_ends_with( wp_parse_url( $link, PHP_URL_PATH ), '.' . $ext ), 'Admin filename uses the additional MIME mapping for ' . $ext );
+				}
+			}
+		}
+	} finally {
+		if ( null === $original_mimes ) { delete_option( 'ax_jmap_blob_extra_mimes' ); }
+		else { update_option( 'ax_jmap_blob_extra_mimes', $original_mimes, false ); }
+	}
 	$collaborator_app = WP_Application_Passwords::create_new_application_password( $users[1], array( 'name' => 'Disposable dedup audit' ) );
 	$collaborator_auth = array( 'Authorization' => 'Basic ' . base64_encode( get_userdata( $users[1] )->user_login . ':' . $collaborator_app[0] ) );
 	$start = hrtime( true );
@@ -314,6 +344,8 @@ try {
 	$group = axismundi_actors_create_local( array( 'actor_type' => 'Group', 'initial_owner_user_id' => $users[0], 'display_name' => 'Blob Group fixture' ) );
 	$assert( $group instanceof Axismundi_Actor, 'Group Account fixture created' ); $actors[] = $group;
 	$group_account = 'a' . $group->get_identity_id();
+	$group_grant = array( 'account_id' => $group->get_identity_id(), 'user_id' => $users[0] );
+	$GLOBALS['wpdb']->insert( \Axismundi\Jmap\delegates_table(), $group_grant + array( 'rights' => 'write' ) );
 	$group_upload = $http( 'POST', '/wp-json/axismundi/jmap/v1/upload/' . $group_account, array_merge( $auth, array( 'Content-Type' => 'text/plain' ) ), $bytes );
 	$group_data = json_decode( wp_remote_retrieve_body( $group_upload ), true );
 	$assert( 201 === wp_remote_retrieve_response_code( $group_upload ) && isset( $group_data['blobId'] ), 'Group and Person use the same HTTP upload service' );
@@ -332,11 +364,10 @@ try {
 	$assert( true === Blobs\remove( $account, $id ) && is_array( Blobs\row( $group_account, $id ) ) && is_wp_error( Blobs\row( $account, $id ) ), 'A reference in another Account cannot grant access after a personal upload is removed' );
 	$assert( true === Blobs\reference( $group_account, $id, 'TestObject', 'other-account', false ), 'Removing a Group reference does not affect another Account' );
 	remove_filter( 'axismundi_jmap_blob_reference_readable', $grant );
-	$manager = $GLOBALS['wpdb']->get_row( $GLOBALS['wpdb']->prepare( 'SELECT * FROM %i WHERE identity_id=%d AND principal_kind=%s AND principal_id=%d', axismundi_actors_managers_table(), $group->get_identity_id(), 'wp_user', $users[0] ), ARRAY_A );
-	$GLOBALS['wpdb']->delete( axismundi_actors_managers_table(), array( 'identity_id' => $group->get_identity_id(), 'principal_kind' => 'wp_user', 'principal_id' => $users[0] ) );
+	$GLOBALS['wpdb']->delete( \Axismundi\Jmap\delegates_table(), $group_grant );
 	$revoked = $http( 'POST', '/wp-json/axismundi/jmap/v1/upload/' . $group_account, array_merge( $auth, array( 'Content-Type' => 'text/plain' ) ), $bytes );
 	$assert( 403 === wp_remote_retrieve_response_code( $revoked ), 'Valid App Password cannot upload after Account access is revoked' );
-	$GLOBALS['wpdb']->insert( axismundi_actors_managers_table(), $manager );
+	$GLOBALS['wpdb']->insert( \Axismundi\Jmap\delegates_table(), $group_grant + array( 'rights' => 'write' ) );
 	$assert( true === Blobs\remove( $group_account, $group_data['blobId'] ), 'Restored Group authority can remove its unreferenced blob' );
 	echo "PASS $checks blob checks\n";
 } finally {

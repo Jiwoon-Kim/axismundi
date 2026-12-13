@@ -58,6 +58,46 @@ Bulwark는 UX 선례로만 본다(코드 아님).
 `onExists: "replace"`는 서버가 기존 노드를 destroy하고 그 id(함께 지워진 하위 id 포함)를 응답 `destroyed`에 반드시 넣는다.
 합격 기준: 기존 id가 `destroyed`에 있음, 같은 이름의 새 노드가 생김(새 id), 이전 blob 참조 해제, 목록에 하나만 보임.
 
+## 4b. "Shared with me" 표시 규칙 (2026-12-14 결정)
+
+**초안 근거(draft-ietf-jmap-filenode-22):**
+- §3.1.2·§6: `shareWith`·`myRights`·`isSubscribed`는 Directory에만 있다. File은 부모의 권한을 따른다. **파일 단위 공유는
+  없다**(Google Drive와 다름). 최상위 File은 소유자만 볼 수 있다.
+- §6: 권한은 아래로 상속되고, 하위에서 더할 수는 있어도 뺄 수는 없다. 공유받은 사람은 공유된 노드까지 가는 **조상 경로
+  전체를 본다** — 조상은 `mayRead: false`이고 `id`·`@type`·`name`·`parentId`·`myRights` 정도만 실제 값.
+- 공유받은 노드는 소유자 Account(accountId) 안에 있다. 쓰기는 그 Account로 간다(클라이언트 원칙 "Scope is not identity").
+
+**지금 동작이 껄끄러운 이유(2026-12-14 소유자 실측, `files-page.html` "Shared with me" 블록):**
+- 항목 이름이 **내용에 따라 바뀐다**: 다른 Account가 비어 있으면 Account 이름 한 줄, 뭔가 있으면 그 최상위 노드들을 각각
+  한 줄씩(최상위 **File까지** `draft` 아이콘으로 사이드바에 나온다).
+- 그 Account로 들어가면 사이드바가 **재배치된다**: 현재 Account는 Shared 목록에서 빠지고(`account.id !== scope()?.accountId`),
+  "Shared with me" 제목이 사라지고(`atHome()`), 메인 트리 루트가 그 Account 이름으로 바뀐다. 위치를 옮겼을 뿐인데 탐색
+  구조가 움직인다.
+- 경로(breadcrumb)가 없어 어디서 왔는지 안 보인다.
+
+**모델: Google Drive의 두 구역을 그대로 빌린다.** Drive는 "공유 문서함"(남이 공유한 항목)과 "공유 드라이브"(조직 소유
+저장소 전체)를 나눈다. JMAP에서도 두 경우가 다른 것이다 — 폴더 공유(`shareWith`)와 Account 전체 접근(위임·system Actor).
+구분은 **접근의 종류**로 하고, 내용 개수로 하지 않는다.
+
+**표시 규칙:**
+1. **사이드바는 위치와 무관하게 고정이다.** 순서: My files(트리) → Shared with me(고정 노드) → Shared accounts(있을 때만).
+   어디로 이동해도 항목이 사라지거나 자리를 바꾸지 않는다. 바뀌는 것은 강조 표시뿐.
+2. **Shared with me = 폴더 공유.** 자식은 **공유 루트**: `myRights.mayRead`가 true이고 `parentId`가 null이거나 부모가
+   `mayRead: false`인 Directory. 조상 체인은 `mayRead: false` 노드를 따라 내려가며 찾는다(읽을 수 없는 노드의 자식 query는
+   발견 가능한 자식만 돌려준다, §6). 이름은 **폴더 이름**, 공유한 사람은 툴팁·둘째 줄. 정렬은 폴더 이름.
+   "Shared with me" 자체를 누르면 Drive 공유 문서함처럼 공유 루트 전부를 평평한 목록(이름·공유한 사람·수정 시각)으로.
+3. **Shared accounts = Account 전체 접근.** 최상위가 읽히는(`mayCreateTopLevelFileNode` true 또는 최상위 노드 `mayRead` true)
+   Account는 My files와 같은 급의 **트리 루트**로 둔다 — 이름은 Account 이름, 비어 있어도 보인다(복사·업로드 대상).
+   Account를 루트 폴더로 취급하는 것은 여기서만.
+4. **File은 사이드바 항목이 되지 않는다.** 최상위 File은 해당 루트를 열었을 때 목록에만.
+5. **경로 표시:** "Shared with me › e2e-copy › …", "wordpress@localhost:8884 › 2". 읽을 수 없는 조상은 경로에 넣지 않고
+   Details에 "위치: home › alice › shared" 문자열로만.
+6. File에는 Share 컨트롤을 두지 않는다(Bulwark는 File에 Share를 보여 서버 오류 "shareWith is only defined for Directory
+   nodes"를 받는다). Directory의 Share는 `myRights.mayShare`일 때만.
+7. 서버 차이는 응답으로: WordPress는 FileNode 공유가 4단계 전이라 지금은 3번(Shared accounts)만 나온다 — 지금
+   `wordpress@localhost:8884`가 "Shared with me"에 있는 것은 이 규칙으로 Shared accounts로 옮겨 간다. 2번은
+   Stalwart(공유 폴더 `axismundi-gui-probe`)로 먼저 확인한다.
+
 ## 5. 서버 마이너 묶음 (WordPress 플러그인, 1–4와 별도 커밋)
 
 같은 E2E·리뷰에서 나온 작은 것들. 각 항목 독립 커밋, wp-env 감사는 UID 33:33.

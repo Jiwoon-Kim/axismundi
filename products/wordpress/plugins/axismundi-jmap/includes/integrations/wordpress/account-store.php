@@ -5,6 +5,25 @@ defined( 'ABSPATH' ) || exit;
 
 function accounts_table() : string { global $wpdb; return $wpdb->prefix . 'ax_jmap_accounts'; }
 function policies_table() : string { global $wpdb; return $wpdb->prefix . 'ax_jmap_account_capabilities'; }
+function delegates_table() : string { global $wpdb; return $wpdb->prefix . 'ax_jmap_account_delegates'; }
+function access_ready() : bool { return '1' === get_option( 'ax_jmap_db_version' ) && '1' === get_option( 'ax_jmap_access_version' ); }
+
+function install_delegates() : void {
+	if ( access_ready() || '1' !== get_option( 'ax_jmap_db_version' ) ) { return; }
+	global $wpdb;
+	$table = delegates_table();
+	$parent = accounts_table();
+	$charset = $wpdb->get_charset_collate();
+	if ( false !== $wpdb->query( "CREATE TABLE IF NOT EXISTS {$table} (
+		account_id bigint(20) unsigned NOT NULL,
+		user_id bigint(20) unsigned NOT NULL,
+		rights varchar(5) NOT NULL,
+		PRIMARY KEY (account_id,user_id),
+		KEY user_accounts (user_id,account_id),
+		FOREIGN KEY (account_id) REFERENCES {$parent}(actor_id) ON DELETE CASCADE
+	) ENGINE=InnoDB {$charset}" ) ) { update_option( 'ax_jmap_access_version', '1', false ); }
+}
+add_action( 'plugins_loaded', __NAMESPACE__ . '\\install_delegates', 21 );
 
 /** Read-only site inventory; not the authenticated Session's accessible Account list. */
 function admin_account_inventory( int $page = 1, int $per_page = 50 ) : array {

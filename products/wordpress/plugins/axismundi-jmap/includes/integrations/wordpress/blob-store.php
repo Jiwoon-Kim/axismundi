@@ -323,16 +323,16 @@ function ready() {
 	return $place;
 }
 
-function actor( string $account, bool $write = false ) {
-	$id = get_current_user_id();
-	$actor = \Axismundi\Jmap\resolve_account_actor( $account, $id );
-	if ( ! current_user_can( 'read' ) || ! $actor || ( $write && ! in_array( axismundi_actors_account_role( $actor->get_identity_id(), $id ), array( 'owner', 'editor' ), true ) ) ) { return failure( 'Account is unavailable or read-only.', 403 ); }
+function actor( string $account, bool $write = false, ?int $user_id = null ) {
+	$actor = \Axismundi\Jmap\account_actor( $account );
+	$rights = $actor ? \Axismundi\Jmap\account_access( $actor, $user_id ?? get_current_user_id() ) : null;
+	if ( null === $rights || ( $write && 'write' !== $rights ) ) { return failure( 'Account is unavailable or read-only.', 403 ); }
 	return $actor;
 }
 
 function project_account( $account, $actor, $user ) {
 	// Core blob upload is not publication and does not require a public profile or locked handle.
-	if ( in_array( axismundi_actors_account_role( $actor->get_identity_id(), $user ), array( 'owner', 'editor' ), true ) ) { $account->isReadOnly = false; }
+	if ( 'write' === \Axismundi\Jmap\account_access( $actor, $user ) ) { $account->isReadOnly = false; }
 	return $account;
 }
 add_filter( 'axismundi_jmap_account_projection', __NAMESPACE__ . '\\project_account', 10, 3 );

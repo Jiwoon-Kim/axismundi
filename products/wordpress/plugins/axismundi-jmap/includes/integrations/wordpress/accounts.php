@@ -36,27 +36,64 @@ function account_id_for_actor( int $actor_id ) : ?string {
 	return account_actor( $id ) ? $id : null;
 }
 
-/** Account identity lookup only; data-type rights still belong to each provider. */
+function account_is_personal( \Axismundi_Actor $actor, int $user_id ) : bool {
+	return $user_id > 0 && $actor->is_local() && $actor->get_actor_author() === $user_id
+		&& $actor->get_identity_id() !== (int) get_option( 'ax_actors_system_actor_id' );
+}
+
+/** Direct Account rights only. An object share does not grant access to Core blobs. */
+function account_access( \Axismundi_Actor $actor, int $user_id ) : ?string {
+	if ( ! access_ready() || $user_id <= 0 || ! user_can( $user_id, 'read' ) || ! $actor->is_local()
+		|| in_array( $actor->get_status(), array( 'disabled', 'tombstone' ), true ) ) { return null; }
+	$id = $actor->get_identity_id();
+	if ( $id === (int) get_option( 'ax_actors_system_actor_id' ) ) {
+		return user_can( $user_id, 'manage_options' ) ? 'write' : null;
+	}
+	if ( account_is_personal( $actor, $user_id ) ) { return 'write'; }
+	global $wpdb;
+	$rights = $wpdb->get_var( $wpdb->prepare( 'SELECT rights FROM %i WHERE account_id=%d AND user_id=%d', delegates_table(), $id, $user_id ) );
+	return in_array( $rights, array( 'read', 'write' ), true ) ? $rights : null;
+}
+
 function resolve_account_actor( string $account_id, int $user_id ) : ?\Axismundi_Actor {
-	if ( $user_id <= 0 || ! function_exists( 'axismundi_actors_resolve_workspace' ) || ! account_actor( $account_id )
-		|| ! preg_match( '/\Aa([1-9][0-9]*)\z/D', $account_id, $match ) ) {
-		return null;
-	}
-	$id = (int) $match[1];
-	if ( (string) $id !== $match[1] ) {
-		return null;
-	}
-	return axismundi_actors_resolve_workspace( $id, $user_id );
+	$actor = account_actor( $account_id );
+	return $actor && null !== account_access( $actor, $user_id ) ? $actor : null;
 }
 
 /** No handle-lock requirement: reading account data is not publishing an activity. */
 function account_actors( int $user_id ) : array {
-	if ( $user_id <= 0 || ! function_exists( 'axismundi_actors_workspace_options' ) ) {
+	if ( ! access_ready() || $user_id <= 0 || ! user_can( $user_id, 'read' ) ) {
 		return array();
 	}
 	$result = array();
-	foreach ( axismundi_actors_workspace_options( $user_id ) as $identity_id => $actor ) {
-		if ( account_actor( 'a' . $identity_id ) ) { $result[ 'a' . $identity_id ] = $actor; }
+	global $wpdb;
+	$ids = $wpdb->get_col( $wpdb->prepare(
+		'SELECT a.actor_id FROM %i a JOIN %i i ON i.id=a.actor_id LEFT JOIN %i d ON d.account_id=a.actor_id AND d.user_id=%d
+		WHERE i.actor_author=%d OR d.user_id IS NOT NULL OR a.actor_id=%d ORDER BY a.actor_id',
+		accounts_table(), axismundi_actors_actors_table(), delegates_table(), $user_id, $user_id,
+		(int) get_option( 'ax_actors_system_actor_id' )
+	) );
+	foreach ( $ids as $id ) {
+		$actor = resolve_account_actor( 'a' . $id, $user_id );
+		if ( $actor ) { $result[ 'a' . $id ] = $actor; }
 	}
 	return $result;
+}
+
+function primary_account( int $user_id, string $uri, \stdClass $accounts ) : ?string {
+	$saved = get_user_meta( $user_id, 'ax_jmap_primary_' . hash( 'sha256', $uri ), true );
+	if ( is_string( $saved ) && isset( $accounts->{$saved}->accountCapabilities->{$uri} ) ) { return $saved; }
+	foreach ( $accounts as $id => $account ) {
+		if ( $account->isPersonal && isset( $account->accountCapabilities->{$uri} ) ) { return $id; }
+	}
+	return null;
+}
+
+/** Called by the authenticated User's preference surface after validating candidates. */
+function save_primary_account( int $user_id, string $uri, ?string $id, \stdClass $accounts ) : bool {
+	if ( $user_id <= 0 || get_current_user_id() !== $user_id || ( null !== $id && ! isset( $accounts->{$id}->accountCapabilities->{$uri} ) ) ) { return false; }
+	$key = 'ax_jmap_primary_' . hash( 'sha256', $uri );
+	if ( null === $id ) { delete_user_meta( $user_id, $key ); return '' === get_user_meta( $user_id, $key, true ); }
+	update_user_meta( $user_id, $key, $id );
+	return $id === get_user_meta( $user_id, $key, true );
 }

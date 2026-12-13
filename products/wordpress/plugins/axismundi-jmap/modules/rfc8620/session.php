@@ -25,12 +25,7 @@ final class SessionProjector {
 		if ( $user_id <= 0 || $user_id !== get_current_user_id() || ! $user ) {
 			throw new \InvalidArgumentException( 'The authenticated current User is required.' );
 		}
-		foreach ( array( 'axismundi_actors_account_is_personal', 'axismundi_actors_default_account', 'axismundi_actors_account_access_ready', 'axismundi_actors_resolve_workspace', 'axismundi_actors_workspace_options' ) as $function ) {
-			if ( ! function_exists( $function ) ) {
-				throw new \LogicException( 'Actors Account services are unavailable.' );
-			}
-		}
-		if ( ! axismundi_actors_account_access_ready() ) {
+		if ( ! access_ready() ) {
 			throw new \LogicException( 'Actors Account migration is incomplete.' );
 		}
 		return $user;
@@ -49,11 +44,8 @@ final class SessionProjector {
 			if ( ! isset( $accounts->{$id} ) ) { $accounts->{$id} = $this->project_account( $actor, $user_id ); }
 		}
 		foreach ( $providers as $uri => $entry ) {
-			$default = axismundi_actors_default_account( $user_id, $entry['purpose'] );
-			$id = null === $default ? '' : 'a' . $default->get_identity_id();
-			if ( isset( $accounts->{$id}->accountCapabilities->{$uri} ) ) {
-				$primary->{$uri} = $id;
-			}
+			$id = primary_account( $user_id, $uri, $accounts );
+			if ( null !== $id ) { $primary->{$uri} = $id; }
 		}
 		return (object) array( 'accounts' => $accounts, 'primaryAccounts' => $primary );
 	}
@@ -111,7 +103,7 @@ final class SessionProjector {
 		}
 		$account = (object) array(
 			'name' => account_label( $actor ),
-			'isPersonal' => axismundi_actors_account_is_personal( $actor, $user_id ),
+			'isPersonal' => account_is_personal( $actor, $user_id ),
 			'isReadOnly' => ! $writable,
 			'accountCapabilities' => $caps,
 		);

@@ -117,9 +117,7 @@ function live_account( string $account ) : bool {
 function operator( string $account, int $user ) : bool {
 	if ( $user <= 0 || ! live_account( $account ) ) { return false; }
 	$actor = \Axismundi\Jmap\account_actor( $account );
-	if ( function_exists( 'axismundi_actors_is_system_actor' ) && axismundi_actors_is_system_actor( $actor ) ) { return user_can( $user, 'manage_options' ); }
-	// PoC policy: Account owners own their lists. Other operating grades need a resource share.
-	return user_can( $user, 'read' ) && 'owner' === axismundi_actors_account_role( $actor->get_identity_id(), $user );
+	return 'write' === \Axismundi\Jmap\account_access( $actor, $user );
 }
 
 function principal_for_account( string $account, bool $create = false ) : ?string {
@@ -162,15 +160,16 @@ function rights( array $list, int $user ) : \stdClass {
 	$names = array( 'mayRead', 'mayWrite', 'mayAdmin' );
 	$result = (object) array_fill_keys( $names, false );
 	$account = (string) ( $list['account_id'] ?? '' );
-	if ( $user <= 0 || ! live_account( $account ) ) { return $result; }
+	if ( $user <= 0 || ! user_can( $user, 'read' ) || ! live_account( $account ) ) { return $result; }
 	if ( operator( $account, $user ) ) { return (object) array_fill_keys( $names, true ); }
+	$result->mayRead = null !== \Axismundi\Jmap\resolve_account_actor( $account, $user );
 	$shares = json_decode( (string) ( $list['shares_json'] ?? '{}' ), false, 32, JSON_THROW_ON_ERROR );
 	if ( ! $shares instanceof \stdClass || ! get_object_vars( $shares ) ) { return $result; }
 	foreach ( $shares as $id => $grant ) {
 		if ( ! $grant instanceof \stdClass || true !== ( $grant->mayRead ?? false ) ) { continue; }
 		$principal = get_principal_row( (string) $id );
 		$target = 'a' . ( $principal['actor_id'] ?? 0 );
-		if ( ! live_account( $target ) || ! \Axismundi\Jmap\resolve_account_actor( $target, $user ) ) { continue; }
+		if ( ! live_account( $target ) || ! \Axismundi\Jmap\account_is_personal( \Axismundi\Jmap\account_actor( $target ), $user ) ) { continue; }
 		foreach ( $names as $name ) { $result->{$name} = $result->{$name} || true === ( $grant->{$name} ?? false ); }
 	}
 	return $result;

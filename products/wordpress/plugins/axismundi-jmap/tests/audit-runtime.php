@@ -41,7 +41,7 @@ $register = static function ( $registry ) use ( $a, $b, &$used, &$admin ) : void
 	}, true );
 	$registry->register_method( 'ReadOnly/get', $b, static fn() => new stdClass(), true );
 	$registry->register_method( 'ReadOnly/set', $b, static fn() => new stdClass(), true, true );
-	$registry->register_account_provider( $a, new stdClass(), static fn( $actor, $user, $limits ) => new AccountCapability( (object) array( 'maxItems' => $limits->maxItems ), 'owner' === axismundi_actors_account_role( $actor->get_identity_id(), $user ) ), 'runtime', static fn( $limits ) => count( get_object_vars( $limits ) ) === 1 && is_int( $limits->maxItems ?? null ) && $limits->maxItems >= 0 );
+	$registry->register_account_provider( $a, new stdClass(), static fn( $actor, $user, $limits ) => new AccountCapability( (object) array( 'maxItems' => $limits->maxItems ), 'write' === \Axismundi\Jmap\account_access( $actor, $user ) ), 'runtime', static fn( $limits ) => count( get_object_vars( $limits ) ) === 1 && is_int( $limits->maxItems ?? null ) && $limits->maxItems >= 0 );
 	$registry->register_account_provider( $b, new stdClass(), static fn() => new AccountCapability( new stdClass(), false ), 'runtime_read' );
 };
 add_action( 'axismundi_jmap_register', $register );
@@ -79,9 +79,26 @@ try {
 	$assert( true === set_account_policy( $id, $a, true, (object) array( 'maxItems' => 2 ), $registry, 1 ), 'Administrator assigns validated Account policy' );
 	$assert( true === set_account_policy( $id, $b, true, new stdClass(), $registry ), 'Case-distinct capability has its own policy row' );
 	$assert( 2 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE account_id=%d', policies_table(), $id ) ), 'Capability URI keys are case-sensitive' );
-	$assert( '{}' === json_encode( server()->accounts()->accounts ), 'Entitlement administration grants no Actor operating access' );
+	$assert( ! isset( server()->accounts()->accounts->{$account} ), 'Entitlement administration grants no access to another author’s Account' );
+	$delegate = array( 'account_id' => $id, 'user_id' => $admin );
+	$delegates = \Axismundi\Jmap\delegates_table();
+	try {
+		$assert( 1 === $wpdb->insert( $delegates, $delegate + array( 'rights' => 'read' ) ), 'Create disposable read delegation fixture' );
+		$read_session = server()->session( $transport );
+		$read_account = $read_session->accounts->{$account};
+		$assert( ! $read_account->isPersonal && $read_account->isReadOnly, 'Read delegation is visible and not personal' );
+		$response = server()->execute( $wire( array( array( 'Widget/set', (object) array( 'accountId' => $account ), 'denied' ) ) ), $transport );
+		$assert( 'accountReadOnly' === $response->methodResponses[0][1]->type, 'Read delegation does not permit method writes' );
+		$assert( 1 === $wpdb->update( $delegates, array( 'rights' => 'write' ), $delegate )
+			&& ! server()->session( $transport )->accounts->{$account}->isReadOnly, 'Write delegation unlocks the Account' );
+	} finally {
+		$wpdb->delete( $delegates, $delegate );
+	}
+	$revoked = server()->session( $transport );
+	$assert( ! isset( $revoked->accounts->{$account} ) && $revoked->state !== $read_session->state, 'Delegation revocation changes the Session and removes the Account' );
 	wp_set_current_user( $owner );
 	$full = server()->session( $transport );
+	$assert( $account === $full->primaryAccounts->{$a}, 'Author Account becomes the default without an Actors selection' );
 	$assert( isset( $full->capabilities->{CORE}, $full->accounts->{$account}->accountCapabilities->{$a} ) && ! isset( $full->accounts->{$account}->accountCapabilities->{CORE} ), 'Core and Account capabilities remain separate' );
 	$assert( $session->state !== $full->state && ! $full->accounts->{$account}->isReadOnly, 'Effective capability change updates Session state' );
 	$_COOKIE[ axismundi_actors_selection_cookie_name() ] = 'invalid-cookie';
@@ -102,7 +119,7 @@ try {
 	$assert( $result->sessionState === server()->session( $transport )->state && $result->sessionState !== $full->state, 'Response carries current post-execution Session state' );
 	$grant = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE identity_id=%d AND principal_kind=%s AND principal_id=%d', axismundi_actors_managers_table(), $id, 'wp_user', $owner ), ARRAY_A );
 	$wpdb->delete( axismundi_actors_managers_table(), array( 'identity_id' => $id, 'principal_kind' => 'wp_user', 'principal_id' => $owner ) );
-	$assert( ! isset( server()->accounts()->accounts->{$account} ), 'Principal revocation removes Account access without changing its identity' );
+	$assert( isset( server()->accounts()->accounts->{$account} ), 'Legacy manager revocation does not affect JMAP author access' );
 	$wpdb->insert( axismundi_actors_managers_table(), $grant );
 	$assert( axismundi_actors_set_status( $id, 'disabled' ) && ! isset( server()->accounts()->accounts->{$account} ), 'Actor disable immediately disables Account access' );
 	axismundi_actors_set_status( $id, 'public' );

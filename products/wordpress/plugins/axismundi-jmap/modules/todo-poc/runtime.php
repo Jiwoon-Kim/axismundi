@@ -15,7 +15,7 @@ function grant( string $account, int $user ) : ?AccountCapability {
 	if ( null === $exists ) { return null; }
 	if ( operator( $account, $user ) ) { return new AccountCapability( new \stdClass(), true ); }
 	$lists = visible_lists( $account, $user );
-	if ( ! $lists ) { return null; }
+	if ( ! $lists && ! \Axismundi\Jmap\resolve_account_actor( $account, $user ) ) { return null; }
 	$writable = false;
 	foreach ( $lists as $row ) { $r = rights( $row, $user ); $writable = $writable || $r->mayWrite || $r->mayAdmin; }
 	// isSubscribed is a per-user preference even on read-only content.
@@ -62,24 +62,20 @@ function enable_account( string $account ) {
 	} catch ( \Throwable $error ) { return new \WP_Error( 'ax_jmap_poc_storage', 'Todo provisioning failed.' ); }
 }
 
-function account_options() : array {
+function account_options( ?int $user = null ) : array {
+	$user ??= get_current_user_id();
 	$result = array();
-	$actors = account_actors( get_current_user_id() );
-	foreach ( shared_accounts( get_current_user_id(), false ) as $account ) { $actors[ $account ] = account_actor( $account ); }
-	// Site administrators can enable the system Account without gaining an Actor grant.
-	if ( current_user_can( 'manage_options' ) && function_exists( 'axismundi_actors_get_system_actor' ) ) {
-		$system = axismundi_actors_get_system_actor();
-		if ( $system ) { $actors[ 'a' . $system->get_identity_id() ] = $system; }
-	}
+	$actors = account_actors( $user );
+	foreach ( shared_accounts( $user, false ) as $account ) { $actors[ $account ] = account_actor( $account ); }
 	foreach ( $actors as $id => $actor ) {
 		if ( ! live_account( $id ) ) { continue; }
-		$result[] = array( 'id' => $id, 'name' => $actor->get_display_name(), 'canEnable' => current_user_can( 'manage_options' ), 'canCreate' => operator( $id, get_current_user_id() ), 'enabled' => available( $id, get_current_user_id() ) );
+		$result[] = array( 'id' => $id, 'name' => $actor->get_display_name(), 'canEnable' => user_can( $user, 'manage_options' ), 'canCreate' => operator( $id, $user ), 'enabled' => available( $id, $user ) );
 	}
 	return $result;
 }
 
-function directory_account() : ?string {
-	foreach ( account_options() as $option ) { if ( $option['enabled'] ) { return $option['id']; } }
+function directory_account( int $user ) : ?string {
+	foreach ( account_options( $user ) as $option ) { if ( $option['enabled'] ) { return $option['id']; } }
 	return null;
 }
 
@@ -87,7 +83,7 @@ function decorate_account( \stdClass $object, \Axismundi_Actor $actor, int $user
 	if ( ! isset( $object->accountCapabilities->{CAPABILITY} ) ) { return $object; }
 	$id = principal_for_account( 'a' . $actor->get_identity_id() );
 	if ( null !== $id ) {
-		$object->accountCapabilities->{PRINCIPAL_OWNER} = (object) array( 'accountIdForPrincipal' => directory_account() ?? 'a' . $actor->get_identity_id(), 'principalId' => $id );
+		$object->accountCapabilities->{PRINCIPAL_OWNER} = (object) array( 'accountIdForPrincipal' => directory_account( $user ) ?? 'a' . $actor->get_identity_id(), 'principalId' => $id );
 	}
 	return $object;
 }
@@ -96,7 +92,7 @@ function decorate_account( \stdClass $object, \Axismundi_Actor $actor, int $user
 function current_user_principal( int $user ) : ?string {
 	$ids = array();
 	foreach ( account_actors( $user ) as $account => $actor ) {
-		if ( ! axismundi_actors_account_is_personal( $actor, $user ) || ! live_account( $account ) ) { continue; }
+		if ( ! \Axismundi\Jmap\account_is_personal( $actor, $user ) || ! live_account( $account ) ) { continue; }
 		$id = principal_for_account( $account );
 		if ( null !== $id ) { $ids[] = $id; }
 	}

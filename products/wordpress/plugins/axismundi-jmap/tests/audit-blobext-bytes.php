@@ -27,7 +27,8 @@ $check( 3 === $value->size && 'qQ==' === $value->{'data:asBase64'} && null === $
 $check( base64_encode( hash( 'sha256', "\xa9", true ) ) === $value->{'digest:sha-256'}, 'Digest covers the range, not the full blob' );
 $sources = array( (object) array( 'data:asText' => 'a' ), (object) array( 'blobId' => 'fixture', 'offset' => 1, 'length' => 2 ),
 	(object) array( 'data:asBase64' => 'ZA==' ) );
-$resolve = static fn( string $id ) : string => 'fixture' === $id ? '_bc_' : throw new RuntimeException( 'Unexpected blob ID' );
+$resolve = static fn( string $id, int $offset, ?int $length ) : string => 'fixture' === $id && 1 === $offset && 2 === $length
+	? 'bc' : throw new RuntimeException( 'Unexpected blob range' );
 $check( 'abcd' === compose_bytes( $sources, $resolve, 64, 4 ), 'Composition concatenates inline and resolved ranges in order' );
 $check( $invalid( static fn() => compose_bytes( $sources, $resolve, 2, 4 ) ), 'Composition enforces source count' );
 try {

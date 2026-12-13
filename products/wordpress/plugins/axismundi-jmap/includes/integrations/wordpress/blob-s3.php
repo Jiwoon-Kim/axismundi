@@ -200,6 +200,21 @@ function get_to_file( array $config, string $key, string $file ) : bool {
 	return ! is_wp_error( $response ) && 200 === wp_remote_retrieve_response_code( $response );
 }
 
+/** Fetch a validated, non-empty half-open interval from an immutable object. */
+function get_range( array $config, string $key, int $offset, int $length, int $size ) : ?string {
+	if ( $offset < 0 || $length < 1 || $offset > $size || $length > $size - $offset ) { return null; }
+	$last = $offset + $length - 1;
+	$response = request( $config, 'GET', $key, array(
+		'headers' => array( 'Range' => "bytes={$offset}-{$last}", 'Accept-Encoding' => 'identity' ),
+		'limit_response_size' => $length + 1,
+		'decompress' => false,
+	) );
+	if ( is_wp_error( $response ) || 206 !== wp_remote_retrieve_response_code( $response )
+		|| "bytes {$offset}-{$last}/{$size}" !== wp_remote_retrieve_header( $response, 'content-range' ) ) { return null; }
+	$bytes = wp_remote_retrieve_body( $response );
+	return strlen( $bytes ) === $length ? $bytes : null;
+}
+
 /** Absent objects count as deleted, so a retry after a partial failure converges. */
 function delete( array $config, string $key ) : bool {
 	$response = request( $config, 'DELETE', $key );

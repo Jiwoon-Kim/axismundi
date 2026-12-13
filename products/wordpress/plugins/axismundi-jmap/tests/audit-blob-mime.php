@@ -25,6 +25,22 @@ try {
 	$check( ! isset( allowed_upload_mimes( $user )['not|valid'] ), 'Malformed extra extension is ignored' );
 	$check( 'vcf' === \Axismundi\Jmap\Blobs\upload_extension( 'text/vcard', $user ) && $core === get_allowed_mime_types( $user ), 'JMAP extension lookup leaves the WordPress media list unchanged' );
 	$check( 'application/octet-stream' === detect_allowed_blob_mime( "\x00\xff\x04\xf0", $user ), 'Explicit extra MIME allows opaque bytes' );
+	$file = wp_tempnam( 'jmap-vcard-audit' );
+	if ( ! $file ) { throw new RuntimeException( 'Cannot create the vCard fixture.' ); }
+	try {
+		file_put_contents( $file, "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Blob audit\r\nEND:VCARD\r\n" );
+		$probe = static fn() => wp_check_filetype_and_ext( $file, 'x.vcf' );
+		$check( 'vcf' === \Axismundi\Jmap\Blobs\with_upload_mimes( $probe )['ext'], 'Core accepts vCard inside JMAP scope' );
+		$check( false === $probe()['ext'], 'Core rejects vCard later in the same request' );
+		$injected = new RuntimeException( 'Injected MIME check failure' );
+		try {
+			\Axismundi\Jmap\Blobs\with_upload_mimes( static fn() => throw $injected );
+			throw new LogicException( 'Expected the injected failure.' );
+		} catch ( RuntimeException $caught ) {
+			if ( $caught !== $injected ) { throw $caught; }
+		}
+		$check( $core === get_allowed_mime_types( $user ) && false === $probe()['ext'], 'An exception leaves no JMAP MIME filter behind' );
+	} finally { wp_delete_file( $file ); }
 } finally {
 	remove_filter( 'pre_option_ax_jmap_blob_extra_mimes', $extra );
 }

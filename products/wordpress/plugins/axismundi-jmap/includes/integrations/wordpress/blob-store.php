@@ -353,6 +353,16 @@ function allowed_upload_mimes( int $user_id ) : array {
 	return get_allowed_mime_types( $user_id ) + extra_upload_mimes();
 }
 
+/** Core checks its own MIME list again even when given an explicit list. */
+function with_upload_mimes( callable $check ) {
+	$extra = extra_upload_mimes();
+	if ( ! $extra ) { return $check(); }
+	$extend = static fn( array $mimes ): array => $mimes + $extra;
+	add_filter( 'upload_mimes', $extend, PHP_INT_MAX );
+	try { return $check(); }
+	finally { remove_filter( 'upload_mimes', $extend, PHP_INT_MAX ); }
+}
+
 function upload_extension( string $type, int $user_id ) : ?string {
 	$base_type = strtolower( trim( explode( ';', $type, 2 )[0] ) );
 	foreach ( allowed_upload_mimes( $user_id ) as $extensions => $mime ) {
@@ -406,7 +416,7 @@ function store( string $account, array $file, bool $http_upload = false ) {
 		require_once ABSPATH . 'wp-admin/includes/file.php';
 		$original_hash = hash_file( 'sha256', $file['tmp_name'] );
 		$mimes = allowed_upload_mimes( get_current_user_id() );
-		$checked = wp_check_filetype_and_ext( $file['tmp_name'], $file['name'], $mimes );
+		$checked = with_upload_mimes( static fn() => wp_check_filetype_and_ext( $file['tmp_name'], $file['name'], $mimes ) );
 		// Administrators with unfiltered_upload must not bypass the blob store's Core file policy.
 		if ( ! $checked['ext'] || ! $checked['type'] ) { return failure( 'Core upload validation rejected this file.', 415 ); }
 		// Always validate and stage the complete upload before checking for a dedup hit.
@@ -427,7 +437,7 @@ function store( string $account, array $file, bool $http_upload = false ) {
 		add_filter( 'upload_dir', $filter, 999 );
 		try {
 			$overrides = array( 'test_form' => false, 'test_size' => false, 'mimes' => $mimes, 'unique_filename_callback' => static fn( $dir, $name, $ext ) => $temporary_id . $ext );
-			$accepted = $http_upload ? wp_handle_upload( $file, $overrides ) : wp_handle_sideload( $file, $overrides );
+			$accepted = with_upload_mimes( static fn() => $http_upload ? wp_handle_upload( $file, $overrides ) : wp_handle_sideload( $file, $overrides ) );
 		} finally { remove_filter( 'upload_dir', $filter, 999 ); }
 		if ( ! is_array( $accepted ) || isset( $accepted['error'] ) ) { return failure( 'Core upload validation rejected this file.', 415 ); }
 		$staged = $accepted['file'];
@@ -589,6 +599,31 @@ function materialize( array $row ) {
 		return failure( 'Blob integrity check failed.', 500 );
 	}
 	return array( 'file' => $file, 'temporary' => $temporary );
+}
+
+/** Authorized byte range for Blob methods. The full length is separate from the returned bytes. */
+function read_range( string $account, string $id, int $offset = 0, ?int $length = null, bool $strict = false ) {
+	$entry = row( $account, $id );
+	if ( is_wp_error( $entry ) ) { return $entry; }
+	if ( $offset < 0 || ( null !== $length && $length < 0 ) ) { return failure( 'Invalid blob range.', 400 ); }
+	$size = (int) $entry['size'];
+	$remaining = max( 0, $size - $offset );
+	$truncated = $offset > $size || ( null !== $length && $length > $remaining );
+	if ( $strict && $truncated ) { return failure( 'Blob range exceeds the source.', 400 ); }
+	$count = min( $length ?? $remaining, $remaining );
+	$bytes = '';
+	if ( $count && 's3' === ( $entry['storage_backend'] ?? 'fs' ) && $count < $size ) {
+		$config = remote_config( $entry );
+		if ( is_wp_error( $config ) ) { return $config; }
+		$bytes = S3\get_range( $config, $entry['storage_path'], $offset, $count, $size );
+	} elseif ( $count ) {
+		$source = materialize( $entry );
+		if ( is_wp_error( $source ) ) { return $source; }
+		try { $bytes = file_get_contents( $source['file'], false, null, $offset, $count ); }
+		finally { if ( $source['temporary'] ) { wp_delete_file( $source['file'] ); } }
+	}
+	if ( ! is_string( $bytes ) || strlen( $bytes ) !== $count ) { return failure( 'Blob range is unavailable.', 500 ); }
+	return array( 'bytes' => $bytes, 'size' => $size, 'truncated' => $truncated );
 }
 
 /** Filesystem rows only. */

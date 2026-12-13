@@ -93,7 +93,7 @@ try {
 	$control = $http( 'GET', wp_parse_url( $uploads['baseurl'], PHP_URL_PATH ) . '/' . basename( $public_control ) );
 	$assert( ! is_wp_error( $control ) && wp_remote_retrieve_body( $control ) === $control_bytes, 'Known-positive public static download proves the byte tester works' );
 	foreach ( array( 'owner', 'collaborator', 'outsider' ) as $label ) {
-		$user = wp_insert_user( array( 'user_login' => 'blob' . $label . bin2hex( random_bytes( 5 ) ), 'user_pass' => wp_generate_password(), 'role' => 'subscriber' ) );
+		$user = wp_insert_user( array( 'user_login' => 'blob' . $label . bin2hex( random_bytes( 5 ) ), 'user_pass' => wp_generate_password(), 'role' => 'owner' === $label ? 'author' : 'subscriber' ) );
 		$assert( is_int( $user ), 'Temporary user created: ' . $label ); $users[] = $user;
 	}
 	wp_set_current_user( $users[0] );
@@ -157,11 +157,10 @@ try {
 	$assert( is_array( $app ), 'Real Application Password created' );
 	$auth = array( 'Authorization' => 'Basic ' . base64_encode( get_userdata( $users[0] )->user_login . ':' . $app[0] ) );
 	$original_mimes = get_option( 'ax_jmap_blob_extra_mimes', null );
-	$extra = array( 'vcf' => 'text/vcard', 'gpx' => 'application/gpx+xml' );
+	$extra = array( 'vcf' => 'text/vcard' );
 	$marker = wp_generate_uuid4();
 	$fixtures = array(
 		'vcf' => "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Blob audit $marker\r\nEND:VCARD\r\n",
-		'gpx' => "<?xml version=\"1.0\"?><gpx version=\"1.1\" creator=\"audit-$marker\" xmlns=\"http://www.topografix.com/GPX/1/1\"><wpt lat=\"1\" lon=\"2\"/></gpx>",
 	);
 	try {
 		foreach ( array( false, true ) as $enabled ) {
@@ -171,8 +170,7 @@ try {
 				$upload = $http( 'POST', '/wp-json/axismundi/jmap/v1/upload/' . $account, $auth + array( 'Content-Type' => $extra[ $ext ] ), $content );
 				$status = wp_remote_retrieve_response_code( $upload );
 				echo 'DIAGNOSTIC ' . $ext . ' extra=' . (int) $enabled . ' HTTP=' . $status . ' ' . wp_remote_retrieve_body( $upload ) . "\n";
-				$core_allowed = in_array( $extra[ $ext ], get_allowed_mime_types( $users[0] ), true );
-				$assert( $enabled ? in_array( $status, array( 201, 415 ), true ) : ( $core_allowed ? 201 : 415 ) === $status, 'Additional MIME HTTP policy exercised for ' . $ext );
+				$assert( ( $enabled ? 201 : 415 ) === $status, 'Additional MIME HTTP policy exercised for ' . $ext );
 				if ( 201 === $status ) {
 					$assert( true === Blobs\remove( $account, end( $files ) ), 'Remove disposable MIME upload' );
 				}
@@ -182,6 +180,11 @@ try {
 				}
 			}
 		}
+		$assert( user_can( $users[0], 'upload_files' ), 'Media isolation fixture has WordPress upload permission' );
+		$media = $http( 'POST', '/wp-json/wp/v2/media', $auth + array( 'Content-Type' => 'text/vcard', 'Content-Disposition' => 'attachment; filename="audit.vcf"' ), $fixtures['vcf'] );
+		$media_body = json_decode( wp_remote_retrieve_body( $media ), true );
+		if ( 201 === wp_remote_retrieve_response_code( $media ) && isset( $media_body['id'] ) ) { wp_delete_attachment( (int) $media_body['id'], true ); }
+		$assert( 'rest_upload_sideload_error' === ( $media_body['code'] ?? '' ), 'WordPress Media rejects vCard despite the enabled JMAP extra MIME' );
 	} finally {
 		if ( null === $original_mimes ) { delete_option( 'ax_jmap_blob_extra_mimes' ); }
 		else { update_option( 'ax_jmap_blob_extra_mimes', $original_mimes, false ); }

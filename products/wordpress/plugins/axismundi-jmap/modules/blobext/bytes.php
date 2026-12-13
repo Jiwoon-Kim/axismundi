@@ -42,7 +42,7 @@ function digest( string $bytes, string $algorithm ) : string {
 	return base64_encode( hash( DIGESTS[ $algorithm ], $bytes, true ) );
 }
 
-/** Assemble RFC 9404 sources; the resolver must enforce Account and blob access. */
+/** The resolver returns exactly the requested range and rejects inaccessible or short sources. */
 function compose_bytes( array $sources, callable $resolve, int $max_sources, int $max_bytes ) : string {
 	if ( ! array_is_list( $sources ) || count( $sources ) > $max_sources ) {
 		throw new \InvalidArgumentException( 'Invalid number of blob sources.' );
@@ -59,7 +59,7 @@ function compose_bytes( array $sources, callable $resolve, int $max_sources, int
 			if ( ( null !== $offset && ( ! is_int( $offset ) || $offset < 0 ) ) || ( null !== $length && ( ! is_int( $length ) || $length < 0 ) ) ) {
 				throw new \InvalidArgumentException( 'Invalid source range.' );
 			}
-			[ $part ] = byte_range( $resolve( $source->blobId ), $offset, $length, true );
+			$part = $resolve( $source->blobId, $offset ?? 0, $length );
 		} else {
 			if ( isset( $source->offset ) || isset( $source->length ) ) { throw new \InvalidArgumentException( 'Only a blob reference accepts a range.' ); }
 			$part = inline_bytes( $key, $source->{$key} );
@@ -73,6 +73,11 @@ function compose_bytes( array $sources, callable $resolve, int $max_sources, int
 /** The caller validates requested properties and authorizes the blob before reading. */
 function describe_bytes( string $id, string $bytes, array $properties, ?int $offset, ?int $length ) : \stdClass {
 	[ $slice, $truncated ] = byte_range( $bytes, $offset, $length, false );
+	return describe_range( $id, $slice, strlen( $bytes ), $truncated, $properties );
+}
+
+/** Describe a selected range without fetching the rest of its blob. */
+function describe_range( string $id, string $slice, int $size, bool $truncated, array $properties ) : \stdClass {
 	$text = valid_utf8( $slice );
 	$result = (object) array( 'id' => $id );
 	foreach ( $properties as $property ) {
@@ -80,7 +85,7 @@ function describe_bytes( string $id, string $bytes, array $properties, ?int $off
 			case 'id':
 				break;
 			case 'size':
-				$result->size = strlen( $bytes );
+				$result->size = $size;
 				break;
 			case 'data':
 				$result->{ $text ? 'data:asText' : 'data:asBase64' } = $text ? $slice : base64_encode( $slice );

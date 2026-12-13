@@ -54,7 +54,9 @@ Bulwark는 UX 선례로만 본다(코드 아님).
 
 ## 4. 측정 — Replace 실행
 
-1–3과 별개로 E2E 목록에 넣는다: Replace 선택 시 기존 노드 id 유지·blobId 교체·이전 blob 참조 해제.
+1–3과 별개로 E2E 목록에 넣는다. **노드 id 유지는 기준이 아니다**(2026-12-14 정정): draft-ietf-jmap-filenode-22 §3.4 —
+`onExists: "replace"`는 서버가 기존 노드를 destroy하고 그 id(함께 지워진 하위 id 포함)를 응답 `destroyed`에 반드시 넣는다.
+합격 기준: 기존 id가 `destroyed`에 있음, 같은 이름의 새 노드가 생김(새 id), 이전 blob 참조 해제, 목록에 하나만 보임.
 
 ## 5. 서버 마이너 묶음 (WordPress 플러그인, 1–4와 별도 커밋)
 

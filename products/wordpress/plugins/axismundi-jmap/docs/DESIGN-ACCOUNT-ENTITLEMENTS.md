@@ -2,7 +2,7 @@
 
 상태: **설계 초안, 미구현.** 결정이 필요한 항목은 §11에 모았다.
 
-FileNode(`axismundi-jmap-file`)·RFC 9404 모듈보다 먼저 이 층을 정한다. FileNode는
+FileNode(`axismundi-jmap-filenode`)·RFC 9404 모듈보다 먼저 이 층을 정한다. FileNode는
 폴더별 `myRights`와 저장 용량 한도를 이 층 위에 올려야 하기 때문이다.
 
 ## 1. 명세가 정한 층 — Account에는 `myRights`가 없다

@@ -20,7 +20,7 @@
   지금 RFC 9404(`urn:ietf:params:jmap:blob`)만 말한다(Stalwart가 그것만 광고). **엔진 하나에 capability 둘을 등록**한다 —
   `blob2`(초안 기준)와 `blob`(RFC 9404 호환). 한 요청의 `using`에 둘을 함께 넣으면 거절(초안 규정). 메서드 의미 차이는
   초안과 RFC를 대조해 표로 남긴다. 코드 주석 출처는 `draft-ietf-jmap-blobext-04 §x`, `RFC 9404 §x`.
-- **FileNode는 새 플러그인 `axismundi-jmap-file`**(설계 §0의 이름). `axismundi-jmap`에 의존하고 없으면 fail closed.
+- **FileNode는 새 플러그인 `axismundi-jmap-filenode`**(설계 §0의 이름). `axismundi-jmap`에 의존하고 없으면 fail closed.
   capability `urn:ietf:params:jmap:filenode`, 메서드, FileNode 테이블, blob 참조 등록, lookup 해석기를 소유한다.
   Todo PoC처럼 `axismundi-jmap/modules/` 안에 두지 않는다 — 출시 단위가 다르다.
 - **WP Media Library와 섞지 않는다.** attachment를 만들지도 읽지도 않는다. AP uploadMedia도 아니다(업로드 3영역 분리).
@@ -56,7 +56,7 @@
 
 1. **blob 엔진 + `blob2`/`blob` capability**(core). Blob/upload(inline·range 조합, `maxDataSources`·`maxSizeBlobSet`),
    Blob/get(range·digest), Blob/lookup(등록된 타입 해석기만, 확인 범위 밖은 "모름"). 기존 uploadUrl/downloadUrl 유지.
-2. **`axismundi-jmap-file` 골격** — capability·스키마(트리, 형제 이름 유일 인덱스, state 카운터)·get/query/changes.
+2. **`axismundi-jmap-filenode` 골격** — capability·스키마(트리, 형제 이름 유일 인덱스, state 카운터)·get/query/changes.
 3. **set/copy** — 생성·이동·이름변경·삭제 규칙, blob 참조 기록(`_refs`)과 Blob/lookup 해석기.
 4. **공유** — `shareWith`·`myRights`, 공유 Account의 Session 노출, 회수 시 Session에서 빠짐(`state` 변화 실측해 기록 —
    클라이언트 자동 갱신 2단계가 쓴다).

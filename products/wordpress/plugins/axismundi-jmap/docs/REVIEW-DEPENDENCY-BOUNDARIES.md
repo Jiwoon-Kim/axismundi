@@ -1,5 +1,33 @@
 # Account, Collections, Contacts 의존성 검토
 
+## 2026-12-13 결정 — 프로토콜별 도메인 모델의 완전한 격리 (소유자)
+
+이 절이 아래 모든 절보다 우선한다.
+
+- **JMAP은 Actors에서 정체성 값만 받는다.** 받는 것: id(`a<identity id>`)·uuid·URI, AS2 type, 상태, 표시 이름,
+  WebFinger 주소(Account `name`), `actor_author`(→ `isPersonal`), 사이트 role 포인터. 값은 상속하되 **판정은 받지 않는다**
+  — 접근·역할·기본 Account는 JMAP이 정한다.
+- **그 밖의 서버측 의존은 없다.** 다른 플러그인(OP·Activities·Contacts·Calendar …)의 함수·테이블·도메인 모델을 JMAP이
+  읽지 않고, JMAP 도메인 모델(Account·blob·FileNode·ContactCard …)을 다른 프로토콜이 읽지 않는다. 데이터 타입 플러그인이
+  JMAP 등록 체계에 *등록*하는 방향(→ JMAP)만 허용.
+- **교차 기능은 클라이언트가 값을 복사한다.** 예: "Actor를 연락처에 추가"는 클라이언트가 Actor 문서에서 값을 읽어
+  ContactCard를 만든다. 서버에 Actor↔Card 참조·동기화 관계를 두지 않는다.
+- **ActivityPub은 CMS 계층이 보조한다** — 같은 경로를 공유하는 WordPress 라우트(`?context=`)가 원장·관리를 보여 준다. 이것은
+  같은 프로토콜의 두 표면이지 프로토콜 간 의존이 아니다.
+
+**2026-12-13 실측 — 지금 어긋난 곳.** `axismundi-jmap`이 부르는 Actors 함수(비-테스트):
+
+| 함수 | 성격 | 처리 |
+|---|---|---|
+| `get_by_identity`·`actors_table`·`primary_acct_address`·`account_is_personal` | 정체성 값 | 유지(`account_is_personal`은 `actor_author` 기반으로) |
+| `is_system_actor`·`get_system_actor` | 사이트 role 포인터 | 값은 유지, `manage_options` 판정은 JMAP 규칙으로(`axismundi-actors/docs/SYSTEM-ACTOR.md`) |
+| `account_role`(3곳) | managers 역할 = 판정 | 제거 — `axismundi-actors/docs/BRIEF-RETIRE-MANAGERS.md` |
+| `resolve_workspace`·`workspace_options`·`account_access_ready` | Account 접근 판정 | JMAP 소유로 이전(작성자 + JMAP 위임·객체 공유, DESIGN-ACCOUNT-ENTITLEMENTS §4) |
+| `default_account` | `primaryAccounts` 기본값 판정 | JMAP 소유로 이전(§4 규칙) |
+
+역방향: JMAP을 부르는 다른 플러그인은 Contacts(`address-books.php`, `jmap.php`)뿐이고, Contacts는 JMAP 아래 새로 짓는다.
+아래 2026-10-28 절의 "Actors는 principal 관계를 소유한다"는 이 결정으로 폐기된다.
+
 ## 2026-10-28 결정 정정
 
 이 절이 아래 2026-10-23 조사 당시의 AddressBook 소유권 제안보다 우선한다.

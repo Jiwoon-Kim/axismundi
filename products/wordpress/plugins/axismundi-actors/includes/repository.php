@@ -919,6 +919,12 @@ final class Axismundi_Actor {
 		return null === $value ? null : (int) $value;
 	}
 
+	/** Temporary source for legacy operating and routing policy, not current attribution. */
+	public function get_legacy_personal_owner() : ?int {
+		$value = (int) ( $this->row['personal_owner_user_id'] ?? 0 );
+		return $value > 0 ? $value : null;
+	}
+
 	public function get_type() : string {
 		return (string) $this->row['actor_type'];
 	}
@@ -926,7 +932,7 @@ final class Axismundi_Actor {
 	public function get_scope() : ?string {
 		// Deprecated presentation adapter; authorization must never consume this label.
 		if ( ! $this->is_local() ) { return null; }
-		return $this->get_actor_author() ? 'user' : ( $this->has_principals() ? 'managed' : null );
+		return $this->get_legacy_personal_owner() ? 'user' : ( $this->has_principals() ? 'managed' : null );
 	}
 
 	public function get_status() : string {
@@ -941,7 +947,7 @@ final class Axismundi_Actor {
 	public function is_managed() : bool {
 		// Retired Note clients still consume this display label; never authorize with it.
 		return $this->is_local()
-			&& null === $this->get_actor_author() && $this->has_principals();
+			&& null === $this->get_legacy_personal_owner() && $this->has_principals();
 	}
 
 	/** Relationship existence, not proof of the requesting principal's authority. */
@@ -2914,7 +2920,7 @@ function axismundi_actors_tombstone_for_user( int $user_id ) : void {
 	$ids = $wpdb->get_col( $wpdb->prepare(
 		"SELECT a.identity_id FROM %i a INNER JOIN %i i ON i.id = a.identity_id
 		 WHERE i.origin = 'local' AND
-		 (a.actor_author = %d OR (a.actor_author IS NULL AND a.actor_type = 'Person' AND a.local_user_id = %d))",
+		 (a.personal_owner_user_id = %d OR (a.personal_owner_user_id IS NULL AND a.actor_type = 'Person' AND a.local_user_id = %d))",
 		axismundi_actors_actors_table(), axismundi_actors_identities_table(), $user_id, $user_id
 	) );
 	foreach ( $ids as $id ) {

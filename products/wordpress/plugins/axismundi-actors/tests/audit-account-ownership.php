@@ -6,6 +6,7 @@ defined( 'ABSPATH' ) || exit( 1 );
 $users = array();
 $fixtures = array();
 $checks = 0;
+$previous_user = get_current_user_id();
 $fail_migration = null;
 $assert = static function ( bool $condition, string $label ) use ( &$checks ) : void {
 	++$checks;
@@ -96,6 +97,21 @@ try {
 	$wpdb->update( axismundi_actors_managers_table(), array( 'role' => 'owner' ), array( 'identity_id' => $legacy_id, 'user_id' => $users[0] ) );
 	$assert( axismundi_actors_migrate_account_access(), 'Explicit conflict repair permits completion' );
 
+	wp_set_current_user( $users[0] );
+	$assert( is_wp_error( axismundi_actors_update_author( $organization->get_identity_id(), $users[1] ) ), 'Operating owner cannot use the administrator author editor' );
+	$admin = wp_insert_user( array( 'user_login' => 'axown' . strtolower( wp_generate_password( 12, false, false ) ), 'user_pass' => wp_generate_password(), 'role' => 'administrator' ) );
+	if ( is_wp_error( $admin ) ) { throw new RuntimeException( $admin->get_error_message() ); }
+	$users[] = (int) $admin;
+	wp_set_current_user( $admin );
+	$organization_id = $organization->get_identity_id();
+	$assert( true === axismundi_actors_update_author( $organization_id, $users[1] ), 'Administrator can assign an author to an Organization' );
+	$assigned = axismundi_actors_get_by_identity( $organization_id );
+	$assert( $users[1] === $assigned->get_actor_author() && $assigned->is_managed() === $organization->is_managed(), 'Attribution changes without reclassifying the Actor' );
+	$assert( axismundi_actors_can_act_as( $assigned, $users[0] ) && ! axismundi_actors_can_act_as( $assigned, $users[1] ), 'Attribution alone does not move legacy C2S authority' );
+	$assert( true === axismundi_actors_update_author( $organization_id, null )
+		&& null === axismundi_actors_get_by_identity( $organization_id )->get_actor_author(), 'Administrator can clear author attribution' );
+	wp_set_current_user( $previous_user );
+
 	$before_count = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . axismundi_actors_identities_table() );
 	$fail_migration = static function ( string $sql ) : string {
 		return str_contains( $sql, 'INSERT INTO' ) && str_contains( $sql, 'ax_actor_managers' )
@@ -114,6 +130,7 @@ try {
 	$assert( $before_count === (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . axismundi_actors_identities_table() ), 'Failed owner write leaves no identity behind' );
 	printf( "PASS: %d ownership checks\n", $checks );
 } finally {
+	wp_set_current_user( $previous_user );
 	if ( null !== $fail_migration ) {
 		remove_filter( 'query', $fail_migration );
 	}

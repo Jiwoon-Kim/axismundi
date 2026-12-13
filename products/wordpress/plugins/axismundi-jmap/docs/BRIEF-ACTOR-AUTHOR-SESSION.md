@@ -52,6 +52,10 @@ JMAP `primaryAccounts`와 권한 변경은 포함하지 않는다.
   기존 Actor 관리 capability를 따르고 문서에 적는다). 작성자 변경은 운영 권한·모더레이터·페르소나·JMAP 위임을 건드리지
   않는다.
 
+구현: Local Actors 목록에 Author를 표시하고 Actor Profile 및 Managed actors에서 `manage_options`가
+있는 관리자가 편집한다. 시스템 Actor와 tombstone은 변경하지 않는다. 이전 운영/라우팅 규칙은 이 단계에서
+`get_legacy_personal_owner()` 또는 옛 칼럼으로 명시적으로 분리한다. 작성자 변경은 해당 레거시 값을 쓰지 않는다.
+
 ### 3. JMAP Session 파생
 
 - `isPersonal` = 이 Account의 Actor의 `actor_author` == 이 User. AS2 type 조건 없음(Group·Organization도 작성자에게 `true`).

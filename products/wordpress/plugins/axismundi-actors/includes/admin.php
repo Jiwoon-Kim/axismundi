@@ -306,6 +306,7 @@ function axismundi_actors_render_managed_actors_page() : void {
 			<?php axismundi_actors_managers_form( $selected ); ?>
 			<?php do_action( 'axismundi_actors_managed_group_admin_sections', $selected ); ?>
 			<?php do_action( 'axismundi_actors_collection_admin_panel', $selected ); ?>
+			<?php do_action( 'axismundi_actors_author_panel', $selected ); ?>
 			<?php endif; ?>
 		<?php else : ?>
 			<?php if ( current_user_can( 'edit_posts' ) ) : ?>
@@ -712,6 +713,7 @@ function axismundi_actors_render_admin_page() : void {
 		axismundi_actors_render_wizard( get_current_user_id(), $actor );
 	}
 	if ( $actor instanceof Axismundi_Actor ) {
+		do_action( 'axismundi_actors_author_panel', $actor );
 		do_action( 'axismundi_actors_collection_admin_panel', $actor );
 	}
 	echo '</div>';

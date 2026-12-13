@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { ROOT, shortWhen, accessLabel, batchReport, mayPreview, previewNote, type Preview, fileKind, folderTrail, moveBlocked, usageError, usageSummary, type Usage, endsFolder, folderSort, folderTree, holdsAllFolders, formatBytes, quotaLines, setFailure, uploadError, uploadOutcome, type Listing, type Quotas, type UploadResult } from "./files-model.ts";
-import { saveUploaded } from "./files-model.ts";
+import { copyBlocked, saveUploaded, type CopyResult } from "./files-model.ts";
 import { clearFinished, enqueue, settle, summary } from "../shell/upload-queue.ts";
 
-const fixture: {listing: Listing; upload: Record<string, UploadResult>; quota: Record<string, Quotas>; usage: Usage; preview: Record<string, Preview>} =
+const fixture: {listing: Listing; copy: Record<string, CopyResult>; upload: Record<string, UploadResult>; quota: Record<string, Quotas>; usage: Usage; preview: Record<string, Preview>} =
   JSON.parse(readFileSync(new URL("files.fixture.json", import.meta.url), "utf8"));
 
 test("the Rust fixture reads as the GUI types it", () => {
@@ -14,6 +14,15 @@ test("the Rust fixture reads as the GUI types it", () => {
   const rejected = fixture.upload.exists;
   assert.equal(rejected.kind, "rejected");
   assert.deepEqual(rejected.uploaded, {accountId: "a", parentId: null, name: "example.txt", blobId: "uploaded", mediaType: "text/plain", size: 8});
+});
+
+test("copy distinguishes success from a collision and compares ancestors only within an account", () => {
+  assert.deepEqual(fixture.copy.copied, {kind: "copied", id: "copy"});
+  assert.deepEqual(fixture.copy.exists, {kind: "rejected", error: {type: "alreadyExists", existingId: "file"}});
+  const nodes = [{"@type":"Directory", id: "from", parentId: null, name: "Folder"}];
+  assert.match(copyBlocked("child", [ROOT, "from", "child"], nodes, true)!, /inside itself/);
+  assert.equal(copyBlocked("child", [ROOT, "from", "child"], nodes, false), null);
+  assert.equal(copyBlocked(ROOT, [ROOT], nodes, true), null);
 });
 
 test("a resumed save only uploads again on explicit blobNotFound", async () => {

@@ -30,7 +30,7 @@ import { EXPANDED } from "../shell/scaffold";
 import { UploadQueueComponent } from "../shell/upload-queue.component";
 import { type QueueFile, type QueueItem, clearFinished, enqueue, settle } from "../shell/upload-queue";
 import { FILENODE, FILENODE_REVISION, type FileNode, type FolderNode, type Listing, type Quotas, type UploadResult, ROOT, accessLabel, batchReport, endsFolder, folderTrail, moveBlocked, folderSort, fileKind, folderTree, formatBytes, type Usage, usageError, usageSummary, type Preview, mayPreview, previewNote, holdsAllFolders,
-  isFolder, kindLabel, quotaLines, saveUploaded, setFailure, uploadError, uploadOutcome, type UploadedFile } from "./files-model";
+  isFolder, kindLabel, quotaLines, saveUploaded, setFailure, uploadError, uploadOutcome, type UploadedFile, copyBlocked, type CopyResult } from "./files-model";
 
 const PAGE = 200;
 /** Thumbnail requests in flight at once; the rest wait, and leave the queue when their tile leaves the view. */
@@ -107,11 +107,13 @@ export class FilesPage {
   /** Top-level items each shared Account lets this user see, read when the Accounts change. */
   protected readonly sharedRoots = signal<ReadonlyMap<string, readonly FileNode[] | "loading" | {error: string}>>(new Map());
   /** The sort this server can do; empty means its own order, which the table says. */
-  protected readonly sort = computed(() => {
-    const scope = this.scope();
-    const session = this.connection.connected()?.jmap_document as {accounts?: Record<string, {accountCapabilities?: Record<string, {fileNodeQuerySortOptions?: string[]}>}>} | null;
-    return folderSort(scope ? session?.accounts?.[scope.accountId]?.accountCapabilities?.[FILENODE]?.fileNodeQuerySortOptions ?? [] : []);
-  });
+  private fileCapability(accountId?: string) {
+    const session = this.connection.connected()?.jmap_document as {accounts?: Record<string, {accountCapabilities?: Record<string, {
+      fileNodeQuerySortOptions?: string[]; mayCreateTopLevelFileNode?: boolean;
+    }>}>} | null;
+    return accountId ? session?.accounts?.[accountId]?.accountCapabilities?.[FILENODE] : undefined;
+  }
+  protected readonly sort = computed(() => folderSort(this.fileCapability(this.scope()?.accountId)?.fileNodeQuerySortOptions ?? []));
 
   /** Writing needs an Account that is not read only; the server still decides per folder (myRights). */
   protected readonly folderAllowsUpload = computed(() => !!this.scope() && !this.scope()!.readOnly);
@@ -187,9 +189,34 @@ export class FilesPage {
   /** The move dialog's chosen folder (ROOT for the top level) and the items it moves. */
   protected readonly moveTarget = signal<string | null>(null);
   protected readonly moving = signal<readonly FileNode[]>([]);
+  protected readonly isCopy = signal(false);
+  protected readonly copyAccounts = computed(() => this.fileAccounts().filter(account => !account.isReadOnly));
+  protected readonly destinationAccount = signal("");
+  protected readonly copyError = signal("");
+  protected readonly copyLoading = signal(false);
+  protected readonly conflictName = signal("");
+  protected readonly copyCanReplace = signal(false);
+  private readonly copyConflict = viewChild.required<TemplateRef<unknown>>("copyConflict");
+  private readonly copyListed = signal<ReadonlyMap<string, readonly FileNode[]>>(new Map());
+  private readonly copyPartial = signal<ReadonlySet<string>>(new Set());
+  private readonly copyListing = new Set<string>();
+  private copyGeneration = 0;
+  protected readonly pickerRoots = computed(() => this.isCopy()
+    ? [folderTree(this.copyListed(), this.copyPartial())] : this.folderRoots());
+  protected readonly pickerKey = (node: FolderNode) => this.isCopy()
+    ? JSON.stringify([this.destinationAccount(), node.id]) : this.folderKey(node);
+  protected readonly trackPicker = (_: number, node: FolderNode) => this.pickerKey(node);
   protected readonly moveProblem = computed(() => {
     const target = this.moveTarget();
-    return target === null ? null : moveBlocked(target, folderTrail(this.folderRoots()[0], target), this.moving(), this.folderId() ?? ROOT);
+    if (target === null) return null;
+    const root = this.pickerRoots()[0], trail = folderTrail(root, target);
+    if (!this.isCopy()) return moveBlocked(target, trail, this.moving(), this.folderId() ?? ROOT);
+    if (target === ROOT && this.fileCapability(this.destinationAccount())?.mayCreateTopLevelFileNode === false) return "Choose a writable folder in this account.";
+    const parent = trail?.at(-2);
+    if (target !== ROOT && this.copyListed().get(parent ?? ROOT)?.find(node => node.id === target)?.myRights?.["mayAddChildren"] === false) {
+      return "You cannot add items to this folder.";
+    }
+    return copyBlocked(target, trail, this.moving(), this.destinationAccount() === this.scope()?.accountId);
   });
   protected readonly moveDialog = viewChild.required<TemplateRef<unknown>>("moveDialog");
   private readonly moveTree = viewChild<MatTree<FolderNode, string>>("moveTree");
@@ -353,15 +380,7 @@ export class FilesPage {
       untracked(() => {
         this.sharedRoots.set(new Map(accounts.map(account => [account.id, "loading" as const])));
         if (connectionId === undefined) return;
-        for (const account of accounts) {
-          const scope = {connectionId, accountId: account.id, readOnly: account.isReadOnly};
-          void invoke<Listing>("files_list", {...scope, parentId: null, sort: [], position: 0, limit: PAGE}).then(
-            listing => listing.nodes, error => ({error: String(error)})).then(result => {
-            if (this.connection.connected()?.id === connectionId && this.sharedRoots().has(account.id)) {
-              this.sharedRoots.set(new Map(this.sharedRoots()).set(account.id, result));
-            }
-          });
-        }
+        for (const account of accounts) void this.loadSharedRoot(connectionId, account.id);
       });
     });
     // A new connection or Account starts a new tree.
@@ -427,27 +446,38 @@ export class FilesPage {
     if (!scope || this.listing.has(id)) return;
     this.listing.add(id);
     try {
-      const items: FileNode[] = [];
-      let queryState: string | null = null, restarts = 0, complete = false;
-      for (let page = 0; page < PAGES; page++) {
-        const listing = await invoke<Listing>("files_list", {...scope, parentId: id === ROOT ? null : id, sort: this.sort(),
-          position: items.length, limit: PAGE});
-        // Pages from another queryState do not line up (RFC 8620 §5.5): start over, a couple of times at most.
-        if (queryState !== null && listing.queryState !== queryState) {
-          if (++restarts > 2) return;
-          items.length = 0; queryState = null; page = -1;
-          continue;
-        }
-        queryState = listing.queryState;
-        items.push(...listing.nodes);
-        if (holdsAllFolders(items, endsFolder(listing), this.sort())) { complete = true; break; }
-      }
+      const {items, complete} = await this.readFolders(id, scope);
       if (sameScope(scope, this.scope())) this.setListed(id, items, complete);
     } catch {
       // The branch stays unlisted and keeps its toggle, so expanding it again retries.
     } finally {
       this.listing.delete(id);
     }
+  }
+  private async loadSharedRoot(connectionId: number, accountId: string): Promise<void> {
+    const result = await invoke<Listing>("files_list", {connectionId, accountId, parentId: null, sort: [], position: 0, limit: PAGE}).then(
+      listing => listing.nodes, error => ({error: String(error)}));
+    if (this.connection.connected()?.id === connectionId && this.sharedRoots().has(accountId)) {
+      this.sharedRoots.update(roots => new Map(roots).set(accountId, result));
+    }
+  }
+  private async readFolders(id: string, scope: Scope): Promise<{items: FileNode[]; complete: boolean}> {
+    const sort = folderSort(this.fileCapability(scope.accountId)?.fileNodeQuerySortOptions ?? []);
+    const items: FileNode[] = [];
+    let queryState: string | null = null, restarts = 0;
+    for (let page = 0; page < PAGES; page++) {
+      const listing = await invoke<Listing>("files_list", {...scope, parentId: id === ROOT ? null : id, sort,
+        position: items.length, limit: PAGE});
+      if (queryState !== null && listing.queryState !== queryState) {
+        if (++restarts > 2) throw Error("Folders changed while loading.");
+        items.length = 0; queryState = null; page = -1;
+        continue;
+      }
+      queryState = listing.queryState;
+      items.push(...listing.nodes);
+      if (holdsAllFolders(items, endsFolder(listing), sort)) return {items, complete: true};
+    }
+    return {items, complete: false};
   }
   private setUsage(key: string, value: UsageState): void {
     this.usages.set(new Map(this.usages()).set(key, value));
@@ -508,9 +538,9 @@ export class FilesPage {
   }
   private async upload(key: string, onExists: "rename" | "replace" | null = null): Promise<void> {
     const item = this.queue().find(entry => entry.key === key), target = this.queuedTo.get(key);
-    if (!item || !target || (onExists && (item.state !== "conflict" || !target.uploaded))) return;
+    if (!item || !target || (onExists && item.state !== "conflict")) return;
     const {scope, parentId, uploaded} = target;
-    this.queue.set(settle(this.queue(), key, "uploading", onExists ? "Saving file…" : null));
+    this.queue.set(settle(this.queue(), key, "uploading", onExists ? (uploaded ? "Saving file…" : "Uploading again…") : null));
     try {
       const send = () => invoke<UploadResult>("files_upload", {...scope, handle: item.file.handle, parentId, onExists});
       const result = onExists && uploaded ? await saveUploaded(
@@ -560,6 +590,7 @@ export class FilesPage {
   /** Moves the items into a folder picked from the tree; each item is its own request, so each can fail alone. */
   protected async move(nodes: readonly FileNode[]): Promise<void> {
     if (!nodes.length) return;
+    this.isCopy.set(false);
     this.moving.set(nodes);
     this.moveTarget.set(null);
     void this.listFolders(ROOT);
@@ -571,6 +602,91 @@ export class FilesPage {
     await this.batch("Moved", nodes, node => ({kind: "move", nodeId: node.id, parentId: target === ROOT ? null : target}), "notUpdated");
     // The destination's branch of the tree is out of date now (the source is relisted by the refresh).
     if (this.listed().has(target)) void this.listFolders(target);
+  }
+  protected pickCopyAccount(accountId: string): void {
+    ++this.copyGeneration;
+    this.copyListed.set(new Map());
+    this.copyPartial.set(new Set());
+    this.destinationAccount.set(accountId);
+    this.moveTarget.set(null);
+    this.copyError.set("");
+    void this.listPickerFolders(ROOT);
+  }
+  protected async listPickerFolders(id: string): Promise<void> {
+    if (!this.isCopy()) return this.listFolders(id);
+    const source = this.scope(), accountId = this.destinationAccount(), generation = this.copyGeneration;
+    if (!source || this.copyListed().has(id) || !this.copyAccounts().some(account => account.id === accountId)) return;
+    const key = JSON.stringify([generation, id]);
+    if (this.copyListing.has(key)) return;
+    this.copyListing.add(key);
+    if (id === ROOT) this.copyLoading.set(true);
+    this.copyError.set("");
+    try {
+      const {items, complete} = await this.readFolders(id, {...source, accountId, readOnly: false});
+      if (generation !== this.copyGeneration || source.connectionId !== this.scope()?.connectionId) return;
+      this.copyListed.update(list => new Map(list).set(id, items.filter(isFolder)));
+      const partial = new Set(this.copyPartial());
+      if (complete) partial.delete(id); else partial.add(id);
+      this.copyPartial.set(partial);
+      if (id === ROOT) {
+        const root = this.pickerRoots()[0];
+        if (root.children?.length) this.moveTree()?.expand(root);
+      }
+    } catch (error) {
+      if (generation === this.copyGeneration) this.copyError.set(String(error));
+    } finally {
+      this.copyListing.delete(key);
+      if (id === ROOT && generation === this.copyGeneration) this.copyLoading.set(false);
+    }
+  }
+  protected async copyTo(nodes: readonly FileNode[]): Promise<void> {
+    const scope = this.scope(), accounts = this.copyAccounts();
+    if (!scope || !nodes.length || !accounts.length || this.busy()) return;
+    this.isCopy.set(true);
+    this.moving.set(nodes);
+    this.pickCopyAccount(accounts.find(account => account.id === scope.accountId)?.id ?? accounts[0].id);
+    const target = await this.dialog.open(this.moveDialog(), {width: "420px", autoFocus: "dialog"}).afterClosed().toPromise() as string | undefined;
+    const accountId = this.destinationAccount();
+    if (target === undefined || this.moveProblem() || !sameScope(scope, this.scope())
+      || !this.copyAccounts().some(account => account.id === accountId)) return;
+    const parentId = target === ROOT ? null : target;
+    const failed = new Set<string>(), reasons: string[] = [];
+    this.busy.set(true);
+    try {
+      for (const node of nodes) {
+        const send = (onExists: "rename" | "replace" | null) => invoke<CopyResult>("files_copy", {
+          connectionId: scope.connectionId, fromAccountId: scope.accountId, accountId, nodeId: node.id, parentId, onExists,
+        });
+        try {
+          let answer = await send(null);
+          if (answer.kind === "rejected" && answer.error.type === "alreadyExists") {
+            this.conflictName.set(node.name);
+            this.copyCanReplace.set(accountId !== scope.accountId
+              || (parentId !== node.parentId && answer.error.existingId !== node.id));
+            const choice: unknown = await this.dialog.open(this.copyConflict(), {width: "420px"}).afterClosed().toPromise();
+            if (choice !== "rename" && choice !== "replace") {
+              failed.add(node.id); reasons.push("Name conflict skipped."); continue;
+            }
+            answer = await send(choice);
+          }
+          if (answer.kind === "rejected") {
+            failed.add(node.id); reasons.push(answer.error.description || answer.error.type || "Copy refused.");
+          }
+        } catch (error) {
+          failed.add(node.id); reasons.push(String(error));
+        }
+      }
+    } finally {
+      this.busy.set(false);
+    }
+    if (sameScope(scope, this.scope())) this.checked.set(failed);
+    if (this.scope()?.connectionId === scope.connectionId && this.scope()?.accountId === accountId) {
+      if (this.folderId() === parentId) this.refresh();
+      if (this.listed().has(target)) void this.listFolders(target);
+    } else if (scope.connectionId === this.scope()?.connectionId && parentId === null) {
+      void this.loadSharedRoot(scope.connectionId, accountId);
+    }
+    this.snackBar.open(batchReport("Copied", nodes.length, reasons), reasons.length ? "Dismiss" : undefined, {duration: reasons.length ? 8000 : 2500});
   }
   /** Expands these folders in a tree, listing any that have not been listed yet. */
   private expandTo(tree: MatTree<FolderNode, string> | undefined, ids: readonly string[]): void {

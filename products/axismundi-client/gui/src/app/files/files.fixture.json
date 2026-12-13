@@ -6,6 +6,10 @@
     "total": 1,
     "limit": 200
   },
+  "copy": {
+    "copied": {"kind":"copied","id":"copy"},
+    "exists": {"kind":"rejected","error":{"type":"alreadyExists","existingId":"file"}}
+  },
   "upload": {
     "saved": {"kind":"saved","node":{"@type":"File","id":"file","parentId":null,"name":"example.txt","blobId":"stored","size":8,"mediaType":"text/plain"}},
     "exists": {"kind":"rejected","error":{"type":"alreadyExists","existingId":"file"},"uploaded":{"accountId":"a","parentId":null,"name":"example.txt","blobId":"uploaded","mediaType":"text/plain","size":8}},

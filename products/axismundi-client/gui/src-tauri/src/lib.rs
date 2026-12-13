@@ -37,6 +37,7 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             files::files_list,
             files::files_get,
             files::files_mutate,
+            files::files_copy,
             files::files_upload,
             files::files_save_uploaded,
             files::files_download,

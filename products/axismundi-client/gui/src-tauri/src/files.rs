@@ -26,6 +26,10 @@ mod tests {
             fixture,
             json!({
                 "listing": Listing { nodes: vec![node.clone()], position: 0, query_state: "q".into(), total: Some(1), limit: 200 },
+                "copy": {
+                    "copied": copy_result(&json!({"created":{"copy":{"id":"copy"}}})).unwrap(),
+                    "exists": copy_result(&json!({"notCreated":{"copy":{"type":"alreadyExists","existingId":"file"}}})).unwrap(),
+                },
                 "upload": {
                     "saved": UploadResult::Saved {node},
                     "exists": UploadResult::Rejected {error: json!({"type":"alreadyExists","existingId":"file"}), uploaded: Some(filenode::UploadedFile {
@@ -44,6 +48,12 @@ mod tests {
                     references: [("FileNode".into(), vec!["file".into()])].into()},
             })
         );
+    }
+
+    #[test]
+    fn copy_needs_an_explicit_per_item_result() {
+        assert!(copy_result(&json!({"created": {}, "notCreated": {}})).is_err());
+        assert!(copy_result(&json!({"created":{"copy":{"id":""}}})).is_err());
     }
 }
 
@@ -278,6 +288,41 @@ impl From<Collision> for filenode::OnExists {
             Collision::Replace => Self::Replace,
         }
     }
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum CopyResult {
+    Copied { id: String },
+    Rejected { error: Value },
+}
+
+fn copy_result(answer: &Value) -> Result<CopyResult, String> {
+    match (answer["created"]["copy"]["id"].as_str(), answer["notCreated"]["copy"].as_object()) {
+        (Some(id), None) if !id.is_empty() => Ok(CopyResult::Copied { id: id.into() }),
+        (None, Some(error)) => Ok(CopyResult::Rejected { error: Value::Object(error.clone()) }),
+        _ => Err("The server did not confirm the copy. Check the destination before retrying.".into()),
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn files_copy(
+    state: tauri::State<'_, Connection>,
+    connection_id: u32,
+    from_account_id: String,
+    account_id: String,
+    node_id: String,
+    parent_id: Option<String>,
+    on_exists: Option<Collision>,
+) -> Result<CopyResult, String> {
+    run(&state, connection_id, Some(&account_id), move |active, session, destination| {
+        if session.accounts[destination].is_read_only {
+            return Err("This account is read only.".into());
+        }
+        let answer = filenode::copy(&active.client, session, &from_account_id, destination,
+            &node_id, parent_id.as_deref(), on_exists.map(Into::into)).map_err(error)?;
+        copy_result(&answer)
+    }).await
 }
 
 #[tauri::command]

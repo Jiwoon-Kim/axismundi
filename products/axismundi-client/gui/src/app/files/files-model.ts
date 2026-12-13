@@ -22,6 +22,14 @@ export type UploadResult =
   | {kind: "rejected"; error: {type?: string; description?: string; existingId?: string}; uploaded?: UploadedFile}
   | {kind: "unknown"; parentId: string | null; name: string; error: string}
   | {kind: "needsRefresh"; id: string; error: string};
+export type CopyResult =
+  | {kind: "copied"; id: string}
+  | {kind: "rejected"; error: {type?: string; description?: string; existingId?: string}};
+
+export function copyBlocked(target: string, trail: readonly string[] | null, nodes: readonly FileNode[], sameAccount: boolean): string | null {
+  return sameAccount && nodes.some(node => isFolder(node) && (trail ?? [target]).includes(node.id))
+    ? "A folder cannot be copied inside itself." : null;
+}
 
 /** Retry the byte upload only when the server explicitly rejected the upload reference. */
 export async function saveUploaded(

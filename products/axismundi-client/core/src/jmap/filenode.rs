@@ -257,6 +257,27 @@ pub fn set(
     call(client, session, account, "FileNode/set", args)
 }
 
+/// Copies one node (including its subtree) without uploading or destroying its source.
+pub fn copy(
+    client: &Client,
+    session: &Session,
+    source: &str,
+    destination: &str,
+    id: &str,
+    parent: Option<&str>,
+    on_exists: Option<OnExists>,
+) -> Result<Value, Error> {
+    capability(session, source)?;
+    let answer = call(client, session, destination, "FileNode/copy", json!({
+        "fromAccountId": source, "accountId": destination, "onExists": on_exists,
+        "create": {"copy": {"id": id, "parentId": parent}}
+    }))?;
+    if answer["fromAccountId"].as_str() != Some(source) {
+        return Err(Error::Shape("FileNode/copy: source account mismatch".into()));
+    }
+    Ok(answer)
+}
+
 /// draft-ietf-jmap-filenode-22 §3.3.
 pub fn changes(
     client: &Client,
@@ -516,6 +537,25 @@ mod tests {
         assert_eq!(file["name"], "é");
         assert_eq!(file["mediaType"], "text/plain");
         assert_eq!(file["blobId"], "uploaded");
+    }
+
+    #[test]
+    fn copies_nodes_with_explicit_source_and_destination_without_destroying_original() {
+        for destination in ["a", "b"] {
+            let (client, mut session, log) = mock(vec![Some(json!({
+                "accountId": destination, "fromAccountId":"a", "created":{"copy":{"id":"result"}}
+            }))]);
+            session.accounts.insert("b".into(), session.accounts["a"].clone());
+            let result = copy(&client, &session, "a", destination, "original", Some("target"), Some(OnExists::Rename)).unwrap();
+            assert_eq!(result["created"]["copy"]["id"], "result");
+            let requests = log.join().unwrap();
+            let call = &requests[0]["methodCalls"][0];
+            assert_eq!(call[0], "FileNode/copy");
+            assert_eq!(call[1], json!({
+                "accountId":destination, "fromAccountId":"a", "onExists":"rename",
+                "create":{"copy":{"id":"original","parentId":"target"}}
+            }));
+        }
     }
 
     #[test]

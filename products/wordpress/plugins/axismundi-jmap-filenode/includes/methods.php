@@ -24,7 +24,7 @@ function wire_node( array $row, bool $write, ?array $properties ) : object {
 				'mediaType' => $row['media_type'] ?? 'application/octet-stream', 'executable' => (bool) $row['executable'] );
 			break;
 		case 'SymLink':
-			$data['target'] = $row['target'];
+			$data['target'] = json_decode( (string) $row['target'] );
 			break;
 		case 'Directory':
 			$data += array( 'role' => $row['role'], 'isSubscribed' => true, 'shareWith' => null, 'myRights' => (object) array(

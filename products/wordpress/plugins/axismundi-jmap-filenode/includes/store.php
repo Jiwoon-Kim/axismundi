@@ -90,45 +90,51 @@ function nodes( string $account ) : array {
 	return array_column( $rows, null, 'id' );
 }
 
-/** Internal store for imported fixtures; no request handler calls it in this slice. */
-function write_node( string $account, string $id, ?array $input ) : void {
+/** Caller owns the transaction and keeps content locks through commit. */
+function write_node_locked( string $account, string $id, ?array $input ) : void {
 	global $wpdb;
 	if ( ! \Axismundi\Jmap\valid_id( $id ) || ! \Axismundi\Jmap\account_actor( $account ) ) { throw new \InvalidArgumentException( 'Invalid node identity.' ); }
+	checked( $wpdb->query( $wpdb->prepare( 'INSERT IGNORE INTO %i (account_id,modseq) VALUES (%s,0)', table( 'state' ), $account ) ) );
+	$seq = (int) checked( $wpdb->get_var( $wpdb->prepare( 'SELECT modseq FROM %i WHERE account_id=%s FOR UPDATE', table( 'state' ), $account ) ) ) + 1;
+	$tree = nodes( $account );
+	$old = $tree[$id] ?? null;
+	$where = array( 'account_id' => $account, 'id' => $id );
+	if ( null === $input ) {
+		if ( ! $old || in_array( $id, array_column( $tree, 'parent_id' ), true ) ) { throw new \InvalidArgumentException( 'Not an existing leaf.' ); }
+		checked( $wpdb->delete( table( 'nodes' ), $where ) );
+	} else {
+		$type = $input['@type'] ?? $old['node_type'] ?? null;
+		$name = $input['name'] ?? $old['name'] ?? null;
+		$parent = array_key_exists( 'parentId', $input ) ? ( $input['parentId'] ?? '' ) : ( $old['parent_id'] ?? '' );
+		if ( ! in_array( $type, TYPES, true ) || ( $old && $old['node_type'] !== $type ) || ! is_string( $name )
+			|| '' === $name || strlen( $name ) > MAX_NAME || in_array( $name, array( '.', '..' ), true )
+			|| preg_match( '~[/\x00]~', $name ) || ! \Normalizer::isNormalized( $name, \Normalizer::FORM_C ) ) { throw new \InvalidArgumentException( 'Invalid node name or type.' ); }
+		$depth = 0;
+		for ( $cursor = $parent; '' !== $cursor; $cursor = $tree[$cursor]['parent_id'] ) {
+			if ( $id === $cursor || 'Directory' !== ( $tree[$cursor]['node_type'] ?? null ) || ++$depth > MAX_DEPTH ) {
+				throw new \InvalidArgumentException( 'Invalid parent or excessive depth.' );
+			}
+		}
+		$now = gmdate( 'Y-m-d\TH:i:s\Z' );
+		$row = array( 'parent_id' => $parent, 'node_type' => $type, 'name' => $name, 'changed' => $now,
+			'created' => $input['created'] ?? $old['created'] ?? $now, 'modified' => $input['modified'] ?? $now,
+			'accessed' => $input['accessed'] ?? $old['accessed'] ?? null );
+		foreach ( array( 'blobId' => 'blob_id', 'size' => 'size', 'mediaType' => 'media_type', 'executable' => 'executable', 'target' => 'target', 'role' => 'role' ) as $field => $column ) {
+			if ( array_key_exists( $field, $input ) ) { $row[$column] = $input[$field]; }
+		}
+		checked( $old ? $wpdb->update( table( 'nodes' ), $row, $where ) : $wpdb->insert( table( 'nodes' ), $where + $row ) );
+	}
+	checked( $wpdb->update( table( 'state' ), array( 'modseq' => $seq ), array( 'account_id' => $account ) ) );
+	checked( $wpdb->insert( table( 'changes' ), array( 'account_id' => $account, 'modseq' => $seq, 'node_id' => $id, 'operation' => null === $input ? 'destroyed' : ( $old ? 'updated' : 'created' ) ) ) );
+	checked( $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE account_id=%s AND modseq<=%d', table( 'changes' ), $account, max( 0, $seq - HISTORY ) ) ) );
+}
+
+/** Internal fixture writer; protocol writes also maintain Blob bindings. */
+function write_node( string $account, string $id, ?array $input ) : void {
+	global $wpdb;
 	checked( $wpdb->query( 'START TRANSACTION' ) );
 	try {
-		checked( $wpdb->query( $wpdb->prepare( 'INSERT IGNORE INTO %i (account_id,modseq) VALUES (%s,0)', table( 'state' ), $account ) ) );
-		$seq = (int) checked( $wpdb->get_var( $wpdb->prepare( 'SELECT modseq FROM %i WHERE account_id=%s FOR UPDATE', table( 'state' ), $account ) ) ) + 1;
-		$tree = nodes( $account );
-		$old = $tree[$id] ?? null;
-		$where = array( 'account_id' => $account, 'id' => $id );
-		if ( null === $input ) {
-			if ( ! $old || in_array( $id, array_column( $tree, 'parent_id' ), true ) ) { throw new \InvalidArgumentException( 'Not an existing leaf.' ); }
-			checked( $wpdb->delete( table( 'nodes' ), $where ) );
-		} else {
-			$type = $input['@type'] ?? $old['node_type'] ?? null;
-			$name = $input['name'] ?? $old['name'] ?? null;
-			$parent = array_key_exists( 'parentId', $input ) ? ( $input['parentId'] ?? '' ) : ( $old['parent_id'] ?? '' );
-			if ( ! in_array( $type, TYPES, true ) || ( $old && $old['node_type'] !== $type ) || ! is_string( $name )
-				|| '' === $name || strlen( $name ) > MAX_NAME || in_array( $name, array( '.', '..' ), true )
-				|| preg_match( '~[/\x00]~', $name ) || ! \Normalizer::isNormalized( $name, \Normalizer::FORM_C ) ) { throw new \InvalidArgumentException( 'Invalid node name or type.' ); }
-			$depth = 0;
-			for ( $cursor = $parent; '' !== $cursor; $cursor = $tree[$cursor]['parent_id'] ) {
-				if ( $id === $cursor || 'Directory' !== ( $tree[$cursor]['node_type'] ?? null ) || ++$depth > MAX_DEPTH ) {
-					throw new \InvalidArgumentException( 'Invalid parent or excessive depth.' );
-				}
-			}
-			$now = gmdate( 'Y-m-d\TH:i:s\Z' );
-			$row = array( 'parent_id' => $parent, 'node_type' => $type, 'name' => $name, 'changed' => $now,
-				'created' => $input['created'] ?? $old['created'] ?? $now, 'modified' => $input['modified'] ?? $now,
-				'accessed' => $input['accessed'] ?? $old['accessed'] ?? null );
-			foreach ( array( 'blobId' => 'blob_id', 'size' => 'size', 'mediaType' => 'media_type', 'executable' => 'executable', 'target' => 'target', 'role' => 'role' ) as $field => $column ) {
-				if ( array_key_exists( $field, $input ) ) { $row[$column] = $input[$field]; }
-			}
-			checked( $old ? $wpdb->update( table( 'nodes' ), $row, $where ) : $wpdb->insert( table( 'nodes' ), $where + $row ) );
-		}
-		checked( $wpdb->update( table( 'state' ), array( 'modseq' => $seq ), array( 'account_id' => $account ) ) );
-		checked( $wpdb->insert( table( 'changes' ), array( 'account_id' => $account, 'modseq' => $seq, 'node_id' => $id, 'operation' => null === $input ? 'destroyed' : ( $old ? 'updated' : 'created' ) ) ) );
-		checked( $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE account_id=%s AND modseq<=%d', table( 'changes' ), $account, max( 0, $seq - HISTORY ) ) ) );
+		write_node_locked( $account, $id, $input );
 		checked( $wpdb->query( 'COMMIT' ) );
 	} catch ( \Throwable $e ) {
 		$wpdb->query( 'ROLLBACK' );

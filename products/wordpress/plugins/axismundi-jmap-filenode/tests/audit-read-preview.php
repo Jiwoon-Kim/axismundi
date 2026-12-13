@@ -27,7 +27,7 @@ $check( ! FileNode\preview_allowed( 'staging', true ) && ! FileNode\preview_allo
 FileNode\maybe_install();
 $registry = \Axismundi\Jmap\core_registry();
 FileNode\register( $registry );
-$check( $registry->supports( CAPABILITY ) && ! $registry->method( 'FileNode/set' ) && ! $registry->method( 'FileNode/copy' ), 'Read-only method surface registered' );
+$check( $registry->supports( CAPABILITY ) && $registry->method( 'FileNode/set' ) && $registry->method( 'FileNode/copy' ), 'Read and write method surface registered' );
 $server = new Server( $registry, new CoreConfiguration() );
 $old = get_current_user_id();
 $users = array(); $actor_id = 0;

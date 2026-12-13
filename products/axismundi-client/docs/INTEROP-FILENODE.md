@@ -84,17 +84,36 @@ admin 할당량 설정은 변경하지 않았다. `Quota/get`은 `ids: null`로 
 
 WP 서버 = `axismundi-jmap` + `axismundi-jmap-filenode` 3단계(b7f7717, local/development opt-in 미리보기).
 
-| FileNode 기능 | WP 서버 | Stalwart 1.1.0 | 클라이언트 UI |
+| FileNode 기능 | WP 서버 | Stalwart 1.1.0 | 클라이언트 UI (WP 대상, 2026-12-14 실측) |
 |---|---|---|---|
-| 업로드·폴더 생성·목록·다운로드 | ✓ | ✓ | ✓ |
-| 이동·이름변경·삭제 | ✓ | ✓ | 확인 필요 |
-| `onExists` rename / replace 선택 | ✓ (둘 다) | rename 확인 | 확인 필요 |
-| 같은 Account 복사 / 다른 Account 복사 | ✓ (blob 바이트 복제 없음) | 미측정 | 확인 필요 |
-| 하위 포함 삭제(`onDestroyRemoveChildren`) | ✓ | ✓ | 확인 필요 |
-| `mediaType` 수정·`executable` | ✓ | 미측정 | 확인 필요 |
+| 업로드·폴더 생성·목록·다운로드 | ✓ | ✓ | ✓ 다운로드 바이트 SHA-256 = blobId |
+| 이동·이름변경 | ✓ | ✓ | ✓ 목록·트리 즉시 갱신 |
+| 하위 포함 삭제(`onDestroyRemoveChildren`) | ✓ | ✓ | ✓ 확인 대화상자, 하위 파일까지 삭제 |
+| 이름 충돌 → Keep both(`onExists: "rename"`) | ✓ | rename 확인 | ✓ `… (2).png`, 같은 blob 참조 |
+| 이름 충돌 → Replace(`onExists: "replace"`) | ✓ | 미측정 | 버튼 표시만 확인, 실행 결과 미검증 |
+| 같은 Account 복사 / 다른 Account 복사 | ✓ (blob 바이트 복제 없음) | 미측정 | 컨트롤 없음 |
+| `mediaType` 수정·`executable` | ✓ | 미측정 | 컨트롤 없음 |
 | 정렬 `id` | ✓ (초안 MUST) | ✗ (unsupportedSort) | 쓰지 않음 |
-| 사용처(Blob/lookup `FileNode`) | ✓ | ✗ (Email만) | Mail만 |
+| 사용처(Blob/lookup `FileNode`) | ✓ | ✗ (Email만) | 서버 응답 확인(삭제 후 참조 해제 포함), 상세 패널 표시는 미확인 |
 | 공유(`shareWith`·`myRights`) | 4단계 | ✓ | Shared with me 읽기만 |
-| push(StateChange·EventSource) | ✗ (core 후속) | ✓ | 수동 Refresh session |
+| push(StateChange·EventSource) | ✗ (core 후속) | ✓ | 자기 쓰기는 응답 직후 재조회, 다른 경로 변경은 수동 Refresh |
 
-"확인 필요"는 wp-env E2E에서 채운다.
+### 2026-12-14 wp-env E2E (로컬 fs) — 기록
+
+- 환경: wp-env, blob 백엔드 fs 기본 경로(`uploads/axismundi-jmap/blobs`, 검증 모드 `static-denied`), FileNode opt-in
+  미리보기, 개발 창 tester Account(`a2`). **R2는 미검증**(같은 시나리오를 백엔드만 바꿔 다시 돌린다).
+- 끝난 뒤 시험 노드 전부 삭제(FileNode 0개). 남은 blob은 참조 0이라 24시간 유예 후 만료.
+- 측정 주의: 개발 창이 다른 창 뒤에 있으면 렌더링이 멈춰 `innerText`가 갱신 전 내용을 돌려준다. "생성 후 목록이 안
+  뜬다"는 첫 판정은 이 착시였다 — 클라이언트는 `mutate()`·`batch()` 뒤 `refresh()`로 이미 재조회한다(push 무관).
+  판정은 `textContent`나 스크린샷(프레임 강제) 뒤에 한다.
+- 검증 경로 주의: 저장소 검증(정적 URL 차단 확인)은 웹 요청에서 돌아야 한다. CLI 컨테이너의 `wp eval`에서는
+  `localhost:8884`가 Apache가 아니라 "could not reach the static URL"로 실패한다.
+
+### GUI 개선 후보 (우선순위 순)
+
+1. **충돌 처리에서 바이트 재전송 제거.** Keep both·Replace가 3 MB를 처음부터 다시 올렸다. 충돌은 업로드가 끝난 뒤
+   `FileNode/set` 단계에서 나므로 그 blobId로 `set`만 재시도하면 된다(WP는 내용 주소라 같은 id가 유효, Stalwart도
+   업로드 blob은 일정 시간 유효 — 만료됐으면 그때만 다시 올린다).
+2. 복사 컨트롤(같은 Account·다른 Account). 서버는 지원.
+3. `mediaType`·`executable` 편집.
+4. Replace 실행 결과 실측.

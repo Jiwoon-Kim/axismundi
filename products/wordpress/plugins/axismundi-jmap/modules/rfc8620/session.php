@@ -87,7 +87,8 @@ final class SessionProjector {
 		$writable = false;
 		$grants = array();
 		foreach ( $this->registry->account_providers() as $uri => $entry ) {
-			$policy = null === $this->policy_resolver ? account_policy( $actor->get_identity_id(), $uri ) : ( $this->policy_resolver )( $actor->get_identity_id(), $uri );
+			$policy = ! $entry['requires_policy'] ? (object) array( 'enabled' => true, 'limits' => new \stdClass() )
+				: ( null === $this->policy_resolver ? account_policy( $actor->get_identity_id(), $uri ) : ( $this->policy_resolver )( $actor->get_identity_id(), $uri ) );
 			if ( null === $policy || ! ( $policy->enabled ?? false ) ) { continue; }
 			if ( ! ( $policy->limits ?? null ) instanceof \stdClass || ! $this->registry->validate_policy( $uri, $policy->limits ) ) { throw new \LogicException( 'Invalid Account capability policy.' ); }
 			$grant = ( $entry['provider'] )( $actor, $user_id, copy_json( $policy->limits ) );

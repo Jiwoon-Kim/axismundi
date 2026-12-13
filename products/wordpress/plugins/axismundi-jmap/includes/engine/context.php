@@ -22,7 +22,7 @@ final class Context {
 		return $call;
 	}
 
-	public function __construct( public readonly int $user_id, \stdClass $created_ids, ?callable $account_resolver ) {
+	public function __construct( public readonly int $user_id, \stdClass $created_ids, ?callable $account_resolver, public readonly array $using = array() ) {
 		$this->created_ids = clone $created_ids;
 		$this->account_resolver = null === $account_resolver ? null : \Closure::fromCallable( $account_resolver );
 	}

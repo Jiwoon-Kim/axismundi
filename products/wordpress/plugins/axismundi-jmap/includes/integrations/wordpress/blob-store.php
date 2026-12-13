@@ -40,8 +40,8 @@ function ensure_directory( string $root, string $relative ) : bool {
 function table() : string { global $wpdb; return $wpdb->prefix . 'ax_jmap_blobs'; }
 function refs_table() : string { global $wpdb; return $wpdb->prefix . 'ax_jmap_blob_refs'; }
 function uploads_table() : string { global $wpdb; return $wpdb->prefix . 'ax_jmap_blob_uploads'; }
-function failure( string $message, int $status = 503 ) : \WP_Error {
-	return new \WP_Error( 'ax_jmap_blob', $message, array( 'status' => $status ) );
+function failure( string $message, int $status = 503, array $details = array() ) : \WP_Error {
+	return new \WP_Error( 'ax_jmap_blob', $message, array( 'status' => $status ) + $details );
 }
 
 function install() : void {
@@ -675,13 +675,16 @@ function reference( string $account, string $id, string $kind, string $ref, bool
 function remove( string $account, string $id ) {
 	$entry = row( $account, $id );
 	if ( is_wp_error( $entry ) ) { return $entry; }
-	if ( (int) ( $entry['uploader_user_id'] ?? 0 ) !== get_current_user_id() || is_wp_error( actor( $account, true ) ) ) { return failure( 'Deletion is not permitted.', 403 ); }
+	if ( is_wp_error( actor( $account, true ) ) ) { return failure( 'Deletion is not permitted.', 403 ); }
 	if ( ! lock( $id ) ) { return failure( 'Blob is busy.', 409 ); }
 	try {
 		global $wpdb;
+		$entry = row( $account, $id );
+		if ( is_wp_error( $entry ) ) { return $entry; }
 		$refs = $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE blob_id=%s AND account_identity_id=%d', refs_table(), $id, $entry['access_account_id'] ) );
 		if ( $wpdb->last_error || null === $refs ) { return failure( 'Reference storage is unavailable.' ); }
-		if ( (int) $refs ) { return failure( 'Referenced blobs cannot be deleted here.', 409 ); }
+		if ( (int) $refs ) { return failure( 'Referenced blobs cannot be deleted here.', 409, array( 'referenced' => true ) ); }
+		if ( (int) ( $entry['uploader_user_id'] ?? 0 ) !== get_current_user_id() ) { return failure( 'Deletion is not permitted.', 403 ); }
 		if ( false === $wpdb->delete( uploads_table(), array( 'blob_id' => $id, 'account_identity_id' => $entry['access_account_id'], 'uploader_user_id' => get_current_user_id() ) ) ) { return failure( 'Upload could not be removed.' ); }
 		return collect_content( $entry );
 	} finally { unlock( $id ); }

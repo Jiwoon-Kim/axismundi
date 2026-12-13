@@ -69,7 +69,8 @@ try {
 	$assert( $registry === runtime_registry() && $registry->supports( CORE ), 'One registered Core runtime is reused' );
 	wp_set_current_user( $owner );
 	$session = server()->session( $transport );
-	$assert( isset( $session->accounts->{$account} ) && '{}' === json_encode( $session->accounts->{$account}->accountCapabilities ), 'Provider registration alone does not grant a capability' );
+	$assert( isset( $session->accounts->{$account} ) && ! isset( $session->accounts->{$account}->accountCapabilities->{$a} )
+		&& ! isset( $session->accounts->{$account}->accountCapabilities->{$b} ), 'Provider registration alone does not grant a policy-backed capability' );
 	$assert( is_wp_error( set_account_policy( $id, $a, true, (object) array( 'maxItems' => 2 ), $registry ) ), 'Actor owner cannot self-assign administrative entitlements' );
 	wp_set_current_user( $admin );
 	$assert( is_wp_error( set_account_policy( $id, $a, true, (object) array( 'maxItems' => -1 ), $registry ) ), 'Invalid limits are rejected' );

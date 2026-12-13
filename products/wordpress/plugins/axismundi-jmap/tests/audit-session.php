@@ -59,6 +59,8 @@ try {
 		$fixtures[] = $actor->get_identity_id();
 	}
 	$ids = array_map( static fn( $id ) => 'a' . $id, $fixtures );
+	$delegates = \Axismundi\Jmap\delegates_table();
+	$wpdb->insert( $delegates, array( 'account_id' => $fixtures[2], 'user_id' => $users[0], 'rights' => 'write' ) );
 	$plain = new SessionProjector( core_registry() );
 	$reject( fn() => new SessionProjector( new \Axismundi\Jmap\Registry() ), 'Cannot advertise Core from an empty registry' );
 	$base = $plain->build( $users[0], $transport, $core );
@@ -67,11 +69,11 @@ try {
 	$assert( $metadata === get_user_meta( $users[0] ), 'Session GET projection does not mutate preferences' );
 	$assert( ! str_contains( json_encode( $base ), 'personal_owner_user_id' ) && ! str_contains( json_encode( $base ), 'user_pass' ), 'Internal ownership columns and password fields not serialized' );
 	$not_ready = static fn() => 'incomplete';
-	add_filter( 'pre_option_ax_actors_account_access_version', $not_ready );
+	add_filter( 'pre_option_ax_jmap_access_version', $not_ready );
 	try {
 		$reject( fn() => $plain->accounts( $users[0] ), 'Incomplete migration rejects Session instead of granting legacy access' );
 	} finally {
-		remove_filter( 'pre_option_ax_actors_account_access_version', $not_ready );
+		remove_filter( 'pre_option_ax_jmap_access_version', $not_ready );
 	}
 	$assert( 3 === count( get_object_vars( $base->accounts ) ), 'All accessible Accounts exposed without handle requirement' );
 	$assert( array( 'name', 'isPersonal', 'isReadOnly', 'accountCapabilities' ) === array_keys( get_object_vars( $base->accounts->{$ids[0]} ) )
@@ -135,16 +137,15 @@ try {
 	$assert( isset( $full->capabilities->{$uri}, $full->accounts->{$ids[2]}->accountCapabilities->{$uri} ) && ! $full->accounts->{$ids[2]}->isReadOnly, 'Explicit provider supports writable Account' );
 	$assert( ! isset( $full->accounts->{$ids[0]}->accountCapabilities->{$uri} ) && $full->accounts->{$ids[0]}->isReadOnly, 'Per-Account feature grant not inferred from installation' );
 	$assert( '{}' === json_encode( $full->primaryAccounts ), 'No arbitrary primary Account' );
-	axismundi_actors_set_default_account( $users[0], 'test', $fixtures[2] );
+	$assert( \Axismundi\Jmap\save_primary_account( $users[0], $uri, $ids[2], $full->accounts ), 'User saves an eligible JMAP default' );
 	$defaulted = $projector->build( $users[0], $transport, $core );
 	$assert( $ids[2] === $defaulted->primaryAccounts->{$uri} && $full->state !== $defaulted->state, 'Eligible explicit default changes Session state' );
-	axismundi_actors_set_default_account( $users[0], 'test', $fixtures[0] );
-	$assert( ! isset( $projector->build( $users[0], $transport, $core )->primaryAccounts->{$uri} ), 'Unsupported default omitted, not silently replaced' );
+	$assert( ! \Axismundi\Jmap\save_primary_account( $users[0], $uri, $ids[0], $full->accounts ), 'An ineligible JMAP default cannot be saved' );
 	$enabled = false;
 	$off = $projector->build( $users[0], $transport, $core );
 	$assert( $off->accounts->{$ids[2]}->isReadOnly && ! isset( $off->accounts->{$ids[2]}->accountCapabilities->{$uri} ) && $off->state !== $full->state, 'Feature disable removes grant and changes state' );
 	$enabled = true;
-	axismundi_actors_write_manager_row( $fixtures[0], $users[1], 'editor' );
+	$wpdb->insert( $delegates, array( 'account_id' => $fixtures[0], 'user_id' => $users[1], 'rights' => 'read' ) );
 	wp_set_current_user( $users[1] );
 	$self_shared = $projector->build( $users[1], $transport, $core );
 	$assert( $base->accounts->{$ids[0]}->isPersonal && ! $self_shared->accounts->{$ids[0]}->isPersonal, 'Same personal Account is personal only to its owner, not its delegate' );
@@ -153,11 +154,12 @@ try {
 	$assert( 'owner' === axismundi_actors_account_role( $fixtures[0], $users[1] ) && ! $co_owned->accounts->{$ids[0]}->isPersonal, 'Second operating owner does not acquire personal attribution' );
 	$assert( $co_owned->accounts->{$ids[0]}->isReadOnly && '{}' === json_encode( $co_owned->primaryAccounts ), 'Operating owner role alone grants neither feature writes nor a primary Account' );
 	$wpdb->delete( axismundi_actors_managers_table(), array( 'identity_id' => $fixtures[0], 'user_id' => $users[1] ) );
+	$wpdb->delete( $delegates, array( 'account_id' => $fixtures[0], 'user_id' => $users[1] ) );
 	$assert( ! isset( $projector->build( $users[1], $transport, $core )->accounts->{$ids[0]} ), 'Revoking personal delegation removes the Account immediately' );
-	axismundi_actors_write_manager_row( $fixtures[2], $users[1], 'editor' );
+	$wpdb->insert( $delegates, array( 'account_id' => $fixtures[2], 'user_id' => $users[1], 'rights' => 'read' ) );
 	wp_set_current_user( $users[1] );
 	$delegated = $projector->build( $users[1], $transport, $core );
-	$assert( 1 === count( get_object_vars( $delegated->accounts ) ) && ! $delegated->accounts->{$ids[2]}->isPersonal && $delegated->accounts->{$ids[2]}->isReadOnly, 'Delegated User sees only granted, read-only Account' );
+	$assert( ! isset( $delegated->accounts->{$ids[0]}, $delegated->accounts->{$ids[1]} ) && ! $delegated->accounts->{$ids[2]}->isPersonal && $delegated->accounts->{$ids[2]}->isReadOnly, 'Delegated User sees the granted read-only Account but not the other fixture Accounts' );
 	axismundi_actors_write_manager_row( $fixtures[2], $users[1], 'owner' );
 	$organization_owner = $projector->build( $users[1], $transport, $core );
 	$assert( ! $organization_owner->accounts->{$ids[2]}->isPersonal && $organization_owner->accounts->{$ids[2]}->isReadOnly, 'Additional Organization owner is non-personal and still subject to provider write policy' );
@@ -173,8 +175,9 @@ try {
 		$assert( 'accountReadOnly' === $error->type, 'Read-only write rejected by engine' );
 	}
 	$wpdb->delete( axismundi_actors_managers_table(), array( 'identity_id' => $fixtures[2], 'user_id' => $users[1] ) );
+	$wpdb->delete( $delegates, array( 'account_id' => $fixtures[2], 'user_id' => $users[1] ) );
 	$revoked = $projector->build( $users[1], $transport, $core );
-	$assert( '{}' === json_encode( $revoked->accounts ) && $delegated->state !== $revoked->state, 'Revocation removes Account and changes state immediately' );
+	$assert( ! isset( $revoked->accounts->{$ids[2]} ) && $delegated->state !== $revoked->state, 'Revocation removes Account and changes state immediately' );
 	try {
 		$context->authorize( $ids[2], $uri, false );
 		$assert( false, 'Revoked read must fail' );

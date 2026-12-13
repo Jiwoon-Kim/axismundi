@@ -72,6 +72,9 @@ try {
 		$pending = $query_row( $id );
 		$check( is_wp_error( $result ) && 1 === (int) ( $pending['pending'] ?? 0 ) && $has_bytes( $pending ), "$backend stored bytes survive the injected confirmation failure" );
 		$check( is_wp_error( Blobs\row( $account, $id ) ) && is_wp_error( Blobs\reference( $account, $id, 'Fixture', 'pending' ) ), "$backend pending blob is not readable or referenceable" );
+		$download = new WP_REST_Request( 'GET' );
+		$download->set_url_params( array( 'accountId' => $account, 'blobId' => $id, 'name' => 'fixture.txt' ) );
+		$check( is_wp_error( Blobs\download( $download ) ) && is_wp_error( Blobs\read_range( $account, $id, 0, 1 ) ), "$backend pending blob is hidden from download and range reads" );
 		$wpdb->update( Blobs\table(), array( 'created_at' => gmdate( 'Y-m-d H:i:s', time() - 2 * DAY_IN_SECONDS ) ), array( 'blob_id' => $id ) );
 		$worker = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
 		$key = 'axblob:' . substr( hash( 'sha256', $wpdb->prefix . $id ), 0, 48 );

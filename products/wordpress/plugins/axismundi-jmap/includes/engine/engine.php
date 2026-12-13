@@ -28,19 +28,19 @@ final class Engine {
 			throw new RequestError( 'notJSON', 400, 'Request is not valid JSON.' );
 		}
 		$this->validate( $request );
-		$context = new Context( $user_id, $request->createdIds ?? new \stdClass(), $account_resolver );
+		$context = new Context( $user_id, $request->createdIds ?? new \stdClass(), $account_resolver, $request->using );
 		$responses = array();
 		$calls = $request->methodCalls;
 		for ( $index = 0; $index < count( $calls ); ++$index ) {
 			[ $name, $arguments, $call_id ] = $calls[ $index ];
 			try {
 				$arguments = $this->resolve_arguments( $arguments, $responses );
-				$method = $this->registry->method( $name );
+				$method = $this->registry->method( $name, $request->using );
 				if ( null === $method || ! in_array( $method['capability'], $request->using, true ) ) {
 					throw new MethodError( 'unknownMethod' );
 				}
 				if ( str_ends_with( $name, '/get' ) && is_array( $arguments->ids ?? null ) && count( $arguments->ids ) > $this->max_get ) { throw new MethodError( 'requestTooLarge' ); }
-				if ( str_ends_with( $name, '/set' ) ) {
+				if ( str_ends_with( $name, '/set' ) || 'Blob/upload' === $name ) {
 					foreach ( array( 'create', 'update' ) as $key ) {
 						if ( property_exists( $arguments, $key ) && null !== $arguments->{$key} && ! $arguments->{$key} instanceof \stdClass ) { throw new MethodError( 'invalidArguments' ); }
 					}
@@ -90,6 +90,9 @@ final class Engine {
 		}
 		if ( ! in_array( CORE, $request->using, true ) ) {
 			throw new RequestError( 'notRequest', 400, 'The core capability is required.' );
+		}
+		if ( in_array( 'urn:ietf:params:jmap:blob', $request->using, true ) && in_array( 'urn:ietf:params:jmap:blob2', $request->using, true ) ) {
+			throw new RequestError( 'unknownCapability', 400, 'The blob and blob2 capabilities cannot be combined.' );
 		}
 		foreach ( $request->methodCalls as $call ) {
 			if ( ! is_array( $call ) || 3 !== count( $call ) || ! is_string( $call[0] ) || ! $call[1] instanceof \stdClass || ! is_string( $call[2] ) ) {

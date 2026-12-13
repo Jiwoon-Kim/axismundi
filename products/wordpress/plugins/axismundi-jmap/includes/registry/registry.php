@@ -9,6 +9,7 @@ final class Registry {
 
 	private array $capabilities = array();
 	private array $methods = array();
+	private array $method_variants = array();
 	private array $types = array();
 	private array $account_providers = array();
 	private bool $frozen = false;
@@ -39,6 +40,15 @@ final class Registry {
 		$this->frozen = true;
 	}
 
+	/** Let a mutually exclusive capability use the same implementation and access mode. */
+	public function register_method_variant( string $name, string $capability ) : void {
+		if ( $this->frozen || ! isset( $this->methods[ $name ] ) || ! $this->supports( $capability )
+			|| $capability === $this->methods[ $name ]['capability'] || isset( $this->method_variants[ $name ][ $capability ] ) ) {
+			throw new \LogicException( 'Invalid method variant.' );
+		}
+		$this->method_variants[ $name ][ $capability ] = true;
+	}
+
 	/** Type ownership is independent of implemented methods and Account capability grants. */
 	public function register_type( string $name, string $capability, string $reference ) : void {
 		if ( $this->frozen || ! $this->supports( $capability ) || isset( $this->types[ $name ] )
@@ -52,7 +62,7 @@ final class Registry {
 	public function type( string $name ) : ?array { return $this->types[ $name ] ?? null; }
 
 	/** Explicit server declaration plus a live, User-relative Account grant provider. */
-	public function register_account_provider( string $capability, \stdClass $server, callable $provider, string $purpose, ?callable $validate_policy = null, ?callable $shared_accounts = null ) : void {
+	public function register_account_provider( string $capability, \stdClass $server, callable $provider, string $purpose, ?callable $validate_policy = null, ?callable $shared_accounts = null, bool $requires_policy = true ) : void {
 		if ( $this->frozen || ! $this->supports( $capability ) || CORE === $capability
 			|| isset( $this->account_providers[ $capability ] )
 			|| 1 !== preg_match( '/\A[a-z][a-z0-9_-]{0,63}\z/D', $purpose ) ) {
@@ -69,6 +79,7 @@ final class Registry {
 			'server' => copy_json( $server ), 'provider' => \Closure::fromCallable( $provider ), 'purpose' => $purpose,
 			'validate_policy' => null === $validate_policy ? static fn( \stdClass $limits ) : bool => array() === get_object_vars( $limits ) : \Closure::fromCallable( $validate_policy ),
 			'shared_accounts' => null === $shared_accounts ? null : \Closure::fromCallable( $shared_accounts ),
+			'requires_policy' => $requires_policy,
 		);
 	}
 
@@ -89,7 +100,15 @@ final class Registry {
 		return isset( $this->capabilities[ $uri ] );
 	}
 
-	public function method( string $name ) : ?array {
-		return $this->methods[ $name ] ?? null;
+	public function method( string $name, ?array $using = null ) : ?array {
+		$method = $this->methods[ $name ] ?? null;
+		if ( null === $using || ! $method || in_array( $method['capability'], $using, true ) ) { return $method; }
+		foreach ( $using as $capability ) {
+			if ( isset( $this->method_variants[ $name ][ $capability ] ) ) {
+				$method['capability'] = $capability;
+				return $method;
+			}
+		}
+		return null;
 	}
 }

@@ -76,8 +76,10 @@
 | 읽기 | Blob/get, 선택 범위에 대한 표현과 digest | 같은 바이트 규칙을 공유. 응답 크기 제한도 적용 |
 | 계정·객체 참조 | Blob/lookup은 읽을 수 있는 객체만 | 같은 경계 유지. 참조가 남은 blob 삭제 거절 |
 
-남은 1단계: storage adapter, 메서드/Session 등록과 두 capability 동시 사용 거절, HTTP 및
-fs/R2 감사. 완성되기 전 capability를 광고하지 않는다.
+1단계 구현: 저장소 범위 읽기, schema 6의 pending 확정·정리, Blob 메서드 및 Session
+등록. 두 capability를 한 요청에서 함께 쓸 수 없다. lookup 해석기는 아직 없으며
+FileNode에서 처음 등록한다. S3 장애·범위 감사는 모의 프로바이더로 실행하며, 실제
+R2 검증과 FileNode 플러그인은 후속 작업이다.
 
 ### 1단계에 더할 것 — 고아 객체 복구 (2026-12-13)
 

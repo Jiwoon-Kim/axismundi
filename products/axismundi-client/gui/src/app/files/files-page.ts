@@ -30,7 +30,7 @@ import { EXPANDED } from "../shell/scaffold";
 import { UploadQueueComponent } from "../shell/upload-queue.component";
 import { type QueueFile, type QueueItem, clearFinished, enqueue, settle } from "../shell/upload-queue";
 import { FILENODE, FILENODE_REVISION, type FileNode, type FolderNode, type Listing, type Quotas, type UploadResult, ROOT, accessLabel, batchReport, endsFolder, folderTrail, moveBlocked, folderSort, fileKind, folderTree, formatBytes, type Usage, usageError, usageSummary, type Preview, mayPreview, previewNote, holdsAllFolders,
-  isFolder, kindLabel, quotaLines, setFailure, uploadError, uploadOutcome } from "./files-model";
+  isFolder, kindLabel, quotaLines, saveUploaded, setFailure, uploadError, uploadOutcome, type UploadedFile } from "./files-model";
 
 const PAGE = 200;
 /** Thumbnail requests in flight at once; the rest wait, and leave the queue when their tile leaves the view. */
@@ -304,7 +304,7 @@ export class FilesPage {
    * Where each queued file goes, fixed when it is queued: a retry or a conflict choice made after the
    * user switched connection or Account still writes to the folder the file was dropped on.
    */
-  private readonly queuedTo = new Map<string, {scope: Scope; parentId: string | null}>();
+  private readonly queuedTo = new Map<string, {scope: Scope; parentId: string | null; uploaded?: UploadedFile}>();
   /** The query state of the first page; a later page from another state is not appended to it. */
   private queryState: string | null = null;
   private generation = 0;
@@ -508,11 +508,19 @@ export class FilesPage {
   }
   private async upload(key: string, onExists: "rename" | "replace" | null = null): Promise<void> {
     const item = this.queue().find(entry => entry.key === key), target = this.queuedTo.get(key);
-    if (!item || !target) return;
-    const {scope, parentId} = target;
-    this.queue.set(settle(this.queue(), key, "uploading"));
+    if (!item || !target || (onExists && (item.state !== "conflict" || !target.uploaded))) return;
+    const {scope, parentId, uploaded} = target;
+    this.queue.set(settle(this.queue(), key, "uploading", onExists ? "Saving file…" : null));
     try {
-      const result = await invoke<UploadResult>("files_upload", {...scope, handle: item.file.handle, parentId, onExists});
+      const send = () => invoke<UploadResult>("files_upload", {...scope, handle: item.file.handle, parentId, onExists});
+      const result = onExists && uploaded ? await saveUploaded(
+        () => invoke<UploadResult>("files_save_uploaded", {connectionId: scope.connectionId, uploaded, onExists}),
+        () => {
+          this.queue.set(settle(this.queue(), key, "uploading", "Uploading again…"));
+          return send();
+        },
+      ) : await send();
+      target.uploaded = result.kind === "rejected" ? result.uploaded : undefined;
       const outcome = uploadOutcome(result);
       this.queue.set(settle(this.queue(), key, outcome.state, outcome.message));
       if (outcome.state === "done" || outcome.state === "unconfirmed") {

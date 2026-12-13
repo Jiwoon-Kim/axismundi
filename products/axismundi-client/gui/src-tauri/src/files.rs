@@ -28,8 +28,10 @@ mod tests {
                 "listing": Listing { nodes: vec![node.clone()], position: 0, query_state: "q".into(), total: Some(1), limit: 200 },
                 "upload": {
                     "saved": UploadResult::Saved {node},
-                    "exists": UploadResult::Rejected {error: json!({"type":"alreadyExists","existingId":"file"})},
-                    "overQuota": UploadResult::Rejected {error: json!({"type":"overQuota"})},
+                    "exists": UploadResult::Rejected {error: json!({"type":"alreadyExists","existingId":"file"}), uploaded: Some(filenode::UploadedFile {
+                        account_id: "a".into(), parent_id: None, name: "example.txt".into(), blob_id: "uploaded".into(), media_type: "text/plain".into(), size: 8,
+                    })},
+                    "overQuota": UploadResult::Rejected {error: json!({"type":"overQuota"}), uploaded: None},
                     "unknown": UploadResult::Unknown {parent_id: None, name: "example.txt".into(), error: "No response".into()},
                     "needsRefresh": UploadResult::NeedsRefresh {id: "file".into(), error: "Could not confirm".into()},
                 },
@@ -269,6 +271,37 @@ pub(crate) enum Collision {
     Replace,
 }
 
+impl From<Collision> for filenode::OnExists {
+    fn from(policy: Collision) -> Self {
+        match policy {
+            Collision::Rename => Self::Rename,
+            Collision::Replace => Self::Replace,
+        }
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn files_save_uploaded(
+    state: tauri::State<'_, Connection>,
+    connection_id: u32,
+    uploaded: filenode::UploadedFile,
+    on_exists: Collision,
+) -> Result<filenode::UploadResult, String> {
+    let (active, session, account) = context(&state, connection_id, Some(&uploaded.account_id))?;
+    if session.accounts[&account].is_read_only {
+        return Err("This account is read only.".into());
+    }
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        uploaded
+            .save(&active.client, &session, on_exists.into())
+            .map_err(error)
+    })
+    .await
+    .map_err(|_| "FileNode save did not complete.")?;
+    state.current(connection_id)?;
+    result
+}
+
 #[tauri::command]
 pub(crate) async fn files_upload(
     state: tauri::State<'_, Connection>,
@@ -293,10 +326,7 @@ pub(crate) async fn files_upload(
     )
     .await?;
     state.current(connection_id)?;
-    let on_exists = on_exists.map(|policy| match policy {
-        Collision::Rename => filenode::OnExists::Rename,
-        Collision::Replace => filenode::OnExists::Replace,
-    });
+    let on_exists = on_exists.map(Into::into);
     let result = tauri::async_runtime::spawn_blocking(move || {
         filenode::create_file(
             &active.client,

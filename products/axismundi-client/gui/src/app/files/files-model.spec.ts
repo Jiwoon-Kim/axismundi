@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { ROOT, shortWhen, accessLabel, batchReport, mayPreview, previewNote, type Preview, fileKind, folderTrail, moveBlocked, usageError, usageSummary, type Usage, endsFolder, folderSort, folderTree, holdsAllFolders, formatBytes, quotaLines, setFailure, uploadError, uploadOutcome, type Listing, type Quotas, type UploadResult } from "./files-model.ts";
+import { saveUploaded } from "./files-model.ts";
 import { clearFinished, enqueue, settle, summary } from "../shell/upload-queue.ts";
 
 const fixture: {listing: Listing; upload: Record<string, UploadResult>; quota: Record<string, Quotas>; usage: Usage; preview: Record<string, Preview>} =
@@ -10,8 +11,22 @@ const fixture: {listing: Listing; upload: Record<string, UploadResult>; quota: R
 test("the Rust fixture reads as the GUI types it", () => {
   assert.equal(fixture.listing.nodes[0]["@type"], "File");
   assert.equal(fixture.listing.nodes[0].blobId, "stored");
+  const rejected = fixture.upload.exists;
+  assert.equal(rejected.kind, "rejected");
+  assert.deepEqual(rejected.uploaded, {accountId: "a", parentId: null, name: "example.txt", blobId: "uploaded", mediaType: "text/plain", size: 8});
 });
 
+test("a resumed save only uploads again on explicit blobNotFound", async () => {
+  let uploads = 0;
+  const reupload = async () => { ++uploads; return fixture.upload.saved; };
+  for (const original of [fixture.upload.saved, fixture.upload.unknown, fixture.upload.exists, fixture.upload.overQuota]) {
+    assert.equal(await saveUploaded(async () => original, reupload), original);
+  }
+  await assert.rejects(saveUploaded(async () => { throw Error("transport"); }, reupload));
+  assert.equal(uploads, 0);
+  assert.equal(await saveUploaded(async () => ({kind: "rejected", error: {type: "blobNotFound"}}), reupload), fixture.upload.saved);
+  assert.equal(uploads, 1);
+});
 test("an upload is done only when the server read it back; a lost answer is not a failure to resend", () => {
   assert.equal(uploadOutcome(fixture.upload.saved).state, "done");
   assert.equal(uploadOutcome(fixture.upload.exists).state, "conflict");

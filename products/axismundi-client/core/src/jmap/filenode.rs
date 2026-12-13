@@ -1,5 +1,5 @@
 //! JMAP File Storage (draft-ietf-jmap-filenode-22).
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
 
@@ -25,11 +25,45 @@ pub enum UploadResult {
     },
     Rejected {
         error: Value,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        uploaded: Option<UploadedFile>,
     },
     NeedsRefresh {
         id: String,
         error: String,
     },
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadedFile {
+    pub account_id: String,
+    pub parent_id: Option<String>,
+    pub name: String,
+    pub media_type: String,
+    pub blob_id: String,
+    pub size: u64,
+}
+
+impl UploadedFile {
+    pub fn save(
+        &self,
+        client: &Client,
+        session: &Session,
+        policy: OnExists,
+    ) -> Result<UploadResult, Error> {
+        create_file(
+            client,
+            session,
+            &self.account_id,
+            self.parent_id.as_deref(),
+            &self.name,
+            &self.media_type,
+            &self.blob_id,
+            self.size,
+            Some(policy),
+        )
+    }
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -281,6 +315,14 @@ pub fn create_file(
     if let Some(error) = answer["notCreated"].get("file") {
         return Ok(UploadResult::Rejected {
             error: error.clone(),
+            uploaded: (error["type"] == "alreadyExists").then(|| UploadedFile {
+                account_id: account.into(),
+                parent_id: parent.map(str::to_owned),
+                name,
+                media_type: media_type.into(),
+                blob_id: uploaded_blob.into(),
+                size,
+            }),
         });
     }
     let Some(id) = answer["created"]["file"]["id"]
@@ -477,6 +519,37 @@ mod tests {
     }
 
     #[test]
+    fn resumes_collision_with_only_set_and_get_for_each_policy() {
+        for (policy, wire) in [(OnExists::Rename, "rename"), (OnExists::Replace, "replace")] {
+            let (client, session, log) = mock(vec![
+                Some(json!({"accountId":"a","notCreated":{"file":{"type":"alreadyExists","existingId":"old"}}})),
+                Some(json!({"accountId":"a","created":{"file":{"id":"f"}}})),
+                Some(json!({"accountId":"a","list":[{"id":"f","blobId":"stored","size":2}]})),
+            ]);
+            let UploadResult::Rejected {
+                uploaded: Some(uploaded),
+                ..
+            } = create_file(
+                &client, &session, "a", Some("folder"), "e\u{301}", "text/plain", "up", 2, None,
+            )
+            .unwrap()
+            else {
+                panic!("collision must retain the upload");
+            };
+            let result = uploaded.save(&client, &session, policy).unwrap();
+            assert!(matches!(result, UploadResult::Saved { node } if node["blobId"] == "stored"));
+            let requests = log.join().unwrap();
+            assert_eq!(requests[1]["methodCalls"][0][0], "FileNode/set");
+            assert_eq!(requests[1]["methodCalls"][0][1]["onExists"], wire);
+            assert_eq!(
+                requests[1]["methodCalls"][0][1]["create"],
+                requests[0]["methodCalls"][0][1]["create"],
+            );
+            assert_eq!(requests[2]["methodCalls"][0][0], "FileNode/get");
+        }
+    }
+
+    #[test]
     fn separates_rejection_unknown_create_and_failed_confirmation() {
         for error in ["alreadyExists", "overQuota"] {
             let (client, session, log) = mock(vec![Some(
@@ -484,7 +557,7 @@ mod tests {
             )]);
             assert!(
                 matches!(create_file(&client,&session,"a",None,"x","text/plain","up",2,None).unwrap(),
-                UploadResult::Rejected { error: value } if value["type"] == error)
+                UploadResult::Rejected { error: value, uploaded } if value["type"] == error && uploaded.is_some() == (error == "alreadyExists"))
             );
             log.join().unwrap();
         }

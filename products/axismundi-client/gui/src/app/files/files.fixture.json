@@ -8,7 +8,7 @@
   },
   "upload": {
     "saved": {"kind":"saved","node":{"@type":"File","id":"file","parentId":null,"name":"example.txt","blobId":"stored","size":8,"mediaType":"text/plain"}},
-    "exists": {"kind":"rejected","error":{"type":"alreadyExists","existingId":"file"}},
+    "exists": {"kind":"rejected","error":{"type":"alreadyExists","existingId":"file"},"uploaded":{"accountId":"a","parentId":null,"name":"example.txt","blobId":"uploaded","mediaType":"text/plain","size":8}},
     "overQuota": {"kind":"rejected","error":{"type":"overQuota"}},
     "unknown": {"kind":"unknown","parentId":null,"name":"example.txt","error":"No response"},
     "needsRefresh": {"kind":"needsRefresh","id":"file","error":"Could not confirm"}

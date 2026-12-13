@@ -14,11 +14,23 @@ export interface FileNode {
 }
 /** `limit` is the page size the page was actually read with (the server may lower it, RFC 8620 §5.5). */
 export interface Listing { nodes: FileNode[]; position: number; queryState: string; total: number | null; limit: number }
+export interface UploadedFile {
+  accountId: string; parentId: string | null; name: string; mediaType: string; blobId: string; size: number;
+}
 export type UploadResult =
   | {kind: "saved"; node: FileNode}
-  | {kind: "rejected"; error: {type?: string; description?: string; existingId?: string}}
+  | {kind: "rejected"; error: {type?: string; description?: string; existingId?: string}; uploaded?: UploadedFile}
   | {kind: "unknown"; parentId: string | null; name: string; error: string}
   | {kind: "needsRefresh"; id: string; error: string};
+
+/** Retry the byte upload only when the server explicitly rejected the upload reference. */
+export async function saveUploaded(
+  save: () => Promise<UploadResult>,
+  reupload: () => Promise<UploadResult>,
+): Promise<UploadResult> {
+  const result = await save();
+  return result.kind === "rejected" && result.error.type === "blobNotFound" ? reupload() : result;
+}
 export type Quotas =
   | {kind: "available"; list: {id: string; resourceType: string; scope: string; used: number; hardLimit: number;
       warnLimit?: number; types: string[]; name?: string}[]}

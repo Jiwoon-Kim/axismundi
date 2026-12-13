@@ -63,6 +63,22 @@
 
 ## 감사
 
+### Blob 1단계 진행 상태
+
+공통 바이트 계층(`modules/blobext/bytes.php`)은 저장소·Actor를 호출하지 않는다. 읽기의
+범위 절단과 생성 소스의 엄격한 범위 검사, UTF-8/base64, 선택 범위 SHA-256, 조합 한도를
+테스트한다. 아직 런타임이나 Session에 등록하지 않았다.
+
+| 동작 | RFC 9404 | blobext-04 |
+|---|---|---|
+| 만들기 | Blob/upload, 생성만 | Blob/set, 생성과 만료 갱신·삭제, 같은 호출 내 생성 의존성 순서 처리 |
+| 소스/결과 검증 | 인라인 인코딩, 원본 범위 | 인코딩·범위에 더해 크기와 digest 확인, 누락 원본은 blobNotFound |
+| 읽기 | Blob/get, 선택 범위에 대한 표현과 digest | 같은 바이트 규칙을 공유. 응답 크기 제한도 적용 |
+| 계정·객체 참조 | Blob/lookup은 읽을 수 있는 객체만 | 같은 경계 유지. 참조가 남은 blob 삭제 거절 |
+
+남은 1단계: storage adapter, 메서드/Session 등록과 두 capability 동시 사용 거절, HTTP 및
+fs/R2 감사. 완성되기 전 capability를 광고하지 않는다.
+
 - fixture: A(작성자)의 트리, 폴더 P를 B에 `mayRead`, C에 `mayWrite`로 공유.
 - B: Session에 A의 Account가 `isPersonal:false`·filenode만, P 하위 읽기 성공·쓰기 `forbidden`, 최상위 생성 불가.
 - C: P 안 생성·이름변경 성공, P 밖 접근 불가. 회수 → 두 사람 Session에서 빠짐.

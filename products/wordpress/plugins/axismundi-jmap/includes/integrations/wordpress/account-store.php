@@ -25,6 +25,13 @@ function install_delegates() : void {
 }
 add_action( 'plugins_loaded', __NAMESPACE__ . '\\install_delegates', 21 );
 
+function delete_user_delegations( int $user_id ) : void {
+	if ( ! access_ready() ) { return; }
+	global $wpdb;
+	$wpdb->delete( delegates_table(), array( 'user_id' => $user_id ), array( '%d' ) );
+}
+add_action( 'delete_user', __NAMESPACE__ . '\\delete_user_delegations' );
+
 /** Read-only site inventory; not the authenticated Session's accessible Account list. */
 function admin_account_inventory( int $page = 1, int $per_page = 50 ) : array {
 	if ( ! current_user_can( 'manage_options' ) ) { throw new \RuntimeException( 'Account inventory requires site administration.' ); }

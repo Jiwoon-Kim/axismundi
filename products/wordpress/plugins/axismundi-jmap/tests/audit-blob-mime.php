@@ -1,0 +1,28 @@
+<?php
+/** Run with wp eval-file. Option overrides are request-local. */
+defined( 'ABSPATH' ) || exit( 1 );
+
+use function Axismundi\Jmap\Blobs\{allowed_upload_mimes, detect_allowed_blob_mime};
+
+$user = get_current_user_id();
+$check = static function ( bool $ok, string $label ) : void {
+	if ( ! $ok ) { throw new RuntimeException( $label ); }
+	echo "PASS: $label\n";
+};
+$extra = static fn() => array();
+add_filter( 'pre_option_ax_jmap_blob_extra_mimes', $extra );
+try {
+	$check( get_allowed_mime_types( $user ) === allowed_upload_mimes( $user ), 'Default allowlist matches WordPress' );
+	$check( 'text/plain' === detect_allowed_blob_mime( "JMAP text fixture.\n", $user ), 'Filename-free text passes content detection' );
+	$check( null === detect_allowed_blob_mime( "\x00\xff\x04\xf0", $user ), 'Opaque bytes fail closed by default' );
+} finally {
+	remove_filter( 'pre_option_ax_jmap_blob_extra_mimes', $extra );
+}
+$extra = static fn() => array( 'bin' => 'application/octet-stream', 'not|valid' => 'text/plain' );
+add_filter( 'pre_option_ax_jmap_blob_extra_mimes', $extra );
+try {
+	$check( ! isset( allowed_upload_mimes( $user )['not|valid'] ), 'Malformed extra extension is ignored' );
+	$check( 'application/octet-stream' === detect_allowed_blob_mime( "\x00\xff\x04\xf0", $user ), 'Explicit extra MIME allows opaque bytes' );
+} finally {
+	remove_filter( 'pre_option_ax_jmap_blob_extra_mimes', $extra );
+}

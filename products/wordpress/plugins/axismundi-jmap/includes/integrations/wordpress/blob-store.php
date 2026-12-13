@@ -338,6 +338,29 @@ function project_account( $account, $actor, $user ) {
 add_filter( 'axismundi_jmap_account_projection', __NAMESPACE__ . '\\project_account', 10, 3 );
 
 function default_max_size() : int { return min( 10485760, (int) wp_max_upload_size() ); }
+
+/** WordPress upload policy plus explicitly configured JMAP extension/MIME pairs. */
+function extra_upload_mimes() : array {
+	$option = get_option( 'ax_jmap_blob_extra_mimes', array() );
+	if ( ! is_array( $option ) ) { return array(); }
+	return array_filter( $option, static fn( $mime, $extension ): bool =>
+		is_string( $extension ) && 1 === preg_match( '/\A[a-z0-9]{1,16}\z/D', $extension )
+		&& is_string( $mime ) && 1 === preg_match( '~\A[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+\z~D', $mime ),
+		ARRAY_FILTER_USE_BOTH );
+}
+
+function allowed_upload_mimes( int $user_id ) : array {
+	return get_allowed_mime_types( $user_id ) + extra_upload_mimes();
+}
+
+/** Filename-free input trusts the detector, not the client's media type hint. */
+function detect_allowed_blob_mime( string $bytes, int $user_id ) : ?string {
+	if ( ! class_exists( '\finfo' ) ) { return null; }
+	$mime = ( new \finfo( FILEINFO_MIME_TYPE ) )->buffer( $bytes );
+	if ( 'application/octet-stream' === $mime && ! in_array( $mime, extra_upload_mimes(), true ) ) { return null; }
+	return is_string( $mime ) && in_array( $mime, allowed_upload_mimes( $user_id ), true ) ? $mime : null;
+}
+
 function max_size() : int { return \Axismundi\Jmap\server()->core_properties()->maxSizeUpload; }
 add_filter( 'axismundi_jmap_core_configuration', static function ( $config ) {
 	$config->maxSizeUpload = min( $config->maxSizeUpload ?? default_max_size(), default_max_size() );
@@ -371,7 +394,7 @@ function store( string $account, array $file, bool $http_upload = false ) {
 	try {
 		require_once ABSPATH . 'wp-admin/includes/file.php';
 		$original_hash = hash_file( 'sha256', $file['tmp_name'] );
-		$mimes = get_allowed_mime_types( get_current_user_id() );
+		$mimes = allowed_upload_mimes( get_current_user_id() );
 		$checked = wp_check_filetype_and_ext( $file['tmp_name'], $file['name'], $mimes );
 		// Administrators with unfiltered_upload must not bypass the blob store's Core file policy.
 		if ( ! $checked['ext'] || ! $checked['type'] ) { return failure( 'Core upload validation rejected this file.', 415 ); }

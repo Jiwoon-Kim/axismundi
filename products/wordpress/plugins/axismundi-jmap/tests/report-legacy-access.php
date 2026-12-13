@@ -1,7 +1,7 @@
 <?php
 /** Read-only wp-env report of legacy workspace candidates absent after JMAP cutover. */
 defined( 'ABSPATH' ) || exit( 1 );
-if ( ! in_array( wp_get_environment_type(), array( 'local', 'development' ), true ) ) { exit( 1 ); }
+if ( ! defined( 'WP_CLI' ) || ! WP_CLI || ! in_array( wp_get_environment_type(), array( 'local', 'development', 'staging' ), true ) ) { exit( 1 ); }
 if ( ! \Axismundi\Jmap\access_ready() ) { throw new RuntimeException( 'JMAP access schema is not ready.' ); }
 $losses = array();
 foreach ( get_users( array( 'fields' => 'ID' ) ) as $user_id ) {

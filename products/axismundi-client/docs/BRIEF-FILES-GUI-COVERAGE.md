@@ -89,6 +89,17 @@ Bulwark는 UX 선례로만 본다(코드 아님).
 3. **Shared accounts = Account 전체 접근.** 최상위가 읽히는(`mayCreateTopLevelFileNode` true 또는 최상위 노드 `mayRead` true)
    Account는 My files와 같은 급의 **트리 루트**로 둔다 — 이름은 Account 이름, 비어 있어도 보인다(복사·업로드 대상).
    Account를 루트 폴더로 취급하는 것은 여기서만.
+3a. **여러 루트를 동시에 펼친다.** 지금은 다른 Account에 들어가면 My files 트리가 접히고(자식이 안 보임) 그 Account만
+   펼쳐지며, 그 Account의 자식(`2`)이 Account와 같은 들여쓰기로 붙는다 — 깊이가 틀렸고, 두 트리를 나란히 펼 수 없어
+   Account 간 복사·이동 대상 고르기가 어렵다(2026-12-14 소유자 실측). 규칙:
+   - 루트(My files, Shared with me, 각 Shared account)는 모두 깊이 0. 그 아래 폴더는 깊이 1부터 일관되게.
+   - 펼침 상태는 루트별로 독립이고 **이동해도 접히지 않는다**(위치는 강조로만). 여러 루트가 동시에 펼쳐진 상태가 정상.
+   - 복사·이동 대상 선택기도 같은 다중 루트 트리를 쓴다(지금의 Account `<select>` + 단일 트리 대신). 쓰기 불가 루트는
+     비활성으로 보인다. 나중의 끌어 놓기(drag and drop)와 Ctrl+C/V 붙여넣기도 이 트리를 대상으로 삼는다.
+3b. **증거 없이 공유 유형을 추측하지 않는다.** 폴더 공유로 분류하려면 공유 루트 판정(2번: 읽을 수 없는 조상 아래의 읽을
+   수 있는 Directory)이 성립해야 하고, Account 전체 접근은 `mayCreateTopLevelFileNode` true 또는 최상위 Directory의
+   `mayRead` true가 근거다. 둘 다 아니면서 뭔가 읽히는 경우(예: Stalwart에서 최상위 File이 다른 사용자에게 보이는 사례 —
+   File 자체 `shareWith`인지 Account 정책인지 미확인)는 Account 이름 루트 아래에 그대로 두고 "공유 폴더"라고 부르지 않는다.
 4. **File은 사이드바 항목이 되지 않는다.** 최상위 File은 해당 루트를 열었을 때 목록에만.
 5. **경로 표시:** "Shared with me › e2e-copy › …", "wordpress@localhost:8884 › 2". 읽을 수 없는 조상은 경로에 넣지 않고
    Details에 "위치: home › alice › shared" 문자열로만.

@@ -58,6 +58,9 @@ JMAP `primaryAccounts`와 권한 변경은 포함하지 않는다.
 
 ### 3. JMAP Session 파생
 
+> 2026-12-13: 이 단계와 4단계 감사는 [BRIEF-ADMIN-SHELL.md](BRIEF-ADMIN-SHELL.md)로 옮겨 그 브리프에서 한다(판정 이전·
+> 위임 테이블·Session 페이지). 아래는 원래 기록.
+
 - `isPersonal` = 이 Account의 Actor의 `actor_author` == 이 User. AS2 type 조건 없음(Group·Organization도 작성자에게 `true`).
 - 작성자 아닌 User에게 나가는 Account는 위임 경로로만(지금 공유·접근 경로 유지, `isPersonal:false`).
 - `primaryAccounts` 기본값(§4 규칙): capability별로, 저장된 선택이 유효하면 유지; 없거나 무효면 그 capability를 쓸 수

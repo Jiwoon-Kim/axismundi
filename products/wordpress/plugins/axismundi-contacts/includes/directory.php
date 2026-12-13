@@ -12,11 +12,11 @@ defined( 'ABSPATH' ) || exit;
 
 /** Actors owns the account navigation; preserve the standalone fallback. */
 function axismundi_contacts_admin_parent() : string {
-	return function_exists( 'axismundi_actors_accounts_menu_slug' ) ? axismundi_actors_accounts_menu_slug() : 'users.php';
+	return function_exists( 'axismundi_actors_menu_slug' ) ? axismundi_actors_menu_slug() : 'users.php';
 }
 
 function axismundi_contacts_admin_base_url() : string {
-	return add_query_arg( 'page', 'axismundi-contacts', admin_url( function_exists( 'axismundi_actors_accounts_menu_slug' ) ? 'admin.php' : 'users.php' ) );
+	return add_query_arg( 'page', 'axismundi-contacts', admin_url( function_exists( 'axismundi_actors_menu_slug' ) ? 'admin.php' : 'users.php' ) );
 }
 
 /**

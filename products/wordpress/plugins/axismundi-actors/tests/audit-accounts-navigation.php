@@ -19,7 +19,7 @@ try {
 		axismundi_act_register_follows_page();
 		axismundi_contacts_admin_menu();
 		axismundi_actors_finish_accounts_menu();
-		$parent = axismundi_actors_accounts_menu_slug();
+		$parent = axismundi_actors_menu_slug();
 		$pages = array_column( $GLOBALS['submenu'][ $parent ] ?? array(), 2 );
 		$assert( in_array( 'axismundi-actor-profile', $pages, true ), $kind . ': Actor Profile under Accounts' );
 		$assert( in_array( 'axismundi-contacts', $pages, true ), $kind . ': Contacts under Accounts' );

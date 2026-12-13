@@ -27,7 +27,7 @@ function axismundi_act_follows_admin_url() : string {
 
 /** Register the self-service local relationship screen. */
 function axismundi_act_register_follows_page() : void {
-	add_submenu_page( axismundi_actors_accounts_menu_slug(), __( 'Follows', 'axismundi-activities' ), __( 'Follows', 'axismundi-activities' ), 'edit_posts', 'axismundi-follows', 'axismundi_act_render_follows_page' );
+	add_submenu_page( axismundi_actors_menu_slug(), __( 'Follows', 'axismundi-activities' ), __( 'Follows', 'axismundi-activities' ), 'edit_posts', 'axismundi-follows', 'axismundi_act_render_follows_page' );
 }
 add_action( 'admin_menu', 'axismundi_act_register_follows_page' );
 

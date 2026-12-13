@@ -109,7 +109,7 @@ function render_account_selection_page() : void {
 		wp_die( esc_html__( 'Account switching is not enabled.', 'axismundi-actors' ), '', array( 'response' => 403 ) );
 	}
 	$view = account_selection_view();
-	echo '<div class="wrap"><h1>' . esc_html__( 'Accounts', 'axismundi-actors' ) . '</h1>';
+	echo '<div class="wrap"><h1>' . esc_html__( 'Actors', 'axismundi-actors' ) . '</h1>';
 	if ( is_wp_error( $view ) ) {
 		echo '<div class="notice notice-error"><p>' . esc_html( $view->get_error_message() ) . '</p></div></div>';
 		return;
@@ -118,7 +118,7 @@ function render_account_selection_page() : void {
 		echo '<div class="notice notice-warning"><p>' . esc_html( $view['error']->get_error_message() ) . '</p></div>';
 	}
 	if ( ! get_object_vars( $view['accounts'] ) ) {
-		echo '<p>' . esc_html__( 'No accessible Accounts.', 'axismundi-actors' ) . '</p></div>';
+		echo '<p>' . esc_html__( 'No accessible Actors.', 'axismundi-actors' ) . '</p></div>';
 		return;
 	}
 	?>
@@ -167,7 +167,7 @@ function register_account_selection_ui() : void {
 	remove_action( 'admin_bar_menu', 'axismundi_actors_acting_actor_admin_bar', 80 );
 	remove_action( 'admin_post_axismundi_actors_set_acting_actor', 'axismundi_actors_handle_set_acting_actor' );
 	add_action( 'admin_menu', static function () : void {
-		$hook = add_submenu_page( \axismundi_actors_accounts_menu_slug(), __( 'Accounts', 'axismundi-actors' ), __( 'Switch Account', 'axismundi-actors' ), 'read', 'axismundi-switch-account', __NAMESPACE__ . '\\render_account_selection_page' );
+		$hook = add_submenu_page( \axismundi_actors_menu_slug(), __( 'Actors', 'axismundi-actors' ), __( 'Switch Actor', 'axismundi-actors' ), 'read', 'axismundi-switch-account', __NAMESPACE__ . '\\render_account_selection_page' );
 		if ( ! is_string( $hook ) ) {
 			return;
 		}
@@ -182,7 +182,7 @@ function register_account_selection_ui() : void {
 		 * before that header, so the title is right whichever URL was used.
 		 */
 		add_action( 'load-' . $hook, static function () : void {
-			$GLOBALS['title'] = __( 'Accounts', 'axismundi-actors' );
+			$GLOBALS['title'] = __( 'Actors', 'axismundi-actors' );
 		} );
 	} );
 	add_action( 'admin_bar_menu', static function ( \WP_Admin_Bar $bar ) : void {

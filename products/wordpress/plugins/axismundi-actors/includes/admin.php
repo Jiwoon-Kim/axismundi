@@ -226,7 +226,7 @@ add_action( 'edit_user_profile', 'axismundi_actors_profile_panel' );
 /** @return void */
 function axismundi_actors_register_admin_pages() : void {
 	$profile_hook = add_submenu_page(
-		axismundi_actors_accounts_menu_slug(),
+		axismundi_actors_menu_slug(),
 		__( 'Actor Profile', 'axismundi-actors' ), __( 'Actor Profile', 'axismundi-actors' ),
 		'read', 'axismundi-actor-profile', 'axismundi_actors_render_admin_page'
 	);
@@ -237,7 +237,7 @@ function axismundi_actors_register_admin_pages() : void {
 		} );
 	}
 	add_submenu_page(
-		axismundi_actors_accounts_menu_slug(),
+		axismundi_actors_menu_slug(),
 		__( 'Remote Actors', 'axismundi-actors' ),
 		__( 'Remote Actors', 'axismundi-actors' ),
 		'manage_options',
@@ -245,7 +245,7 @@ function axismundi_actors_register_admin_pages() : void {
 		'axismundi_actors_render_remote_admin_page'
 	);
 	add_submenu_page(
-		axismundi_actors_accounts_menu_slug(),
+		axismundi_actors_menu_slug(),
 		__( 'Managed actors', 'axismundi-actors' ),
 		__( 'Managed actors', 'axismundi-actors' ),
 		'read',
@@ -849,7 +849,7 @@ function axismundi_actors_render_management( Axismundi_Actor $actor, int $user_i
  * @return void
  */
 function axismundi_actors_enqueue_media_picker( string $hook ) : void {
-	if ( ! in_array( $hook, array( get_plugin_page_hookname( 'axismundi-actor-profile', axismundi_actors_accounts_menu_slug() ), get_plugin_page_hookname( 'axismundi-managed-actors', axismundi_actors_accounts_menu_slug() ) ), true ) ) {
+	if ( ! in_array( $hook, array( get_plugin_page_hookname( 'axismundi-actor-profile', axismundi_actors_menu_slug() ), get_plugin_page_hookname( 'axismundi-managed-actors', axismundi_actors_menu_slug() ) ), true ) ) {
 		return;
 	}
 	wp_enqueue_media();

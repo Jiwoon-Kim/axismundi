@@ -5,7 +5,7 @@ defined( 'ABSPATH' ) || exit;
 add_action( 'admin_menu', 'axismundi_act_register_admin_outbox', 11 );
 
 function axismundi_act_register_admin_outbox() : void {
-	add_submenu_page( axismundi_actors_accounts_menu_slug(), __( 'Sent', 'axismundi-activities' ), __( 'Sent', 'axismundi-activities' ), 'edit_posts', 'axismundi-outbox', 'axismundi_act_render_admin_outbox' );
+	add_submenu_page( axismundi_actors_menu_slug(), __( 'Sent', 'axismundi-activities' ), __( 'Sent', 'axismundi-activities' ), 'edit_posts', 'axismundi-outbox', 'axismundi_act_render_admin_outbox' );
 }
 
 function axismundi_act_admin_outbox_date( $value ) : string {

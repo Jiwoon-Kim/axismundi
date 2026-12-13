@@ -1,5 +1,10 @@
 # Accounts Navigation
 
+
+2026-12-13 소유자: 최상위 메뉴 이름은 **Actors**다. JMAP Account는 따로 관리하는 다른 대상이라 이 메뉴가 "Accounts"를
+자칭하면 섞인다. 표시 이름(Actors, Switch Actor)과 최상위 slug(`axismundi-accounts` → `axismundi-actors`, 함수
+`axismundi_actors_menu_slug()`)를 바꿨다. JMAP Account 관리는 Stalwart를 벤치마크해 따로 짓는다. 옛 최상위 URL은
+새 slug로 GET 리다이렉트, 하위 page slug는 그대로. 하위 화면 hook 이름은 메뉴 제목을 따라 `actors_page_*`가 된다.
 2026-10-30: WP User 관리와 Account 관리를 구분한다. Actors가 Accounts 최상위 메뉴를
 등록하고 All Accounts, Local Actors, Add Local Actor, Remote Actors, Managed actors를
 그 순서로 배치한다. Actor Profile과 Activities의

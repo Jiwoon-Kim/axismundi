@@ -24,7 +24,7 @@ try {
 	}
 	$r = $read( 'admin.php?page=axismundi-actor-profile' ); $body = wp_remote_retrieve_body( $r );
 	$assert( 200 === wp_remote_retrieve_response_code( $r ), 'Profile HTTP 200' );
-	$assert( str_contains( $body, 'toplevel_page_axismundi-accounts' ), 'Accounts top-level menu rendered' );
+	$assert( str_contains( $body, 'toplevel_page_axismundi-actors' ), 'Actors top-level menu rendered' );
 	$assert( str_contains( $body, 'axismundi-actors-media-js' ), 'Profile media picker loads after parent move' );
 	$r = $read( 'admin.php?page=axismundi-contacts' ); $body = wp_remote_retrieve_body( $r );
 	$assert( 200 === wp_remote_retrieve_response_code( $r ), 'Contacts HTTP 200' );

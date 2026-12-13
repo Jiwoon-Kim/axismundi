@@ -379,7 +379,12 @@ Filesystem 검증 실패 — 모두 백엔드·루트·S3 옵션 불변), 정상
 
 ## 미구현
 
-RFC 8620 Blob/copy, EventSource, blobext-04 Blob/convert, 메일 MIME 조립은 후속이다.
+RFC 8620 Blob/copy는 바이트를 복사하지 않고 대상 Account에 24시간 업로드 행을
+만든다. 객체 저장소의 교차 Account 복사는 업로드 대신 대상 객체 참조만 추가할 수
+있다. 둘 다 blob 잠금 안에서 원본 읽기와 대상 쓰기를 검사한다. 내용 해시는 권한의
+증거가 아니므로, blobId만 알아서는 다른 Account의 바이트를 읽거나 참조할 수 없다.
+
+EventSource, blobext-04 Blob/convert, 메일 MIME 조립은 후속이다.
 AP uploadMedia 어댑터는 JMAP 이 제공하지 않는다. JMAP 은 AS 객체를 모르고 blob 은
 메타데이터 없는 바이트이므로, 객체를 만드는 플러그인이 어댑터를 소유하고 바이트만
 이 저장소에 요청할 계획이다. 아직 구현·광고하지 않는다. 계획과 미결은

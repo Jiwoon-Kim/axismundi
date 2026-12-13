@@ -21,7 +21,7 @@ foreach ( $options as $key ) { $old[$key] = get_option( $key, null ); }
 $root = Blobs\private_temp_dir();
 if ( is_wp_error( $root ) ) { throw new RuntimeException( $root->get_error_message() ); }
 $root .= '/methods-' . wp_generate_uuid4();
-$users = $ids = array(); $owner = 0;
+$users = $ids = array(); $owner = $copy_owner = 0;
 try {
 	update_option( 'ax_jmap_blob_backend', 'fs', false );
 	update_option( 'ax_jmap_blob_root', $root, false );
@@ -49,6 +49,30 @@ try {
 	$item = $result[1][1]->list[0] ?? new stdClass();
 	$check( 'range' === ( $item->{'data:asText'} ?? null ) && strlen( $text ) === ( $item->size ?? null )
 		&& BlobExt\digest( 'range', 'sha-256' ) === ( $item->{'digest:sha-256'} ?? null ), 'RFC get resolves creation ID and reports ranged data and digest' );
+	$copy_actor = axismundi_actors_create_local( array( 'actor_author' => $users[1] ) );
+	$check( $copy_actor instanceof Axismundi_Actor, 'Create independent Blob/copy destination' );
+	$copy_owner = $copy_actor->get_identity_id();
+	$destination = 'a' . $copy_owner;
+	$wpdb->insert( delegates_table(), array( 'account_id' => $copy_owner, 'user_id' => $users[0], 'rights' => 'read' ) );
+	$copy = static function ( string $from, string $to, string $id ): object {
+		return execute_json( wp_json_encode( array( 'using' => array( CORE ), 'methodCalls' => array(
+			array( 'Blob/copy', (object) array( 'fromAccountId' => $from, 'accountId' => $to, 'blobIds' => array( $id ) ), 'a' ),
+		) ) ) )->methodResponses[0][1];
+	};
+	$check( 'forbidden' === $copy( $account, $destination, $blob->id )->notCopied->{$blob->id}->type, 'Read-only destination cannot copy' );
+	$check( is_wp_error( Blobs\row( $destination, $blob->id ) ), 'Content address alone grants no destination access' );
+	$wpdb->update( delegates_table(), array( 'rights' => 'write' ), array( 'account_id' => $copy_owner, 'user_id' => $users[0] ) );
+	$check( true === Blobs\copy_binding( $account, $destination, $blob->id, 'Audit', 'copy' )
+		&& is_wp_error( Blobs\row( $destination, $blob->id ) ), 'Reference-only copy creates no general upload access' );
+	$check( true === Blobs\reference( $destination, $blob->id, 'Audit', 'copy', false ), 'Caller can roll back destination reference' );
+	$result_copy = $copy( $account, $destination, $blob->id );
+	$check( $blob->id === $result_copy->copied->{$blob->id} && $text === Blobs\read_range( $destination, $blob->id )['bytes'], 'Core Blob/copy reuses the ID and grants a readable upload' );
+	$wpdb->update( Blobs\uploads_table(), array( 'expires_at' => gmdate( 'Y-m-d H:i:s', time() - 120 ) ), array( 'account_identity_id' => $copy_owner, 'blob_id' => $blob->id ) );
+	Blobs\expire();
+	$check( is_wp_error( Blobs\row( $destination, $blob->id ) ) && is_array( Blobs\row( $account, $blob->id ) ), 'Destination expiry preserves the source upload' );
+	wp_set_current_user( $users[1] );
+	$check( 'fromAccountNotFound' === $copy( $account, $destination, $blob->id )->type, 'Inaccessible source Account cannot be probed by Blob/copy' );
+	wp_set_current_user( $users[0] );
 	$modern = $send( BLOB2, array( 'set', array( 'create' => (object) array(
 		'reordered' => array( 'data' => array( array( 'blobId' => '#later', 'offset' => 0, 'length' => 5 ), array( 'data:asText' => ' range' ) ) ),
 		'later' => array( 'data' => array( array( 'data:asText' => 'later ' . wp_generate_uuid4() ) ) ),
@@ -101,6 +125,7 @@ try {
 	}
 	wp_set_current_user( $initial );
 	if ( $owner ) { axismundi_actors_set_status( $owner, 'tombstone' ); }
+	if ( $copy_owner ) { axismundi_actors_set_status( $copy_owner, 'tombstone' ); }
 	foreach ( $users as $user ) { wp_delete_user( $user ); }
 	foreach ( glob( $root . '/*', GLOB_ONLYDIR ) ?: array() as $shard ) { @rmdir( $shard ); }
 	@rmdir( $root );

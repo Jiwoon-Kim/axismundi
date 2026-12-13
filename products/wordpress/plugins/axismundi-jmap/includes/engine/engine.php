@@ -48,7 +48,10 @@ final class Engine {
 					$count = count( get_object_vars( $arguments->create ?? new \stdClass() ) ) + count( get_object_vars( $arguments->update ?? new \stdClass() ) ) + ( is_array( $arguments->destroy ?? null ) ? count( $arguments->destroy ) : 0 );
 					if ( $count > $this->max_set ) { throw new MethodError( 'requestTooLarge' ); }
 				}
-				if ( str_ends_with( $name, '/copy' ) ) {
+				if ( 'Blob/copy' === $name ) {
+					if ( ! is_array( $arguments->blobIds ?? null ) ) { throw new MethodError( 'invalidArguments' ); }
+					if ( count( $arguments->blobIds ) > $this->max_set ) { throw new MethodError( 'requestTooLarge' ); }
+				} elseif ( str_ends_with( $name, '/copy' ) ) {
 					if ( ! ( $arguments->create ?? null ) instanceof \stdClass ) { throw new MethodError( 'invalidArguments' ); }
 					if ( count( get_object_vars( $arguments->create ) ) > $this->max_set ) { throw new MethodError( 'requestTooLarge' ); }
 				}

@@ -22,6 +22,7 @@ require_once __DIR__ . '/includes/integrations/wordpress/account-store.php';
 require_once __DIR__ . '/includes/integrations/wordpress/runtime.php';
 require_once __DIR__ . '/includes/integrations/wordpress/blob-s3.php';
 require_once __DIR__ . '/includes/integrations/wordpress/blob-store.php';
+require_once __DIR__ . '/includes/integrations/wordpress/blob-copy.php';
 require_once __DIR__ . '/modules/blobext/runtime.php';
 add_action( 'axismundi_jmap_register', '\\Axismundi\\Jmap\\BlobExt\\register' );
 require_once __DIR__ . '/includes/integrations/wordpress/http.php';

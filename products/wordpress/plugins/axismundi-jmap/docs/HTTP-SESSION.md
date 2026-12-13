@@ -41,7 +41,8 @@ Vary: Authorization, Cookie를 설정한다.
 
 RFC 8620의 Session URL 필드를 모두 낸다. upload/download는
 [blob 저장소](BLOB-STORE.md)에 연결하고 EventSource만 인증 후 501을 낸다.
-완성된 RFC 8620 전송 서버라고 주장하지 않는다. Blob/copy와 EventSource는 후속이다.
+완성된 RFC 8620 전송 서버라고 주장하지 않는다. Core Blob/copy는 Account 간
+업로드 바인딩을 만들며 EventSource는 후속이다.
 RFC 9404의 Blob/upload·get·lookup과 blobext-04의 Blob/set·get·lookup을 제공한다.
 Blob/get의 범위 읽기는 인증 다운로드 URL에서 HTTP Range를 지원한다는 뜻이 아니다.
 HTTP 업로드 상한은 Core maxSizeUpload(기본 10 MiB와 WP 상한 중 작은 값),

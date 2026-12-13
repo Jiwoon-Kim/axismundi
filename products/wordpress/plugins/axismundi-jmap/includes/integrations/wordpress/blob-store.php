@@ -3,7 +3,7 @@
 namespace Axismundi\Jmap\Blobs;
 defined( 'ABSPATH' ) || exit;
 
-const SCHEMA_VERSION = '5';
+const SCHEMA_VERSION = '6';
 const PROBE_VERSION = 3;
 const ID_PATTERN = 'b[0-9a-f]{64}';
 
@@ -66,6 +66,7 @@ function install() : void {
 		storage_backend varchar(8) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'fs',
 		storage_root text NOT NULL,
 		storage_path varchar(255) NOT NULL DEFAULT '',
+		pending tinyint(1) unsigned NOT NULL DEFAULT 0,
 		created_at datetime NOT NULL,
 		PRIMARY KEY  (blob_id)
 	) ENGINE=InnoDB {$charset};
@@ -97,7 +98,7 @@ function install() : void {
 	if ( ! in_array( 'account_identity_id', array_column( $primary ?: array(), 'Column_name' ), true ) && false === $wpdb->query( "ALTER TABLE {$refs} DROP PRIMARY KEY, ADD PRIMARY KEY (blob_id,account_identity_id,owner_kind,owner_ref)" ) ) { return; }
 	$columns = $wpdb->get_col( "SHOW COLUMNS FROM {$blobs}" );
 	// Rows written before schema 5 are filesystem rows; the column default records that.
-	if ( $wpdb->last_error || ! in_array( 'storage_backend', $columns, true ) ) { return; }
+	if ( $wpdb->last_error || array_diff( array( 'storage_backend', 'pending' ), $columns ) ) { return; }
 	// Finish copying development ownership before removing its obsolete columns.
 	if ( in_array( 'account_identity_id', $columns, true ) && in_array( 'uploader_user_id', $columns, true ) && in_array( 'expires_at', $columns, true ) ) {
 		if ( false === $wpdb->query( "INSERT IGNORE INTO {$uploads} (blob_id,account_identity_id,uploader_user_id,size,content_type,created_at,expires_at) SELECT blob_id,account_identity_id,uploader_user_id,size,content_type,created_at,expires_at FROM {$blobs} WHERE account_identity_id>0 AND uploader_user_id>0" ) ) { return; }
@@ -411,7 +412,7 @@ function store( string $account, array $file, bool $http_upload = false ) {
 	if ( is_wp_error( $place ) ) { return $place; }
 	$key = 'upload:' . get_current_user_id();
 	if ( ! lock( $key ) ) { return failure( 'Another upload is in progress.', 429 ); }
-	$staged = null; $destination = null; $content_key = null;
+	$staged = null;
 	try {
 		require_once ABSPATH . 'wp-admin/includes/file.php';
 		$original_hash = hash_file( 'sha256', $file['tmp_name'] );
@@ -445,12 +446,30 @@ function store( string $account, array $file, bool $http_upload = false ) {
 		if ( ! is_string( $original_hash ) || ! is_string( $digest ) || ! hash_equals( $original_hash, $digest ) || filesize( $staged ) !== $size ) { return failure( 'Upload processing changed the blob bytes.', 500 ); }
 		$type = (string) ( $file['type'] ?? $accepted['type'] );
 		if ( strlen( $type ) > 255 || preg_match( '/[\x00-\x1f\x7f]/', $type ) || ! preg_match( '~\A[a-zA-Z0-9!#$&^_.+-]+/[a-zA-Z0-9!#$&^_.+-]+(?:;[^\r\n]*)?\z~D', $type ) ) { return failure( 'Invalid media type.', 400 ); }
-		global $wpdb;
-		$id = new_blob_id( $digest );
-		if ( ! lock( $id ) ) { return failure( 'Blob is busy.', 409 ); }
-		$content_key = $id;
+		return store_staged( $account, $owner->get_identity_id(), get_current_user_id(), $place, $staged, $size, $type, $digest );
+	} finally {
+		if ( $staged && is_file( $staged ) ) { wp_delete_file( $staged ); }
+		unlock( $key );
+	}
+}
+
+/** Shared commit path; caller must authorize, stage, validate, and hold its upload lock. */
+function store_staged( string $account, int $owner, int $user, array $place, string $staged, int $size, string $type, string $digest ) {
+	global $wpdb;
+	$id = new_blob_id( $digest );
+	if ( ! lock( $id ) ) { return failure( 'Blob is busy.', 409 ); }
+	try {
 		$existing = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE blob_id=%s', table(), $id ), ARRAY_A );
 		if ( $wpdb->last_error ) { return failure( 'Blob metadata is unavailable.' ); }
+		if ( $existing && ! empty( $existing['pending'] ) ) {
+			// Pending content is not a dedup hit. Remove it before re-allocating.
+			$cleaned = collect_content( $existing );
+			if ( is_wp_error( $cleaned ) ) { return $cleaned; }
+			if ( $wpdb->get_var( $wpdb->prepare( 'SELECT blob_id FROM %i WHERE blob_id=%s', table(), $id ) ) || $wpdb->last_error ) {
+				return failure( 'Pending blob still has bindings.' );
+			}
+			$existing = null;
+		}
 		if ( $existing ) {
 			if ( (int) $existing['size'] !== $size || ! hash_equals( $digest, (string) $existing['content_hash'] ) ) { return failure( 'Stored blob integrity check failed.' ); }
 			if ( 's3' === ( $existing['storage_backend'] ?? 'fs' ) ) {
@@ -461,52 +480,39 @@ function store( string $account, array $file, bool $http_upload = false ) {
 				$existing_path = path( $existing );
 				if ( is_wp_error( $existing_path ) || ! hash_equals( $digest, (string) hash_file( 'sha256', $existing_path ) ) ) { return failure( 'Stored blob integrity check failed.' ); }
 			}
-		} elseif ( 's3' === $place['backend'] ) {
-			// Not $key: that names the upload lock the finally block releases.
-			$object_key = S3\object_key( $place['s3'], blob_shard( $id ) . '/' . $id );
-			if ( ! valid_storage_path( $object_key ) || ! S3\put_file( $place['s3'], $object_key, $staged, $digest ) ) { return failure( 'Immutable blob could not be stored.' ); }
-			$ok = $wpdb->insert( table(), array( 'blob_id' => $id, 'content_hash' => $digest, 'size' => $size, 'content_type' => 'application/octet-stream', 'storage_backend' => 's3', 'storage_root' => $place['root'], 'storage_path' => $object_key, 'created_at' => gmdate( 'Y-m-d H:i:s' ) ) );
-			// An object without a row is an orphan a later sweep can find; it is never served.
-			if ( false === $ok ) { return failure( 'Blob metadata could not be stored.' ); }
-			// wp-admin checks for rows in other stores and saves new settings under this same lock, so
-			// a row is either seen by that check or recorded against the settings it now names.
-			if ( ! store_lock() ) {
-				$wpdb->delete( table(), array( 'blob_id' => $id, 'storage_root' => $place['root'] ) );
-				S3\delete( $place['s3'], $object_key );
-				return failure( 'Storage settings are being changed; try again.' );
-			}
-			try {
-				$moved = S3\fresh_store_id() !== $place['root'];
-				if ( $moved ) { $wpdb->delete( table(), array( 'blob_id' => $id, 'storage_root' => $place['root'] ) ); }
-			} finally {
-				store_unlock();
-			}
-			if ( $moved ) {
-				S3\delete( $place['s3'], $object_key );
-				return failure( 'S3-compatible settings changed during the upload; try again.' );
-			}
 		} else {
+			$remote = 's3' === $place['backend'];
 			$relative = blob_shard( $id ) . '/' . $id;
-			$directory = $place['root'] . '/' . dirname( $relative );
-			if ( ! ensure_directory( $place['root'], dirname( $relative ) ) ) { return failure( 'Blob directory is unavailable.' ); }
-			$target = $directory . '/' . $id;
-			if ( file_exists( $target ) || is_link( $target ) || ! rename( $staged, $target ) ) { return failure( 'Immutable blob could not be stored.' ); }
-			$staged = null; $destination = $target;
-			$ok = $wpdb->insert( table(), array( 'blob_id' => $id, 'content_hash' => $digest, 'size' => $size, 'content_type' => 'application/octet-stream', 'storage_backend' => 'fs', 'storage_root' => $place['root'], 'storage_path' => $relative, 'created_at' => gmdate( 'Y-m-d H:i:s' ) ) );
-			if ( false === $ok ) { return failure( 'Blob metadata could not be stored.' ); }
-			// Keep valid content on upload-row failure; a later sweep can reclaim the orphan.
-			$destination = null;
+			$path = $remote ? S3\object_key( $place['s3'], $relative ) : $relative;
+			if ( ! valid_storage_path( $path ) || ( ! $remote && ! ensure_directory( $place['root'], dirname( $path ) ) ) ) {
+				return failure( 'Blob directory is unavailable.' );
+			}
+			$target = $place['root'] . '/' . $path;
+			if ( ! $remote && ( file_exists( $target ) || is_link( $target ) ) ) { return failure( 'Immutable blob could not be stored.' ); }
+			if ( $remote && ! store_lock() ) { return failure( 'Storage settings are being changed; try again.' ); }
+			try {
+				if ( $remote && S3\fresh_store_id() !== $place['root'] ) { return failure( 'Storage settings changed during upload.' ); }
+				$ok = $wpdb->insert( table(), array( 'blob_id' => $id, 'content_hash' => $digest, 'size' => $size,
+					'content_type' => 'application/octet-stream', 'storage_backend' => $place['backend'], 'storage_root' => $place['root'],
+					'storage_path' => $path, 'pending' => 1, 'created_at' => gmdate( 'Y-m-d H:i:s' ) ) );
+				if ( false === $ok ) { return failure( 'Blob metadata could not be stored.' ); }
+			} finally { if ( $remote ) { store_unlock(); } }
+			if ( ! ( $remote ? S3\put_file( $place['s3'], $path, $staged, $digest ) : rename( $staged, $target ) ) ) {
+				return failure( 'Immutable blob could not be stored.' );
+			}
 		}
-		$ok = $wpdb->query( $wpdb->prepare( 'INSERT INTO %i (blob_id,account_identity_id,uploader_user_id,size,content_type,created_at,expires_at) VALUES (%s,%d,%d,%d,%s,%s,%s) ON DUPLICATE KEY UPDATE expires_at=VALUES(expires_at),content_type=VALUES(content_type)', uploads_table(), $id, $owner->get_identity_id(), get_current_user_id(), $size, $type, gmdate( 'Y-m-d H:i:s' ), gmdate( 'Y-m-d H:i:s', time() + DAY_IN_SECONDS ) ) );
-		if ( false === $ok ) { return failure( 'Upload ownership could not be stored.' ); }
-		$destination = null;
+		if ( false === $wpdb->query( 'START TRANSACTION' ) ) { return failure( 'Could not start blob confirmation.' ); }
+		$committed = false;
+		try {
+			$ok = $wpdb->query( $wpdb->prepare( 'INSERT INTO %i (blob_id,account_identity_id,uploader_user_id,size,content_type,created_at,expires_at) VALUES (%s,%d,%d,%d,%s,%s,%s) ON DUPLICATE KEY UPDATE expires_at=VALUES(expires_at),content_type=VALUES(content_type)', uploads_table(), $id, $owner, $user, $size, $type, gmdate( 'Y-m-d H:i:s' ), gmdate( 'Y-m-d H:i:s', time() + DAY_IN_SECONDS ) ) );
+			if ( false === $ok || ( ! $existing && 1 !== $wpdb->update( table(), array( 'pending' => 0 ), array( 'blob_id' => $id, 'pending' => 1 ) ) ) ) {
+				return failure( 'Upload ownership could not be stored.' );
+			}
+			$committed = false !== $wpdb->query( 'COMMIT' );
+			if ( ! $committed ) { return failure( 'Blob confirmation failed.' ); }
+		} finally { if ( ! $committed ) { $wpdb->query( 'ROLLBACK' ); } }
 		return array( 'accountId' => $account, 'blobId' => $id, 'type' => $type, 'size' => $size );
-	} finally {
-		if ( $staged && is_file( $staged ) ) { wp_delete_file( $staged ); }
-		if ( $destination && is_file( $destination ) ) { wp_delete_file( $destination ); }
-		if ( $content_key ) { unlock( $content_key ); }
-		unlock( $key );
-	}
+	} finally { unlock( $id ); }
 }
 
 function row( string $account, string $id ) {
@@ -518,7 +524,7 @@ function row( string $account, string $id ) {
 	if ( ! $row && ! $wpdb->last_error ) {
 		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT b.*,r.account_identity_id AS access_account_id FROM %i b INNER JOIN %i r ON r.blob_id=b.blob_id WHERE b.blob_id=%s AND r.account_identity_id=%d LIMIT 1', table(), refs_table(), $id, $owner->get_identity_id() ), ARRAY_A );
 	}
-	if ( ! $row || $wpdb->last_error ) { return failure( 'Blob not found.', 404 ); }
+	if ( ! $row || ! empty( $row['pending'] ) || $wpdb->last_error ) { return failure( 'Blob not found.', 404 ); }
 	$refs = $wpdb->get_results( $wpdb->prepare( 'SELECT owner_kind,owner_ref FROM %i WHERE blob_id=%s AND account_identity_id=%d', refs_table(), $id, $owner->get_identity_id() ), ARRAY_A );
 	if ( $wpdb->last_error ) { return failure( 'Reference storage is unavailable.' ); }
 	if ( ! $refs ) {
@@ -627,7 +633,7 @@ function read_range( string $account, string $id, int $offset = 0, ?int $length 
 }
 
 /** Filesystem rows only. */
-function path( array $row ) {
+function path( array $row, bool $allow_missing = false ) {
 	if ( 'fs' !== ( $row['storage_backend'] ?? 'fs' ) ) { return failure( 'Blob bytes are unavailable.', 404 ); }
 	$relative = $row['storage_path'] ?? null;
 	$root = $row['storage_root'] ?? null;
@@ -641,6 +647,7 @@ function path( array $row ) {
 		if ( is_link( $file ) ) { return failure( 'Blob bytes are unavailable.', 404 ); }
 	}
 	$resolved = realpath( $file );
+	if ( $allow_missing && ! file_exists( $file ) && within( $file, $resolved_root ) ) { return $file; }
 	if ( ! $resolved || ! within( $resolved, $resolved_root ) || ! is_file( $resolved ) || ! is_readable( $resolved ) ) { return failure( 'Blob bytes are unavailable.', 404 ); }
 	return $resolved;
 }
@@ -696,7 +703,7 @@ function collect_content( array $entry ) {
 		if ( ! S3\delete( $config, $entry['storage_path'] ) ) { return failure( 'Blob object could not be removed.' ); }
 		return false !== $wpdb->delete( table(), array( 'blob_id' => $id ) ) ? true : failure( 'Blob row could not be removed.' );
 	}
-	$file = path( $entry );
+	$file = path( $entry, ! empty( $entry['pending'] ) );
 	if ( ! is_wp_error( $file ) ) {
 		wp_delete_file( $file );
 		clearstatcache( true, $file );
@@ -713,9 +720,13 @@ function delete_unreferenced( array $entry, bool $expired_only = false ) {
 	if ( ! lock( $id ) ) { return failure( 'Blob is busy.', 409 ); }
 	try {
 		global $wpdb;
+		$entry = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE blob_id=%s', table(), $id ), ARRAY_A );
+		if ( $wpdb->last_error ) { return failure( 'Blob metadata is unavailable.' ); }
+		if ( ! $entry ) { return true; }
 		if ( $expired_only ) {
 			$ok = $wpdb->query( $wpdb->prepare( 'DELETE u FROM %i u WHERE u.blob_id=%s AND u.expires_at<UTC_TIMESTAMP() AND NOT EXISTS (SELECT 1 FROM %i r WHERE r.blob_id=u.blob_id AND r.account_identity_id=u.account_identity_id)', uploads_table(), $id, refs_table() ) );
 			if ( false === $ok ) { return failure( 'Expired uploads could not be removed.' ); }
+			if ( strtotime( $entry['created_at'] . ' UTC' ) >= time() - DAY_IN_SECONDS && ! $ok ) { return true; }
 		}
 		return collect_content( $entry );
 	} finally { unlock( $id ); }

@@ -19,6 +19,9 @@ $dir = Blobs\private_temp_dir();
 if ( is_wp_error( $dir ) ) { throw new RuntimeException( $dir->get_error_message() ); }
 $options = array( 'ax_jmap_blob_backend' => 'fs', 'ax_jmap_blob_root' => $dir . '/filenode-' . wp_generate_uuid4(),
 	'ax_jmap_filenode_preview' => '1' );
+$storage_keys = array( 'ax_jmap_blob_backend', 'ax_jmap_blob_root', 'ax_jmap_blob_verified' );
+$storage_options = static fn() => array_map( static fn( $key ) => get_option( $key, null ), $storage_keys );
+$original_storage = $storage_options();
 $filters = array();
 foreach ( $options as $key => $value ) {
 	$filters[$key] = static fn() => $value;
@@ -62,6 +65,18 @@ try {
 	$get = $call( 'FileNode/get', $a, array( 'ids' => array( $id ) ) );
 	$check( $blob === $get->list[0]->blobId && strlen( $bytes ) === $get->list[0]->size && $parent === $get->list[0]->parentId
 		&& 'application/octet-stream' === $get->list[0]->mediaType && $bytes === Blobs\read_range( $a, $blob )['bytes'], 'Node get and download agree with uploaded bytes' );
+	$verified = get_option( 'ax_jmap_blob_verified' );
+	$verified['checked_at'] = time() - 601;
+	$stale = static fn() => $verified;
+	add_filter( 'pre_option_ax_jmap_blob_verified', $stale );
+	ob_start();
+	try { Blobs\Admin\storage_status(); }
+	finally {
+		$status = ob_get_clean();
+		remove_filter( 'pre_option_ax_jmap_blob_verified', $stale );
+	}
+	$check( str_contains( $status, 'Last verified:' ) && str_contains( $status, 'checked again on next use' )
+		&& ! Blobs\verification_fresh( Blobs\location(), $verified ), 'Expired verification is shown as history without bypassing revalidation' );
 	$check( 'stateMismatch' === $call( 'FileNode/set', $a, array( 'ifInState' => 's0' ) )->type, 'Stale state cannot write' );
 	$duplicate = array( 'create' => (object) array( 'test' => $file( 'a.txt', $blob, $parent ) ) );
 	$exists = $call( 'FileNode/set', $a, $duplicate );
@@ -139,17 +154,26 @@ try {
 	$check( isset( $changed->updated->{$node} ) && $new_blob === $get->blobId && 'text/plain' === $get->mediaType && $get->executable
 		&& 2 === $ref_count( $actors[1], $blob ) && 1 === $ref_count( $actors[1], $new_blob ), 'Blob and metadata replacement swaps the reference' );
 } finally {
-	foreach ( $actors as $id ) {
-		foreach ( array( 'nodes', 'state', 'changes', 'shares' ) as $table ) { $wpdb->delete( FileNode\table( $table ), array( 'account_id' => 'a' . $id ) ); }
-		$wpdb->delete( Blobs\refs_table(), array( 'account_identity_id' => $id, 'owner_kind' => 'FileNode' ) );
-		axismundi_actors_set_status( $id, 'tombstone' );
+	try {
+		foreach ( $actors as $id ) {
+			foreach ( array( 'nodes', 'state', 'changes', 'shares' ) as $table ) { $wpdb->delete( FileNode\table( $table ), array( 'account_id' => 'a' . $id ) ); }
+			$wpdb->delete( Blobs\refs_table(), array( 'account_identity_id' => $id, 'owner_kind' => 'FileNode' ) );
+			axismundi_actors_set_status( $id, 'tombstone' );
+		}
+		foreach ( $blobs as $blob ) {
+			$wpdb->update( Blobs\uploads_table(), array( 'expires_at' => gmdate( 'Y-m-d H:i:s', time() - 60 ) ), array( 'blob_id' => $blob ) );
+		}
+		if ( $blobs ) { Blobs\expire(); }
+		wp_set_current_user( $owner );
+		foreach ( $users as $user ) { wp_delete_user( $user ); }
+	} finally {
+		foreach ( $filters as $key => $filter ) { remove_filter( 'pre_option_' . $key, $filter ); }
+		foreach ( $storage_keys as $index => $key ) {
+			$value = $original_storage[$index];
+			if ( null === $value ) { delete_option( $key ); }
+			else { update_option( $key, $value, false ); }
+		}
 	}
-	foreach ( $blobs as $blob ) {
-		$wpdb->update( Blobs\uploads_table(), array( 'expires_at' => gmdate( 'Y-m-d H:i:s', time() - 60 ) ), array( 'blob_id' => $blob ) );
-	}
-	if ( $blobs ) { Blobs\expire(); }
-	wp_set_current_user( $owner );
-	foreach ( $users as $user ) { wp_delete_user( $user ); }
-	foreach ( $filters as $key => $filter ) { remove_filter( 'pre_option_' . $key, $filter ); }
 }
+$check( $original_storage === $storage_options(), 'Backend, root and verification record restored after the audit' );
 echo "PASS $count FileNode write checks\n";

@@ -310,13 +310,24 @@ function verify_storage( ?string $backend = null, ?string $root = null, ?array $
 	return $result;
 }
 
+function verification_matches( array $place, $verified ) : bool {
+	return is_array( $verified ) && ( $verified['probe_version'] ?? 0 ) === PROBE_VERSION
+		&& ( $verified['root'] ?? '' ) === $place['root']
+		&& ( $verified['layout'] ?? '' ) === blob_shard( 'b' . str_repeat( '0', 64 ) )
+		&& (int) ( $verified['checked_at'] ?? 0 ) > 0;
+}
+
+function verification_fresh( array $place, $verified ) : bool {
+	return verification_matches( $place, $verified ) && (int) $verified['checked_at'] >= time() - 600;
+}
+
 function ready() {
 	if ( SCHEMA_VERSION !== get_option( 'ax_jmap_blob_version' ) ) { return failure( 'Blob tables are unavailable.' ); }
 	$place = location();
 	if ( is_wp_error( $place ) ) { return $place; }
 	if ( $place['public'] && ! guard( $place['root'] ) ) { delete_option( 'ax_jmap_blob_verified' ); return failure( 'Storage guards are unavailable.' ); }
 	$verified = get_option( 'ax_jmap_blob_verified', array() );
-	if ( ( $verified['probe_version'] ?? 0 ) !== PROBE_VERSION || ( $verified['root'] ?? '' ) !== $place['root'] || ( $verified['layout'] ?? '' ) !== blob_shard( 'b' . str_repeat( '0', 64 ) ) || (int) ( $verified['checked_at'] ?? 0 ) < time() - 600 ) {
+	if ( ! verification_fresh( $place, $verified ) ) {
 		delete_option( 'ax_jmap_blob_verified' );
 		$verified = verify_storage();
 		if ( is_wp_error( $verified ) ) { return $verified; }

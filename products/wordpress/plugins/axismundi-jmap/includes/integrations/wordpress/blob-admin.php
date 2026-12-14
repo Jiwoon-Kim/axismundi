@@ -24,23 +24,31 @@ function download_url( string $account, array $entry ) : string {
 
 /** The form the blob storage settings submit with, which lives outside Settings > Media's own form. */
 const STORAGE_FORM = 'ax-jmap-blob-storage';
+const VERIFY_FORM = 'ax-jmap-blob-verify';
 
 /** A form attribute binding a control to a form elsewhere in the document; empty means its parent form. */
 function form_owner( string $form ) : string { return '' === $form ? '' : ' form="' . esc_attr( $form ) . '"'; }
 
 /** Verification state of the current storage, exactly as far as the probe reached. */
-function storage_status() : bool {
+function storage_status() : void {
 	$verified = get_option( 'ax_jmap_blob_verified', array() );
 	$place = Blobs\location();
-	$valid = ! is_wp_error( $place ) && ( $verified['probe_version'] ?? 0 ) === Blobs\PROBE_VERSION && ( $verified['root'] ?? '' ) === $place['root'] && ( $verified['layout'] ?? '' ) === Blobs\blob_shard( 'b' . str_repeat( '0', 64 ) ) && ( $verified['checked_at'] ?? 0 ) >= time() - 600;
-	echo '<p><strong>' . esc_html( $valid ? __( 'Storage verified', 'axismundi-jmap' ) : __( 'Storage unverified; verification required', 'axismundi-jmap' ) ) . '</strong></p>';
+	$known = ! is_wp_error( $place ) && Blobs\verification_matches( $place, $verified );
+	if ( $known ) {
+		/* translators: %s: date and time of the last successful storage check. */
+		echo '<p><strong>' . esc_html( sprintf( __( 'Last verified: %s', 'axismundi-jmap' ), wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $verified['checked_at'] ) ) ) . '</strong></p>';
+		if ( ! Blobs\verification_fresh( $place, $verified ) ) {
+			echo '<p>' . esc_html__( 'Storage will be checked again on next use.', 'axismundi-jmap' ) . '</p>';
+		}
+	} else {
+		echo '<p><strong>' . esc_html__( 'No successful verification for the current storage.', 'axismundi-jmap' ) . '</strong></p>';
+	}
 	// Say exactly what the S3 probe covered: the S3 API endpoint only. A bucket can also be public
 	// through another hostname (R2's r2.dev subdomain, a custom domain), which this cannot see.
-	if ( $valid && 's3-api-unsigned-denied' === ( $verified['mode'] ?? '' ) ) {
+	if ( $known && 's3-api-unsigned-denied' === ( $verified['mode'] ?? '' ) ) {
 		echo '<p>' . esc_html__( 'Checked: the S3 API refuses unsigned reads. Not checked: public access through another hostname (for R2, the r2.dev subdomain and custom domains). Confirm those are off in the provider dashboard.', 'axismundi-jmap' ) . '</p>';
 	}
 	if ( ! is_wp_error( $place ) && current_user_can( 'manage_options' ) ) { echo '<p><code>' . esc_html( $place['root'] ) . '</code></p>'; }
-	return $valid;
 }
 
 /**
@@ -78,6 +86,7 @@ add_action( 'admin_init', static function () : void {
 		if ( is_string( $notice ) ) { echo '<div class="notice notice-info inline"><p>' . esc_html( $notice ) . '</p></div>'; }
 		echo '<p>' . esc_html__( 'Where files uploaded by JMAP clients are kept. WordPress media uploads are not affected, and this section is saved by its own button.', 'axismundi-jmap' ) . '</p>';
 		storage_status();
+		submit_button( __( 'Verify now', 'axismundi-jmap' ), 'secondary', 'ax_jmap_blob_verify', false, array( 'form' => VERIFY_FORM ) );
 		storage_fields( STORAGE_FORM );
 		echo '</div>';
 		// Place the section after the media form, so each Save button ends its own settings, and show
@@ -87,7 +96,12 @@ add_action( 'admin_init', static function () : void {
 } );
 
 add_action( 'admin_footer-options-media.php', static function () : void {
-	if ( current_user_can( 'manage_options' ) ) { echo '<form id="' . esc_attr( STORAGE_FORM ) . '" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"></form>'; }
+	if ( ! current_user_can( 'manage_options' ) ) { return; }
+	$target = esc_url( admin_url( 'admin-post.php' ) );
+	echo '<form id="' . esc_attr( STORAGE_FORM ) . '" method="post" action="' . $target . '"></form>';
+	echo '<form id="' . esc_attr( VERIFY_FORM ) . '" method="post" action="' . $target . '">';
+	wp_nonce_field( 'ax_jmap_blob_admin', '_wpnonce', false );
+	echo '<input type="hidden" name="action" value="ax_jmap_blob_admin"><input type="hidden" name="command" value="verify_settings"></form>';
 } );
 
 /** S3 settings rows. The secret is write-only: it is never printed back, and empty keeps it. */
@@ -129,12 +143,12 @@ function page() : void {
 	delete_transient( 'ax_jmap_blob_notice_' . get_current_user_id() );
 	echo '<div class="wrap" id="ax-jmap-blobs"><h1>' . esc_html__( 'JMAP Blobs', 'axismundi-jmap' ) . '</h1>';
 	if ( is_string( $notice ) ) { echo '<div class="notice notice-info"><p>' . esc_html( $notice ) . '</p></div>'; }
-	$valid = storage_status();
+	storage_status();
 	// Settings live in Settings > Media; this page is for the blobs themselves and diagnostics.
 	if ( current_user_can( 'manage_options' ) ) {
 		echo '<p><a href="' . esc_url( admin_url( 'options-media.php#ax-jmap-blob-storage-settings' ) ) . '">' . esc_html__( 'Storage settings (Settings > Media)', 'axismundi-jmap' ) . '</a></p>';
 	}
-	if ( current_user_can( 'manage_options' ) || ! $valid ) {
+	if ( current_user_can( 'manage_options' ) ) {
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 		wp_nonce_field( 'ax_jmap_blob_admin' );
 		echo '<input type="hidden" name="action" value="ax_jmap_blob_admin"><input type="hidden" name="command" value="verify">';
@@ -229,7 +243,9 @@ function action() : void {
 				}
 			}
 		}
-	} elseif ( 'verify' === $command ) { $result = Blobs\verify_storage();
+	} elseif ( in_array( $command, array( 'verify', 'verify_settings' ), true ) ) {
+		if ( ! current_user_can( 'manage_options' ) ) { wp_die( esc_html__( 'Permission denied.', 'axismundi-jmap' ), '', array( 'response' => 403 ) ); }
+		$result = Blobs\verify_storage();
 	} elseif ( 'upload' === $command ) {
 		$file = isset( $_FILES['blob'] ) && is_array( $_FILES['blob'] ) ? $_FILES['blob'] : array();
 		if ( is_string( $file['tmp_name'] ?? null ) && is_string( $file['name'] ?? null ) && is_string( $file['type'] ?? null ) && is_int( $file['error'] ?? null ) ) {
@@ -240,7 +256,7 @@ function action() : void {
 	} elseif ( 'delete' === $command ) { $result = Blobs\remove( $account, $input( 'blob_id' ) ); }
 	set_transient( 'ax_jmap_blob_notice_' . get_current_user_id(), is_wp_error( $result ) ? $result->get_error_message() : __( 'Completed.', 'axismundi-jmap' ), MINUTE_IN_SECONDS );
 	// Storage settings are saved from Settings > Media; return there so the result is shown beside them.
-	$back = 'settings' === $command ? admin_url( 'options-media.php#ax-jmap-blob-storage-settings' ) : add_query_arg( array( 'page' => 'axismundi-jmap-blobs', 'account' => $account ), admin_url( 'tools.php' ) );
+	$back = in_array( $command, array( 'settings', 'verify_settings' ), true ) ? admin_url( 'options-media.php#ax-jmap-blob-storage-settings' ) : add_query_arg( array( 'page' => 'axismundi-jmap-blobs', 'account' => $account ), admin_url( 'tools.php' ) );
 	wp_safe_redirect( $back );
 	exit;
 }

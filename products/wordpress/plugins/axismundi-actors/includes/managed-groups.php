@@ -69,6 +69,7 @@ function axismundi_actors_create_managed_actor( array $args ) {
 			'actor_type'         => $type,
 			...( array_key_exists( 'federation_profile', $args ) ? array( 'federation_profile' => $args['federation_profile'] ) : array() ),
 			'preferred_username' => (string) ( $args['preferred_username'] ?? '' ),
+			'exact_handle'       => ! empty( $args['exact_handle'] ),
 			'status'             => (string) ( $args['status'] ?? 'public' ),
 			// local_user_id stays NULL: a managed actor is not a WP-user Person.
 		),

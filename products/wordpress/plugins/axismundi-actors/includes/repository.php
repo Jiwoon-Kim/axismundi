@@ -9,7 +9,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-const AXISMUNDI_ACTORS_DB_VERSION = '40.0';
+const AXISMUNDI_ACTORS_DB_VERSION = '41.0';
 
 require_once __DIR__ . '/actor-body.php';
 require_once __DIR__ . '/scope-retirement.php';
@@ -99,9 +99,8 @@ function axismundi_actors_host_hash( string $host ) : string {
 
 /**
  * Namespace-scoped hash for an address. Local `local_handle` and `former_handle`
- * share the **`handle`** namespace, so a reserved former handle blocks a new handle
- * of the same string under `UNIQUE(address_hash)`. `acct:` addresses hash under their
- * own namespace and never collide with handles.
+ * share the historical `handle` namespace. New writes only use `local_handle`;
+ * `acct:` addresses use their own namespace.
  *
  * @param string $type    Address type.
  * @param string $address Address value.
@@ -119,7 +118,7 @@ function axismundi_actors_address_hash( string $type, string $address ) : string
  */
 function axismundi_actors_upgrade_actor_author() : bool {
 	global $wpdb;
-	if ( AXISMUNDI_ACTORS_DB_VERSION === (string) get_option( 'ax_actors_db_version', '' ) ) { return true; }
+	if ( version_compare( (string) get_option( 'ax_actors_db_version', '0' ), '40.0', '>=' ) ) { return true; }
 	$table = axismundi_actors_actors_table();
 	$columns = $wpdb->get_col( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $table ) );
 	if ( $wpdb->last_error || ! in_array( 'personal_owner_user_id', $columns, true ) ) { return false; }
@@ -136,7 +135,7 @@ function axismundi_actors_upgrade_actor_author() : bool {
 function axismundi_actors_install() : void {
 	global $wpdb;
 	if ( axismundi_actors_body_installed() ) {
-		if ( axismundi_actors_finish_body_migration() && axismundi_actors_upgrade_actor_author() ) { update_option( 'ax_actors_db_version', AXISMUNDI_ACTORS_DB_VERSION, false ); }
+		if ( axismundi_actors_finish_body_migration() && axismundi_actors_upgrade_actor_author() && axismundi_actors_migrate_handle_slugs() ) { update_option( 'ax_actors_db_version', AXISMUNDI_ACTORS_DB_VERSION, false ); }
 		return;
 	}
 	require_once ABSPATH . 'wp-admin/includes/upgrade.php';
@@ -525,7 +524,7 @@ function axismundi_actors_install() : void {
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one-off backfill on a custom table.
 	$handled = (array) $wpdb->get_results( $wpdb->prepare( "SELECT identity_id, local_handle_key FROM %i WHERE local_handle_key IS NOT NULL", $actors ), ARRAY_A );
 	foreach ( $handled as $row ) {
-		axismundi_actors_record_handle_address( (int) $row['identity_id'], (string) $row['local_handle_key'], 'primary' );
+		axismundi_actors_record_handle_address( (int) $row['identity_id'], (string) $row['local_handle_key'] );
 	}
 
 	// DB v7: copy legacy inbox/outbox columns and the richer payload snapshot into
@@ -750,7 +749,7 @@ function axismundi_actors_install() : void {
 	) {
 		update_option( 'ax_actors_principal_schema_version', AXISMUNDI_ACTORS_PRINCIPAL_SCHEMA_VERSION, false );
 		if ( axismundi_actors_migrate_account_access() ) {
-			if ( axismundi_actors_migrate_body() && axismundi_actors_upgrade_actor_author() ) { update_option( 'ax_actors_db_version', AXISMUNDI_ACTORS_DB_VERSION, false ); }
+			if ( axismundi_actors_migrate_body() && axismundi_actors_upgrade_actor_author() && axismundi_actors_migrate_handle_slugs() ) { update_option( 'ax_actors_db_version', AXISMUNDI_ACTORS_DB_VERSION, false ); }
 		}
 	}
 }
@@ -1006,7 +1005,7 @@ function axismundi_actors_is_valid_handle( string $key ) : bool {
  * Turn arbitrary text into a *suggested* handle (candidate stage only). Lowercase,
  * fold hyphens/dots/spaces/other to underscore, collapse and trim underscores, cap
  * at 30. Returns '' if nothing valid remains. This transform never runs at final
- * registration — the handle is immutable, so `register_handle()` validates without
+ * registration — `register_handle()` validates without
  * silently changing what the user confirmed.
  *
  * @param string $raw Raw input.
@@ -1107,11 +1106,13 @@ function axismundi_actors_create_local( array $args ) {
 
 	// A handle is OPTIONAL at creation. When one is given (e.g. the site actor
 	// seed) it is uniquified, stored as the alias == routing key, and locked. A
-	// user Person is created handle-less; the handle is registered once, later, at
-	// account activation and is then immutable (docs/DATA-MODEL §6, PHASES 2.1).
+	// User Persons can start without a slug; they can choose or rename it later.
 	$provided = trim( (string) ( $args['preferred_username'] ?? '' ) );
 	if ( '' !== $provided ) {
-		$handle_key   = axismundi_actors_unique_local_handle( $provided );
+		$handle_key = ! empty( $args['exact_handle'] ) ? strtolower( $provided ) : axismundi_actors_unique_local_handle( $provided );
+		if ( ! axismundi_actors_is_valid_handle( $handle_key ) || axismundi_actors_is_reserved_handle( $handle_key ) ) {
+			return new WP_Error( 'ax_actors_handle', 'Invalid or reserved local slug.' );
+		}
 		$username     = $handle_key;
 		$handle_locked = $now;
 	} else {
@@ -1186,6 +1187,11 @@ function axismundi_actors_create_local( array $args ) {
 	if ( ! axismundi_actors_store_signing_key( $identity_id, $signing_pair ) ) {
 		$wpdb->query( 'ROLLBACK' );
 		return new WP_Error( 'ax_actors_account_key', 'Could not store the Account signing key.' );
+	}
+	if ( '' !== (string) $handle_key && ( ! axismundi_actors_record_handle_address( $identity_id, $handle_key )
+		|| ! axismundi_actors_sync_local_acct_address( $identity_id, $handle_key ) ) ) {
+		$wpdb->query( 'ROLLBACK' );
+		return new WP_Error( 'ax_actors_handle_address', 'Could not store the local Actor address.' );
 	}
 	if ( false === $wpdb->query( 'COMMIT' ) ) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- commit account identity and access together.
 		$wpdb->query( 'ROLLBACK' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- failed commit cleanup.
@@ -2396,8 +2402,7 @@ function axismundi_actors_handle_candidates( int $user_id ) : array {
  */
 /**
  * The identity that owns a local handle string in the address ledger — as its
- * `primary`, `reserved` (a retired handle held for the same actor), or `redirect`
- * address — or 0. Claims last only while the identity is not tombstoned.
+ * primary address, or 0. Claims last only while the identity is not tombstoned.
  *
  * @param string $handle_key Normalized handle.
  * @return int Identity id, or 0.
@@ -2407,72 +2412,27 @@ function axismundi_actors_handle_owner( string $handle_key ) : int {
 	$addresses = axismundi_actors_addresses_table();
 	$hash      = axismundi_actors_address_hash( 'local_handle', $handle_key );
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table.
-	return (int) $wpdb->get_var( $wpdb->prepare( "SELECT ad.identity_id FROM %i ad INNER JOIN %i i ON i.id = ad.identity_id WHERE ad.address_hash = %s AND ad.status IN ('primary','reserved','redirect') AND i.status <> 'tombstone' LIMIT 1", $addresses, axismundi_actors_identities_table(), $hash ) );
+	return (int) $wpdb->get_var( $wpdb->prepare( "SELECT ad.identity_id FROM %i ad INNER JOIN %i i ON i.id = ad.identity_id WHERE ad.address_hash = %s AND ad.address_type = 'local_handle' AND ad.status = 'primary' AND i.status <> 'tombstone' LIMIT 1", $addresses, axismundi_actors_identities_table(), $hash ) );
 }
 
-/**
- * Upsert an actor's local handle address row (routing ledger).
- *
- * @param int    $identity_id Identity id.
- * @param string $handle_key  Normalized handle.
- * @param string $status      primary | reserved | redirect | alias.
- * @return void
- */
-function axismundi_actors_record_handle_address( int $identity_id, string $handle_key, string $status = 'primary' ) : void {
+/** Record the current local slug, without taking another Actor's address. */
+function axismundi_actors_record_handle_address( int $identity_id, string $handle_key ) : bool {
 	global $wpdb;
 	if ( 'tombstone' === $wpdb->get_var( $wpdb->prepare( 'SELECT status FROM %i WHERE id = %d', axismundi_actors_identities_table(), $identity_id ) ) ) {
-		return;
+		return false;
 	}
 	$addresses = axismundi_actors_addresses_table();
-	$hash      = axismundi_actors_address_hash( 'local_handle', $handle_key );
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table.
-	$existing = (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM %i WHERE address_hash = %s", $addresses, $hash ) );
-	$type     = 'primary' === $status ? 'local_handle' : 'former_handle';
-	if ( $existing > 0 ) {
-		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$addresses,
-			array( 'address_type' => $type, 'status' => $status, 'retired_at' => 'primary' === $status ? null : current_time( 'mysql', true ) ),
-			array( 'id' => $existing ),
-			array( '%s', '%s', '%s' ),
-			array( '%d' )
-		);
-		return;
-	}
-	$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$addresses,
-		array(
-			'identity_id'  => $identity_id,
-			'address_type' => $type,
-			'address'      => $handle_key,
-			'address_hash' => $hash,
-			'status'       => $status,
-			'created_at'   => current_time( 'mysql', true ),
-			'retired_at'   => 'primary' === $status ? null : current_time( 'mysql', true ),
-		),
-		array( '%d', '%s', '%s', '%s', '%s', '%s', '%s' )
-	);
+	$owner = axismundi_actors_handle_owner( $handle_key );
+	if ( $owner > 0 ) { return $owner === $identity_id; }
+	return false !== $wpdb->insert( $addresses, array(
+		'identity_id' => $identity_id, 'address_type' => 'local_handle', 'address' => $handle_key,
+		'address_hash' => axismundi_actors_address_hash( 'local_handle', $handle_key ),
+		'status' => 'primary', 'created_at' => current_time( 'mysql', true ),
+	) );
 }
 
-/**
- * Reserve a (former) handle to a live actor — the
- * infrastructure for a future site-actor rename / admin recovery. Fails if the handle
- * belongs to a different actor.
- *
- * @param int    $identity_id Identity id.
- * @param string $handle      Handle to reserve.
- * @return true|WP_Error
- */
-function axismundi_actors_reserve_former_handle( int $identity_id, string $handle ) {
-	$key = strtolower( trim( $handle ) );
-	if ( ! axismundi_actors_is_valid_handle( $key ) ) {
-		return new WP_Error( 'ax_actors_handle', __( 'Invalid handle.', 'axismundi-actors' ) );
-	}
-	$owner = axismundi_actors_handle_owner( $key );
-	if ( $owner > 0 && $owner !== $identity_id ) {
-		return new WP_Error( 'ax_actors_handle_reserved', __( 'That handle belongs to another actor.', 'axismundi-actors' ) );
-	}
-	axismundi_actors_record_handle_address( $identity_id, $key, 'reserved' );
-	return true;
+function axismundi_actors_valid_acct_address( string $acct ) : bool {
+	return 1 === preg_match( '~\A[^@\s/?#:\\x00-\\x1f]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[0-9]{1,5})?\z~iD', $acct );
 }
 
 /**
@@ -2493,7 +2453,7 @@ function axismundi_actors_primary_acct_address( Axismundi_Actor $actor ) : strin
 	foreach ( axismundi_actors_get_addresses( $actor->get_identity_id() ) as $address ) {
 		if ( 'acct' === (string) ( $address['address_type'] ?? '' ) && 'primary' === (string) ( $address['status'] ?? '' ) ) {
 			$acct = strtolower( trim( (string) ( $address['address'] ?? '' ) ) );
-			if ( preg_match( '~\A[^@\s/?#:\\x00-\\x1f]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[0-9]{1,5})?\z~iD', $acct ) ) {
+			if ( axismundi_actors_valid_acct_address( $acct ) ) {
 				return $acct;
 			}
 		}
@@ -2513,7 +2473,7 @@ function axismundi_actors_primary_acct_address( Axismundi_Actor $actor ) : strin
 function axismundi_actors_record_verified_acct_address( int $identity_id, string $acct ) : bool {
 	global $wpdb;
 	$acct = strtolower( trim( $acct ) );
-	if ( $identity_id <= 0 || '' === $acct ) {
+	if ( $identity_id <= 0 || ! axismundi_actors_valid_acct_address( $acct ) ) {
 		return false;
 	}
 	$addresses = axismundi_actors_addresses_table();
@@ -2616,13 +2576,7 @@ function axismundi_actors_register_handle_locked( int $identity_id, string $hand
 		return new WP_Error( 'ax_actors_handle_identity', 'A live local Actor is required.' );
 	}
 	$actors = axismundi_actors_actors_table();
-	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table.
-	$locked = $wpdb->get_var( $wpdb->prepare( "SELECT handle_locked_at FROM %i WHERE identity_id = %d", $actors, $identity_id ) );
-	if ( ! empty( $locked ) ) {
-		return new WP_Error( 'ax_actors_handle_locked', __( 'This handle is already set and cannot be changed.', 'axismundi-actors' ) );
-	}
-	// Case-fold only; every other character must already conform (no silent rewrite
-	// of an immutable handle).
+	// Case-fold only; every other character must already conform.
 	$key = strtolower( trim( $handle ) );
 	if ( ! axismundi_actors_is_valid_handle( $key ) ) {
 		return new WP_Error( 'ax_actors_handle', __( 'Handles use lowercase letters, numbers, and underscores, 1–30 characters, with no leading or trailing underscore.', 'axismundi-actors' ) );
@@ -2651,7 +2605,15 @@ function axismundi_actors_register_handle_locked( int $identity_id, string $hand
 	if ( false === $done ) {
 		return new WP_Error( 'ax_actors_handle_update', __( 'Could not register the handle.', 'axismundi-actors' ) );
 	}
-	axismundi_actors_record_handle_address( $identity_id, $key, 'primary' );
+	if ( $actor->get_preferred_username() !== $key && false === $wpdb->query( $wpdb->prepare(
+		"DELETE FROM %i WHERE identity_id = %d AND address_type IN ('local_handle', 'acct')",
+		axismundi_actors_addresses_table(), $identity_id
+	) ) ) {
+		return new WP_Error( 'ax_actors_handle_address', 'Could not release the former local address.' );
+	}
+	if ( ! axismundi_actors_record_handle_address( $identity_id, $key ) || ! axismundi_actors_sync_local_acct_address( $identity_id, $key ) ) {
+		return new WP_Error( 'ax_actors_handle_address', 'Could not store the local Actor address.' );
+	}
 	return true;
 }
 

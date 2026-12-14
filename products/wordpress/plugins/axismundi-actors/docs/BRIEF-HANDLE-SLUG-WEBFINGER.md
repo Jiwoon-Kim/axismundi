@@ -81,6 +81,11 @@ acct 네임스페이스(로컬 `user@authority`)의 동시 unique를 WebFinger �
 - 마이그레이션 두 번 실행해도 결과 같음.
 - known-positive 먼저: 각 감사가 수정 전 코드에서 실패하는지 확인하고 기록.
 
+wp-env 기준 변경 전 실행에서는 WebFinger 조회의 원장 쓰기, 이름 변경·이전 주소 해제,
+JMAP 라벨 갱신, 이전 핸들 재사용, tombstone 슬러그 정리의 다섯 단언이 실패했다.
+빈 주소의 경우에는 동일한 DB의 기존 주소와 충돌할 수 있어, 최종 감사에서는
+임의의 사용하지 않는 authority를 써서 형식 검증을 독립적으로 검사한다.
+
 ## 하지 말 것
 
 - 3절 분리 구현(`local_handle_key` UNIQUE 이동 포함). 2절은 현행 UNIQUE 위에서 한다.

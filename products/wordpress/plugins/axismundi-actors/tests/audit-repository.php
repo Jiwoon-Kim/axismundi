@@ -55,7 +55,7 @@ try {
 
 	$uuid0 = $alice->get_uuid();
 	$uri0  = $alice->get_uri();
-	ax_rep_assert( $ax_results, 'actor_uri is the path /actors/{uuid}', home_url( '/actors/' . $uuid0 ) === $uri0 );
+	ax_rep_assert( $ax_results, 'actor_uri uses the canonical AP Actor route', axismundi_ap_rest_url( '/actors/' . $uuid0 ) === $uri0 );
 
 	// --- ensure_for_user idempotent (no duplicate Person) ---
 	$alice2 = axismundi_actors_ensure_for_user( $uid );
@@ -82,9 +82,9 @@ try {
 	$after = axismundi_actors_get_by_uuid( $uuid0 );
 	ax_rep_assert( $ax_results, 'register_handle sets a locked handle without touching UUID/URI', true === $reg && $after instanceof Axismundi_Actor && $after->get_uuid() === $uuid0 && $after->get_uri() === $uri0 && 'alice_handle' === $after->get_preferred_username() && $after->is_handle_locked() );
 
-	// --- the handle is immutable: a second registration is refused ---
+	// --- a rename releases the former slug without changing the identity ---
 	$again = axismundi_actors_register_handle( $alice->get_identity_id(), 'alice_two' );
-	ax_rep_assert( $ax_results, 'a locked handle cannot be changed', is_wp_error( $again ) && 'ax_actors_handle_locked' === $again->get_error_code() && null !== axismundi_actors_get_by_handle( 'alice_handle' ) && null === axismundi_actors_get_by_handle( 'alice_two' ) );
+	ax_rep_assert( $ax_results, 'a registered handle can change without changing the Actor ID', true === $again && null === axismundi_actors_get_by_handle( 'alice_handle' ) && $uri0 === axismundi_actors_get_by_handle( 'alice_two' )?->get_uri() );
 
 	// --- lookups round-trip ---
 	ax_rep_assert( $ax_results, 'get_by_uri and get_for_user resolve the same actor', axismundi_actors_get_by_uri( $uri0 ) instanceof Axismundi_Actor && axismundi_actors_get_for_user( $uid )->get_identity_id() === $alice->get_identity_id() );

@@ -10,11 +10,35 @@ function axismundi_actors_cleanup_deleted_actor( int $id ) : bool {
 	return false !== $wpdb->query( $wpdb->prepare(
 		'UPDATE %i SET secret_box = NULL, retired_at = COALESCE(retired_at, %s) WHERE identity_id = %d',
 		axismundi_actors_signing_keys_table(), $now, $id
-	) ) && false !== $wpdb->update( axismundi_actors_actors_table(), array( 'local_handle_key' => null ), array( 'identity_id' => $id ) )
+	) ) && false !== $wpdb->update( axismundi_actors_actors_table(), array( 'preferred_username' => null, 'local_handle_key' => null, 'handle_locked_at' => null ), array( 'identity_id' => $id ) )
 		&& false !== $wpdb->query( $wpdb->prepare(
 			"DELETE FROM %i WHERE identity_id = %d AND address_type IN ('acct','local_handle','former_handle')",
 			axismundi_actors_addresses_table(), $id
 		) );
+}
+
+/** Local slug cleanup only: remote discovery addresses retain their existing semantics. */
+function axismundi_actors_migrate_handle_slugs() : bool {
+	global $wpdb;
+	if ( false === $wpdb->query( 'START TRANSACTION' ) ) { return false; }
+	$ok = false;
+	try {
+		$ok = false !== $wpdb->query( $wpdb->prepare(
+			"UPDATE %i a INNER JOIN %i i ON i.id = a.identity_id
+			 SET a.preferred_username = NULL, a.local_handle_key = NULL, a.handle_locked_at = NULL
+			 WHERE i.origin = 'local' AND i.status = 'tombstone'",
+			axismundi_actors_actors_table(), axismundi_actors_identities_table()
+		) ) && false !== $wpdb->query( $wpdb->prepare(
+			"DELETE ad FROM %i ad INNER JOIN %i i ON i.id = ad.identity_id WHERE i.origin = 'local' AND (
+			 (ad.address_type = 'acct' AND ad.address LIKE %s) OR ad.address_type = 'former_handle'
+			 OR (ad.address_type = 'local_handle' AND ad.status IN ('reserved', 'redirect'))
+			 OR (i.status = 'tombstone' AND ad.address_type IN ('acct', 'local_handle')) )",
+			axismundi_actors_addresses_table(), axismundi_actors_identities_table(), '@%'
+		) ) && false !== $wpdb->query( 'COMMIT' );
+		return $ok;
+	} finally {
+		if ( ! $ok ) { $wpdb->query( 'ROLLBACK' ); }
+	}
 }
 
 /** Replay-safe upgrade. Keep the nullable UNIQUE index; dead rows release their value. */

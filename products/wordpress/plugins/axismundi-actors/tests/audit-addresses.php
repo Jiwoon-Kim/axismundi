@@ -1,6 +1,6 @@
 <?php
 /**
- * Phase 5 / DB v5 — actor address ledger (handle routing + reservation) regression.
+ * Actor address ledger (current handle routing) regression.
  * Dev-only; dist-excluded.
  *
  * @package AxismundiActors
@@ -66,7 +66,13 @@ try {
 	// Backfill: an actor created with a handle but no address row gets one on install.
 	$backfilled = axismundi_actors_audit_legacy_install(
 		static function () : int {
-			return axismundi_actors_audit_legacy_actor( 'local', home_url( '/actors/' . wp_generate_uuid4() ), 'addr_seed' );
+			global $wpdb;
+			$id = axismundi_actors_audit_legacy_actor( 'local', home_url( '/actors/' . wp_generate_uuid4() ), 'addr_seed' );
+			// Exercise the address/body upgrade from after the required scope retirement.
+			if ( false === $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i DROP COLUMN actor_scope', axismundi_actors_actors_table() ) ) ) {
+				throw new RuntimeException( 'Could not prepare the post-scope legacy fixture.' );
+			}
+			return $id;
 		},
 		static function ( int $id ) : bool {
 			$handles = array_values( array_filter( axismundi_actors_get_addresses( $id ), static fn( array $row ) : bool => 'local_handle' === $row['address_type'] && 'primary' === $row['status'] ) );
@@ -75,15 +81,14 @@ try {
 	);
 	ax_addr_assert( $ax_addr_results, 'install() backfills a primary address for a pre-existing handle', $backfilled );
 
-	// A retired/reserved handle is never recycled to another actor.
+	// Renaming releases the former slug.
 	$u2 = (int) wp_insert_user( array( 'user_login' => 'ax_addr_bob', 'user_pass' => wp_generate_password(), 'role' => 'author' ) );
 	$ax_addr_users[] = $u2;
 	$a2 = axismundi_actors_ensure_for_user( $u2 );
 	$ax_addr_ids[] = $a2->get_identity_id();
-	$reserved = axismundi_actors_reserve_former_handle( $a1->get_identity_id(), 'addr_old' );
-	$blocked  = axismundi_actors_register_handle( $a2->get_identity_id(), 'addr_old' );
-	$same_ok  = axismundi_actors_reserve_former_handle( $a1->get_identity_id(), 'addr_old' );
-	ax_addr_assert( $ax_addr_results, 'a reserved handle blocks another actor but not its owner', true === $reserved && $a1->get_identity_id() === axismundi_actors_handle_owner( 'addr_old' ) && is_wp_error( $blocked ) && 'ax_actors_handle_reserved' === $blocked->get_error_code() && true === $same_ok );
+	$renamed = axismundi_actors_register_handle( $a1->get_identity_id(), 'addr_new' );
+	$reused  = axismundi_actors_register_handle( $a2->get_identity_id(), 'addr_alice' );
+	ax_addr_assert( $ax_addr_results, 'another Actor can claim a released slug', true === $renamed && true === $reused && $a2->get_identity_id() === axismundi_actors_handle_owner( 'addr_alice' ) );
 
 	// The acct: namespace never collides with the handle namespace.
 	$acct_hash = axismundi_actors_address_hash( 'acct', 'ns_test' );

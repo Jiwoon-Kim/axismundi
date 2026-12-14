@@ -290,8 +290,11 @@ Rules (frozen intent; schema is actor-kind-neutral so Person change can open lat
 > §4.1 gives `preferredUsername` "no uniqueness guarantees"). A remote server that
 > re-binds an old account to the new actor by handle (Mastodon
 > `ProcessAccountService`) is that server's behaviour, not ours to prevent. The
-> tombstone-reservation bullets below no longer apply; the `redirect` rules for a
-> live actor's own rename still do.
+> tombstone-reservation bullets below no longer apply.
+>
+> Superseded 2026-12-14 (slug model): the historical rename/redirect rules below
+> are no longer implemented. A rename releases the old slug immediately without
+> changing the Actor ID. WebFinger is read-only, and a local tombstone keeps no slug.
 
 - One `primary` per actor; superseded handles become `redirect`; ~~a tombstoned
   actor's handles become `reserved`~~ (superseded above).

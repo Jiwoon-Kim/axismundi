@@ -111,9 +111,6 @@ function axismundi_actors_webfinger_descriptor( string $resource ) {
 	if ( ! $actor || ! axismundi_actors_is_public_profile( $actor ) ) {
 		return new WP_Error( 'ax_actors_webfinger_not_found', __( 'No such local WebFinger resource.', 'axismundi-actors' ) );
 	}
-	if ( ! axismundi_actors_record_local_acct_address( $actor->get_identity_id(), $parsed['acct'] ) ) {
-		return new WP_Error( 'ax_actors_webfinger_address', __( 'Could not record the local acct address.', 'axismundi-actors' ) );
-	}
 	$links = array(
 		array(
 			'rel'  => 'http://webfinger.net/rel/profile-page',
@@ -130,25 +127,16 @@ function axismundi_actors_webfinger_descriptor( string $resource ) {
 }
 
 /**
- * Keep the local acct ledger current when a handle is registered or an actor is
- * published. The descriptor still repairs a missing row on read for upgraded sites.
+ * Write the current local address as part of the caller's slug transaction.
  *
  * @param int $identity_id Actor identity id.
- * @return void
+ * @param string $handle Current slug.
+ * @return bool
  */
-function axismundi_actors_sync_local_acct_address( int $identity_id ) : void {
-	if ( ! axismundi_actors_webfinger_enabled() ) {
-		return;
-	}
-	$actor = axismundi_actors_get_by_identity( $identity_id );
-	if ( ! $actor || ! axismundi_actors_is_public_profile( $actor ) ) {
-		return;
-	}
-	$handle = $actor->get_preferred_username();
-	axismundi_actors_record_local_acct_address( $identity_id, $handle . '@' . axismundi_actors_webfinger_authority() );
+function axismundi_actors_sync_local_acct_address( int $identity_id, string $handle ) : bool {
+	if ( '' === $handle || ! axismundi_actors_webfinger_enabled() ) { return true; }
+	return axismundi_actors_record_verified_acct_address( $identity_id, $handle . '@' . axismundi_actors_webfinger_authority() );
 }
-add_action( 'axismundi_actors_handle_registered', 'axismundi_actors_sync_local_acct_address' );
-add_action( 'axismundi_actors_status_changed', 'axismundi_actors_sync_local_acct_address' );
 
 /** Output the WebFinger JRD response. */
 function axismundi_actors_serve_webfinger() : void {
@@ -168,7 +156,7 @@ function axismundi_actors_serve_webfinger() : void {
 	}
 	status_header( 200 );
 	header( 'Content-Type: application/jrd+json; charset=' . get_option( 'blog_charset' ) );
-	header( 'Cache-Control: public, max-age=300' );
+	nocache_headers();
 	echo wp_json_encode( $descriptor, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
 	exit;
 }

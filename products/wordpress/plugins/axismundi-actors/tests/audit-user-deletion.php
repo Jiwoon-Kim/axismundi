@@ -42,7 +42,6 @@ try {
 	$assert( null !== axismundi_actors_signing_key_snapshot( $first ), 'Live Actor can sign before deletion' );
 	axismundi_actors_record_handle_address( $first->get_identity_id(), $handle );
 	$assert( axismundi_actors_record_local_acct_address( $first->get_identity_id(), $handle . '@example.test' ), 'Local acct claim recorded' );
-	$assert( true === axismundi_actors_reserve_former_handle( $first->get_identity_id(), $handle . '_old' ), 'Former handle claim recorded' );
 	$assert( $handle !== axismundi_actors_unique_local_handle( $handle ), 'Live handle remains unique' );
 	$public = $wpdb->get_var( $wpdb->prepare( 'SELECT public_key_pem FROM %i WHERE identity_id = %d', axismundi_actors_signing_keys_table(), $first->get_identity_id() ) );
 
@@ -78,7 +77,6 @@ try {
 	$assert( 'public' === axismundi_actors_get_by_identity( $organization->get_identity_id() )->get_status() && null !== axismundi_actors_signing_key_snapshot( $organization ), 'Managed Organization is not deleted with an operator' );
 	$assert( $public === $wpdb->get_var( $wpdb->prepare( 'SELECT public_key_pem FROM %i WHERE identity_id = %d', axismundi_actors_signing_keys_table(), $first->get_identity_id() ) ), 'Original public key is unchanged' );
 	$assert( null === axismundi_actors_get_by_handle( $handle ) && 0 === axismundi_actors_handle_owner( $handle ) && $handle === axismundi_actors_unique_local_handle( $handle ), 'Dead handle is free without a suffix' );
-	$assert( 0 === axismundi_actors_handle_owner( $handle . '_old' ), 'Former handle reservation released too' );
 	$assert( ! axismundi_actors_set_status( $first->get_identity_id(), 'public' ), 'Deleted identity cannot be resurrected' );
 	$assert( axismundi_actors_set_status( $first->get_identity_id(), 'tombstone' ), 'Repeated tombstone is idempotent' );
 	$replacement = $make( array( 'actor_type' => 'Person', 'personal_owner_user_id' => $users[1], 'preferred_username' => $handle, 'status' => 'public' ) );

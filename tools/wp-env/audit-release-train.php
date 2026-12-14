@@ -39,7 +39,6 @@ $ax_rt_plugins = array(
 	'Axismundi Actors'             => array( 'AXISMUNDI_ACTORS_DB_VERSION', 'ax_actors_db_version', 'axismundi_actors_maybe_upgrade', 'ax_identities' ),
 	'Axismundi Activities'         => array( 'AXISMUNDI_ACT_DB_VERSION', 'AXISMUNDI_ACT_DB_VERSION_OPTION', 'axismundi_act_maybe_upgrade', 'ax_activities' ),
 	'Axismundi Object Projections' => array( 'AXISMUNDI_OP_DB_VERSION', 'AXISMUNDI_OP_DB_VERSION_OPTION', 'axismundi_op_maybe_upgrade', 'ax_remote_objects' ),
-	'Axismundi Note'               => array( 'AXISMUNDI_NOTE_DB_VERSION', 'AXISMUNDI_NOTE_DB_VERSION_OPTION', 'axismundi_note_maybe_install', 'ax_notes' ),
 	'Axismundi Calendar'           => array( 'AXISMUNDI_CAL_DB_VERSION', 'AXISMUNDI_CAL_DB_VERSION_OPTION', 'axismundi_cal_maybe_upgrade', 'ax_cal_calendars' ),
 	'Axismundi Notifications'      => array( 'AXISMUNDI_NTF_DB_VERSION', 'AXISMUNDI_NTF_DB_VERSION_OPTION', 'axismundi_ntf_maybe_upgrade', 'ax_ntf_events' ),
 	'Axismundi PWA'                => array( 'AXISMUNDI_PWA_DB_VERSION', 'AXISMUNDI_PWA_DB_VERSION_OPTION', 'axismundi_pwa_maybe_upgrade', 'ax_pwa_push_subscriptions' ),

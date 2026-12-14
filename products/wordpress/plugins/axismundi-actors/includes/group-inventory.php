@@ -100,41 +100,6 @@ function axismundi_actors_inventory_moderator_count( int $identity_id ) {
 	return '' === $wpdb->last_error ? (int) $count : AXISMUNDI_ACTORS_INVENTORY_UNSUPPORTED;
 }
 
-/**
- * Forum binding and membership counts.
- *
- * Forum may be deactivated, which is the normal state while its federation path is being moved
- * out. That reads as `unsupported`, not as an absence of bindings.
- *
- * @return array{entries:int|string,memberships:int|string}
- */
-function axismundi_actors_inventory_forum_evidence( int $identity_id ) : array {
-	global $wpdb;
-	$out = array();
-	foreach ( array( 'entries' => 'axismundi_forum_entries_table', 'memberships' => 'axismundi_forum_memberships_table' ) as $label => $accessor ) {
-		$table = axismundi_actors_inventory_table( $accessor );
-		if ( '' === $table ) {
-			$out[ $label ] = AXISMUNDI_ACTORS_INVENTORY_UNSUPPORTED;
-			continue;
-		}
-		$columns = (array) $wpdb->get_col( "SHOW COLUMNS FROM {$table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- read-only survey.
-		// The column that names the Group differs between the two tables and between schema versions.
-		$column = '';
-		foreach ( array( 'group_identity_id', 'identity_id', 'group_id' ) as $candidate ) {
-			if ( in_array( $candidate, $columns, true ) ) {
-				$column = $candidate;
-				break;
-			}
-		}
-		if ( '' === $column ) {
-			$out[ $label ] = AXISMUNDI_ACTORS_INVENTORY_UNSUPPORTED;
-			continue;
-		}
-		$count = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE {$column}=%d", $identity_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- read-only survey.
-		$out[ $label ] = '' === $wpdb->last_error ? (int) $count : AXISMUNDI_ACTORS_INVENTORY_UNSUPPORTED;
-	}
-	return $out;
-}
 
 /**
  * One row per local Group Actor.
@@ -156,7 +121,6 @@ function axismundi_actors_group_inventory() : array {
 		$follows = '' === $uri
 			? array( 'current' => AXISMUNDI_ACTORS_INVENTORY_UNSUPPORTED, 'ever' => AXISMUNDI_ACTORS_INVENTORY_UNSUPPORTED )
 			: axismundi_actors_inventory_follow_evidence( $uri );
-		$forum = axismundi_actors_inventory_forum_evidence( $identity_id );
 		$out[] = array(
 			'identity_id'     => $identity_id,
 			'uri'             => '' === $uri ? AXISMUNDI_ACTORS_INVENTORY_UNSUPPORTED : $uri,
@@ -168,8 +132,6 @@ function axismundi_actors_group_inventory() : array {
 			'follows_current' => $follows['current'],
 			'follows_ever'    => $follows['ever'],
 			'activities'      => '' === $uri ? AXISMUNDI_ACTORS_INVENTORY_UNSUPPORTED : axismundi_actors_inventory_activity_count( $uri ),
-			'forum_entries'   => $forum['entries'],
-			'forum_members'   => $forum['memberships'],
 			'principals'      => axismundi_actors_inventory_principal_count( $identity_id ),
 			'moderators'      => axismundi_actors_inventory_moderator_count( $identity_id ),
 		);
@@ -192,7 +154,7 @@ if ( defined( 'WP_CLI' ) && WP_CLI ) {
 			WP_CLI::log( 'No local Group Actors.' );
 			return;
 		}
-		$fields = array( 'identity_id', 'handle', 'profile', 'status', 'followers_total', 'follows_current', 'follows_ever', 'activities', 'forum_entries', 'forum_members', 'principals', 'moderators', 'created_at', 'uri' );
+		$fields = array( 'identity_id', 'handle', 'profile', 'status', 'followers_total', 'follows_current', 'follows_ever', 'activities', 'principals', 'moderators', 'created_at', 'uri' );
 		WP_CLI\Utils\format_items( $assoc['format'] ?? 'table', $rows, $fields );
 		WP_CLI::log( sprintf( '%d local Group Actors. "%s" means this survey could not read that source, which is not the same as zero.', count( $rows ), AXISMUNDI_ACTORS_INVENTORY_UNSUPPORTED ) );
 	} );

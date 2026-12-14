@@ -215,34 +215,9 @@ function axismundi_op_delete_local_object_mentions( int $post_id, WP_Post $post 
 	$GLOBALS['axismundi_op_deleting_mention_posts'][ $post_id ] = true;
 	if ( 'post' === $post->post_type && function_exists( 'axismundi_op_post_object_uri' ) ) {
 		axismundi_op_replace_object_mentions( axismundi_op_post_object_uri( $post ), array() );
-		return;
-	}
-	if ( defined( 'AXISMUNDI_NOTE_POST_TYPE' )
-		&& AXISMUNDI_NOTE_POST_TYPE === $post->post_type
-		&& function_exists( 'axismundi_note_get' )
-		&& function_exists( 'axismundi_note_object_uri' )
-	) {
-		$envelope = axismundi_note_get( $post_id );
-		if ( is_array( $envelope ) ) {
-			axismundi_op_replace_object_mentions( axismundi_note_object_uri( (string) ( $envelope['local_uuid'] ?? '' ) ), array() );
-		}
 	}
 }
 add_action( 'before_delete_post', 'axismundi_op_delete_local_object_mentions', 10, 2 );
-
-/** Index a Note after its owning product commits its envelope. */
-function axismundi_op_index_local_note_mentions( array $envelope, WP_Post $post ) : void {
-	if ( ! function_exists( 'axismundi_note_object_uri' ) || ! function_exists( 'axismundi_note_mentions' ) ) {
-		return;
-	}
-	$explicit = json_decode( (string) ( $envelope['mention_actor_uris_json'] ?? '' ), true );
-	$inline   = function_exists( 'axismundi_op_content_mention_uris' ) ? axismundi_op_content_mention_uris( $post->post_content ) : array();
-	axismundi_op_replace_object_mentions(
-		axismundi_note_object_uri( (string) ( $envelope['local_uuid'] ?? '' ) ),
-		array( 'explicit' => is_array( $explicit ) ? $explicit : array(), 'inline' => $inline )
-	);
-}
-add_action( 'axismundi_note_envelope_saved', 'axismundi_op_index_local_note_mentions', 10, 2 );
 
 /**
  * Point a received Object's mention links at this site's view of the person.

@@ -319,7 +319,6 @@ function axismundi_emoji_register_vocabulary() : void {
  * inactive.
  */
 add_filter( 'axismundi_op_post_article', 'axismundi_emoji_restore_projected_object', 20 );
-add_filter( 'axismundi_note_project_object', 'axismundi_emoji_restore_projected_object', 20 );
 add_action( 'axismundi_op_register_vocabulary', 'axismundi_emoji_register_vocabulary' );
 
 /**

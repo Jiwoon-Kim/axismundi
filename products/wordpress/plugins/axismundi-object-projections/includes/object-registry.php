@@ -369,13 +369,6 @@ function axismundi_op_local_object_profile( WP_Post $post ) : ?array {
 	 * records this as "no default, explicit opt-in only"; nothing registers that opt-in yet,
 	 * so there is no page profile rather than an unused one.
 	 */
-	if ( defined( 'AXISMUNDI_NOTE_POST_TYPE' ) && AXISMUNDI_NOTE_POST_TYPE === $post->post_type && function_exists( 'axismundi_note_get' ) && function_exists( 'axismundi_note_object_uri' ) ) {
-		$envelope = axismundi_note_get( $post->ID );
-		if ( ! is_array( $envelope ) || '' === (string) ( $envelope['local_uuid'] ?? '' ) ) {
-			return null;
-		}
-		return array( 'uri' => axismundi_note_object_uri( (string) $envelope['local_uuid'] ), 'type' => function_exists( 'axismundi_note_question_row' ) && is_array( axismundi_note_question_row( $post->ID ) ) ? 'Question' : 'Note', 'owner' => 'axismundi-note', 'kind' => 'note-post', 'attributed_to_uri' => (string) ( $envelope['actor_uri'] ?? '' ) );
-	}
 	return null;
 }
 

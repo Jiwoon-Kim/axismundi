@@ -23,7 +23,7 @@ function axismundi_op_numeric_hashtag_term( array $query ) : ?WP_Term {
 	if ( ( ! is_int( $id ) && ! is_string( $id ) ) || ! preg_match( '/^[1-9][0-9]*$/D', (string) $id ) || false === filter_var( $id, FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 1 ) ) ) ) {
 		return null;
 	}
-	foreach ( array( 'p', 'page_id', 'attachment_id', 'name', 'pagename', 'attachment', 'cat', 'category_name', 'tag', 'taxonomy', 'term', 'post_type', 'ax_note', 'ax_object', 'ax_remote_object' ) as $key ) {
+	foreach ( array( 'p', 'page_id', 'attachment_id', 'name', 'pagename', 'attachment', 'cat', 'category_name', 'tag', 'taxonomy', 'term', 'post_type', 'ax_object', 'ax_remote_object' ) as $key ) {
 		if ( ! empty( $query[ $key ] ) ) {
 			return null;
 		}
@@ -137,10 +137,10 @@ function axismundi_op_hashtag_archive_type( $value ) : string {
 function axismundi_op_hashtag_archive_local_types( string $type ) : array {
 	return match ( $type ) {
 		'post'  => array( 'post' ),
-		'note'  => array( 'ax_note' ),
+		'note'  => array(),
 		'media' => array( 'attachment' ),
 		'remote' => array(),
-		default => array_values( array_filter( array( 'post', 'ax_note' ), 'post_type_exists' ) ),
+		default => array( 'post' ),
 	};
 }
 

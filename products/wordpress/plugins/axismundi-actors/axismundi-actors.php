@@ -3,7 +3,7 @@
  * Plugin Name:       Axismundi Actors
  * Plugin URI:        https://github.com/Jiwoon-Kim/axismundi/tree/main/products/wordpress/plugins/axismundi-actors
  * Description:       Identity registry and Actor-owned Person featured membership for Axismundi. Gives each local and cached remote actor one immutable identity URI and one human profile hub. Content bodies and Activity history remain with their owning plugins.
- * Version:           0.3.1
+ * Version:           0.3.2-dev.1
  * Requires at least: 6.7
  * Requires PHP:      8.1
  * Author:            KIM JIWOON
@@ -26,7 +26,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-const AXISMUNDI_ACTORS_VERSION = '0.3.1';
+const AXISMUNDI_ACTORS_VERSION = '0.3.2-dev.1';
 const AXISMUNDI_ACTORS_FEATURED_OP_MINIMUM = '0.3.0';
 
 function axismundi_actors_featured_op_compatible() : bool {

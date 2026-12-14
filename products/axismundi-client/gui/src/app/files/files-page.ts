@@ -498,7 +498,9 @@ export class FilesPage {
         if (!scope) return;
         const connectionId = scope.connectionId, keys = new Set<string>();
         const home = nav.own.find(root => root.accountId === this.home()?.id);
-        if (home && !this.opened.has(this.navKey(home))) { this.opened.add(this.navKey(home)); keys.add(this.navKey(home)); }
+        // Counted as opened only once its tree is there and its folders are listed: the tree drops the
+        // expansion of a row that has no children yet.
+        if (home && trees[0] && home.children !== null && !this.opened.has(this.navKey(home))) { this.opened.add(this.navKey(home)); keys.add(this.navKey(home)); }
         if (trail) for (const node of trail.slice(0, -1)) keys.add(JSON.stringify([connectionId, SHARED, scope.accountId, node.id]));
         else for (const id of [ROOT, ...path.slice(0, -1).map(node => node.id)]) keys.add(JSON.stringify([connectionId, "", scope.accountId, id]));
         [nav.own, nav.shared, nav.accounts].forEach((roots, index) => this.expandKeys(trees[index], roots, keys));

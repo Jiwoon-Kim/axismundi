@@ -103,17 +103,17 @@ try {
 		$check( $text === ( $read[0][1]->list[0]->{'data:asText'} ?? null ) && 'forbidden' === $read[1][1]->type
 			&& 'forbidden' === $upload[0][1]->type, 'Read delegation can get visible data but not upload or set' );
 	} finally { remove_filter( 'axismundi_jmap_blob_reference_readable', $readable ); }
-	$unknown = $send( BLOB, array( 'lookup', array( 'typeNames' => array( 'FileNode' ), 'ids' => array( $blob->id ) ) ) );
+	$unknown = $send( BLOB, array( 'lookup', array( 'typeNames' => array( 'UnregisteredAuditType' ), 'ids' => array( $blob->id ) ) ) );
 	$check( 'unknownDataType' === $unknown[0][1]->type, 'Lookup rejects an unregistered type' );
 	try { $send( array( BLOB, BLOB2 ), array( 'get', array( 'ids' => array( $blob->id ) ) ) ); throw new RuntimeException( 'Both URNs were accepted.' ); }
-	catch ( RequestError $error ) { ++$count; echo "PASS mutually exclusive capabilities reject the whole request\n"; }
+	catch ( RequestError $error ) { $check( 'unknownCapability' === $error->type, 'Mutually exclusive capabilities reject the whole request' ); }
 	$caps = server()->accounts()->accounts->{$account}->accountCapabilities;
 	$session = server()->session( (object) array( 'apiUrl' => 'https://example.test/jmap',
 		'uploadUrl' => 'https://example.test/upload/{accountId}', 'downloadUrl' => 'https://example.test/{accountId}/{blobId}/{name}?type={type}',
 		'eventSourceUrl' => 'https://example.test/events?types={types}&closeafter={closeafter}&ping={ping}' ) );
 	$check( '{}' === wp_json_encode( $session->capabilities->{BLOB} ) && '{}' === wp_json_encode( $session->capabilities->{BLOB2} ), 'Production Session advertises both registered Blob URNs' );
 	$check( array_keys( BlobExt\DIGESTS ) === $caps->{BLOB}->supportedDigestAlgorithms
-		&& array() === $caps->{BLOB2}->supportedTypeNames, 'Session advertises only registered digests and lookup types' );
+		&& array_keys( BlobExt\lookup_types() ) === $caps->{BLOB2}->supportedTypeNames, 'Session advertises only registered digests and lookup types' );
 } finally {
 	foreach ( $ids as $id ) {
 		$wpdb->delete( Blobs\refs_table(), array( 'blob_id' => $id ) );

@@ -1,0 +1,89 @@
+# BRIEF: 핸들은 슬러그, WebFinger는 조회 (Codex용)
+
+2026-12-14. 작성 Opus(설계·검토), 구현 Codex. 소유자 결정을 코드에 맞추는 정리 작업이다.
+
+## 0. 소유자 결정 (다시 묻지 말 것)
+
+1. **정체성은 Actor `id` 하나.** preferredUsername(핸들)은 **선택**이다. 핸들이 없는 로컬 Actor는 정상이다.
+   조회는 id·proxyUrl로 한다. WebFinger는 ActivityPub이 아니다.
+2. **핸들 = pretty permalink의 슬러그.** `post_name`처럼 Actor에 저장하고 언제든 바꿀 수 있다. 예전 핸들 예약·redirect·
+   retire 같은 의미를 얹지 않는다. 삭제 후 재사용 허용(기존 결정 A).
+   **unique는 preferredUsername의 성질이 아니다.** AP §4.1은 "no uniqueness guarantees"다. 중복 확인이 필요한 이유는
+   이 값을 WebFinger `acct:` 사용자 부분으로 쓰기로 했기 때문뿐이다. 따라서 **unique 제약의 소유자는 WebFinger(acct
+   네임스페이스)이고 Actor가 아니다.** 지금 actors 테이블의 `local_handle_key` UNIQUE는 이 제약이 Actor 쪽에 잘못 놓인
+   것이다(3절에서 옮길 자리를 조사).
+   **같은 preferredUsername의 두 Actor 중 누가 `acct:`로 조회되나?** 답(소유자): acct는 **우리 WebFinger 도메인의 자산**이고
+   먼저 확보한 Actor의 것이다. 웹 UI는 Actor 생성·핸들 저장 시 "중복 확인" 버튼이 **WebFinger 조회를 먼저** 한다(이미 조회되면
+   그 핸들은 못 씀). 네임스페이스는 Actor 타입과 무관하게 하나(Person·Group 공통). Lemmy가 같은 이름의 Person·Group을
+   어떻게 다루는지(그쪽은 Group 우선으로 보임)는 우리 일이 아니다. 즉 preferredUsername 중복 허용(Actor 성질)과 로컬
+   `acct:` 고유(도메인 자산 관리)는 **별개 규칙**이다.
+3. **WebFinger는 조회다.** 요청 시점의 현재 핸들 → Actor를 찾아 JRD를 돌려줄 뿐, "할당" 사건이 아니다.
+   핸들이 없으면 WebFinger로 찾아지지 않을 뿐이다.
+4. **tombstone Actor에는 preferredUsername을 저장할 이유가 없다.**
+5. **Actor는 비공개로 둘 수 없는 방향**(BRIEF-ACCOUNT-INBOX "SV 어휘 축소: internal 제거, 생성 즉시 public"과 같은 결정).
+   이 브리프는 그 구현을 요구하지 않는다. 다만 아래 수정이 "공개" 여부를 핸들·acct 기록의 조건으로 새로 쓰지 않게 한다.
+6. JMAP `Account.name` = verified primary acct, 없으면 표시 이름(`axismundi-jmap` `account_label()`) — **그대로 둔다.**
+   accountId 폴백으로 바꾸지 말 것.
+
+## 1. 실측한 문제 (wp-env, 2026-12-14)
+
+| # | 현상 | 위치 |
+|---|---|---|
+| A | a2(tester)에 `address='@localhost:8884'`, acct, **primary·verified** 행이 있다. 13:09:21 생성, 핸들 `tester` 등록은 13:09:40 | `includes/webfinger.php` `axismundi_actors_sync_local_acct_address()`가 빈 핸들 검사 없이 `$handle . '@' . authority`를 기록. `axismundi_actors_record_verified_acct_address()`(`repository.php:2513`)도 user 부분을 검사하지 않음 |
+| B | 핸들을 바꾸면 새 `local_handle`·acct 행이 primary로 추가되지만 예전 행이 primary로 남는지 미확인. 남는다면 `axismundi_actors_primary_acct_address()`(첫 primary 반환)가 예전 핸들을 돌려주고, 예전 핸들이 계속 "사용 중"으로 잡힌다 | `repository.php:2654`(새 핸들 기록), `:2410`(사용 중 판정), `:2492` |
+| C | tombstone 처리가 `local_handle_key`와 주소 행(acct·local_handle·former_handle)은 지우지만 **actors 테이블 `preferred_username` 컬럼은 남긴다** | `includes/deletion.php:6`, 마이그레이션 `:21` |
+| D | 핸들 예약 잔재: `axismundi_actors_reserve_former_handle()`(`repository.php:2465`, 호출부는 테스트뿐), 주소 상태 `reserved`·`redirect`, 타입 `former_handle`. 사용 중 판정(`:2410`)은 아직 `primary','reserved','redirect'`를 센다 | 슬러그 모델(0-2)과 충돌 |
+
+## 2. 할 일
+
+1. **A 수정.** 핸들이 비면 acct를 기록하지 않는다. `record_verified_acct_address()`는 `user@host[:port]` 형식이 아니면
+   거절한다(`primary_acct_address()`의 정규식과 같은 기준을 한 곳에 두고 둘이 같이 쓰게). 기존 빈 사용자부 행을 지우는
+   재실행 안전 마이그레이션.
+2. **B 확인 후 수정.** 핸들 변경 시 그 Actor의 예전 `local_handle`·로컬 acct 행을 지운다(retire 아님 — 슬러그이므로 기록을
+   남길 이유가 없다). 변경 직후 `primary_acct_address()`와 JMAP Session `Account.name`이 새 핸들을 보이는지, 예전 핸들을
+   다른 Actor가 바로 쓸 수 있는지 감사로 확인.
+3. **C 수정.** tombstone이 될 때 `preferred_username`을 NULL로. 이미 tombstone인 로컬 Actor는 마이그레이션으로 비운다.
+   tombstone JSON-LD에 preferredUsername이 나가지 않는지도 확인(나가면 제거).
+4. **D 정리.** 예약 함수·`reserved`/`redirect` 상태·`former_handle` 타입의 **쓰기 경로를 걷어 낸다.** 사용 중 판정은
+   `primary`만 센다. 기존 그런 행이 있으면 마이그레이션으로 지운다. 지우기 전 bare-token 전역 grep으로 호출부를 확인하고,
+   테스트 픽스처(`tests/audit-user-deletion.php:96` 등)는 새 모델에 맞게 고친다. DATA-MODEL §7의 rename redirect 조항은
+   "대체됨(2026-12-14, 슬러그 모델)"으로 표시한다(삭제 말고 표시).
+
+## 3. 조사만: WebFinger 원장을 Actor와 분리할지 (구현하지 말 것)
+
+소유자 의견: WebFinger는 Actor와 분리해 **자기 원장**을 두는 편이 나을 수 있다 — acct만 담는 역할이 아니기 때문.
+그리고 0-2대로 **핸들 unique 제약은 이 원장의 것**이다. Actor의 preferredUsername 컬럼은 unique 없는 슬러그로 두고,
+acct 네임스페이스(로컬 `user@authority`)의 동시 unique를 WebFinger 원장이 갖는 구조가 목표 후보다.
+지금 `ax_actors_addresses`(가칭) 한 테이블이 다음을 섞어 담는다:
+
+- 로컬 핸들 unique 레지스트리(`local_handle`, `local_handle_key`)
+- 로컬 acct(WebFinger 응답의 subject, 요청 시 기록·복구)
+- 원격 Actor의 검증된 acct 캐시(`remote-discovery.php:388`)
+- 예약 잔재(D)
+
+조사해서 `docs/`에 짧게 쓸 것(한국어, 결정은 소유자):
+
+1. 위 네 용도별로 읽는 곳·쓰는 곳 목록.
+2. WebFinger가 앞으로 답할 수 있는 resource·rel의 범위: `acct:` 외 `https:` Actor URI 역조회, 프로필 페이지, 그리고
+   AP 밖 서비스 링크(예: JMAP Session URL 같은 rel — 넣자는 게 아니라 "WebFinger 원장이 Actor 소유가 아니어야 하는 이유"의
+   근거 후보로). RFC 7033 기준으로.
+3. 분리안 두세 개(예: WebFinger 원장 = resource → subject·aliases·links 투영이고 acct unique를 가짐, Actor는 unique 없는
+   preferredUsername만 가짐 / 현행 유지 + 용도별 타입만 정리)와 각각의 마이그레이션 부담. 특히 `local_handle_key`
+   UNIQUE를 Actor에서 원장으로 옮길 때: 핸들 저장 API의 중복 확인이 원장을 보게 되는 순서, 원장 쓰기 실패 시 핸들 저장을
+   되돌리는 트랜잭션 경계, 멀티사이트에서 WebFinger가 꺼진 경우(`axismundi_actors_webfinger_enabled()` false)에도 중복
+   확인이 필요한지.
+
+## 4. 감사
+
+- 빈 핸들 Actor 공개 → acct 행 0개, WebFinger `acct:@host` 404.
+- 핸들 `x` → `y` 변경 → `acct:x@host` 404, `acct:y@host` 200, `Account.name = y@host`, 다른 Actor가 `x`를 즉시 등록 가능.
+- tombstone → `preferred_username` NULL, 같은 핸들 재사용 가능, tombstone 문서에 preferredUsername 없음.
+- 마이그레이션 두 번 실행해도 결과 같음.
+- known-positive 먼저: 각 감사가 수정 전 코드에서 실패하는지 확인하고 기록.
+
+## 하지 말 것
+
+- 3절 분리 구현(`local_handle_key` UNIQUE 이동 포함). 2절은 현행 UNIQUE 위에서 한다.
+- Actor 공개/비공개 상태 모델 변경(0-5는 별도 브리프).
+- `account_label()` 폴백 변경.
+- 원격 Actor의 preferredUsername·acct 캐시 의미 변경(원격은 받은 대로 표시용).

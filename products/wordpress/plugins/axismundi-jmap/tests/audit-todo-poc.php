@@ -43,10 +43,13 @@ $call = static function ( string $method, array $args ) use ( $batch, $assert ) 
 	return $response->methodResponses[0][1];
 };
 try {
+	$signup_ids = array();
 	foreach ( array( 'subscriber', 'subscriber', 'subscriber', 'administrator' ) as $role ) {
 		$id = wp_insert_user( array( 'user_login' => 'axtodo' . wp_generate_password( 12, false, false ), 'user_pass' => wp_generate_password(), 'role' => $role ) );
 		$assert( ! is_wp_error( $id ), 'Fixture user created' );
 		$users[] = (int) $id;
+		$signup = axismundi_actors_get_for_user( (int) $id );
+		if ( $signup ) { $signup_ids[] = $signup->get_identity_id(); }
 	}
 	[ $a, $b, $c, $admin ] = $users;
 	foreach ( array( $a, $b, $c ) as $user ) {
@@ -69,7 +72,9 @@ try {
 	$pb = principal_for_account( $ab );
 	$assert( is_string( $pb ) && (int) $wpdb->get_var( $wpdb->prepare( 'SELECT actor_id FROM %i WHERE id=%s', table( 'principals' ), $pb ) ) === $actors[1], 'B has an opaque Account Principal mapping' );
 	$assert( null === \Axismundi\Jmap\TodoPoc\current_user_principal( $admin ), 'A user with no provisioned personal Account has no current Principal' );
-	$assert( true === axismundi_actors_set_principal_role( $group->get_identity_id(), 'wp_user', $admin, 'owner' ), 'Actorless user can operate a non-personal Account' );
+	$delegates = \Axismundi\Jmap\delegates_table();
+	$assert( 1 === $wpdb->insert( $delegates, array( 'account_id' => $group->get_identity_id(), 'user_id' => $admin, 'rights' => 'write' ) )
+		&& 1 === $wpdb->insert( $delegates, array( 'account_id' => $group->get_identity_id(), 'user_id' => $b, 'rights' => 'write' ) ), 'Explicit JMAP delegation grants the non-personal Account' );
 	$actorless_caps = server()->accounts()->accounts->{$ag}->accountCapabilities->{PRINCIPALS};
 	$assert( property_exists( $actorless_caps, 'currentUserPrincipalId' ) && null === $actorless_caps->currentUserPrincipalId,
 		'Session emits null rather than omitting or substituting a Principal for the Actorless user' );
@@ -78,14 +83,15 @@ try {
 	$assert( $pb === $group_caps->{PRINCIPALS}->currentUserPrincipalId
 		&& $pg === $group_caps->{\Axismundi\Jmap\TodoPoc\PRINCIPAL_OWNER}->principalId && $pg !== $pb,
 		'A managed Account does not make its owner Principal the request user' );
-	$assert( true === axismundi_actors_set_principal_role( $actors[2], 'wp_user', $b, 'owner' ),
+	$assert( 1 === $wpdb->insert( $delegates, array( 'account_id' => $actors[2], 'user_id' => $b, 'rights' => 'write' ) ),
 		'Grant access to a second writable Todo Account for default selection' );
 	$session = server()->accounts();
 	$assert( isset( $session->accounts->{$ab}->accountCapabilities->{CAPABILITY}, $session->accounts->{$ac}->accountCapabilities->{CAPABILITY} )
-		&& ! property_exists( $session->primaryAccounts, CAPABILITY ), 'Multiple Todo Accounts do not imply a default' );
-	$assert( true === axismundi_actors_set_default_account( $b, 'todo_poc', $actors[2] ), 'Store a non-first Todo Account as the default' );
+		&& $ab === ( $session->primaryAccounts->{CAPABILITY} ?? null ), 'Personal Account is the default ahead of a delegated Account' );
+	$assert( true === \Axismundi\Jmap\save_primary_account( $b, CAPABILITY, $ac, $session->accounts ), 'Store a non-first Todo Account as the default' );
 	$session = server()->accounts();
-	$assert( array( CAPABILITY => $ac ) === get_object_vars( $session->primaryAccounts )
+	$assert( $ac === ( $session->primaryAccounts->{CAPABILITY} ?? null )
+		&& ! isset( $session->primaryAccounts->{CORE} ) && ! isset( $session->primaryAccounts->{\Axismundi\Jmap\TodoPoc\PRINCIPAL_OWNER} )
 		&& isset( $session->accounts->{$ac}->accountCapabilities->{\Axismundi\Jmap\TodoPoc\PRINCIPAL_OWNER} ),
 		'Only the saved Todo primary is projected, not Core or the Principal owner marker' );
 
@@ -96,17 +102,17 @@ try {
 	$session = server()->accounts();
 	$assert( isset( $session->accounts->{$ac}, $session->accounts->{$ab}->accountCapabilities->{CAPABILITY} )
 		&& ! isset( $session->accounts->{$ac}->accountCapabilities->{CAPABILITY} )
-		&& ! property_exists( $session->primaryAccounts, CAPABILITY ),
-		'Saved Account remains visible but loses its primary when it stops advertising Todo' );
+		&& $ab === ( $session->primaryAccounts->{CAPABILITY} ?? null ),
+		'Saved Account remains visible but the default falls back to personal while Todo is disabled' );
 
 	wp_set_current_user( $admin );
 	$assert( true === \Axismundi\Jmap\set_account_policy( $actors[2], CAPABILITY, true, new stdClass(), $registry ), 'Restore Todo for the saved primary' );
 	wp_set_current_user( $b );
 	$assert( $ac === ( server()->accounts()->primaryAccounts->{CAPABILITY} ?? null ), 'Restoring Todo restores the same stored primary' );
-	$assert( true === axismundi_actors_set_principal_role( $actors[2], 'wp_user', $b, null ), 'Revoke access to the saved Todo Account' );
+	$assert( 1 === $wpdb->delete( $delegates, array( 'account_id' => $actors[2], 'user_id' => $b ) ), 'Revoke access to the saved Todo Account' );
 	$session = server()->accounts();
 	$assert( ! property_exists( $session->accounts, $ac ) && isset( $session->accounts->{$ab}->accountCapabilities->{CAPABILITY} )
-		&& ! property_exists( $session->primaryAccounts, CAPABILITY ), 'Revoked primary is omitted without falling back to another Todo Account' );
+		&& $ab === ( $session->primaryAccounts->{CAPABILITY} ?? null ), 'Revoked primary falls back to the personal Todo Account' );
 	wp_set_current_user( $a );
 	$cap = server()->accounts()->accounts->{$aa}->accountCapabilities->{PRINCIPALS};
 	$assert( property_exists( $cap, 'currentUserPrincipalId' ) && $pa === $cap->currentUserPrincipalId, 'Account capability advertises the requesting user Principal' );
@@ -121,8 +127,8 @@ try {
 		'group' => (object) array( 'name' => 'Group share', 'shareWith' => (object) array( $pg => (object) array( 'mayRead' => true, 'mayWrite' => false, 'mayAdmin' => false ) ) ),
 	) ) )->created->group->id ?? null;
 	wp_set_current_user( $b );
-	$assert( $shared_group && $shared_group === ( $call( 'TodoList/get', array( 'accountId' => $aa, 'ids' => array( $shared_group ) ) )->list[0]->id ?? null ),
-		'A user authorized for the recipient Account can read a list shared to that Account Principal' );
+	$assert( $shared_group && 'accountNotFound' === ( $call( 'TodoList/get', array( 'accountId' => $aa, 'ids' => array( $shared_group ) ) )->type ?? null ),
+		'Operating a non-personal Account does not inherit its object share' );
 	wp_set_current_user( $a );
 	$call( 'TodoList/set', array( 'accountId' => $aa, 'destroy' => array( $shared_group ) ) );
 	$directory = $call( 'Principal/get', array( 'accountId' => $aa, 'ids' => array( $pb ) ) );
@@ -249,7 +255,7 @@ try {
 		$assert( $grade === axismundi_actors_account_role( $actors[0], $c ), 'Fixture operating grade resolves' );
 		wp_set_current_user( $c );
 		$assert( ! \Axismundi\Jmap\TodoPoc\operator( $aa, $c ), 'Manager/editor is not a resource owner' );
-		$assert( 'accountNotSupportedByMethod' === ( $call( 'TodoList/get', array( 'accountId' => $aa ) )->type ?? null ), 'Operating grade alone grants no Todo resource access' );
+		$assert( 'accountNotFound' === ( $call( 'TodoList/get', array( 'accountId' => $aa ) )->type ?? null ), 'AP operating grade alone does not make the Account visible to JMAP' );
 		wp_set_current_user( $b );
 	}
 	$assert( true === axismundi_actors_set_principal_role( $actors[0], 'wp_user', $c, null ), 'Fixture operating grade revoked' );
@@ -411,7 +417,7 @@ try {
 } finally {
 	$_COOKIE = $cookies;
 	wp_set_current_user( $initial_user );
-	foreach ( $actors as $id ) {
+	foreach ( array_unique( array_merge( $actors, $signup_ids ) ) as $id ) {
 		$wpdb->delete( table( 'accounts' ), array( 'account_id' => 'a' . $id ) );
 		$wpdb->delete( table( 'principals' ), array( 'actor_id' => $id ) );
 		$wpdb->delete( \Axismundi\Jmap\policies_table(), array( 'account_id' => $id ) );

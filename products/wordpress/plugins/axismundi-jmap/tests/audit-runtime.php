@@ -55,6 +55,8 @@ try {
 		$user = wp_insert_user( array( 'user_login' => 'axruntime' . wp_generate_password( 12, false, false ), 'user_pass' => wp_generate_password(), 'role' => $role ) );
 		$assert( ! is_wp_error( $user ), 'Fixture User created' );
 		$users[] = (int) $user;
+		$signup = axismundi_actors_get_for_user( (int) $user );
+		if ( $signup ) { $actors[] = $signup->get_identity_id(); }
 	}
 	[ $owner, $admin ] = $users;
 	$actor = axismundi_actors_create_local( array( 'actor_type' => 'Person', 'initial_owner_user_id' => $owner, 'personal_owner_user_id' => $owner, 'display_name' => 'Runtime Person' ) );

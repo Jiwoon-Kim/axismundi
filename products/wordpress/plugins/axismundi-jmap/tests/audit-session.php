@@ -13,6 +13,7 @@ use const Axismundi\Jmap\CORE;
 
 $users = array();
 $fixtures = array();
+$signup_ids = array();
 $original_user = get_current_user_id();
 // This audit isolates registered data-type providers; the real Core blob writer is tested by audit-blobs.php.
 $blob_projection = remove_filter( 'axismundi_jmap_account_projection', 'Axismundi\\Jmap\\Blobs\\project_account', 10 );
@@ -49,10 +50,19 @@ try {
 			throw new RuntimeException( $id->get_error_message() );
 		}
 		$users[] = (int) $id;
+		$signup = axismundi_actors_get_for_user( (int) $id );
+		if ( $signup ) { $signup_ids[] = $signup->get_identity_id(); }
 	}
 	wp_set_current_user( $users[0] );
 	foreach ( array( 'Person', 'Person', 'Organization' ) as $index => $type ) {
-		$actor = axismundi_actors_create_local( array( 'actor_type' => $type, 'personal_owner_user_id' => 'Person' === $type ? $users[0] : null, 'initial_owner_user_id' => $users[0], 'display_name' => 'Session ' . $index ) );
+		if ( 0 === $index ) {
+			$actor = axismundi_actors_get_for_user( $users[0] );
+			if ( $actor ) {
+				$wpdb->update( axismundi_actors_actors_table(), array( 'display_name' => 'Session 0' ), array( 'identity_id' => $actor->get_identity_id() ) );
+			}
+		} else {
+			$actor = axismundi_actors_create_local( array( 'actor_type' => $type, 'personal_owner_user_id' => 'Person' === $type ? $users[0] : null, 'initial_owner_user_id' => $users[0], 'display_name' => 'Session ' . $index ) );
+		}
 		if ( ! $actor instanceof Axismundi_Actor ) {
 			throw new RuntimeException( 'Fixture failed' );
 		}
@@ -208,7 +218,7 @@ try {
 } finally {
 	if ( $blob_projection ) { add_filter( 'axismundi_jmap_account_projection', 'Axismundi\\Jmap\\Blobs\\project_account', 10, 3 ); }
 	wp_set_current_user( $original_user );
-	foreach ( array_reverse( $fixtures ) as $id ) {
+	foreach ( array_unique( array_merge( array_reverse( $fixtures ), $signup_ids ) ) as $id ) {
 		$wpdb->delete( axismundi_actors_managers_table(), array( 'identity_id' => $id ) );
 		$wpdb->delete( axismundi_actors_signing_keys_table(), array( 'identity_id' => $id ) );
 		$wpdb->delete( axismundi_actors_addresses_table(), array( 'identity_id' => $id ) );

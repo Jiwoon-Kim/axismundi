@@ -24,7 +24,7 @@ function upload( \WP_REST_Request $request ) {
 }
 
 function disposition( string $name ) {
-	if ( '' === $name || strlen( $name ) > 255 || preg_match( '/[\x00-\x1f\x7f\/\\\\]/', $name ) || ! seems_utf8( $name ) ) { return failure( 'Invalid download name.', 400 ); }
+	if ( '' === $name || strlen( $name ) > 255 || preg_match( '/[\x00-\x1f\x7f\/\\\\]/', $name ) || 1 !== preg_match( '//u', $name ) ) { return failure( 'Invalid download name.', 400 ); }
 	$fallback = preg_replace( '/[^A-Za-z0-9 ._-]/', '_', $name );
 	return 'attachment; filename="' . $fallback . '"; filename*=UTF-8\'\'' . rawurlencode( $name );
 }

@@ -1,5 +1,5 @@
 <?php
-/** Authenticated JMAP Session and API; SSE remains an explicit stub. */
+/** Authenticated JMAP Session and API. */
 namespace Axismundi\Jmap\Http;
 defined( 'ABSPATH' ) || exit;
 
@@ -64,10 +64,6 @@ function session( \WP_REST_Request $request ) {
 	}
 }
 
-function unavailable() : \WP_REST_Response {
-	return new \WP_REST_Response( array( 'type' => 'about:blank', 'title' => 'Not Implemented', 'status' => 501, 'detail' => 'EventSource is not implemented by this authoring slice.' ), 501, array( 'Content-Type' => 'application/problem+json' ) );
-}
-
 // WordPress validates JSON parameters before the route callback can reject the envelope.
 add_filter( 'rest_pre_dispatch', function ( $result, $server, $request ) {
 	if ( null !== $result || 'POST' !== $request->get_method()
@@ -96,7 +92,6 @@ add_filter( 'rest_post_dispatch', function ( $response, $server, $request ) {
 add_action( 'rest_api_init', function () {
 	$session = array( 'methods' => 'GET', 'permission_callback' => __NAMESPACE__ . '\\permission', 'callback' => __NAMESPACE__ . '\\session' );
 	register_rest_route( REST_NAMESPACE, SESSION_ROUTE, $session );
-	register_rest_route( REST_NAMESPACE, '/eventsource', array( 'methods' => 'GET', 'permission_callback' => __NAMESPACE__ . '\\permission', 'callback' => __NAMESPACE__ . '\\unavailable' ) );
 	/*
 	 * The method batch is the namespace path itself, because JMAP advertises a single apiUrl.
 	 * Core has the same shape: /batch/v1 is a namespace root that accepts a POST envelope of

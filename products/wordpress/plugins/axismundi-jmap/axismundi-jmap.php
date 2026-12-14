@@ -32,8 +32,8 @@ require_once __DIR__ . '/includes/integrations/wordpress/account-selection.php';
 require_once __DIR__ . '/modules/todo-poc/store.php';
 require_once __DIR__ . '/modules/todo-poc/methods.php';
 require_once __DIR__ . '/modules/todo-poc/runtime.php';
+require_once __DIR__ . '/includes/integrations/wordpress/event-source.php';
 require_once __DIR__ . '/includes/integrations/wordpress/todo-admin.php';
 
-// EventSource remains an explicit 501 surface.
 register_activation_hook( __FILE__, '\\Axismundi\\Jmap\\install_account_store' );
 register_deactivation_hook( __FILE__, static function () : void { wp_clear_scheduled_hook( 'axismundi_jmap_blob_expire' ); } );

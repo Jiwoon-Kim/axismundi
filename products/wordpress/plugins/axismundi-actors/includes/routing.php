@@ -666,13 +666,13 @@ function axismundi_actors_block_subject_from_actor( Axismundi_Actor $actor ) : a
 	$data   = axismundi_actors_profile_data( $actor );
 	$handle = function_exists( 'axismundi_actors_federated_mention_name' )
 		? axismundi_actors_federated_mention_name( $actor )
-		: '@' . $actor->get_preferred_username();
+		: ( '' === $actor->get_preferred_username() ? '' : '@' . $actor->get_preferred_username() );
 	return array(
 		'actor'              => $actor,
 		'name'               => (string) ( $data['name'] ?? $actor->get_display_name() ),
 		'preferred_username' => $actor->get_preferred_username(),
 		'handle'             => (string) $handle,
-		'url'                => function_exists( 'axismundi_actors_profile_hub_url' ) ? axismundi_actors_profile_hub_url( $actor ) : $actor->get_profile_url(),
+		'url'                => axismundi_actors_profile_hub_url( $actor ) ?: null,
 		'avatar_url'         => function_exists( 'axismundi_actors_avatar_url' ) ? axismundi_actors_avatar_url( $actor, 192 ) : '',
 		'type'               => $actor->get_type(),
 	);

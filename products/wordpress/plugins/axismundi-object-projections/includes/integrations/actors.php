@@ -124,12 +124,15 @@ function axismundi_op_actor_transform( Axismundi_Actor $actor ) : array {
 	$object  = array(
 		'id'                      => $actor->get_uri(),
 		'type'                    => $actor->get_type(),
-		'url'                     => $actor->get_profile_url(),
-		'preferredUsername'       => $actor->get_preferred_username(),
 		'name'                    => $name,
 		'summary'                 => $summary,
 		'manuallyApprovesFollowers' => (bool) apply_filters( 'axismundi_op_actor_manually_approves_followers', true === $actor->get_policy_flag( 'manually_approves_followers' ), $actor ),
 	);
+	$username = $actor->get_preferred_username();
+	if ( ! $actor->is_local() || '' !== $username ) {
+		$object['preferredUsername'] = $username;
+		$object['url'] = $actor->get_profile_url();
+	}
 	if ( $actor->is_local() && function_exists( 'axismundi_act_get_liked_collection_page' )
 		&& ( ! function_exists( 'axismundi_actors_collection_attachment' ) || ! empty( axismundi_actors_collection_attachment( $actor, 'liked' )['advertised'] ) ) ) {
 		$object['liked'] = axismundi_op_actor_liked_url( $actor );

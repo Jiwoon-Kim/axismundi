@@ -127,3 +127,61 @@ authority가 바뀐 경우 예전 acct도 남는다.
 ### 하지 말 것 (5절)
 
 - WebFinger 모듈을 Actors 밖으로 옮기는 구현, `local_handle_key` UNIQUE 이동, `account_label()` 변경.
+
+## 6. 핸들 없는 Actor의 표시 점검 (2026-12-14, 소유자)
+
+로컬 Actor에는 세 가지가 있다. Actor `id`(JSON-LD)는 늘 있다. 나머지 둘 — 프로필 HTML URL(`/@handle`, Group은
+`/group/@handle`)과 WebFinger `acct:` — 은 preferredUsername이 있을 때만 있다. 모델은 이미 맞다:
+`Axismundi_Actor::get_profile_url()`은 핸들이 없으면 `''`(`repository.php:885`), WebFinger는 핸들로만 찾는다.
+
+**결정: 핸들 없는 Actor가 정상적인 생성 방식이다.** User가 가입하면 핸들 없는 Person이 자동으로 만들어지고, 클라이언트는
+그 Actor를 그대로 쓴다(id로 동작). 핸들이 없으면 외부 서버가 WebFinger로 발견하기 어려울 뿐이다. 핸들 등록은 온보딩에서
+**권하는** 단계이지 필수 단계가 아니다. 따라서 핸들 없는 공개 Actor는 예외 경로가 아니라 기본 상태로 다뤄야 하고, 6.1의
+점검은 그 기본 상태가 깨끗하게 보이게 하는 일이다.
+
+**결정: 핸들은 등록 후 변경은 가능하지만 제거는 불가.** 한 번 주소를 가진 Actor가 주소 없는 상태로 돌아가지 않는다.
+tombstone만 예외(3절에서 이미 비움).
+현행 동작(`axismundi_actors_register_handle()`의 빈 값 거절, wp-admin 편집 칸 `required`)이 이 결정과 같다 — **유지하고,
+그 사실을 감사로 고정한다.** 제거 경로를 만들지 말 것.
+
+### 6.1 구현: `''` 소비자 점검
+
+핸들 없는 **공개** Actor에서 빈 링크나 깨진 표시가 나오는 곳을 고친다. 최소:
+
+- `admin.php` "View public profile" 링크(287행 근처, 829행 근처): `is_public_profile`만 보고 `href=""`를 낸다 → URL이
+  빈 문자열이면 링크를 숨긴다.
+- `acting-actor.php:214` `href`, `cms-directory.php:51` `url`, `routing.php:675`의 뷰 모델 `url`.
+- **ActivityPub JSON-LD 투영**(object-projections 쪽 Actor 투영): 핸들이 없으면 `preferredUsername`과 `url`을 **생략**한다
+  (빈 문자열·null로 내보내지 않음). `id`·inbox·outbox 등은 그대로.
+- profile field rel=me 검증은 이미 프로필 URL이 비면 멈춘다(`profile-fields.php:326`) — 확인만.
+
+### 6.2 감사 (known-positive 먼저)
+
+- 핸들 없는 공개 Person(새로 만든 것) → `/@…` 페이지 없음, WebFinger 해당 없음, Actor JSON-LD에 `id`는 있고
+  `preferredUsername`·`url` 키 없음, JMAP `Account.name` = 표시 이름, 관리 화면에 빈 "View public profile" 링크 없음.
+- 같은 Actor에 핸들 `x` 등록 → `/@x` 200, WebFinger 200, JSON-LD에 `preferredUsername: x`·`url` 생김.
+- 핸들 있는 Actor에 빈 값 저장 → 거절, 핸들·주소 행 그대로(제거 불가 고정). 변경 `x`→`y`는 기존 감사대로 성공.
+- Group도 같은 시나리오(`/group/@x`).
+
+변경 전 wp-env에서 핸들 없는 Person의 JSON-LD가 두 필드를 빈 문자열로 내보내는 것을 재현했다.
+수정 후 Person·Group 각각 Apache의 HTML/WebFinger 404→200, 동일한 Actor ID·inbox·outbox,
+JMAP 표시 이름 폴백, 빈 값 저장 거절을 검사한다(`tests/audit-handleless-profile.php`).
+
+### 하지 말 것 (6절)
+
+- 핸들 제거 경로(빈 값 저장 허용, "Remove handle" 버튼 등).
+- 예전 `/@x`·`acct:x`를 redirect하거나 예약하는 것(슬러그 모델, 0-2).
+- Actor 상태(공개/비활성) 모델 변경.
+
+## 7. 후속 방향: 클라이언트의 핸들 등록은 C2S `Update(Person)` (구현하지 말 것)
+
+소유자 결정(2026-12-14): 클라이언트 온보딩의 핸들 등록은 별도 REST 경로를 만들지 않고 **C2S outbox에 `Update(Person)`으로
+`preferredUsername`을 보내는** 구조로 간다. 원칙: 서버가 처리해야 하는 일이라도 AP 스펙으로 달성할 수 있으면 C2S 프로토콜을
+존중한다.
+
+- AP §6.3.1: C2S Update는 부분 갱신이고, `null` 값은 그 프로퍼티 제거다. 6절 결정(제거 불가)에 따라 핸들이 있는 Actor에
+  `preferredUsername: null`은 거절한다. 핸들 없는 Actor에 `null`/생략은 변화 없음.
+- 검증은 `axismundi_actors_register_handle()`과 같은 규칙(형식·예약어·로컬 acct 동시 unique). 충돌은 outbox POST 오류로
+  돌려준다. 사용 가능 여부 확인은 표준 `GET /.well-known/webfinger`.
+- 지금 outbox의 `Update`는 로컬 Object 쪽(`axismundi-activities/includes/c2s-local-object.php`)만 다룬다. Actor 자신에 대한
+  `Update(Person|Group)`은 아직 없다 — 그때 별도 브리프로 범위를 정한다(다른 프로퍼티: name·summary·icon 등 포함 여부).

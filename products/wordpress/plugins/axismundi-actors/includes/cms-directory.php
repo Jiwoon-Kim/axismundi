@@ -54,7 +54,7 @@ final class Axismundi_Actors_CMS {
 			'followers_total' => $actor->get_remote_follow_total( 'followers' ),
 			'following_total' => $actor->get_remote_follow_total( 'following' ),
 			'published' => self::date( $actor->get_published_at() ),
-			'link' => axismundi_actors_profile_hub_url( $actor ), '_links' => $links,
+			'link' => $web( axismundi_actors_profile_hub_url( $actor ) ), '_links' => $links,
 		);
 		if ( 'edit' === $context ) {
 			$fetch = $local ? null : axismundi_actors_get_fetch_state( $id );

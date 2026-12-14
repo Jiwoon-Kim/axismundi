@@ -211,7 +211,7 @@ function axismundi_actors_acting_actor_admin_bar( WP_Admin_Bar $bar ) : void {
 			'parent' => 'ax-acting-actor',
 			/* translators: %s: name of the Actor the user is currently publishing as. */
 			'title'  => sprintf( esc_html__( 'Posting as %s', 'axismundi-actors' ), esc_html( axismundi_actors_acting_actor_label( $acting ) ) ),
-			'href'   => axismundi_actors_is_public_profile( $acting ) ? $acting->get_profile_url() : false,
+			'href'   => axismundi_actors_is_public_profile( $acting ) && '' !== $acting->get_profile_url() ? $acting->get_profile_url() : false,
 			'meta'   => array( 'title' => __( 'The Actor new work is published as', 'axismundi-actors' ) ),
 		)
 	);

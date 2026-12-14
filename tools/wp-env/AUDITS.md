@@ -59,6 +59,23 @@ AX_C2S_HTTP_ORIGIN은 대체하지 않는다. 외부 fixture가 필요한 URI �
 manifest에 환경변수와 컨테이너 내부 경로를 지정한다. 미설정은 CONFIG_ERROR로 남는다.
 우연히 설정된 호스트 프로세스 환경에 기대지 않는다.
 
+### JMAP Blob·FileNode
+
+wp-env에서 Blob과 FileNode 감사는 웹 서버의 숫자 UID/GID인 `33:33`으로 실행한다.
+기본 Blob 경로는 웹 루트 안에 있으므로 전체 GET, Range GET, 디렉터리 URL이
+실제 Apache에서 차단되는지 확인한다. CLI 컨테이너의 `localhost:8884`는 Apache가
+아니다. 직접 실행할 때는 내부 origin을 지정한다. HTTP 감사는 사이트의 Host 헤더를
+유지하며, 이 설정은 차단 판정을 우회하지 않는다.
+
+```powershell
+docker exec --user 33:33 -e AX_JMAP_HTTP_ORIGIN=http://wordpress <cli> wp eval-file wp-content/plugins/axismundi-jmap/tests/audit-blobs.php
+docker exec --user 33:33 <cli> wp eval-file wp-content/plugins/axismundi-jmap-filenode/tests/audit-write-preview.php
+```
+
+실제 설치의 설정 확인은 Settings › Media › JMAP blob storage의 **Verify now**를
+사용한다. 이 버튼은 새 설정을 저장하지 않고, 현재 설정을 웹 요청에서 검증한다.
+실제 S3/R2 버킷을 쓰는 감사는 로컬 파일시스템·모의 S3 감사와 별개로 실행한다.
+
 ## Database Pairing
 
 ```powershell

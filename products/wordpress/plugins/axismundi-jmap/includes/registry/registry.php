@@ -8,6 +8,7 @@ defined( 'ABSPATH' ) || exit;
 final class Registry {
 
 	private array $capabilities = array();
+	private array $capability_conflicts = array();
 	private array $methods = array();
 	private array $method_variants = array();
 	private array $types = array();
@@ -38,6 +39,23 @@ final class Registry {
 
 	public function freeze() : void {
 		$this->frozen = true;
+	}
+
+	public function register_capability_conflict( string $left, string $right ) : void {
+		if ( $this->frozen || $left === $right || ! $this->supports( $left ) || ! $this->supports( $right )
+			|| isset( $this->capability_conflicts[$left][$right], $this->capability_conflicts[$right][$left] ) ) {
+			throw new \LogicException( 'Invalid, duplicate, or frozen capability conflict.' );
+		}
+		$this->capability_conflicts[$left][$right] = $this->capability_conflicts[$right][$left] = true;
+	}
+
+	public function capability_conflict( array $using ) : ?array {
+		$active = array_fill_keys( $using, true );
+		foreach ( $active as $uri => $_ ) {
+			$conflicts = array_intersect_key( $this->capability_conflicts[$uri] ?? array(), $active );
+			if ( $conflicts ) { return array( $uri, array_key_first( $conflicts ) ); }
+		}
+		return null;
 	}
 
 	/** Let a mutually exclusive capability use the same implementation and access mode. */

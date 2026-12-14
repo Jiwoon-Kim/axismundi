@@ -20,6 +20,8 @@ function lookup_types() : array {
 function register( Registry $registry ) : void {
 	if ( Blobs\SCHEMA_VERSION !== get_option( 'ax_jmap_blob_version' ) || ! class_exists( '\finfo' ) ) { return; }
 	foreach ( array( BLOB, BLOB2 ) as $capability ) { $registry->register_capability( $capability ); }
+	// draft-ietf-jmap-blobext-04 section 2.1: the pair is a request-level unknownCapability.
+	$registry->register_capability_conflict( BLOB, BLOB2 );
 	foreach ( array( 'get' => 'get_blobs', 'lookup' => 'lookup_blobs', 'upload' => 'mutate_blobs' ) as $method => $handler ) {
 		$registry->register_method( 'Blob/' . $method, BLOB, __NAMESPACE__ . '\\' . $handler, true );
 	}

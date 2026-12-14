@@ -47,6 +47,15 @@ foreach ( array( 'null', '[]', '{}', '{"using":[],"methodCalls":[]}', '{"using":
 }
 rejects( $engine, '{', 'notJSON' );
 rejects( $engine, wire( array(), array( 'using' => array( CORE, 'unknown' ) ) ), 'unknownCapability' );
+$registry = core_registry();
+$registry->register_capability( 'urn:example:left' );
+$registry->register_capability( 'urn:example:right' );
+$registry->register_capability_conflict( 'urn:example:left', 'urn:example:right' );
+$paired = new Engine( $registry );
+foreach ( array( array( 'urn:example:left', 'urn:example:right' ), array( 'urn:example:right', 'urn:example:left' ) ) as $pair ) {
+	rejects( $paired, wire( array(), array( 'using' => array_merge( array( CORE ), $pair ) ) ), 'unknownCapability' );
+}
+check( array() === $paired->execute( wire( array(), array( 'using' => array( CORE, 'urn:example:left' ) ) ), 1, 's' )->methodResponses, 'A capability works without its conflicting peer' );
 rejects( $engine, wire( array(), array( 'createdIds' => null ) ), 'notRequest' );
 rejects( $engine, wire( array(), array( 'createdIds' => (object) array( 'bad key' => 'id' ) ) ), 'notRequest' );
 rejects( new Engine( core_registry(), 10 ), wire( array() ), 'limit', 'maxSizeRequest' );

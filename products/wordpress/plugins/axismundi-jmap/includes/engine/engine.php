@@ -94,9 +94,6 @@ final class Engine {
 		if ( ! in_array( CORE, $request->using, true ) ) {
 			throw new RequestError( 'notRequest', 400, 'The core capability is required.' );
 		}
-		if ( in_array( 'urn:ietf:params:jmap:blob', $request->using, true ) && in_array( 'urn:ietf:params:jmap:blob2', $request->using, true ) ) {
-			throw new RequestError( 'unknownCapability', 400, 'The blob and blob2 capabilities cannot be combined.' );
-		}
 		foreach ( $request->methodCalls as $call ) {
 			if ( ! is_array( $call ) || 3 !== count( $call ) || ! is_string( $call[0] ) || ! $call[1] instanceof \stdClass || ! is_string( $call[2] ) ) {
 				throw new RequestError( 'notRequest', 400, 'Invalid invocation tuple.' );
@@ -116,6 +113,9 @@ final class Engine {
 			if ( ! $this->registry->supports( $capability ) ) {
 				throw new RequestError( 'unknownCapability', 400, 'Unsupported capability.' );
 			}
+		}
+		if ( $conflict = $this->registry->capability_conflict( $request->using ) ) {
+			throw new RequestError( 'unknownCapability', 400, implode( ' and ', $conflict ) . ' cannot be combined.' );
 		}
 		if ( count( $request->methodCalls ) > $this->max_calls ) {
 			throw new RequestError( 'limit', 400, 'Too many method calls.', 'maxCallsInRequest' );

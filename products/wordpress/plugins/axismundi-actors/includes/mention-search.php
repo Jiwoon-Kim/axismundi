@@ -48,10 +48,10 @@ function axismundi_actors_query_public_actor_search( string $search, int $limit,
 	 * front instead would swap a table name with a search term -- which is a
 	 * query that still runs.
 	 */
-	$where = "i.status = 'public' AND (i.origin = 'remote' OR (a.local_handle_key IS NOT NULL AND a.handle_locked_at IS NOT NULL))";
+	$where = "i.status = 'public'";
 	$args  = array( $identities, $actors );
 	if ( $local_only ) {
-		$where = "i.status = 'public' AND i.origin = 'local' AND a.local_handle_key IS NOT NULL AND a.handle_locked_at IS NOT NULL";
+		$where = "i.status = 'public' AND i.origin = 'local'";
 	}
 	if ( null !== $allowed_ids ) {
 		$where .= ' AND i.id IN (' . implode( ', ', array_fill( 0, count( $allowed_ids ), '%d' ) ) . ')';

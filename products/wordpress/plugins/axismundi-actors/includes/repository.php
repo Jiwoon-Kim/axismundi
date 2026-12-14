@@ -1073,8 +1073,8 @@ function axismundi_actors_create_local( array $args ) {
 	$profile_check = axismundi_actors_validate_group_profile( $type, $args );
 	if ( is_wp_error( $profile_check ) ) { return $profile_check; }
 	$status = (string) ( $args['status'] ?? 'public' );
-	if ( ! in_array( $status, array( 'public', 'disabled' ), true ) ) {
-		return new WP_Error( 'ax_actors_actor_status', __( 'New Actors must be public or disabled.', 'axismundi-actors' ) );
+	if ( 'public' !== $status ) {
+		return new WP_Error( 'ax_actors_actor_status', __( 'New Actors must be public.', 'axismundi-actors' ) );
 	}
 	$uid   = isset( $args['local_user_id'] ) ? (int) $args['local_user_id'] : null;
 	$route_user = $uid > 0 && ! axismundi_actors_get_transport_actor_for_user( $uid ) ? $uid : null;
@@ -2368,8 +2368,15 @@ function axismundi_actors_ensure_for_user( int $user_id ) {
 	);
 }
 
+add_action( 'user_register', static function ( int $user_id ): void {
+	$result = axismundi_actors_ensure_for_user( $user_id );
+	if ( is_wp_error( $result ) ) {
+		do_action( 'axismundi_actors_signup_provision_failed', $user_id, $result );
+	}
+} );
+
 /**
- * Suggested handles for the activation UI. Never `user_login` (it may be an email
+ * Suggested handles for the profile UI. Never `user_login` (it may be an email
  * or a login identifier); `user_nicename` and the nickname are the safe candidates.
  *
  * @param int $user_id WP user ID.

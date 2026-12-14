@@ -37,7 +37,7 @@ function axismundi_act_outbox_authorize( int $user_id, $actor ) {
 		return new WP_Error( 'ax_c2s_forbidden', 'The principal cannot operate this outbox.', array( 'status' => 403 ) );
 	}
 	return 'public' === $actor->get_status()
-		? true : new WP_Error( 'ax_c2s_actor', 'The local Actor must be activated.', array( 'status' => 403 ) );
+		? true : new WP_Error( 'ax_c2s_actor', 'The local Actor must be public.', array( 'status' => 403 ) );
 }
 
 /** Read one C2S reference without inspecting embedded metadata or lists. */
@@ -73,6 +73,9 @@ function axismundi_act_submit_outbox( int $user_id, Axismundi_Actor $actor, arra
 	$allowed = axismundi_act_outbox_authorize( $user_id, $actor );
 	if ( is_wp_error( $allowed ) ) { return $allowed; }
 	$type = $payload['type'] ?? null;
+	if ( is_string( $type ) && in_array( axismundi_act_type( $type ), array( 'Follow', 'Block' ), true ) ) {
+		return axismundi_act_submit_actor_relation( $user_id, $actor, $payload, $replayed );
+	}
 	if ( 'Create' === $type && is_string( $payload['object'] ?? null ) ) {
 		return axismundi_act_submit_referenced_create( $user_id, $actor, $payload, $replayed );
 	}
@@ -179,6 +182,32 @@ function axismundi_act_submit_outbox( int $user_id, Axismundi_Actor $actor, arra
 			return axismundi_act_hydrate( $existing );
 		}
 		return axismundi_act_record_source_activity( $payload, 'outbound', $source );
+	} );
+}
+
+/** Follow and Block use canonical Actor IRIs and the same relation writers as CMS. */
+function axismundi_act_submit_actor_relation( int $user_id, Axismundi_Actor $actor, array $payload, bool &$replayed ) {
+	if ( axismundi_act_c2s_reference_iri( $payload['actor'] ?? $actor->get_uri() ) !== $actor->get_uri() ) {
+		return new WP_Error( 'ax_c2s_actor_mismatch', 'The submitted actor must match the outbox Actor.', array( 'status' => 403 ) );
+	}
+	$target_uri = axismundi_act_c2s_reference_iri( $payload['object'] ?? null );
+	$target = '' !== $target_uri ? axismundi_actors_get_by_uri( $target_uri ) : null;
+	if ( ! $target || 'public' !== $target->get_status() ) {
+		return new WP_Error( 'ax_c2s_actor_target', 'A known public Actor URI is required.', array( 'status' => 404 ) );
+	}
+	$kind = strtolower( axismundi_act_type( $payload['type'] ) );
+	return axismundi_act_actor_outbox_lock( $actor, static function () use ( $user_id, $actor, $target, $kind, &$replayed ) {
+		$fresh = axismundi_actors_get_by_identity( $actor->get_identity_id() );
+		$allowed = axismundi_act_outbox_authorize( $user_id, $fresh );
+		if ( is_wp_error( $allowed ) ) { return $allowed; }
+		$before = axismundi_act_get_relation( $kind, $fresh->get_uri(), $target->get_uri() );
+		$result = 'follow' === $kind ? axismundi_act_follow_actor( $fresh, $target ) : axismundi_act_block_actor( $fresh, $target );
+		if ( is_wp_error( $result ) ) { return $result; }
+		$uri = $result['initiating_activity_uri'] ?? '';
+		$activity = '' !== $uri ? axismundi_act_get( $uri ) : null;
+		if ( ! $activity ) { return new WP_Error( 'ax_c2s_relation_activity', 'The relation has no local Activity.', array( 'status' => 409 ) ); }
+		$replayed = ( $before['initiating_activity_uri'] ?? null ) === $uri;
+		return $activity;
 	} );
 }
 

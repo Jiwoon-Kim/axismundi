@@ -155,7 +155,12 @@ function axismundi_actors_set_acting_actor( int $user_id, int $identity_id ) {
 /** @return string Label for one option in the switcher. */
 function axismundi_actors_acting_actor_label( Axismundi_Actor $actor ) : string {
 	$name = $actor->get_display_name();
-	return '' !== $name ? $name : '@' . $actor->get_preferred_username();
+	return '' !== $name ? $name : axismundi_actors_handle_label( $actor );
+}
+
+function axismundi_actors_handle_label( Axismundi_Actor $actor ) : string {
+	$handle = $actor->get_preferred_username();
+	return '' !== $handle ? '@' . $handle : ( $actor->get_display_name() ?: $actor->get_uri() );
 }
 
 /* -------------------------------------------------------------------------- *

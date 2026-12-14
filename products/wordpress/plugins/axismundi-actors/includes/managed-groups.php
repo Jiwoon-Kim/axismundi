@@ -179,7 +179,7 @@ function axismundi_actors_get_public_managed_actors( int $limit = 50, int $offse
 		$wpdb->prepare(
 			"SELECT i.*, a.* FROM %i i INNER JOIN %i a ON a.identity_id = i.id
 			 WHERE a.actor_type = 'Group' AND i.status = 'public'
-			 AND ( i.origin = 'remote' OR ( i.origin = 'local' AND EXISTS (SELECT 1 FROM {$wpdb->prefix}ax_actor_managers m WHERE m.identity_id = a.identity_id) AND a.handle_locked_at IS NOT NULL ) )
+			 AND ( i.origin = 'remote' OR ( i.origin = 'local' AND EXISTS (SELECT 1 FROM {$wpdb->prefix}ax_actor_managers m WHERE m.identity_id = a.identity_id) ) )
 			 ORDER BY COALESCE( NULLIF( a.display_name, '' ), a.preferred_username, i.canonical_uri ) ASC, i.id ASC LIMIT %d OFFSET %d", $identities, $actors,
 			$limit,
 			$offset
@@ -210,7 +210,7 @@ function axismundi_actors_search_public_groups( string $search, int $limit = 20 
 	 * binds positionally -- the address table sits between the third and fourth
 	 * LIKE, so its argument does too.
 	 */
-	$where = "a.actor_type = 'Group' AND i.status = 'public' AND ( i.origin = 'remote' OR ( i.origin = 'local' AND EXISTS (SELECT 1 FROM {$wpdb->prefix}ax_actor_managers m WHERE m.identity_id = a.identity_id) AND a.handle_locked_at IS NOT NULL ) )";
+	$where = "a.actor_type = 'Group' AND i.status = 'public' AND ( i.origin = 'remote' OR ( i.origin = 'local' AND EXISTS (SELECT 1 FROM {$wpdb->prefix}ax_actor_managers m WHERE m.identity_id = a.identity_id) ) )";
 	$args  = array( $identities, $actors );
 	if ( '' !== $search ) {
 		$like   = '%' . $wpdb->esc_like( ltrim( $search, '@' ) ) . '%';
@@ -233,7 +233,7 @@ function axismundi_actors_count_public_groups() : int {
 	return (int) $wpdb->get_var(
 		$wpdb->prepare( "SELECT COUNT(*) FROM %i i INNER JOIN %i a ON a.identity_id = i.id
 		 WHERE a.actor_type = 'Group' AND i.status = 'public'
-		 AND ( i.origin = 'remote' OR ( i.origin = 'local' AND EXISTS (SELECT 1 FROM {$wpdb->prefix}ax_actor_managers m WHERE m.identity_id = a.identity_id) AND a.handle_locked_at IS NOT NULL ) )", $identities, $actors )
+		 AND ( i.origin = 'remote' OR ( i.origin = 'local' AND EXISTS (SELECT 1 FROM {$wpdb->prefix}ax_actor_managers m WHERE m.identity_id = a.identity_id) ) )", $identities, $actors )
 	);
 }
 

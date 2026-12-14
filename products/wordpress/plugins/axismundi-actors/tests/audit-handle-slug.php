@@ -26,8 +26,7 @@ $user_id = null;
 try {
 	$user_id = wp_insert_user( array( 'user_login' => $first, 'user_pass' => wp_generate_password(), 'role' => 'subscriber' ) );
 	if ( is_wp_error( $user_id ) ) { throw new RuntimeException( $user_id->get_error_message() ); }
-	$a = $create( array( 'actor_author' => $user_id, 'status' => 'disabled' ) );
-	axismundi_actors_set_status( $a, 'public' );
+	$a = $create( array( 'actor_author' => $user_id ) );
 	$check( ! array_filter( $rows( $a ), static fn( $row ) => 'acct' === $row['address_type'] ), 'Publishing a handleless Actor writes no acct' );
 	$check( is_wp_error( $lookup( '' ) ) && ! axismundi_actors_record_verified_acct_address( $a, '@' . $first . '.test' ), 'Empty acct user is neither resolvable nor writable' );
 	$check( true === axismundi_actors_register_handle( $a, $first ) && is_array( $lookup( $first ) ), 'Initial slug resolves' );

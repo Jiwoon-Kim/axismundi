@@ -169,8 +169,8 @@ function axismundi_actors_management_back_url( Axismundi_Actor $actor ) : string
  * @return string
  */
 function axismundi_actors_status_label( ?Axismundi_Actor $actor ) : string {
-	if ( ! $actor instanceof Axismundi_Actor || ! $actor->is_handle_locked() ) {
-		return __( 'Not activated', 'axismundi-actors' );
+	if ( ! $actor instanceof Axismundi_Actor ) {
+		return __( 'Unavailable', 'axismundi-actors' );
 	}
 	switch ( $actor->get_status() ) {
 		case 'public':
@@ -280,9 +280,9 @@ function axismundi_actors_render_managed_actors_page() : void {
 		<?php axismundi_actors_admin_notice(); ?>
 		<?php if ( $selected instanceof Axismundi_Actor ) : ?>
 			<p><a href="<?php echo esc_url( axismundi_actors_managed_actors_admin_url() ); ?>">&larr; <?php esc_html_e( 'All managed actors', 'axismundi-actors' ); ?></a></p>
-			<h2><?php echo esc_html( $selected->get_display_name() ?: '@' . $selected->get_preferred_username() ); ?></h2>
+			<h2><?php echo esc_html( $selected->get_display_name() ?: axismundi_actors_handle_label( $selected ) ); ?></h2>
 			<table class="form-table" role="presentation">
-				<tr><th scope="row"><?php esc_html_e( 'Handle', 'axismundi-actors' ); ?></th><td><code>@<?php echo esc_html( $selected->get_preferred_username() ); ?></code></td></tr>
+				<tr><th scope="row"><?php esc_html_e( 'Handle', 'axismundi-actors' ); ?></th><td><code><?php echo esc_html( axismundi_actors_handle_label( $selected ) ); ?></code></td></tr>
 				<tr><th scope="row"><?php esc_html_e( 'Identity URI', 'axismundi-actors' ); ?></th><td><code><?php echo esc_html( $selected->get_uri() ); ?></code></td></tr>
 				<tr><th scope="row"><?php esc_html_e( 'Status', 'axismundi-actors' ); ?></th><td><strong><?php echo esc_html( axismundi_actors_status_label( $selected ) ); ?></strong><?php if ( axismundi_actors_is_public_profile( $selected ) && '' !== $selected->get_profile_url() ) : ?> · <a href="<?php echo esc_url( $selected->get_profile_url() ); ?>"><?php esc_html_e( 'View public profile', 'axismundi-actors' ); ?></a><?php endif; ?></td></tr>
 			</table>
@@ -345,7 +345,6 @@ function axismundi_actors_render_managed_actors_page() : void {
 					<tr><th scope="row"><label for="ax-managed-group-handle"><?php esc_html_e( 'Handle', 'axismundi-actors' ); ?></label></th><td><input id="ax-managed-group-handle" name="handle" type="text" class="regular-text"><?php axismundi_actors_handle_domain_suffix(); ?><?php axismundi_actors_handle_check_button(); ?><p class="description"><?php esc_html_e( 'Optional WebFinger slug. Lowercase letters, numbers, and underscores only.', 'axismundi-actors' ); ?></p></td></tr>
 					<tr><th scope="row"><label for="ax-managed-group-name"><?php esc_html_e( 'Name', 'axismundi-actors' ); ?></label></th><td><input id="ax-managed-group-name" name="name" type="text" class="regular-text" required></td></tr>
 					<tr><th scope="row"><label for="ax-managed-group-summary"><?php esc_html_e( 'Summary', 'axismundi-actors' ); ?></label></th><td><textarea id="ax-managed-group-summary" name="summary" rows="4" class="large-text"></textarea></td></tr>
-					<tr><th scope="row"><?php esc_html_e( 'Visibility', 'axismundi-actors' ); ?></th><td><label><input type="radio" name="visibility" value="public" checked> <?php esc_html_e( 'Public', 'axismundi-actors' ); ?></label><br><label><input type="radio" name="visibility" value="disabled"> <?php esc_html_e( 'Disabled', 'axismundi-actors' ); ?></label></td></tr>
 				</table>
 				<?php submit_button( __( 'Create actor', 'axismundi-actors' ) ); ?>
 			</form>
@@ -355,14 +354,14 @@ function axismundi_actors_render_managed_actors_page() : void {
 				<p class="description"><?php esc_html_e( 'No managed accounts.', 'axismundi-actors' ); ?></p>
 			<?php else : ?>
 				<table class="widefat striped"><thead><tr><th><?php esc_html_e( 'Name', 'axismundi-actors' ); ?></th><th><?php esc_html_e( 'Handle', 'axismundi-actors' ); ?></th><th><?php esc_html_e( 'Status', 'axismundi-actors' ); ?></th></tr></thead><tbody>
-				<?php foreach ( $managed_actors as $group ) : ?><tr><td><a href="<?php echo esc_url( axismundi_actors_managed_actors_admin_url( $group->get_identity_id() ) ); ?>"><?php echo esc_html( $group->get_display_name() ?: __( 'Untitled Group', 'axismundi-actors' ) ); ?></a></td><td><code>@<?php echo esc_html( $group->get_preferred_username() ); ?></code></td><td><?php echo esc_html( axismundi_actors_status_label( $group ) ); ?></td></tr><?php endforeach; ?>
+				<?php foreach ( $managed_actors as $group ) : ?><tr><td><a href="<?php echo esc_url( axismundi_actors_managed_actors_admin_url( $group->get_identity_id() ) ); ?>"><?php echo esc_html( $group->get_display_name() ?: __( 'Untitled Group', 'axismundi-actors' ) ); ?></a></td><td><code><?php echo esc_html( axismundi_actors_handle_label( $group ) ); ?></code></td><td><?php echo esc_html( axismundi_actors_status_label( $group ) ); ?></td></tr><?php endforeach; ?>
 				</tbody></table>
 			<?php endif; ?>
 			<?php if ( $is_site_admin && ! empty( $all_groups ) ) : ?>
 				<h2><?php esc_html_e( 'All local managed actors', 'axismundi-actors' ); ?></h2>
 				<p class="description"><?php esc_html_e( 'Site-administrator recovery list. Register yourself as manager from a Group record before changing it.', 'axismundi-actors' ); ?></p>
 				<table class="widefat striped"><thead><tr><th><?php esc_html_e( 'Name', 'axismundi-actors' ); ?></th><th><?php esc_html_e( 'Handle', 'axismundi-actors' ); ?></th><th><?php esc_html_e( 'Status', 'axismundi-actors' ); ?></th></tr></thead><tbody>
-				<?php foreach ( $all_groups as $group ) : ?><tr><td><a href="<?php echo esc_url( axismundi_actors_managed_actors_admin_url( $group->get_identity_id() ) ); ?>"><?php echo esc_html( $group->get_display_name() ?: __( 'Untitled Group', 'axismundi-actors' ) ); ?></a></td><td><code>@<?php echo esc_html( $group->get_preferred_username() ); ?></code></td><td><?php echo esc_html( axismundi_actors_status_label( $group ) ); ?></td></tr><?php endforeach; ?>
+				<?php foreach ( $all_groups as $group ) : ?><tr><td><a href="<?php echo esc_url( axismundi_actors_managed_actors_admin_url( $group->get_identity_id() ) ); ?>"><?php echo esc_html( $group->get_display_name() ?: __( 'Untitled Group', 'axismundi-actors' ) ); ?></a></td><td><code><?php echo esc_html( axismundi_actors_handle_label( $group ) ); ?></code></td><td><?php echo esc_html( axismundi_actors_status_label( $group ) ); ?></td></tr><?php endforeach; ?>
 				</tbody></table>
 			<?php endif; ?>
 		<?php endif; ?>
@@ -707,12 +706,8 @@ function axismundi_actors_render_admin_page() : void {
 		return;
 	}
 	axismundi_actors_admin_notice();
-	if ( $actor instanceof Axismundi_Actor && $actor->is_handle_locked() ) {
+	if ( 'tombstone' !== $actor->get_status() ) {
 		axismundi_actors_render_management( $actor, get_current_user_id() );
-	} else {
-		axismundi_actors_render_wizard( get_current_user_id(), $actor );
-	}
-	if ( $actor instanceof Axismundi_Actor ) {
 		do_action( 'axismundi_actors_author_panel', $actor );
 		do_action( 'axismundi_actors_collection_admin_panel', $actor );
 	}
@@ -765,41 +760,6 @@ add_action( 'admin_notices', 'axismundi_actors_plain_permalink_notice' );
  * @param int             $user_id Target user.
  * @return void
  */
-function axismundi_actors_render_wizard( int $user_id, ?Axismundi_Actor $actor = null ) : void {
-	$candidates = axismundi_actors_handle_candidates( $user_id );
-	$default    = $candidates[0] ?? '';
-	?>
-	<h2><?php esc_html_e( 'Activate actor profile', 'axismundi-actors' ); ?></h2>
-	<p><?php esc_html_e( 'Choose a WebFinger slug. You can change it without changing the Actor ID.', 'axismundi-actors' ); ?></p>
-	<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
-		<input type="hidden" name="action" value="axismundi_actors_activate">
-		<input type="hidden" name="identity_id" value="<?php echo esc_attr( (string) ( $actor ? $actor->get_identity_id() : 0 ) ); ?>">
-		<?php wp_nonce_field( 'ax_actors_activate_' . ( $actor ? $actor->get_identity_id() : 0 ) ); ?>
-		<table class="form-table" role="presentation">
-			<tr>
-				<th scope="row"><label for="ax-actor-handle"><?php esc_html_e( 'Actor handle', 'axismundi-actors' ); ?></label></th>
-				<td>
-					<input name="handle" id="ax-actor-handle" type="text" class="regular-text" value="<?php echo esc_attr( $default ); ?>" required><?php axismundi_actors_handle_domain_suffix(); ?>
-					<?php axismundi_actors_handle_check_button(); ?>
-					<?php if ( $candidates ) : ?>
-						<p class="description"><?php esc_html_e( 'Suggestions:', 'axismundi-actors' ); ?> <?php echo esc_html( implode( ', ', $candidates ) ); ?></p>
-					<?php endif; ?>
-					<p class="description"><?php esc_html_e( 'Lowercase letters, numbers, and underscores (no leading or trailing underscore), up to 30 characters.', 'axismundi-actors' ); ?></p>
-				</td>
-			</tr>
-			<tr>
-				<th scope="row"><?php esc_html_e( 'Visibility', 'axismundi-actors' ); ?></th>
-				<td>
-					<label><input type="radio" name="visibility" value="public" checked> <?php esc_html_e( 'Public — anyone can see the profile', 'axismundi-actors' ); ?></label><br>
-					<label><input type="radio" name="visibility" value="disabled"> <?php esc_html_e( 'Disabled', 'axismundi-actors' ); ?></label>
-				</td>
-			</tr>
-		</table>
-		<?php submit_button( __( 'Activate actor profile', 'axismundi-actors' ) ); ?>
-	</form>
-	<p class="description"><?php esc_html_e( 'Avatar, header image, and profile translations can be set after activation.', 'axismundi-actors' ); ?></p>
-	<?php
-}
 
 /**
  * @param Axismundi_Actor $actor   Activated actor.
@@ -818,6 +778,9 @@ function axismundi_actors_render_management( Axismundi_Actor $actor, int $user_i
 				<input id="ax-actor-edit-handle" name="handle" value="<?php echo esc_attr( $actor->get_preferred_username() ); ?>" required><?php axismundi_actors_handle_domain_suffix(); ?>
 				<?php axismundi_actors_handle_check_button(); ?>
 				<?php submit_button( __( 'Save handle', 'axismundi-actors' ), 'secondary', 'submit', false ); ?>
+				<?php if ( '' === $actor->get_preferred_username() ) : ?>
+					<p class="description"><?php esc_html_e( 'Optional. A handle makes this Actor discoverable through WebFinger.', 'axismundi-actors' ); ?></p>
+				<?php endif; ?>
 			</form>
 			<?php $ax_webfinger = axismundi_actors_webfinger_url( $actor ); ?>
 			<?php if ( '' !== $ax_webfinger ) : ?>
@@ -1187,10 +1150,6 @@ function axismundi_actors_handle_activate() : void {
 	$back = add_query_arg( 'identity_id', $actor->get_identity_id(), axismundi_actors_admin_url() );
 	$handle = isset( $_POST['handle'] ) ? sanitize_text_field( wp_unslash( $_POST['handle'] ) ) : '';
 	$result = axismundi_actors_register_handle( $actor->get_identity_id(), $handle );
-	if ( ! is_wp_error( $result ) && ! $actor->is_handle_locked() ) {
-		$visibility = isset( $_POST['visibility'] ) && 'public' === $_POST['visibility'] ? 'public' : 'disabled';
-		axismundi_actors_set_status( $actor->get_identity_id(), $visibility );
-	}
 	axismundi_actors_redirect_result( $back, $result );
 }
 add_action( 'admin_post_axismundi_actors_activate', 'axismundi_actors_handle_activate' );
@@ -1370,7 +1329,6 @@ function axismundi_actors_handle_create_managed_actor() : void {
 	$handle = isset( $_POST['handle'] ) ? sanitize_text_field( wp_unslash( $_POST['handle'] ) ) : '';
 	$name = isset( $_POST['name'] ) ? sanitize_text_field( wp_unslash( $_POST['name'] ) ) : '';
 	$summary = isset( $_POST['summary'] ) ? wp_kses_post( wp_unslash( $_POST['summary'] ) ) : '';
-	$status = isset( $_POST['visibility'] ) && 'disabled' === $_POST['visibility'] ? 'disabled' : 'public';
 	/*
 	 * Validated by the model rather than trusted from the form, and defaulting to `Group` so that
 	 * anything still posting the older shape keeps creating what it always did -- a missing field must
@@ -1386,7 +1344,6 @@ function axismundi_actors_handle_create_managed_actor() : void {
 			'preferred_username' => $handle,
 			'exact_handle'       => true,
 			'actor_type'         => $type,
-			'status'             => $status,
 		)
 	);
 	$back = axismundi_actors_managed_actors_admin_url();

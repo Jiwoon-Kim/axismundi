@@ -12,8 +12,8 @@ function axismundi_actors_migrate_community_profile( Axismundi_Actor $group, Axi
 	$fresh = $locked ? axismundi_actors_get_by_identity( $group->get_identity_id() ) : null;
 	$person = axismundi_actors_get_by_identity( $person->get_identity_id() );
 	if ( ! $fresh || ! $person || ! $fresh->is_local() || 'Group' !== $fresh->get_type()
-		|| 'public' !== $fresh->get_status() || ! $fresh->is_handle_locked()
-		|| ! $person->is_local() || 'Person' !== $person->get_type() || 'public' !== $person->get_status() || ! $person->is_handle_locked()
+		|| 'public' !== $fresh->get_status()
+		|| ! $person->is_local() || 'Person' !== $person->get_type() || 'public' !== $person->get_status()
 		|| ! axismundi_actors_can_act_as( $fresh, $user ) || ! axismundi_actors_can_act_as( $person, $user ) ) {
 		return new WP_Error( 'ax_migration_forbidden', 'Both active local Group and Person operating permissions are required.', array( 'status' => 403 ) );
 	}

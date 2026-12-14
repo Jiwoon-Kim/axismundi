@@ -63,7 +63,7 @@ function axismundi_actors_render_local_actors() : void {
 		$link = axismundi_actors_account_admin_url( 'axismundi-actor-profile', array( 'identity_id' => $actor->get_identity_id() ) );
 		$author = $actor->get_actor_author();
 		$user = $author ? get_userdata( $author ) : false;
-		echo '<tr><td>' . esc_html( $actor->get_identity_id() ) . '</td><td><a href="' . esc_url( $link ) . '">' . esc_html( $actor->get_display_name() ) . '</a></td><td>' . esc_html( '@' . $actor->get_preferred_username() ) . '</td><td>' . esc_html( $actor->get_type() ) . '</td><td>' . esc_html( axismundi_actors_status_label( $actor ) ) . '</td><td>' . esc_html( $user ? $user->user_login : ( $author ?? 'No author' ) ) . '</td><td>' . esc_html( $actor->get_uri() ) . '</td></tr>';
+		echo '<tr><td>' . esc_html( $actor->get_identity_id() ) . '</td><td><a href="' . esc_url( $link ) . '">' . esc_html( $actor->get_display_name() ) . '</a></td><td>' . esc_html( axismundi_actors_handle_label( $actor ) ) . '</td><td>' . esc_html( $actor->get_type() ) . '</td><td>' . esc_html( axismundi_actors_status_label( $actor ) ) . '</td><td>' . esc_html( $user ? $user->user_login : ( $author ?? 'No author' ) ) . '</td><td>' . esc_html( $actor->get_uri() ) . '</td></tr>';
 	}
 	echo '</tbody></table>';
 	axismundi_actors_directory_pagination( $page, count( $actors ), 'axismundi-local-actors' );
@@ -83,7 +83,7 @@ function axismundi_actors_render_add_local_actor() : void {
 	foreach ( array( 'handle' => 'Handle', 'name' => 'Name' ) as $key => $label ) {
 		echo '<tr><th><label for="ax-new-' . esc_attr( $key ) . '">' . esc_html( $label ) . '</label></th><td><input class="regular-text" id="ax-new-' . esc_attr( $key ) . '" name="' . esc_attr( $key ) . '" required></td></tr>';
 	}
-	echo '<tr><th><label for="ax-new-summary">Summary</label></th><td><textarea class="large-text" id="ax-new-summary" name="summary" rows="4"></textarea></td></tr><tr><th><label for="ax-new-status">Status</label></th><td><select id="ax-new-status" name="status"><option value="public">Public</option><option value="disabled">Disabled</option></select></td></tr></table>';
+	echo '<tr><th><label for="ax-new-summary">Summary</label></th><td><textarea class="large-text" id="ax-new-summary" name="summary" rows="4"></textarea></td></tr></table>';
 	submit_button( __( 'Create Actor', 'axismundi-actors' ) );
 	echo '</form></div>';
 }
@@ -98,7 +98,7 @@ function axismundi_actors_handle_add_local_actor() : void {
 	if ( ! in_array( $type, axismundi_actors_kinds(), true ) || '' === trim( $name ) || '' === trim( $handle ) ) {
 		axismundi_actors_redirect_result( $back, new WP_Error( 'ax_actor_input', 'Type, handle and name are required.' ) );
 	}
-	$args = array( 'actor_type' => $type, 'preferred_username' => $handle, 'status' => 'disabled' === ( $_POST['status'] ?? '' ) ? 'disabled' : 'public' );
+	$args = array( 'actor_type' => $type, 'preferred_username' => $handle );
 	if ( isset( $_POST['federation_profile'] ) ) { $args['federation_profile'] = sanitize_text_field( wp_unslash( $_POST['federation_profile'] ) ); }
 	if ( 'Group' === $type && ! isset( $args['federation_profile'] ) ) { axismundi_actors_redirect_result( $back, new WP_Error( 'ax_actors_profile_required', 'Choose a Group federation profile.' ) ); }
 	$actor = axismundi_actors_create_principal_account( $args, 'wp_user', get_current_user_id() );

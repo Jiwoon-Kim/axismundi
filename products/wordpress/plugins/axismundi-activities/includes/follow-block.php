@@ -49,8 +49,11 @@ function axismundi_act_remote_follow_target_resource( Axismundi_Actor $target ) 
 	if ( ! $target->is_local() ) {
 		return $target->get_uri();
 	}
-	if ( 'public' !== $target->get_status() || ! $target->is_handle_locked() || '' === $target->get_preferred_username() ) {
+	if ( 'public' !== $target->get_status() ) {
 		return new WP_Error( 'ax_act_remote_follow_target', __( 'The Actor is unavailable.', 'axismundi-activities' ), array( 'status' => 404 ) );
+	}
+	if ( '' === $target->get_preferred_username() || ! axismundi_actors_webfinger_enabled() ) {
+		return $target->get_uri();
 	}
 	return 'acct:' . $target->get_preferred_username() . '@' . axismundi_actors_webfinger_authority();
 }

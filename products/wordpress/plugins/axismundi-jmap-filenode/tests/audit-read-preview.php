@@ -70,6 +70,8 @@ try {
 	$check( 'File' === $get->list[0]->{'@type'} && 2 === $get->list[0]->size && ! property_exists( $get->list[1], 'size' ), 'Node type and ID always appear; inapplicable fields are absent' );
 	$check( array( 'n3' ) === $call( 'query', array( 'filter' => array( 'parentId' => 'n1' ), 'depth' => 1 ) )->ids
 		&& array() === $call( 'query', array( 'filter' => array( 'parentId' => 'n3' ), 'depth' => 1 ) )->ids, 'Depth is absolute even with a parent filter' );
+	$check( 'invalidArguments' === $call( 'query', array( 'filter' => array( 'parentId' => null ) ) )->type
+		&& array( 'n1', 'n2' ) === $call( 'query', array( 'filter' => array( 'isTopLevel' => true ) ) )->ids, 'Root filtering uses isTopLevel, not a null parent ID' );
 	$expected = array( 'id' => array( 'n1','n2','n3','n4','n5' ), 'name' => array( 'n4','n5','n2','n3','n1' ),
 		'tree' => array( 'n2','n5','n1','n3','n4' ), 'nodeType' => array( 'n1','n2','n3','n4','n5' ), 'size' => array( 'n1','n2','n3','n4','n5' ) );
 	foreach ( $expected as $key => $order ) {

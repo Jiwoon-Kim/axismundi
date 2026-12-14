@@ -106,7 +106,8 @@ function filter_match( ?object $filter, array $row, array $tree ) : bool {
 	foreach ( $filter as $key => $value ) {
 		$matches = match ( $key ) {
 			'isTopLevel' => is_bool( $value ) && ( ! $value || '' === $row['parent_id'] ),
-			'parentId' => is_string( $value ) && $row['parent_id'] === $value,
+			// draft-ietf-jmap-filenode-22 section 3.6.1: parentId is an Id; use isTopLevel for roots.
+			'parentId' => \Axismundi\Jmap\valid_id( $value ) ? $row['parent_id'] === $value : throw new MethodError( 'invalidArguments' ),
 			'ancestorId' => is_string( $value ) && isset( ancestors( $row, $tree )[$value] ),
 			'descendantId' => is_string( $value ) && isset( $tree[$value] ) && isset( ancestors( $tree[$value], $tree )[$row['id']] ),
 			'nodeType' => is_string( $value ) && $row['node_type'] === $value,

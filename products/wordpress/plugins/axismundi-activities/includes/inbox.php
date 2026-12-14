@@ -101,6 +101,33 @@ function axismundi_act_receive_local_activity( string $activity_uri, int $recipi
 	}
 }
 
+/** Record explicitly addressed local deliveries when no transport owns local fan-out. */
+function axismundi_act_record_direct_local_receipts( Axismundi_Activity $activity ) : void {
+	if ( 'outbound' !== $activity->get_direction() || apply_filters( 'axismundi_act_local_receipts_delegated', false ) ) {
+		return;
+	}
+	$sender = axismundi_actors_get_by_uri( $activity->get_actor_uri() );
+	if ( ! $sender || ! $sender->is_local() || 'public' !== $sender->get_status() ) {
+		return;
+	}
+	$audience = $activity->get_audience();
+	$addresses = array_merge( $audience['to'] ?? array(), $audience['cc'] ?? array(), $audience['bto'] ?? array(), $audience['bcc'] ?? array(), $audience['audience'] ?? array() );
+	foreach ( array_unique( $addresses ) as $uri ) {
+		$recipient = axismundi_actors_get_by_uri( $uri );
+		if ( ! $recipient || ! $recipient->is_local() || 'public' !== $recipient->get_status() ) {
+			continue;
+		}
+		if ( false !== axismundi_act_actor_blocks( $uri, $sender->get_uri() ) ) {
+			continue;
+		}
+		$result = axismundi_act_receive_local_activity( $activity->get_uri(), $recipient->get_identity_id() );
+		if ( is_wp_error( $result ) ) {
+			do_action( 'axismundi_act_local_receipt_failed', $activity, $recipient, $result );
+		}
+	}
+}
+add_action( 'axismundi_act_activity_recorded', 'axismundi_act_record_direct_local_receipts' );
+
 /** Private receipt collection, ordered by immutable receipt id, not sender-controlled published time. */
 function axismundi_act_get_actor_inbox_page( string $actor_uri, int $limit = 20, string $cursor = '' ) {
 	global $wpdb;

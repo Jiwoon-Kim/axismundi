@@ -6,6 +6,14 @@ function axismundi_op_actor_inbox_url( Axismundi_Actor $actor ) : string {
 	return axismundi_ap_rest_url( '/actors/' . rawurlencode( $actor->get_uuid() ) . '/inbox' );
 }
 
+/** Advertise the core read collection independently of an S2S POST handler. */
+add_filter( 'axismundi_actors_local_endpoints', static function ( array $endpoints, Axismundi_Actor $actor ) : array {
+	if ( 'public' === $actor->get_status() && function_exists( 'axismundi_act_get_actor_inbox_page' ) ) {
+		$endpoints['inbox'] = axismundi_op_actor_inbox_url( $actor );
+	}
+	return $endpoints;
+}, 10, 2 );
+
 function axismundi_op_shared_inbox_url() : string {
 	return axismundi_ap_rest_url( axismundi_op_activities_registry_compatible() ? Axismundi_Act_Collections::fixed_path( '/inbox' ) : '/inbox' );
 }

@@ -287,6 +287,10 @@ function axismundi_op_actor_transform( Axismundi_Actor $actor ) : array {
 	$fields    = (array) apply_filters( 'axismundi_op_actor_transport_fields', $transport, $actor );
 	$allowed   = array_intersect_key( $fields, array_flip( array( 'inbox', 'endpoints', 'publicKey' ) ) );
 	$document  = array_merge( $object, $allowed );
+	// The local read collection does not require a signing key or S2S transport.
+	if ( $actor->is_local() && 'public' === $actor->get_status() && ! isset( $document['inbox'] ) && function_exists( 'axismundi_act_get_actor_inbox_page' ) ) {
+		$document['inbox'] = axismundi_op_actor_inbox_url( $actor );
+	}
 	// This plugin answers the proxy, so it advertises it; one endpoint per Actor.
 	if ( $actor->is_local() && 'public' === $actor->get_status() && function_exists( 'axismundi_op_proxy_url' ) ) {
 		$document['endpoints'] = array_merge( (array) ( $document['endpoints'] ?? array() ), array( 'proxyUrl' => axismundi_op_proxy_url( $actor ) ) );

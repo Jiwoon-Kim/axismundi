@@ -72,7 +72,7 @@ function axismundi_activitypub_bridge_private_key( Axismundi_Actor $actor ) : st
 }
 
 /**
- * Supply the Inbox addresses this bridge serves for one local Actor.
+ * Advertise the shared Inbox POST transport.
  *
  * Which addresses exist is a transport fact; whether an Actor may be advertised at all is
  * the identity registry's decision, and it withholds the whole bundle when no key can be
@@ -86,7 +86,6 @@ function axismundi_activitypub_bridge_local_endpoints( array $endpoints, Axismun
 	if ( ! axismundi_activitypub_bridge_actor_inbox_available() || 'public' !== $actor->get_status() ) {
 		return $endpoints;
 	}
-	$endpoints['inbox']        = axismundi_activitypub_bridge_inbox_url( $actor );
 	$endpoints['shared_inbox'] = axismundi_activitypub_bridge_shared_inbox_url();
 	return $endpoints;
 }
@@ -103,6 +102,10 @@ add_filter( 'axismundi_actors_local_endpoints', 'axismundi_activitypub_bridge_lo
  */
 function axismundi_activitypub_bridge_local_public_key( $key, Axismundi_Actor $actor ) {
 	if ( ! axismundi_activitypub_bridge_ready() || 'public' !== $actor->get_status() ) {
+		return $key;
+	}
+	$binding = axismundi_actors_transport_binding( $actor );
+	if ( ! in_array( $binding['kind'] ?? null, array( 'upstream_user', 'upstream_application' ), true ) ) {
 		return $key;
 	}
 	$pem = axismundi_activitypub_bridge_public_key( $actor );
@@ -325,6 +328,8 @@ function axismundi_activitypub_bridge_queue_outbound( Axismundi_Activity $activi
 	axismundi_activitypub_bridge_enqueue_delivery( $payload, axismundi_activitypub_bridge_sender( $actor ), $inboxes );
 }
 add_action( 'axismundi_act_activity_recorded', 'axismundi_activitypub_bridge_queue_outbound' );
+// Do not let the core fallback bypass the Bridge's moderation and fan-out.
+add_filter( 'axismundi_act_local_receipts_delegated', static fn( bool $delegated ): bool => $delegated || axismundi_activitypub_bridge_ready() );
 
 /**
  * Declare ActivityPub in this site's NodeInfo document once it can actually speak it.

@@ -129,12 +129,15 @@ try {
 	remove_filter( 'pre_http_request', 'ax_qd_http_mock', 99 );
 	$outbound_sent  = end( $GLOBALS['ax_qd_http_args'] );
 	$outbound_headers = array_change_key_case( (array) ( $outbound_sent['args']['headers'] ?? array() ), CASE_LOWER );
+	$signature = (string) ( $outbound_headers['signature-input'] ?? $outbound_headers['signature'] ?? '' );
+	$advertised = axismundi_op_actor_transform( $actor );
+	preg_match( '/\bkeyid="([^"]+)"/i', $signature, $signed_key );
 	$outbound_final = $outbound_job_id > 0 ? axismundi_activitypub_bridge_get_delivery( $outbound_job_id ) : null;
 	ax_qd_assert(
 		$ax_qd_results,
 		'the QuoteRequest is signed and delivered to the quoted Actor\'s Inbox without altering the Activities ledger',
 		is_array( $outbound_sent ) && $remote_target_actor->get_uri() . '/inbox' === ( $outbound_sent['url'] ?? '' )
-			&& ( isset( $outbound_headers['signature'] ) || isset( $outbound_headers['signature-input'] ) )
+			&& ! empty( $signed_key[1] ) && $signed_key[1] === ( $advertised['publicKey']['id'] ?? null )
 			&& is_object( $outbound_final ) && 'delivered' === $outbound_final->status
 			&& $outbound_request->get_id() === axismundi_act_get( $outbound_request->get_uri() )->get_id()
 	);

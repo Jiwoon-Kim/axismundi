@@ -170,8 +170,17 @@ function axismundi_actors_normalize_local_endpoint_uri( $value ) : string {
  * @return array{id:string,owner:string,publicKeyPem:string}|null
  */
 function axismundi_actors_local_public_key( Axismundi_Actor $actor ) : ?array {
-	if ( ! $actor->is_local() ) {
+	if ( ! axismundi_actors_is_public_profile( $actor ) || ! $actor->is_local() ) {
 		return null;
+	}
+	$key = null;
+	$snapshot = axismundi_actors_signing_key_snapshot( $actor );
+	if ( null !== $snapshot ) {
+		$key = array(
+			'id' => $actor->get_uri() . '#main-key',
+			'owner' => $actor->get_uri(),
+			'publicKeyPem' => $snapshot['public_key_pem'],
+		);
 	}
 	/**
 	 * Supply the signing key descriptor for one local Actor.
@@ -180,7 +189,7 @@ function axismundi_actors_local_public_key( Axismundi_Actor $actor ) : ?array {
 	 * @param array|null      $key   Descriptor with id, owner and publicKeyPem, or null.
 	 * @param Axismundi_Actor $actor Local Actor.
 	 */
-	$key = apply_filters( 'axismundi_actors_local_public_key', null, $actor );
+	$key = apply_filters( 'axismundi_actors_local_public_key', $key, $actor );
 	if ( ! is_array( $key ) ) {
 		return null;
 	}

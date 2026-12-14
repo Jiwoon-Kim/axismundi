@@ -69,9 +69,9 @@ try {
 	$bridge_public_uris = array_map( static fn( Axismundi_Actor $actor ) : string => $actor->get_uri(), axismundi_activitypub_bridge_public_actors() );
 	ax_bridge_delivery_assert( $ax_bridge_delivery_results, 'the transport inspector includes a published managed Group alongside site and Person Actors', $managed_group instanceof Axismundi_Actor && in_array( $managed_group->get_uri(), $bridge_public_uris, true ) );
 
-	// Bridge supplies the addresses and the key; Actors decides what is advertised.
+	// Bridge adds sharedInbox to the collection and key supplied by core.
 	$fields = $local instanceof Axismundi_Actor ? axismundi_actors_transport_members( $local ) : array();
-	ax_bridge_delivery_assert( $ax_bridge_delivery_results, 'Bridge supplies Inbox, sharedInbox, and publicKey but does not own Outbox representation', isset( $fields['inbox'], $fields['endpoints']['sharedInbox'], $fields['publicKey']['publicKeyPem'] ) && ! isset( $fields['outbox'] ) );
+	ax_bridge_delivery_assert( $ax_bridge_delivery_results, 'Bridge adds sharedInbox without owning Inbox, publicKey, or Outbox', isset( $fields['inbox'], $fields['endpoints']['sharedInbox'], $fields['publicKey']['publicKeyPem'] ) && ! isset( $fields['outbox'] ) );
 	ax_bridge_delivery_assert( $ax_bridge_delivery_results, 'publicKey owner and id use the Axismundi Actor identity', $local instanceof Axismundi_Actor && $local->get_uri() === $fields['publicKey']['owner'] && $local->get_uri() . '#main-key' === $fields['publicKey']['id'] );
 
 	$resource   = 'acct:' . $local->get_preferred_username() . '@' . axismundi_actors_webfinger_authority();
@@ -84,23 +84,23 @@ try {
 	$sentinel = new WP_Error( 'official_owner' );
 	ax_bridge_delivery_assert( $ax_bridge_delivery_results, 'non-Axismundi WebFinger resources retain their existing provider result', $sentinel === axismundi_activitypub_bridge_webfinger_data( $sentinel, 'acct:remote@example.com' ) );
 
-	add_filter( 'axismundi_activitypub_bridge_actor_public_key', '__return_empty_string', 99 );
+	add_filter( 'axismundi_actors_local_public_key', '__return_null', 99 );
 	// The fail-closed rule moved to the identity registry, which owns what an Actor
 	// advertises; this bridge now only supplies the addresses and the key it can prove.
 	$keyless_federatable = $local instanceof Axismundi_Actor && axismundi_actors_is_federatable( $local );
 	$keyless_fields      = $local instanceof Axismundi_Actor ? array_merge( array( 'existing' => true ), axismundi_actors_transport_members( $local ) ) : array();
 	$keyless_links       = $local instanceof Axismundi_Actor ? axismundi_actors_webfinger_self_link( array(), $local ) : array( array( 'rel' => 'self' ) );
-	remove_filter( 'axismundi_activitypub_bridge_actor_public_key', '__return_empty_string', 99 );
+	remove_filter( 'axismundi_actors_local_public_key', '__return_null', 99 );
 	$keyless_self = array_values( array_filter( $keyless_links, static fn( array $link ) : bool => 'self' === ( $link['rel'] ?? '' ) ) );
 	ax_bridge_delivery_assert( $ax_bridge_delivery_results, 'a keyless Actor advertises no Inbox, endpoints, publicKey, or WebFinger self link while preserving existing fields (atomic fail-closed)', ! $keyless_federatable && true === ( $keyless_fields['existing'] ?? null ) && ! isset( $keyless_fields['inbox'], $keyless_fields['endpoints'], $keyless_fields['publicKey'] ) && array() === $keyless_self );
 	$key_reads = 0;
-	$one_shot_key = static function ( string $key ) use ( &$key_reads ) : string {
+	$one_shot_key = static function ( ?array $key ) use ( &$key_reads ) : ?array {
 		++$key_reads;
-		return 1 === $key_reads ? $key : '';
+		return 1 === $key_reads ? $key : null;
 	};
-	add_filter( 'axismundi_activitypub_bridge_actor_public_key', $one_shot_key, 99 );
+	add_filter( 'axismundi_actors_local_public_key', $one_shot_key, 99 );
 	$atomic_fields = $local instanceof Axismundi_Actor ? axismundi_actors_transport_members( $local ) : array();
-	remove_filter( 'axismundi_activitypub_bridge_actor_public_key', $one_shot_key, 99 );
+	remove_filter( 'axismundi_actors_local_public_key', $one_shot_key, 99 );
 	ax_bridge_delivery_assert( $ax_bridge_delivery_results, 'the atomic transport bundle resolves one stable public-key snapshot', 1 === $key_reads && ! empty( $atomic_fields['publicKey']['publicKeyPem'] ) && isset( $atomic_fields['inbox'], $atomic_fields['endpoints'] ) );
 
 	$request = new WP_REST_Request( 'GET', '/axismundi/v1/actors/' . $local->get_uuid() . '/outbox' );
@@ -224,12 +224,16 @@ try {
 	ax_bridge_delivery_assert( $ax_bridge_delivery_results, 'follower expansion reads every Activities page instead of applying a recipient ceiling', array( 1, 2 ) === $follower_pages_seen && array( 'https://example.com/followers/one', 'https://example.com/followers/two', 'https://example.com/followers/three' ) === $expanded_followers );
 
 	$activity_uri = home_url( '/activities/' . wp_generate_uuid4() . '/' );
-	$payload      = array( 'id' => $activity_uri, 'type' => 'Like', 'actor' => $local->get_uri(), 'object' => 'https://example.com/objects/liked', 'to' => array( $remote_uri ) );
+	$payload      = array( 'id' => $activity_uri, 'type' => 'Like', 'actor' => $local->get_uri(), 'object' => 'https://example.com/objects/' . wp_generate_uuid4(), 'to' => array( $remote_uri ) );
 	$sender       = axismundi_activitypub_bridge_sender( $local );
 	$rejected     = axismundi_activitypub_bridge_enqueue_delivery( $payload, array_merge( $sender, array( 'private_key' => 'secret' ) ), array( 'https://example.com/inbox' ) );
 	ax_bridge_delivery_assert( $ax_bridge_delivery_results, 'the Bridge spool rejects caller-supplied private key material', is_wp_error( $rejected ) && 'ax_bridge_delivery_private_key' === $rejected->get_error_code() );
 
-	$recorded = axismundi_act_record_activity( $payload, 'outbound' );
+	$recorded = axismundi_act_record_activity( array_diff_key( $payload, array( 'id' => true ) ), 'outbound' );
+	if ( $recorded instanceof Axismundi_Activity ) {
+		$activity_uri = $recorded->get_uri();
+		$payload = $recorded->get_payload();
+	}
 	$job_id   = axismundi_activitypub_bridge_find_delivery( $activity_uri );
 	$job      = axismundi_activitypub_bridge_get_delivery( $job_id );
 	if ( $job_id > 0 ) {
@@ -357,15 +361,16 @@ try {
 	$final_cancel = axismundi_activitypub_bridge_cancel_delivery( (int) $mixed_id );
 	ax_bridge_delivery_assert( $ax_bridge_delivery_results, 'an administrator cannot cancel after first acceptance', is_wp_error( $final_cancel ) && 'ax_bridge_cannot_unsend' === $final_cancel->get_error_code() );
 	$cancel_payload = $payload;
-	$cancel_payload['id'] = home_url( '/activities/' . wp_generate_uuid4() . '/' );
+	unset( $cancel_payload['id'] );
 	$cancel_payload['object'] = 'https://example.com/objects/' . wp_generate_uuid4();
-	$ax_bridge_delivery_social_uris[] = $cancel_payload['id'];
 	$cancel_activity = axismundi_act_record_activity( $cancel_payload, 'outbound' );
 	if ( is_wp_error( $cancel_activity ) ) { WP_CLI::warning( $cancel_activity->get_error_message() ); }
-	$cancel_id = axismundi_activitypub_bridge_find_delivery( $cancel_payload['id'] );
+	$cancel_uri = $cancel_activity instanceof Axismundi_Activity ? $cancel_activity->get_uri() : '';
+	$ax_bridge_delivery_social_uris[] = $cancel_uri;
+	$cancel_id = axismundi_activitypub_bridge_find_delivery( $cancel_uri );
 	$ax_bridge_delivery_ids[] = $cancel_id;
 	ax_bridge_delivery_assert( $ax_bridge_delivery_results, 'an unsent and unlocked job can be canceled', true === axismundi_activitypub_bridge_cancel_delivery( $cancel_id ) && 'canceled' === axismundi_activitypub_bridge_get_delivery( $cancel_id )->undo_status );
-	$ledger_after_cancel = axismundi_act_get( $cancel_payload['id'] );
+	$ledger_after_cancel = axismundi_act_get( $cancel_uri );
 	ax_bridge_delivery_assert( $ax_bridge_delivery_results, 'canceling transport leaves Activity effective status unchanged', $cancel_activity instanceof Axismundi_Activity && $ledger_after_cancel instanceof Axismundi_Activity && $cancel_activity->get_effective_status() === $ledger_after_cancel->get_effective_status() );
 	$wpdb->update( $table, array( 'available_at' => current_time( 'mysql', true ) ), array( 'id' => $retry_id ) );
 	unset( $GLOBALS['ax_bridge_delivery_mock_codes'] );

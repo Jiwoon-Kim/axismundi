@@ -152,3 +152,7 @@ td.mat-column-size, td.mat-column-kind, td.mat-column-modified { white-space: no
 .folder-tree .name .primary, .folder-tree .name .secondary { display: block; overflow: hidden; text-overflow: ellipsis; }
 .folder-tree .name .secondary { font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }
 .folder-tree mat-tree-node.active .name .secondary { color: inherit; opacity: .8; }
+
+/* M3 navigation drawer section header: title-small, on-surface-variant, a divider above it. */
+.folder-nav .nav-heading { font: var(--mat-sys-title-small); color: var(--mat-sys-on-surface-variant); margin: 8px 0 0;
+  padding: 16px 16px 8px; border-block-start: 1px solid var(--mat-sys-outline-variant); }

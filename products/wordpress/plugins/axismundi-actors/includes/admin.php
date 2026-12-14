@@ -342,7 +342,7 @@ function axismundi_actors_render_managed_actors_page() : void {
 						</td>
 					</tr>
 					<?php axismundi_actors_render_group_profile_field(); ?>
-					<tr><th scope="row"><label for="ax-managed-group-handle"><?php esc_html_e( 'Handle', 'axismundi-actors' ); ?></label></th><td><span>@</span><input id="ax-managed-group-handle" name="handle" type="text" class="regular-text"><?php axismundi_actors_handle_check_button(); ?><p class="description"><?php esc_html_e( 'Optional WebFinger slug. Lowercase letters, numbers, and underscores only.', 'axismundi-actors' ); ?></p></td></tr>
+					<tr><th scope="row"><label for="ax-managed-group-handle"><?php esc_html_e( 'Handle', 'axismundi-actors' ); ?></label></th><td><input id="ax-managed-group-handle" name="handle" type="text" class="regular-text"><?php axismundi_actors_handle_domain_suffix(); ?><?php axismundi_actors_handle_check_button(); ?><p class="description"><?php esc_html_e( 'Optional WebFinger slug. Lowercase letters, numbers, and underscores only.', 'axismundi-actors' ); ?></p></td></tr>
 					<tr><th scope="row"><label for="ax-managed-group-name"><?php esc_html_e( 'Name', 'axismundi-actors' ); ?></label></th><td><input id="ax-managed-group-name" name="name" type="text" class="regular-text" required></td></tr>
 					<tr><th scope="row"><label for="ax-managed-group-summary"><?php esc_html_e( 'Summary', 'axismundi-actors' ); ?></label></th><td><textarea id="ax-managed-group-summary" name="summary" rows="4" class="large-text"></textarea></td></tr>
 					<tr><th scope="row"><?php esc_html_e( 'Visibility', 'axismundi-actors' ); ?></th><td><label><input type="radio" name="visibility" value="public" checked> <?php esc_html_e( 'Public', 'axismundi-actors' ); ?></label><br><label><input type="radio" name="visibility" value="disabled"> <?php esc_html_e( 'Disabled', 'axismundi-actors' ); ?></label></td></tr>
@@ -779,7 +779,7 @@ function axismundi_actors_render_wizard( int $user_id, ?Axismundi_Actor $actor =
 			<tr>
 				<th scope="row"><label for="ax-actor-handle"><?php esc_html_e( 'Actor handle', 'axismundi-actors' ); ?></label></th>
 				<td>
-					<span>@</span><input name="handle" id="ax-actor-handle" type="text" class="regular-text" value="<?php echo esc_attr( $default ); ?>" required>
+					<input name="handle" id="ax-actor-handle" type="text" class="regular-text" value="<?php echo esc_attr( $default ); ?>" required><?php axismundi_actors_handle_domain_suffix(); ?>
 					<?php axismundi_actors_handle_check_button(); ?>
 					<?php if ( $candidates ) : ?>
 						<p class="description"><?php esc_html_e( 'Suggestions:', 'axismundi-actors' ); ?> <?php echo esc_html( implode( ', ', $candidates ) ); ?></p>
@@ -815,10 +815,14 @@ function axismundi_actors_render_management( Axismundi_Actor $actor, int $user_i
 				<input type="hidden" name="action" value="axismundi_actors_activate">
 				<input type="hidden" name="identity_id" value="<?php echo esc_attr( (string) $actor->get_identity_id() ); ?>">
 				<?php wp_nonce_field( 'ax_actors_activate_' . $actor->get_identity_id() ); ?>
-				<input id="ax-actor-edit-handle" name="handle" value="<?php echo esc_attr( $actor->get_preferred_username() ); ?>" required>
+				<input id="ax-actor-edit-handle" name="handle" value="<?php echo esc_attr( $actor->get_preferred_username() ); ?>" required><?php axismundi_actors_handle_domain_suffix(); ?>
 				<?php axismundi_actors_handle_check_button(); ?>
 				<?php submit_button( __( 'Save handle', 'axismundi-actors' ), 'secondary', 'submit', false ); ?>
 			</form>
+			<?php $ax_webfinger = axismundi_actors_webfinger_url( $actor ); ?>
+			<?php if ( '' !== $ax_webfinger ) : ?>
+				<p class="description"><?php esc_html_e( 'WebFinger:', 'axismundi-actors' ); ?> <a href="<?php echo esc_url( $ax_webfinger ); ?>"><code><?php echo esc_html( $ax_webfinger ); ?></code></a></p>
+			<?php endif; ?>
 		</td></tr>
 		<tr><th scope="row"><?php esc_html_e( 'Identity URI', 'axismundi-actors' ); ?></th><td><code><?php echo esc_html( $actor->get_uri() ); ?></code></td></tr>
 		<tr><th scope="row"><?php esc_html_e( 'Status', 'axismundi-actors' ); ?></th><td><strong><?php echo esc_html( axismundi_actors_status_label( $actor ) ); ?></strong>
@@ -1191,6 +1195,23 @@ function axismundi_actors_handle_activate() : void {
 }
 add_action( 'admin_post_axismundi_actors_activate', 'axismundi_actors_handle_activate' );
 
+/** The local acct domain after a handle field, when this site serves WebFinger. */
+function axismundi_actors_handle_domain_suffix() : void {
+	if ( axismundi_actors_webfinger_enabled() ) {
+		echo '<span class="ax-handle-domain">@' . esc_html( axismundi_actors_webfinger_authority() ) . '</span> ';
+	}
+}
+
+/**
+ * The WebFinger lookup URL for an Actor's current acct address, or '' when the Actor has none
+ * (no handle, or this site serves no WebFinger).
+ */
+function axismundi_actors_webfinger_url( Axismundi_Actor $actor ) : string {
+	$acct = axismundi_actors_primary_acct_address( $actor );
+	if ( '' === $acct || ! axismundi_actors_webfinger_enabled() ) { return ''; }
+	return add_query_arg( 'resource', rawurlencode( 'acct:' . $acct ), home_url( '/.well-known/webfinger' ) );
+}
+
 function axismundi_actors_handle_check_button() : void {
 	echo '<button type="button" class="button" data-ax-check-handle="' . esc_attr( wp_create_nonce( 'ax_actors_check_handle' ) ) . '">'
 		. esc_html__( 'Check availability', 'axismundi-actors' ) . '</button> <span role="status"></span>';
@@ -1205,7 +1226,9 @@ function axismundi_actors_handle_check_script() : void {
 		field.addEventListener("input", () => { status.textContent = ""; });
 		button.addEventListener("click", async () => {
 			const handle = field.value;
-			const params = new URLSearchParams({action:"ax_actors_check_handle", nonce:button.dataset.axCheckHandle, handle});
+			// The Actor being edited, when there is one: its own slug is not "in use".
+			const identity = button.form.elements.namedItem("identity_id")?.value ?? "0";
+			const params = new URLSearchParams({action:"ax_actors_check_handle", nonce:button.dataset.axCheckHandle, handle, identity_id:identity});
 			button.disabled = true;
 			try {
 				const result = await fetch(ajaxurl, {method:"POST", body:params}).then(response => response.json());
@@ -1225,6 +1248,13 @@ add_action( 'wp_ajax_ax_actors_check_handle', static function () : void {
 	$handle = isset( $_POST['handle'] ) && is_string( $_POST['handle'] ) ? strtolower( trim( wp_unslash( $_POST['handle'] ) ) ) : '';
 	if ( ! axismundi_actors_is_valid_handle( $handle ) || axismundi_actors_is_reserved_handle( $handle ) ) {
 		wp_send_json_error( array( 'message' => __( 'Invalid or reserved handle.', 'axismundi-actors' ) ) );
+	}
+	$identity_id = isset( $_POST['identity_id'] ) ? absint( wp_unslash( $_POST['identity_id'] ) ) : 0;
+	$holder      = axismundi_actors_get_by_handle( $handle );
+	$editing     = $identity_id > 0 ? axismundi_actors_get_by_identity( $identity_id ) : null;
+	if ( $editing instanceof Axismundi_Actor && axismundi_actors_can_manage( $editing )
+		&& ( $holder ? $holder->get_identity_id() : axismundi_actors_handle_owner( $handle ) ) === $identity_id ) {
+		wp_send_json_success( array( 'message' => __( 'This is the current handle.', 'axismundi-actors' ) ) );
 	}
 	$jrd = axismundi_actors_webfinger_descriptor( 'acct:' . $handle . '@' . axismundi_actors_webfinger_authority() );
 	// A hidden Actor can still own a local slug. Saving also rechecks the UNIQUE index.

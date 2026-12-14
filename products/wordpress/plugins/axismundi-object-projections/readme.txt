@@ -3,7 +3,7 @@ Contributors: kimjiwoon
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.3.0
+Stable tag: 0.3.1
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 Tags: activitypub, activitystreams, jsonld, federation
@@ -88,14 +88,14 @@ addressed publicly, and only as a courtesy view beside the remote original.
 
 ActivityPub federation requires pretty permalinks. Inbox signature verification does not support plain `?rest_route=` URLs.
 
-1. Install and activate **Axismundi Actors** first. This plugin projects identities from
+1. Install and activate **Axismundi Actors 0.3.1** or newer first. This plugin projects identities from
    that registry and does very little without it.
 2. Upload this plugin folder to `/wp-content/plugins/`, or install it through
    **Plugins > Add New**, then activate it.
 3. Nothing else is required. A published post is projected straight away; ask its URL for
    `application/activity+json` to see the result. It carries no `attributedTo` until
    something records who published it. Add **Axismundi Activities** for that, and for the
-   four authored visibility levels and an Actor outbox with activities in it, and the
+   four authored visibility levels and Actor Inbox and Outbox collections, and the
    official **ActivityPub** plugin with **Axismundi S2S Bridge for ActivityPub** to send and
    receive.
 4. Remote observations, where there are any, are listed under **Tools > Remote Objects**.
@@ -154,6 +154,12 @@ nothing to its author. Each server contacted is somebody else's, run under its o
 service and privacy policy.
 
 == Changelog ==
+
+= 0.3.1 =
+* Advertise the local Actor Inbox with Activities installed, without requiring the S2S Bridge.
+* Omit profile URLs and usernames for local Actors that have not registered a handle.
+* Advertise supported Actor collections only while their roles are attached.
+* Requires Axismundi Actors 0.3.1 or newer.
 
 = 0.3.0 =
 * Requires Axismundi Actors 0.3.0. Registered collection features require Axismundi Activities 0.3.0; with an older version they pause and an admin notice says why, and the rest of the plugin keeps running.

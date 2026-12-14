@@ -3,30 +3,31 @@ Contributors: kimjiwoon
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.3.0
+Stable tag: 0.3.1
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 Tags: activitypub, identity, actor, federation
 
-Identity registry for Axismundi: one immutable actor URI and one profile hub per identity.
+Identity registry for Axismundi: an immutable Actor URI and an optional profile address.
 
 == Description ==
 
 Axismundi Actors gives every identity this site knows about **one stable identity
-record** and **one human profile hub** (`/@handle/`), without collapsing that identity
+record** and an optional **human profile hub** (`/@handle/`), without collapsing that identity
 into the WordPress user account and without owning the content it points at.
 
 Each domain plugin keeps its own storage and screens; Actors holds identity and wires
-each archive in as a **projection** (Posts, Media, Notes, ...) under one actor. The
+each archive in as a **projection** (for example, Posts and Media) under one actor. The
 identity URI (`/actors/{uuid}`, with `/?ax_actor={uuid}` as the plain fallback) is
-derived from an immutable UUID. The `/@handle/` alias is registered once when the Actor
-is activated and does not follow later WordPress username changes, so an address that
-has been given out keeps working.
+derived from an immutable UUID. New users get a public Person Actor at signup, without
+needing a handle. A handle adds a profile address and WebFinger discovery; it can be
+changed, but not cleared once set. Changing it does not change the Actor URI, and the
+old handle becomes available for reuse.
 
 = What this version does =
 
-* An identity record and profile hub for each **local person**, built from their
-  WordPress user account without becoming that account.
+* A public identity record for each **new local person**, independent of their
+  WordPress user account. Registering a handle is optional.
 * **Managed actors** -- a Group, Organization or Service that belongs to no single user
   and is administered by the people listed as its managers.
 * An **acting Actor** switch in the admin bar, so somebody who manages more than one
@@ -52,11 +53,10 @@ Group featured, featured tags and moderator collections are not implemented here
 
 = What this version does not do =
 
-Nothing here sends anything to anybody. There is no activity ledger, no likes, no
-inbox or outbox processing, no follow, no HTTP signatures, and no delivery -- those
-belong to other plugins in the Axismundi suite. The site's own Instance Actor is seeded
-in a disabled state and has no screen, because what it should be has not been designed
-yet.
+This plugin maintains Actor identities and their signing keys, not the activity
+ledger, inbox and outbox processing, or federation delivery. Those belong to other
+plugins in the Axismundi suite. A local Actor with an Actors-owned signing key can
+advertise its public key without the S2S Bridge.
 
 = Data, and what happens when a user is deleted =
 
@@ -74,9 +74,8 @@ ActivityPub federation requires pretty permalinks. Inbox signature verification 
 1. Upload the plugin folder to `/wp-content/plugins/`, or install it through
    **Plugins > Add New**.
 2. Activate it through the **Plugins** screen.
-3. Go to **Users > Actor Profile** and activate an Actor for your account. This is where
-   the handle is chosen; it is fixed once set.
-4. Optionally, go to **Users > Managed actors** to create a Group, Organization or
+3. Go to **Actors > Actor Profile** to edit your Actor and optionally register a handle.
+4. Optionally, go to **Actors > Managed actors** to create a Group, Organization or
    Service that is not tied to one account.
 
 Activation creates this plugin's own database tables. Nothing is contacted on the
@@ -98,9 +97,10 @@ always one that somebody at your site entered or that a request to your site nam
   profile URL, and the addresses on it.
 * **Signed lookups.** If a transport plugin is active, such as Axismundi S2S Bridge for
   ActivityPub, the actor document request may be signed with an Actor's key when an
-  administrator looks a remote actor up while acting as one of their Actors. The remote
-  server then learns which of your Actors asked. WebFinger, NodeInfo and scheduled refreshes
-  are never signed.
+  administrator looks a remote Actor up or an authenticated client requests a Follow or
+  Block of an unknown remote Actor URI through Axismundi Activities. The remote server
+  then learns which local Actor made the request. WebFinger, NodeInfo and scheduled
+  refreshes are never signed.
 * **Avatar and header images.** Images named by a cached remote actor are downloaded and
   stored in this site's uploads directory, so that showing them does not send your
   visitors' browsers to another server. This happens in the background, on a scheduled
@@ -118,11 +118,17 @@ depends entirely on which remote identities are looked up at your site; this plu
 no service of its own, and sends nothing to its author. Each server contacted is somebody
 else's, run under its own terms of service and privacy policy.
 
-Sending anything outward -- inboxes, outboxes, activity delivery, HTTP signatures -- is
-not done here. Where another plugin performs that federation, it discloses it itself; this
-section covers only what this plugin's own code requests.
+Outbound Activity delivery is handled by the federation transport and disclosed by
+that plugin. This section covers only the remote reads made by Actors.
 
 == Changelog ==
+
+= 0.3.1 =
+* New WordPress users get a public Person Actor at signup. Handles are optional for managing an Actor and acting as it.
+* Handles can be changed without changing the Actor URI. WebFinger follows the current handle, and upgrades repair missing or outdated local account addresses. Deleted Actors no longer retain handles.
+* The handle editor shows the domain and WebFinger URL, and recognizes the Actor's current handle during availability checks.
+* The admin menu is now Actors. Administrators can edit Actor author attribution without changing who may act as the Actor, and manage supported collection attachments.
+* Actor documents advertise Actors-owned public keys without the S2S Bridge and omit unavailable profile links and usernames.
 
 = 0.3.0 =
 * Requires Object Projections 0.3.0 for Featured Object resolution; with an older version the feature pauses and an admin notice says why.

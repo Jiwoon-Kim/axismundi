@@ -4,7 +4,7 @@ Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.1
 Requires Plugins: activitypub, axismundi-actors, axismundi-object-projections, axismundi-activities
-Stable tag: 0.3.0
+Stable tag: 0.3.1
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 Tags: activitypub, federation, compatibility, adapter
@@ -13,10 +13,10 @@ Connects Axismundi's actors, objects, and activities to the ActivityPub plugin f
 
 == Description ==
 
-This is the seam, and the only one. Axismundi Actors, Object Projections and Activities each
-work without it and none of them talks to another server; this package is what puts them on
-the network, by composing with the **official ActivityPub plugin** rather than by
-reimplementing what that plugin already does well.
+This plugin provides server-to-server inbox POSTs and outbound delivery by using
+the **official ActivityPub plugin** for signature verification and signing.
+Axismundi Actors, Object Projections and Activities work without this Bridge and
+retain ownership of Actor documents, local collections and the Activity ledger.
 
 The division is worth stating precisely, because "which plugin sends it" and "which plugin
 signs it" have different answers.
@@ -46,9 +46,9 @@ plugin, and a background worker POSTs the JSON-LD to each recipient inbox. **The
 plugin signs it**: the signing key reference and the key itself go out with the request, and
 that plugin's request-signing filter turns them into an HTTP Signature header.
 
-The keys are the official plugin's too. Nothing here generates, stores or copies private key
-material; it is read from that plugin's key store into memory for the length of one request,
-and the queue holds the payload and the recipients and never a key.
+Axismundi Actors owns its local Actors' signing keys. Legacy identities bound to the
+official plugin still use that plugin's keys. The Bridge reads private key material
+into memory when it signs a request and never stores it in the delivery queue.
 
 Recipients come from the Activity itself: the actors it is addressed to, the actor a Follow or
 Block is about, and -- only when it addresses the public collection or the sender's own
@@ -66,22 +66,22 @@ them.
 
 = What this is not =
 
-Not a client, not an inbox implementation, and not a signature implementation -- those belong
-to the official plugin. Not the ledger either: Axismundi Activities stays authoritative, and a
-delivery succeeding or failing changes the queue row rather than the record of what happened.
+This plugin does not provide a client, an Inbox read collection, or its own signature
+implementation. Object Projections serves Inbox reads; the official plugin provides signature
+verification and signing. Axismundi Activities owns the ledger, so delivery success or
+failure changes the queue row, not the record of what happened.
 
 == Installation ==
 
 ActivityPub federation requires pretty permalinks. Inbox signature verification does not support plain `?rest_route=` URLs.
 
 1. Install and activate the **ActivityPub** plugin, then **Axismundi Actors**, **Axismundi
-   Object Projections** and **Axismundi Activities**.
+   Object Projections** and **Axismundi Activities**, each at version 0.3.1 or newer.
 2. Upload this plugin folder to `/wp-content/plugins/`, or install it through
    **Plugins > Add New**, then activate it.
-3. Give your Actor a public status in **Users > Actor Profile**. An Actor whose signing key
-   cannot yet be published advertises no inbox and sends nothing, deliberately: a remote server
-   that fetched it during that window would cache a keyless document and reject every signature
-   afterwards.
+3. Use a public Actor to federate. Actor addresses and keys come from the core
+   plugins. The Bridge adds shared Inbox discovery and requires usable signing
+   keys for delivery.
 4. The transport queue is readable, read-only, from this plugin's administration screen.
 
 Activation creates this plugin's own delivery table. Nothing is contacted on the internet
@@ -102,14 +102,15 @@ is for, so it is worth being exact about what leaves and when.
   came from you. As with any HTTP request, the receiving server also learns your site's IP
   address.
 * **Who receives it.** The servers of the actors the Activity is addressed to, and, for a public
-  post, the servers of your accepted followers. Nobody else is contacted. A non-public Activity
-  is kept out of delivery by the ledger's own public projection rules.
+  post or a followers-addressed Activity, the servers of your accepted followers.
+  An Activity need not be public to be delivered to its intended recipients.
 * **When.** On a background task shortly after the Activity is recorded, never while somebody is
   waiting for a page. Failures are retried on a bounded, widening schedule and then left in a
   dead-letter state an administrator can inspect and retry once.
 * **Signed reads.** When an application signed in to your site reads a remote ActivityStreams
   address through Object Projections' proxyUrl, or an administrator acting as one of their Actors
-  looks up a remote actor, this plugin signs that `GET` with the Actor's key. The remote server
+  looks up a remote Actor, or an authenticated client follows or blocks an unknown
+  remote Actor URI, this plugin may sign that `GET` with the Actor's key. The remote server
   learns which of your Actors read it. Scheduled refreshes, WebFinger and NodeInfo are not signed.
 * **What is stored here.** The queue row keeps the payload that was sent, the inboxes still to
   try, the attempt count, and a short sanitized description of the last failure. It never keeps
@@ -121,10 +122,15 @@ follows you or because you addressed them, and each is run under its own terms o
 privacy policy. What they do with what you send -- how long they keep it, who they show it to,
 whether they honour a later Delete -- is theirs to decide, not yours and not this plugin's.
 
-Receiving is described above: the official ActivityPub plugin owns the inbox and the signature
-check, and this plugin only handles what that plugin has already verified.
+The Bridge handles S2S Inbox POSTs using the official plugin's verifier. Verified
+deliveries go to the Axismundi ledger.
 
 == Changelog ==
+
+= 0.3.1 =
+* Use the Actor Inbox URL and public key supplied by the core plugins, preserving the existing Inbox URL and signing key ID.
+* Advertise the shared Inbox and continue to handle S2S Inbox POSTs and remote delivery.
+* Requires Axismundi Actors, Object Projections and Activities 0.3.1 or newer.
 
 = 0.3.0 =
 * Requires Axismundi Actors, Object Projections and Activities 0.3.0. With an older version this plugin pauses, the rest of the site keeps running, and an admin notice says why. It resumes by itself once they are updated.

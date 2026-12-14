@@ -3,7 +3,7 @@ Contributors: kimjiwoon
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.3.0
+Stable tag: 0.3.1
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 Tags: activitypub, activitystreams, federation, social
@@ -16,14 +16,13 @@ Axismundi Activities is the **ledger**: an append-only, URI-keyed record of thin
 happened -- somebody followed somebody, liked something, announced something, replied,
 withdrew one of those -- and the relationship state derived from reading it back.
 
-It is deliberately not the thing that talks to other servers. There is no HTTP inbox here,
-no outbox transport, no signatures, and no delivery queue. Those are somebody else's job,
-which is what lets this one be a plain, auditable record: an Activity is written once and
-never edited, and undoing something is a new Activity rather than a deletion.
+It owns authenticated client submissions and local Inbox receipts, not the S2S
+transport or delivery queue. An Activity is written once and never edited;
+undoing something is a new Activity rather than a deletion.
 
 = What it needs =
 
-* **Axismundi Actors** is required. Every Activity names an actor by URI, and that registry
+* **Axismundi Actors 0.3.1** or newer is required. Every Activity names an actor by URI, and that registry
   is the authority for those URIs.
 * **Axismundi Object Projections** is required for the shared ActivityStreams vocabulary.
   Ledger admission reads registered Activity ancestry and property exclusions instead of
@@ -34,9 +33,11 @@ never edited, and undoing something is a new Activity rather than a deletion.
 
 = What this version does =
 
-* A limited **ActivityPub C2S outbox POST** for Like and Undo(Like), authenticated
-  using WordPress REST cookies with a nonce or Application Passwords. Other C2S
-  verbs and bare Object creation are not implemented by this slice.
+* An authenticated **ActivityPub C2S outbox POST** for supported commands, including
+  Follow, Block, Like and Undo(Like), and creating or editing supported local Objects.
+  Authentication uses WordPress REST cookies with a nonce or Application Passwords.
+* Activities addressed directly to local Actors can appear in their Inboxes even
+  when the S2S Bridge is not installed.
 * An Actor **liked collection**, private by default. Account operators can publish
   its URI membership in Actor Profile settings. Publishing includes private-addressed
   Likes; it does not disclose member bodies or grant permission to fetch them.
@@ -58,7 +59,7 @@ never edited, and undoing something is a new Activity rather than a deletion.
 
 = What this version does not do =
 
-No HTTP inbox, no S2S delivery transport, no HTTP signatures, no delivery queue, and no scheduled
+No S2S Inbox receiver, remote delivery transport, HTTP signatures, delivery queue, or scheduled
 tasks of any kind. It also does not own notifications or read state -- who gets told about
 an Activity, and whether they have seen it, belongs elsewhere. Uploading media stays
 deliberately silent: putting a file in the library is not an announcement.
@@ -90,13 +91,8 @@ during installation, and no scheduled task is added.
 
 == External services ==
 
-**This plugin makes no network request of its own.** There is no HTTP client in it at all:
-no inbox to receive from, no outbox to send from, nothing signed, nothing delivered. Where
-Axismundi federates, it is the ActivityPub transport plugin that does it, and that plugin
-discloses what it sends.
-
-There is exactly one place where using this plugin causes a request to leave your site, and
-it is worth naming because a visitor rather than an administrator sets it off:
+**This plugin delegates remote lookups to Axismundi Actors.** Any outbound Activity
+delivery is handled and disclosed separately by the federation transport.
 
 * **Following from another server.** Somebody who is not a member of your site can press
   Follow on a profile here and type their own Fediverse handle (`@you@example.com`). To
@@ -108,12 +104,21 @@ it is worth naming because a visitor rather than an administrator sets it off:
   hosts, attempts are limited to ten a minute per visitor address; that address is used only
   as the key of a one-minute counter and is not otherwise recorded.
 
-Nothing else here reaches outside this site.
+* **Following or blocking a remote Actor from a client.** When an authenticated client
+  submits a Follow or Block naming an unknown remote Actor URI, this plugin asks
+  Axismundi Actors to fetch that Actor document from the remote server. If a signing
+  transport is active, the GET can be signed with the requesting Actor's key; the
+  remote server can identify the Actor that asked. Axismundi Actors describes the
+  data sent and cached under its own external-services disclosure.
 
 == Changelog ==
 
 = 0.3.1 =
 * Advertises canonical shared inbox page links that match the returned page IDs. Previously issued short cursors remain readable.
+* Clients can submit Follow and Block using an Actor URI, including a remote Actor not yet cached on the site.
+* Record directly addressed local Activities in the recipient's Inbox without requiring the S2S Bridge.
+* Issue supported Actor collections only while their roles are attached to the Actor.
+* Requires Axismundi Actors 0.3.1 or newer.
 
 = 0.3.0 =
 * Requires Axismundi Actors 0.3.0 and Object Projections 0.3.0. With an older version this plugin pauses, the rest of the site keeps running, and an admin notice says why. It resumes by itself once both are updated.

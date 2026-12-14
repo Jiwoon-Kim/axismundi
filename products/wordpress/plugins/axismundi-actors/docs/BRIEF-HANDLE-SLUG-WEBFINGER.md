@@ -92,3 +92,38 @@ JMAP 라벨 갱신, 이전 핸들 재사용, tombstone 슬러그 정리의 다�
 - Actor 공개/비공개 상태 모델 변경(0-5는 별도 브리프).
 - `account_label()` 폴백 변경.
 - 원격 Actor의 preferredUsername·acct 캐시 의미 변경(원격은 받은 대로 표시용).
+
+## 5. 후속 (2026-12-14, `1d8a901` 검토 뒤)
+
+### 5.1 acct 백필 마이그레이션 (구현)
+
+`1d8a901`이 WebFinger 조회 시 acct 행을 채워 넣던 읽기 복구를 걷어 냈는데, 대신할 백필이 없다. 업그레이드 사이트(스테이징
+등)에는 "핸들 있음 + acct 행 없음" 로컬 Actor가 남을 수 있고, 그러면 JMAP `Account.name`이 표시 이름으로 떨어진다. 사이트
+authority가 바뀐 경우 예전 acct도 남는다.
+
+- `axismundi_actors_migrate_handle_slugs()`(또는 다음 DB 버전 마이그레이션)에서: WebFinger가 켜져 있으면, 살아 있는 로컬
+  Actor 중 `preferred_username`이 있는 것마다 현재 `axismundi_actors_webfinger_authority()`로 acct를 기록하고, 현재
+  authority와 다른 **로컬** acct 행은 지운다. 원격 Actor의 acct 행은 건드리지 않는다.
+- 재실행 안전. 감사: acct 행을 지운 로컬 Actor → 마이그레이션 → 행 복구·`Account.name` = acct. authority가 다른 로컬 acct 행
+  → 마이그레이션 → 삭제. known-positive 먼저(현재 코드에서 실패 확인).
+
+### 5.2 층 결정 기록 (문서만)
+
+`RESEARCH-WEBFINGER-REGISTRY.md`에 "결정됨(소유자, 2026-12-14)" 절로 추가:
+
+| 층 | 규칙 | 소유 |
+|---|---|---|
+| RFC 7565 acct 레지스트리 | 로컬 `user@host`는 동시에 한 계정만. user 부분 = 그 Actor의 preferredUsername | Actors |
+| RFC 7033 WebFinger JRD | 레지스트리가 준 subject·aliases에 각 플러그인이 링크를 보탬 | 사이트 WebFinger 모듈(지금은 Actors 안) |
+| AP self 링크 | acct 하나당 `rel=self` `type=application/activity+json` 최대 하나 | ActivityPub 쪽이 링크를 보탤 때 보장 |
+
+- 2단: acct(subject) unique가 레지스트리 규칙, AP self 최대 하나는 그 위의 상호운용 규칙. Actor 없는 계정이 acct를 가질 수
+  있고(링크만 없음), acct 없는 Actor는 id로만 조회된다(핸들 선택).
+- RFC 7565: acct는 프로토콜과 무관하게 "서비스 제공자의 계정"을 가리킨다. 그래서 Actor와 JMAP Account가 같은 acct로 묶인다.
+- 조회 경로: proxyUrl은 WebFinger용이 아니다. AP 클라이언트는 WebFinger를 하지 않는다(IRI만). 원격 WebFinger 조회는 당분간
+  서버측 WordPress 웹 UI에서만. 로컬 중복 확인은 표준 `GET /.well-known/webfinger`. 새 REST 경로를 만들지 않는다.
+- **결정:** JMAP `Account.name`은 현행대로 전체 `user@host`를 표시하고, 검증된 주소가 없으면 Actor 표시 이름을 쓴다. `account_label()`은 변경하지 않는다.
+
+### 하지 말 것 (5절)
+
+- WebFinger 모듈을 Actors 밖으로 옮기는 구현, `local_handle_key` UNIQUE 이동, `account_label()` 변경.

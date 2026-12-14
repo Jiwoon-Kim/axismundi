@@ -34,11 +34,42 @@ function axismundi_actors_migrate_handle_slugs() : bool {
 			 OR (ad.address_type = 'local_handle' AND ad.status IN ('reserved', 'redirect'))
 			 OR (i.status = 'tombstone' AND ad.address_type IN ('acct', 'local_handle')) )",
 			axismundi_actors_addresses_table(), axismundi_actors_identities_table(), '@%'
-		) ) && false !== $wpdb->query( 'COMMIT' );
+		) ) && axismundi_actors_backfill_local_acct_addresses() && false !== $wpdb->query( 'COMMIT' );
 		return $ok;
 	} finally {
 		if ( ! $ok ) { $wpdb->query( 'ROLLBACK' ); }
 	}
+}
+
+/** Caller owns the migration transaction. WebFinger reads never repair these rows. */
+function axismundi_actors_backfill_local_acct_addresses() : bool {
+	if ( ! axismundi_actors_webfinger_enabled() ) { return true; }
+	global $wpdb;
+	$authority = axismundi_actors_webfinger_authority();
+	$addresses = axismundi_actors_addresses_table();
+	$actors = $wpdb->get_results( $wpdb->prepare(
+		"SELECT a.identity_id, a.actor_type, a.preferred_username FROM %i a INNER JOIN %i i ON i.id = a.identity_id
+		 WHERE i.origin = 'local' AND i.status <> 'tombstone' AND a.preferred_username <> '' ORDER BY a.identity_id FOR UPDATE",
+		axismundi_actors_actors_table(), axismundi_actors_identities_table()
+	), ARRAY_A );
+	if ( $wpdb->last_error || ! is_array( $actors ) ) { return false; }
+	foreach ( $actors as $actor ) {
+		$id = (int) $actor['identity_id'];
+		$handle = strtolower( $actor['preferred_username'] );
+		if ( ! axismundi_actors_is_valid_handle( $handle ) ) { continue; }
+		$acct = $handle . '@' . $authority;
+		$current = $wpdb->get_var( $wpdb->prepare(
+			"SELECT id FROM %i WHERE identity_id = %d AND address_type = 'acct' AND BINARY address = %s
+			 AND actor_kind = %s AND status = 'primary' AND verified_at IS NOT NULL LIMIT 1",
+			$addresses, $id, $acct, $actor['actor_type']
+		) );
+		if ( $wpdb->last_error || ( ! $current && ! axismundi_actors_sync_local_acct_address( $id, $handle ) ) ) { return false; }
+		if ( false === $wpdb->query( $wpdb->prepare(
+			"DELETE FROM %i WHERE identity_id = %d AND address_type = 'acct' AND BINARY address <> %s",
+			$addresses, $id, $acct
+		) ) ) { return false; }
+	}
+	return true;
 }
 
 /** Replay-safe upgrade. Keep the nullable UNIQUE index; dead rows release their value. */

@@ -3,6 +3,25 @@
 조사만. 이번 변경은 Actors의 `local_handle_key` UNIQUE와 주소 스키마를 유지한다.
 Actor ID, 선택적 `preferredUsername`, 도메인이 소유하는 `acct:` 주소는 별개다.
 
+## 결정됨 (소유자, 2026-12-14)
+
+| 층 | 규칙 | 소유 |
+| --- | --- | --- |
+| [RFC 7565](https://www.rfc-editor.org/rfc/rfc7565.html#section-4) acct 레지스트리 | 로컬 `user@host`는 동시에 한 계정에만 대응한다. Actor의 user 부분은 `preferredUsername`이다. | Actors |
+| [RFC 7033](https://www.rfc-editor.org/rfc/rfc7033.html#section-4) WebFinger JRD | 레지스트리가 준 subject·aliases에 각 플러그인이 링크를 보탠다. | 사이트 WebFinger 모듈(현행 코드는 Actors 안) |
+| ActivityPub self | 같은 acct 안에서 `rel=self`이고 `type=application/activity+json`인 링크는 최대 하나다. | ActivityPub 링크 제공자 |
+
+첫 규칙은 주소 소유권, 둘째 고유성 규칙은 AP 링크 상호운용에 관한 프로젝트 결정이다.
+acct는 프로토콜과 무관한 서비스 계정 식별자이므로 같은 계정의 Actor와 JMAP Account가
+이를 공유할 수 있다. AP self가 없는 acct도, acct 없이 IRI로만 조회되는 Actor도 가능하다.
+JMAP `Account.name`은 표시 라벨이므로 전체 `user@host`를 유지하고 주소가 없으면 Actor
+표시 이름으로 대체한다. RFC 7565의 user 부분 정의를 JMAP 라벨에 적용하지 않는다.
+
+AP 클라이언트는 IRI만 다루고 `proxyUrl`은 WebFinger에 사용하지 않는다. 원격 WebFinger는
+당분간 서버 측 WordPress 웹 UI에만 둔다. 로컬 중복 확인은 표준 WebFinger 조회를 쓰되,
+404는 공개 조회에 없다는 뜻일 뿐 예약어 여부나 최종 저장 성공을 보장하지 않는다.
+새 REST 경로, 별도 원장 구현, UNIQUE 이전은 이번 범위 밖이다.
+
 | 용도 | 읽는 곳 | 쓰는 곳 |
 | --- | --- | --- |
 | 로컬 슬러그 | `repository.php`의 `get_by_handle`(Actors 경로·WebFinger), `handle_owner`(충돌 확인), 멘션 검색 | 로컬 생성·핸들 저장, 레거시 backfill |

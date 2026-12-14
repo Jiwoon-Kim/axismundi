@@ -53,6 +53,19 @@ try {
 	$check( in_array( $gone->get_status(), array( 404, 410 ), true ) && ! array_key_exists( 'preferredUsername', (array) $gone->get_data() ),
 		'Deleted Actor is not served with a preferredUsername' );
 	$check( true === axismundi_actors_register_handle( $b, $next ), 'Another Actor can reuse a deleted slug' );
+	$addresses = axismundi_actors_addresses_table();
+	$wpdb->delete( $addresses, array( 'identity_id' => $b, 'address_type' => 'acct' ) );
+	$old_acct = $next . '@previous.example.test';
+	$check( axismundi_actors_record_local_acct_address( $b, $old_acct ), 'Seed a former authority with no current acct row' );
+	$remote_uri = 'https://example.com/actors/' . $first;
+	$remote = axismundi_actors_upsert_remote( array( 'uri' => $remote_uri, 'actor_type' => 'Person',
+		'preferred_username' => $first, 'payload' => array( 'id' => $remote_uri, 'type' => 'Person' ),
+		'endpoints' => array( 'inbox' => $remote_uri . '/inbox', 'outbox' => $remote_uri . '/outbox' ) ) );
+	if ( ! $remote instanceof Axismundi_Actor ) { throw new RuntimeException( 'Cannot create remote Actor fixture.' ); }
+	$remote_id = $remote->get_identity_id();
+	$ids[] = $remote_id;
+	$check( axismundi_actors_record_verified_acct_address( $remote_id, $first . '@example.com' ), 'Seed a verified remote acct' );
+	$remote_before = $rows( $remote_id );
 	$legacy = array( 'identity_id' => $b, 'status' => 'reserved', 'address_type' => 'former_handle',
 		'address' => $first, 'address_hash' => axismundi_actors_address_hash( 'local_handle', $first ), 'created_at' => current_time( 'mysql', true ) );
 	$injected = false !== $wpdb->insert( axismundi_actors_addresses_table(), $legacy );
@@ -64,6 +77,10 @@ try {
 	$wpdb->update( axismundi_actors_actors_table(), array( 'preferred_username' => $first ), array( 'identity_id' => $a ) );
 	$migrated = axismundi_actors_migrate_handle_slugs();
 	$after = $rows( $b );
+	$check( $migrated && $next . '@' . $host === axismundi_actors_primary_acct_address( axismundi_actors_get_by_identity( $b ) ),
+		'Upgrade restores a missing acct at the current authority' );
+	$check( ! in_array( $old_acct, array_column( $after, 'address' ), true ), 'Upgrade removes the old local authority' );
+	$check( $remote_before === $rows( $remote_id ), 'Upgrade preserves remote acct rows' );
 	$check( $migrated && axismundi_actors_migrate_handle_slugs() && $after === $rows( $b )
 		&& ! array_filter( $after, static fn( $row ) => 'former_handle' === $row['address_type'] || str_starts_with( $row['address'], '@' ) )
 		&& null === $wpdb->get_var( $wpdb->prepare( 'SELECT preferred_username FROM %i WHERE identity_id=%d', axismundi_actors_actors_table(), $a ) ),

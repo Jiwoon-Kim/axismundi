@@ -9,7 +9,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-const AXISMUNDI_ACTORS_DB_VERSION = '41.0';
+const AXISMUNDI_ACTORS_DB_VERSION = '42.0';
 
 require_once __DIR__ . '/actor-body.php';
 require_once __DIR__ . '/scope-retirement.php';

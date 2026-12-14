@@ -132,6 +132,17 @@ function within( string $path, string $parent ) : bool {
 	return $path === $parent || str_starts_with( $path, $parent . '/' );
 }
 
+/** Blob paths are local to this process, not a WordPress update transport. */
+function local_filesystem() : \WP_Filesystem_Direct {
+	static $filesystem;
+	if ( null === $filesystem ) {
+		require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-base.php';
+		require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-direct.php';
+		$filesystem = new \WP_Filesystem_Direct( null );
+	}
+	return $filesystem;
+}
+
 /**
  * A temporary directory that is not under anything the web server may serve. Plaintext copies
  * pass through here on upload and download, so get_temp_dir() is not enough: it honours
@@ -145,14 +156,15 @@ function private_temp_dir() {
 	$candidates = (array) apply_filters( 'axismundi_jmap_blob_temp_candidates', array( sys_get_temp_dir(), (string) ini_get( 'upload_tmp_dir' ) ) );
 	foreach ( array_unique( array_filter( $candidates, 'is_string' ) ) as $candidate ) {
 		$base = realpath( $candidate );
-		if ( ! $base || ! is_dir( $base ) || ! is_writable( $base ) ) { continue; }
+		if ( ! $base || ! is_dir( $base ) || ! local_filesystem()->is_writable( $base ) ) { continue; }
 		$base = wp_normalize_path( $base );
 		foreach ( $public as $parent ) {
 			$parent = wp_normalize_path( realpath( $parent ) ?: $parent );
 			if ( within( $base, $parent ) || within( $parent, $base ) ) { continue 2; }
 		}
 		$directory = $base . '/axismundi-jmap';
-		if ( is_link( $directory ) || ( ! is_dir( $directory ) && ! mkdir( $directory, 0700 ) ) || ! is_writable( $directory ) ) { continue; }
+		// Create with 0700 rather than creating with default permissions and chmod afterward.
+		if ( is_link( $directory ) || ( ! is_dir( $directory ) && ! mkdir( $directory, 0700 ) ) || ! local_filesystem()->is_writable( $directory ) ) { continue; }
 		$resolved = realpath( $directory );
 		if ( $resolved && within( $resolved, $base ) ) { return wp_normalize_path( $resolved ); }
 	}
@@ -189,7 +201,7 @@ function location( ?string $backend = null, ?string $root = null, ?array $s3 = n
 	if ( ! empty( $uploads['error'] ) ) { return failure( 'Uploads configuration is unavailable.' ); }
 	$configured = trim( null !== $root ? $root : (string) get_option( 'ax_jmap_blob_root', '' ) );
 	$path = '' === $configured ? $uploads['basedir'] . '/axismundi-jmap/blobs' : $configured;
-	if ( ! path_is_absolute( $path ) || str_contains( $path, '://' ) || ! wp_mkdir_p( $path ) || ! realpath( $path ) || ! is_writable( $path ) ) { return failure( 'Storage root must be a writable absolute local directory.' ); }
+	if ( ! path_is_absolute( $path ) || str_contains( $path, '://' ) || ! wp_mkdir_p( $path ) || ! realpath( $path ) || ! local_filesystem()->is_writable( $path ) ) { return failure( 'Storage root must be a writable absolute local directory.' ); }
 	$root = wp_normalize_path( realpath( $path ) );
 	$default = wp_normalize_path( realpath( $uploads['basedir'] ) ?: $uploads['basedir'] ) . '/axismundi-jmap/blobs';
 	$public = '' === $configured || $root === $default;
@@ -208,7 +220,7 @@ function guard( string $root ) : bool {
 		$file = $root . '/' . $name;
 		if ( is_link( $file ) ) { return false; }
 		if ( is_readable( $file ) && file_get_contents( $file ) === $body ) { continue; }
-		if ( ( file_exists( $file ) && ! is_writable( $file ) ) || ! is_writable( $root ) || strlen( $body ) !== file_put_contents( $file, $body, LOCK_EX ) ) { return false; }
+		if ( ( file_exists( $file ) && ! local_filesystem()->is_writable( $file ) ) || ! local_filesystem()->is_writable( $root ) || strlen( $body ) !== file_put_contents( $file, $body, LOCK_EX ) ) { return false; }
 	}
 	return true;
 }

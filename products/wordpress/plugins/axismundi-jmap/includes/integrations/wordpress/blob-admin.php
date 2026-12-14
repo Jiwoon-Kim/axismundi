@@ -27,7 +27,9 @@ const STORAGE_FORM = 'ax-jmap-blob-storage';
 const VERIFY_FORM = 'ax-jmap-blob-verify';
 
 /** A form attribute binding a control to a form elsewhere in the document; empty means its parent form. */
-function form_owner( string $form ) : string { return '' === $form ? '' : ' form="' . esc_attr( $form ) . '"'; }
+function print_form_owner( string $form ) : void {
+	if ( '' !== $form ) { echo ' form="' . esc_attr( $form ) . '"'; }
+}
 
 /** Verification state of the current storage, exactly as far as the probe reached. */
 function storage_status() : void {
@@ -56,19 +58,27 @@ function storage_status() : void {
  * control names $form, so they submit only with the blob storage form wherever they are printed.
  */
 function storage_fields( string $form ) : void {
-	$owner = form_owner( $form );
 	$backend = Blobs\backend();
-	echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( wp_create_nonce( 'ax_jmap_blob_admin' ) ) . '"' . $owner . '>';
-	echo '<input type="hidden" name="action" value="ax_jmap_blob_admin"' . $owner . '><input type="hidden" name="command" value="settings"' . $owner . '>';
+	echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( wp_create_nonce( 'ax_jmap_blob_admin' ) ) . '"';
+	print_form_owner( $form );
+	echo '><input type="hidden" name="action" value="ax_jmap_blob_admin"';
+	print_form_owner( $form );
+	echo '><input type="hidden" name="command" value="settings"';
+	print_form_owner( $form );
+	echo '>';
 	echo '<table class="form-table" role="presentation"><tbody>';
-	echo '<tr><th scope="row"><label for="blob-backend">' . esc_html__( 'Store new blobs in', 'axismundi-jmap' ) . '</label></th><td><select id="blob-backend" name="backend"' . $owner . '>';
+	echo '<tr><th scope="row"><label for="blob-backend">' . esc_html__( 'Store new blobs in', 'axismundi-jmap' ) . '</label></th><td><select id="blob-backend" name="backend"';
+	print_form_owner( $form );
+	echo '>';
 	echo '<option value="fs" ' . selected( $backend, 'fs', false ) . '>' . esc_html__( 'Filesystem', 'axismundi-jmap' ) . '</option>';
 	echo '<option value="s3" ' . selected( $backend, 's3', false ) . '>' . esc_html__( 'S3-compatible bucket (Cloudflare R2, Amazon S3, MinIO)', 'axismundi-jmap' ) . '</option></select>';
 	echo '<p class="description">' . esc_html__( 'Changing this moves nothing: existing blobs stay where they were written and are read from there.', 'axismundi-jmap' ) . '</p></td></tr>';
 	// The default needs no input: an empty root means the dedicated, guarded uploads directory.
 	$uploads = wp_upload_dir( null, false );
 	$default = wp_normalize_path( $uploads['basedir'] ) . '/axismundi-jmap/blobs';
-	echo '<tr data-ax-jmap-backend="fs"><th scope="row"><label for="blob-root">' . esc_html__( 'Storage directory', 'axismundi-jmap' ) . '</label></th><td><input class="regular-text code" id="blob-root" name="root" value="' . esc_attr( (string) get_option( 'ax_jmap_blob_root', '' ) ) . '" placeholder="' . esc_attr( $default ) . '"' . $owner . '>';
+	echo '<tr data-ax-jmap-backend="fs"><th scope="row"><label for="blob-root">' . esc_html__( 'Storage directory', 'axismundi-jmap' ) . '</label></th><td><input class="regular-text code" id="blob-root" name="root" value="' . esc_attr( (string) get_option( 'ax_jmap_blob_root', '' ) ) . '" placeholder="' . esc_attr( $default ) . '"';
+	print_form_owner( $form );
+	echo '>';
 	echo '<p class="description">' . esc_html__( 'Leave empty to use the default shown. Enter a path only when your host provides a private directory outside the web root.', 'axismundi-jmap' ) . '</p></td></tr>';
 	s3_rows( Blobs\S3\config(), $form );
 	echo '</tbody></table>';
@@ -97,9 +107,9 @@ add_action( 'admin_init', static function () : void {
 
 add_action( 'admin_footer-options-media.php', static function () : void {
 	if ( ! current_user_can( 'manage_options' ) ) { return; }
-	$target = esc_url( admin_url( 'admin-post.php' ) );
-	echo '<form id="' . esc_attr( STORAGE_FORM ) . '" method="post" action="' . $target . '"></form>';
-	echo '<form id="' . esc_attr( VERIFY_FORM ) . '" method="post" action="' . $target . '">';
+	$target = admin_url( 'admin-post.php' );
+	echo '<form id="' . esc_attr( STORAGE_FORM ) . '" method="post" action="' . esc_url( $target ) . '"></form>';
+	echo '<form id="' . esc_attr( VERIFY_FORM ) . '" method="post" action="' . esc_url( $target ) . '">';
 	wp_nonce_field( 'ax_jmap_blob_admin', '_wpnonce', false );
 	echo '<input type="hidden" name="action" value="ax_jmap_blob_admin"><input type="hidden" name="command" value="verify_settings"></form>';
 } );
@@ -108,9 +118,14 @@ add_action( 'admin_footer-options-media.php', static function () : void {
 function s3_rows( ?array $s3, string $form ) : void {
 	$locked = 'constants' === Blobs\S3\source();
 	$raw = Blobs\S3\raw();
-	$owner = form_owner( $form ) . ( $locked ? ' disabled' : '' );
-	$row = static function ( string $id, string $label, string $control, string $description = '' ) : void {
-		echo '<tr data-ax-jmap-backend="s3"><th scope="row"><label for="' . esc_attr( $id ) . '">' . esc_html( $label ) . '</label></th><td>' . $control . ( '' === $description ? '' : '<p class="description">' . esc_html( $description ) . '</p>' ) . '</td></tr>';
+	$row = static function ( string $id, string $label, callable $control, string $description = '' ) use ( $form, $locked ) : void {
+		echo '<tr data-ax-jmap-backend="s3"><th scope="row"><label for="' . esc_attr( $id ) . '">' . esc_html( $label ) . '</label></th><td>';
+		$control();
+		print_form_owner( $form );
+		if ( $locked ) { echo ' disabled'; }
+		echo '>';
+		if ( '' !== $description ) { echo '<p class="description">' . esc_html( $description ) . '</p>'; }
+		echo '</td></tr>';
 	};
 	if ( $locked ) { echo '<tr data-ax-jmap-backend="s3"><td colspan="2"><p class="description">' . esc_html__( 'Configured with AXISMUNDI_JMAP_S3_* constants in wp-config.php; edit them there.', 'axismundi-jmap' ) . '</p></td></tr>'; }
 	$fields = array(
@@ -121,10 +136,14 @@ function s3_rows( ?array $s3, string $form ) : void {
 		'access_key_id' => array( __( 'Access key ID', 'axismundi-jmap' ), '', '' ),
 	);
 	foreach ( $fields as $field => [ $label, $placeholder, $description ] ) {
-		$row( 's3-' . $field, $label, '<input class="regular-text code" id="s3-' . esc_attr( $field ) . '" name="s3_' . esc_attr( $field ) . '" value="' . esc_attr( $raw[ $field ] ) . '" placeholder="' . esc_attr( $placeholder ) . '" autocomplete="off" spellcheck="false"' . $owner . '>', $description );
+		$row( 's3-' . $field, $label, static function () use ( $field, $raw, $placeholder ) : void {
+			echo '<input class="regular-text code" id="s3-' . esc_attr( $field ) . '" name="s3_' . esc_attr( $field ) . '" value="' . esc_attr( $raw[ $field ] ) . '" placeholder="' . esc_attr( $placeholder ) . '" autocomplete="off" spellcheck="false"';
+		}, $description );
 	}
 	$saved = '' !== $raw['secret_access_key'];
-	$row( 's3-secret', __( 'Secret access key', 'axismundi-jmap' ), '<input class="regular-text" type="password" id="s3-secret" name="s3_secret_access_key" value="" autocomplete="new-password" placeholder="' . esc_attr( $saved ? __( 'Saved; leave empty to keep', 'axismundi-jmap' ) : '' ) . '"' . $owner . '>', $locked ? '' : __( 'Stored encrypted with this site\'s auth salt. Rotating the salts requires entering it again.', 'axismundi-jmap' ) );
+	$row( 's3-secret', __( 'Secret access key', 'axismundi-jmap' ), static function () use ( $saved ) : void {
+		echo '<input class="regular-text" type="password" id="s3-secret" name="s3_secret_access_key" value="" autocomplete="new-password" placeholder="' . esc_attr( $saved ? __( 'Saved; leave empty to keep', 'axismundi-jmap' ) : '' ) . '"';
+	}, $locked ? '' : __( 'Stored encrypted with this site\'s auth salt. Rotating the salts requires entering it again.', 'axismundi-jmap' ) );
 	// Rows in a bucket the current settings do not name cannot be read until it is configured again.
 	global $wpdb;
 	$stores = $wpdb->get_results( $wpdb->prepare( "SELECT storage_root, COUNT(*) AS n FROM %i WHERE storage_backend='s3' GROUP BY storage_root", Blobs\table() ), ARRAY_A );

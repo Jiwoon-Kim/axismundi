@@ -116,7 +116,7 @@ function unlink_sub_todo( string $account, string $list, string $id ) : void {
 		if ( false === $wpdb->update( table( 'todos' ), array( 'sub_todo_ids_json' => wp_json_encode( $remaining ), 'revision' => $revision ), array( 'id' => $parent['id'], 'account_id' => $account ) ) ) {
 			throw new \RuntimeException( 'Subtodo unlink failed.' );
 		}
-		touch( $account, 'Todo', $parent['id'], 'update' );
+		record_change( $account, 'Todo', $parent['id'], 'update' );
 	}
 }
 
@@ -451,7 +451,7 @@ function save_object( string $account, string $type, ?string $id, \stdClass $val
 		if ( false === $ok ) { throw new \RuntimeException( 'Todo write failed.' ); }
 		if ( $row && $row['list_id'] !== $destination_id ) { bump_acl_revision( $account ); }
 	}
-	touch( $account, $type, $id, $create ? 'create' : 'update' );
+	record_change( $account, $type, $id, $create ? 'create' : 'update' );
 	return $create ? (object) array( 'id' => $id ) : new \stdClass();
 }
 
@@ -469,6 +469,7 @@ function authorize_copy_source( string $account, Context $context ) : void {
 }
 
 function todo_copy( \stdClass $args, Context $context ) : \stdClass {
+	global $wpdb;
 	$from = $args->fromAccountId ?? null;
 	$to = $args->accountId;
 	$destroy = property_exists( $args, 'onSuccessDestroyOriginal' ) ? $args->onSuccessDestroyOriginal : false;
@@ -491,7 +492,7 @@ function todo_copy( \stdClass $args, Context $context ) : \stdClass {
 		$visible = array_column( visible_objects( $from, 'Todo', $context->user_id ), null, 'id' );
 		foreach ( $args->create as $key => $input ) {
 			$key = (string) $key;
-			db_execute( 'SAVEPOINT todo_copy_item' );
+			checked_write( $wpdb->query( 'SAVEPOINT todo_copy_item' ) );
 			try {
 				if ( ! valid_id( $key ) || ! $input instanceof \stdClass || ! is_string( $input->id ?? null ) ) {
 					throw new MethodError( 'invalidProperties' );
@@ -510,7 +511,7 @@ function todo_copy( \stdClass $args, Context $context ) : \stdClass {
 				$created->{$key} = save_object( $to, 'Todo', null, (object) ( $values + $source ), $context );
 				$originals[ $id ] = $id;
 			} catch ( MethodError $error ) {
-				db_execute( 'ROLLBACK TO SAVEPOINT todo_copy_item' );
+				checked_write( $wpdb->query( 'ROLLBACK TO SAVEPOINT todo_copy_item' ) );
 				$failed->{$key} = $error->arguments();
 			}
 		}
@@ -533,7 +534,7 @@ function destroy_object( string $account, string $type, string $id, int $user ) 
 		if ( ! $row || ! rights( $row, $user )->mayRead ) { throw new MethodError( 'notFound' ); }
 		if ( ! rights( $row, $user )->mayAdmin ) { throw new MethodError( 'forbidden' ); }
 		$children = $wpdb->get_col( $wpdb->prepare( 'SELECT id FROM %i WHERE account_id=%s AND list_id=%s', table( 'todos' ), $account, $id ) );
-		foreach ( $children as $child ) { touch( $account, 'Todo', $child, 'destroy' ); }
+		foreach ( $children as $child ) { record_change( $account, 'Todo', $child, 'destroy' ); }
 		$target = table( 'lists' );
 	} else {
 		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE account_id=%s AND id=%s', table( 'todos' ), $account, $id ), ARRAY_A );
@@ -544,7 +545,7 @@ function destroy_object( string $account, string $type, string $id, int $user ) 
 		$target = table( 'todos' );
 	}
 	if ( false === $wpdb->delete( $target, array( 'id' => $id, 'account_id' => $account ) ) ) { throw new \RuntimeException( 'Destroy failed.' ); }
-	touch( $account, $type, $id, 'destroy' );
+	record_change( $account, $type, $id, 'destroy' );
 }
 
 function order_todo_creates( \stdClass $entries ) : array {

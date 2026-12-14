@@ -31,7 +31,7 @@ function available( string $account, int $user ) : bool {
 function shared_accounts( int $user, bool $subscribed_only ) : array {
 	if ( '2' !== get_option( 'ax_jmap_todo_poc_version' ) ) { return array(); }
 	global $wpdb;
-	$accounts = $wpdb->get_col( 'SELECT account_id FROM ' . table( 'accounts' ) . ' ORDER BY account_id' );
+	$accounts = $wpdb->get_col( $wpdb->prepare( 'SELECT account_id FROM %i ORDER BY account_id', table( 'accounts' ) ) );
 	$result = array();
 	foreach ( $accounts as $account ) {
 		if ( ! available( $account, $user ) ) { continue; }
@@ -102,7 +102,7 @@ function current_user_principal( int $user ) : ?string {
 
 function principal_objects( int $user ) : array {
 	global $wpdb;
-	$rows = $wpdb->get_results( 'SELECT id,actor_id FROM ' . table( 'principals' ) . ' WHERE actor_id IS NOT NULL ORDER BY id', ARRAY_A );
+	$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id,actor_id FROM %i WHERE actor_id IS NOT NULL ORDER BY id', table( 'principals' ) ), ARRAY_A );
 	check_db();
 	$result = array();
 	foreach ( $rows as $row ) {
@@ -174,7 +174,7 @@ function retire_principal( int $actor, string $status ) : void {
 	global $wpdb;
 	$principal = principal_for_account( 'a' . $actor );
 	if ( null !== $principal ) {
-		foreach ( $wpdb->get_col( 'SELECT account_id FROM ' . table( 'accounts' ) ) as $account ) {
+		foreach ( $wpdb->get_col( $wpdb->prepare( 'SELECT account_id FROM %i', table( 'accounts' ) ) ) as $account ) {
 			begin( $account );
 			try {
 				$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE account_id=%s', table( 'lists' ), $account ), ARRAY_A );
@@ -183,7 +183,7 @@ function retire_principal( int $actor, string $status ) : void {
 					if ( ! $shares instanceof \stdClass || ! property_exists( $shares, $principal ) ) { continue; }
 					unset( $shares->{$principal} );
 					if ( false === $wpdb->update( table( 'lists' ), array( 'shares_json' => wp_json_encode( get_object_vars( $shares ) ? $shares : null ) ), array( 'id' => $row['id'] ) ) ) { throw new \RuntimeException( 'Share cleanup failed.' ); }
-					touch( $account, 'TodoList', $row['id'], 'update' );
+					record_change( $account, 'TodoList', $row['id'], 'update' );
 					bump_acl_revision( $account );
 				}
 				commit();

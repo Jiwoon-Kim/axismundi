@@ -15,12 +15,10 @@ function table( string $suffix ) : string {
 /** Fail on database errors, including errors from read queries. */
 function check_db() : void {
 	global $wpdb;
-	if ( $wpdb->last_error ) { throw new \RuntimeException( 'Todo storage operation failed: ' . $wpdb->last_error ); }
+	if ( $wpdb->last_error ) { throw new \RuntimeException( 'Todo storage operation failed.' ); }
 }
 
-function db_execute( string $sql ) : int {
-	global $wpdb;
-	$result = $wpdb->query( $sql );
+function checked_write( int|bool $result ) : int {
 	check_db();
 	if ( false === $result ) { throw new \RuntimeException( 'Todo storage operation failed.' ); }
 	return (int) $result;
@@ -80,11 +78,11 @@ function install() : void {
 		check_db();
 		if ( 'InnoDB' !== $engine ) { throw new \RuntimeException( 'Todo storage requires InnoDB.' ); }
 	}
-	db_execute( 'UPDATE ' . table( 'accounts' ) . ' SET actor_id=CAST(SUBSTRING(account_id,2) AS UNSIGNED) WHERE actor_id IS NULL' );
+	checked_write( $wpdb->query( $wpdb->prepare( 'UPDATE %i SET actor_id=CAST(SUBSTRING(account_id,2) AS UNSIGNED) WHERE actor_id IS NULL', table( 'accounts' ) ) ) );
 	$fk_name = 'ax_todo_' . substr( md5( table( 'accounts' ) . ':actor_id' ), 0, 24 );
 	$exists = $wpdb->get_var( $wpdb->prepare( 'SELECT CONSTRAINT_NAME FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME=%s AND CONSTRAINT_NAME=%s', table( 'accounts' ), $fk_name ) );
 	check_db();
-	if ( null === $exists ) { db_execute( $wpdb->prepare( 'ALTER TABLE %i ADD CONSTRAINT %i FOREIGN KEY (actor_id) REFERENCES %i (actor_id) ON DELETE CASCADE', table( 'accounts' ), $fk_name, \Axismundi\Jmap\accounts_table() ) ); }
+	if ( null === $exists ) { checked_write( $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ADD CONSTRAINT %i FOREIGN KEY (actor_id) REFERENCES %i (actor_id) ON DELETE CASCADE', table( 'accounts' ), $fk_name, \Axismundi\Jmap\accounts_table() ) ) ); }
 	// dbDelta does not manage foreign keys; add them separately and idempotently.
 	foreach ( array(
 		array( 'lists', 'account_id', 'accounts', 'account_id' ),
@@ -96,7 +94,11 @@ function install() : void {
 		$exists = $wpdb->get_var( $wpdb->prepare( 'SELECT CONSTRAINT_NAME FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME=%s AND CONSTRAINT_NAME=%s AND CONSTRAINT_TYPE=%s', table( $child ), $name, 'FOREIGN KEY' ) );
 		check_db();
 		if ( null === $exists ) {
-			db_execute( $wpdb->prepare( 'ALTER TABLE %i ADD CONSTRAINT %i FOREIGN KEY (' . $columns . ') REFERENCES %i (' . $keys . ') ON DELETE CASCADE', table( $child ), $name, table( $parent ) ) );
+			if ( 'todos' === $child ) {
+				checked_write( $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ADD CONSTRAINT %i FOREIGN KEY (account_id,list_id) REFERENCES %i (account_id,id) ON DELETE CASCADE', table( $child ), $name, table( $parent ) ) ) );
+			} else {
+				checked_write( $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ADD CONSTRAINT %i FOREIGN KEY (%i) REFERENCES %i (%i) ON DELETE CASCADE', table( $child ), $name, $columns, table( $parent ), $keys ) ) );
+			}
 		}
 	}
 	update_option( 'ax_jmap_todo_poc_version', '2', false );
@@ -129,7 +131,7 @@ function principal_for_account( string $account, bool $create = false ) : ?strin
 	check_db();
 	if ( null !== $id || ! $create ) { return $id; }
 	// A concurrent provisioner may win the unique mapping; preserve its opaque ID.
-	db_execute( $wpdb->prepare( 'INSERT INTO %i (id,actor_id) VALUES (%s,%d) ON DUPLICATE KEY UPDATE id=id', table( 'principals' ), 'P' . wp_generate_uuid4(), $value ) );
+	checked_write( $wpdb->query( $wpdb->prepare( 'INSERT INTO %i (id,actor_id) VALUES (%s,%d) ON DUPLICATE KEY UPDATE id=id', table( 'principals' ), 'P' . wp_generate_uuid4(), $value ) ) );
 	return principal_for_account( $account );
 }
 
@@ -145,7 +147,7 @@ function provision_todo_account( string $account ) : void {
 	global $wpdb;
 	if ( ! live_account( $account ) ) { throw new \InvalidArgumentException( 'A live local Account is required.' ); }
 	principal_for_account( $account, true );
-	db_execute( $wpdb->prepare( 'INSERT INTO %i (account_id,actor_id) VALUES (%s,%d) ON DUPLICATE KEY UPDATE account_id=account_id', table( 'accounts' ), $account, (int) substr( $account, 1 ) ) );
+	checked_write( $wpdb->query( $wpdb->prepare( 'INSERT INTO %i (account_id,actor_id) VALUES (%s,%d) ON DUPLICATE KEY UPDATE account_id=account_id', table( 'accounts' ), $account, (int) substr( $account, 1 ) ) ) );
 }
 
 function list_row( string $id, string $account ) : ?array {
@@ -189,7 +191,7 @@ function begin( string $account, string ...$other_accounts ) : void {
 	$accounts = array_unique( array( $account, ...$other_accounts ) );
 	// Opposite-direction copies must acquire both account locks in the same order.
 	sort( $accounts, SORT_STRING );
-	db_execute( 'START TRANSACTION' );
+	checked_write( $wpdb->query( 'START TRANSACTION' ) );
 	try {
 		foreach ( $accounts as $account ) {
 			// Serialize capability-policy revocation with data access without reading Actors storage.
@@ -206,8 +208,8 @@ function begin( string $account, string ...$other_accounts ) : void {
 	}
 }
 
-function commit() : void { db_execute( 'COMMIT' ); }
-function rollback() : void { db_execute( 'ROLLBACK' ); }
+function commit() : void { global $wpdb; checked_write( $wpdb->query( 'COMMIT' ) ); }
+function rollback() : void { global $wpdb; checked_write( $wpdb->query( 'ROLLBACK' ) ); }
 
 function read_counter( string $account, string $column ) : int {
 	global $wpdb;
@@ -223,22 +225,22 @@ function read_acl_revision( string $account ) : int { return read_counter( $acco
 /** Call inside begin(account), only for share-map or subscription changes. */
 function bump_acl_revision( string $account ) : int {
 	global $wpdb;
-	if ( 1 !== db_execute( $wpdb->prepare( 'UPDATE %i SET acl_revision=acl_revision+1 WHERE account_id=%s', table( 'accounts' ), $account ) ) ) {
+	if ( 1 !== checked_write( $wpdb->query( $wpdb->prepare( 'UPDATE %i SET acl_revision=acl_revision+1 WHERE account_id=%s', table( 'accounts' ), $account ) ) ) ) {
 		throw new \RuntimeException( 'Todo Account clock is missing.' );
 	}
 	return read_acl_revision( $account );
 }
 
 /** Call inside begin(account); data writes and change logging share the transaction. */
-function touch( string $account, string $type, string $id, string $operation ) : int {
+function record_change( string $account, string $type, string $id, string $operation ) : int {
 	global $wpdb;
 	if ( '' === $type || strlen( $type ) > 64 || '' === $id || strlen( $id ) > 64 || ! in_array( $operation, array( 'create', 'update', 'destroy' ), true ) ) {
 		throw new \InvalidArgumentException( 'Invalid Todo change.' );
 	}
-	if ( 1 !== db_execute( $wpdb->prepare( 'UPDATE %i SET revision=revision+1 WHERE account_id=%s', table( 'accounts' ), $account ) ) ) {
+	if ( 1 !== checked_write( $wpdb->query( $wpdb->prepare( 'UPDATE %i SET revision=revision+1 WHERE account_id=%s', table( 'accounts' ), $account ) ) ) ) {
 		throw new \RuntimeException( 'Todo Account clock is missing.' );
 	}
 	$revision = read_clock( $account );
-	db_execute( $wpdb->prepare( 'INSERT INTO %i (account_id,revision,type,object_id,operation) VALUES (%s,%d,%s,%s,%s)', table( 'changes' ), $account, $revision, $type, $id, $operation ) );
+	checked_write( $wpdb->query( $wpdb->prepare( 'INSERT INTO %i (account_id,revision,type,object_id,operation) VALUES (%s,%d,%s,%s,%s)', table( 'changes' ), $account, $revision, $type, $id, $operation ) ) );
 	return $revision;
 }

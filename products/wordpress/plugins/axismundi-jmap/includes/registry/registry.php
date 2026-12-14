@@ -71,7 +71,7 @@ final class Registry {
 	public function register_type( string $name, string $capability, string $reference ) : void {
 		if ( $this->frozen || ! $this->supports( $capability ) || isset( $this->types[ $name ] )
 			|| 1 !== preg_match( '/\A[A-Za-z][A-Za-z0-9]*\z/D', $name )
-			|| ! filter_var( $reference, FILTER_VALIDATE_URL ) || 'https' !== parse_url( $reference, PHP_URL_SCHEME ) ) {
+			|| ! filter_var( $reference, FILTER_VALIDATE_URL ) || ! str_starts_with( $reference, 'https://' ) ) {
 			throw new \LogicException( 'Invalid, duplicate, or frozen data type registration.' );
 		}
 		$this->types[ $name ] = array( 'capability' => $capability, 'reference' => $reference );

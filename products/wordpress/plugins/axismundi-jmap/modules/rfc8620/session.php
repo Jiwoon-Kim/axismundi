@@ -142,7 +142,7 @@ final class SessionProjector {
 				throw new \InvalidArgumentException( 'Missing or invalid Session URL.' );
 			}
 			$literal = preg_replace( '/\{[A-Za-z][A-Za-z0-9]*\}/', 'value', $url );
-			$parts = parse_url( $literal );
+			$parts = wp_parse_url( $literal );
 			// NON-STANDARD: wp-env loopback HTTP is allowed only in explicitly local/development installs.
 			$local_http = is_array( $parts ) && 'http' === ( $parts['scheme'] ?? '' )
 				&& in_array( strtolower( $parts['host'] ?? '' ), array( 'localhost', '127.0.0.1', '[::1]' ), true )

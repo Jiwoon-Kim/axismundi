@@ -185,6 +185,15 @@ function axismundi_act_submit_outbox( int $user_id, Axismundi_Actor $actor, arra
 	} );
 }
 
+/** Whether an IRI names this site (same origin as home_url), so it is never fetched remotely. */
+function axismundi_act_c2s_iri_is_local( string $iri ) : bool {
+	$home = wp_parse_url( home_url( '/' ) );
+	$iri  = wp_parse_url( $iri );
+	if ( ! is_array( $home ) || ! is_array( $iri ) ) { return false; }
+	$origin = static fn( array $u ) : string => strtolower( ( $u['host'] ?? '' ) . ':' . ( $u['port'] ?? '' ) );
+	return '' !== ( $iri['host'] ?? '' ) && $origin( $home ) === $origin( $iri );
+}
+
 /** Follow and Block use canonical Actor IRIs and the same relation writers as CMS. */
 function axismundi_act_submit_actor_relation( int $user_id, Axismundi_Actor $actor, array $payload, bool &$replayed ) {
 	if ( axismundi_act_c2s_reference_iri( $payload['actor'] ?? $actor->get_uri() ) !== $actor->get_uri() ) {
@@ -192,8 +201,17 @@ function axismundi_act_submit_actor_relation( int $user_id, Axismundi_Actor $act
 	}
 	$target_uri = axismundi_act_c2s_reference_iri( $payload['object'] ?? null );
 	$target = '' !== $target_uri ? axismundi_actors_get_by_uri( $target_uri ) : null;
-	if ( ! $target || 'public' !== $target->get_status() ) {
-		return new WP_Error( 'ax_c2s_actor_target', 'A known public Actor URI is required.', array( 'status' => 404 ) );
+	// An unknown remote IRI is dereferenced (and cached) like any other Actor
+	// document; delivery then uses its `inbox`. Remote visibility is not ours to
+	// judge, so only local targets are held to the local `public` status.
+	if ( ! $target && '' !== $target_uri && ! axismundi_act_c2s_iri_is_local( $target_uri ) ) {
+		$target = axismundi_actors_discover_remote_actor_uri( $target_uri, '', '', $actor );
+		if ( is_wp_error( $target ) ) {
+			return new WP_Error( 'ax_c2s_actor_target', $target->get_error_message(), array( 'status' => 422 ) );
+		}
+	}
+	if ( ! $target || ( $target->is_local() && 'public' !== $target->get_status() ) ) {
+		return new WP_Error( 'ax_c2s_actor_target', 'The object must be an Actor IRI.', array( 'status' => 404 ) );
 	}
 	$kind = strtolower( axismundi_act_type( $payload['type'] ) );
 	return axismundi_act_actor_outbox_lock( $actor, static function () use ( $user_id, $actor, $target, $kind, &$replayed ) {

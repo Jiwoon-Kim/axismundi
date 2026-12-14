@@ -13,7 +13,6 @@ $allowed = array(
 $calls = 0;
 foreach ( glob( WP_PLUGIN_DIR . '/axismundi-*/includes', GLOB_ONLYDIR ) as $directory ) {
 	// E: the hard-cutoff Note plugin is frozen, not a migration target.
-	if ( 'axismundi-note' === basename( dirname( $directory ) ) ) { continue; }
 	foreach ( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $directory, FilesystemIterator::SKIP_DOTS ) ) as $file ) {
 		if ( 'php' !== $file->getExtension() ) { continue; }
 		$relative = str_replace( '\\', '/', substr( $file->getPathname(), strlen( WP_PLUGIN_DIR ) + 1 ) );

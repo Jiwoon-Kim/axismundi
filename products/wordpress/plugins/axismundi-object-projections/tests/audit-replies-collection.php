@@ -39,12 +39,9 @@ function ax_rc_user( array &$users, array &$actors ) : WP_User {
 
 /** Create and publish one Note fixture. */
 function ax_rc_note( array &$posts, int $author_id, string $content, string $parent = '', string $visibility = 'public' ) : array {
-	$id = (int) wp_insert_post( array( 'post_type' => AXISMUNDI_NOTE_POST_TYPE, 'post_status' => 'draft', 'post_author' => $author_id, 'post_content' => $content ) );
-	$posts[] = $id;
-	axismundi_note_save( $id, array( 'in_reply_to_uri' => $parent, 'visibility' => $visibility ) );
-	wp_update_post( array( 'ID' => $id, 'post_status' => 'publish' ) );
-	$envelope = axismundi_note_get( $id );
-	return array( 'post_id' => $id, 'uri' => is_array( $envelope ) ? axismundi_note_object_uri( (string) $envelope['local_uuid'] ) : '' );
+	require_once __DIR__ . '/local-note-fixtures.php';
+	$row = ax_op_audit_local_note( $posts, $author_id, $content, $parent, 'public' === $visibility );
+	return array( 'uri' => $row['object_uri'] );
 }
 
 /** Fixture-only interaction filter. */
@@ -110,16 +107,7 @@ try {
 	foreach ( array_unique( $ax_rc_edges ) as $uri ) {
 		$wpdb->delete( axismundi_op_thread_edges_table(), array( 'child_uri_hash' => hash( 'sha256', $uri ), 'child_uri' => $uri ), array( '%s', '%s' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 	}
-	foreach ( array_unique( $ax_rc_posts ) as $post_id ) {
-		$envelope = axismundi_note_get( (int) $post_id );
-		if ( is_array( $envelope ) ) {
-			$wpdb->delete( axismundi_op_thread_edges_table(), array( 'child_uri_hash' => hash( 'sha256', axismundi_note_object_uri( (string) $envelope['local_uuid'] ) ) ), array( '%s' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		}
-		$wpdb->delete( axismundi_note_table(), array( 'post_id' => (int) $post_id ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		if ( get_post( (int) $post_id ) instanceof WP_Post ) {
-			wp_delete_post( (int) $post_id, true );
-		}
-	}
+	if ( $ax_rc_posts ) { ax_op_audit_remove_local_notes( $ax_rc_posts ); }
 	foreach ( array_unique( $ax_rc_actor_ids ) as $identity_id ) {
 		foreach ( array( axismundi_actors_texts_table(), axismundi_actors_addresses_table(), axismundi_actors_endpoints_table(), axismundi_actors_asset_cache_table(), axismundi_actors_keys_table(), axismundi_actors_fetch_state_table() ) as $table ) {
 			$wpdb->delete( $table, array( 'identity_id' => (int) $identity_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery

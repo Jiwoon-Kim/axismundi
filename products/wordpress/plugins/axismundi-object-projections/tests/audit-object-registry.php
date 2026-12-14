@@ -34,7 +34,6 @@ function ax_object_registry_assert( array &$results, string $label, bool $condit
 	printf( "[%s] %s\n", $condition ? 'PASS' : 'FAIL', $label );
 }
 
-$ax_note_post = 0;
 try {
 	axismundi_actors_install();
 	$installed = axismundi_op_install();
@@ -53,8 +52,8 @@ try {
 		array(
 			'canonical_uri' => $uri,
 			'origin'        => 'local',
-			'source_owner'  => 'wordpress-core',
-			'source_kind'   => 'post',
+			'source_owner'  => 'registry-audit',
+			'source_kind'   => 'local-object',
 			'source_ref'    => 987654,
 			'as2_type'      => 'Note',
 		)
@@ -66,13 +65,13 @@ try {
 		array(
 			'canonical_uri' => $uri,
 			'origin'        => 'local',
-			'source_owner'  => 'axismundi-note',
-			'source_kind'   => 'note-post',
+			'source_owner'  => 'registry-audit',
+			'source_kind'   => 'local-object',
 			'source_ref'    => 987654,
 			'as2_type'      => 'Question',
 		)
 	);
-	$identity = is_array( $first ) ? axismundi_op_get_object_by_identity( (int) $first['id'] ) : null;
+	$identity = is_array( $first ) ? axismundi_op_get_object_by_identity( (int) $first['identity_id'] ) : null;
 	ax_object_registry_assert(
 		$ax_results,
 		'a source can re-declare Note as Question without changing its Object identifier',
@@ -88,51 +87,6 @@ try {
 	);
 	ax_object_registry_assert( $ax_results, 'an unlisted WordPress post type receives no Object registration profile', null === axismundi_op_local_object_profile( $menu ) );
 
-	/*
-	 * The contamination this registry was built to avoid, exercised through the
-	 * resolver rather than through a hand-written row. `ax_note` stores both Notes
-	 * and Questions and the type is decided by whether a poll row exists, so a
-	 * resolver that answered from `post_type` would label every Question a Note --
-	 * and the re-declaration check above would still pass, because it writes the
-	 * registry row itself.
-	 */
-	$ax_note_post = 0;
-	$ax_note_uuid = '';
-	if ( defined( 'AXISMUNDI_NOTE_POST_TYPE' ) && function_exists( 'axismundi_note_questions_table' ) && function_exists( 'axismundi_note_table' ) ) {
-		$ax_note_post = (int) wp_insert_post( array( 'post_type' => AXISMUNDI_NOTE_POST_TYPE, 'post_status' => 'publish', 'post_title' => 'Object registry note fixture' ) );
-		$ax_note_uuid = wp_generate_uuid4();
-		$ax_actor_fixture_uri = 'https://registry.local.example/actors/note-fixture';
-		$now = current_time( 'mysql', true );
-		$note_fixture = array(
-			'post_id' => $ax_note_post, 'local_uuid' => $ax_note_uuid,
-			'actor_uri' => $ax_actor_fixture_uri, 'actor_uri_hash' => hash( 'sha256', $ax_actor_fixture_uri ),
-			'visibility' => 'public', 'language_tag' => 'en', 'in_reply_to_uri' => '', 'in_reply_to_uri_hash' => '',
-			'context_uri' => '', 'context_uri_hash' => '', 'mention_actor_uris_json' => '[]',
-			'created_at' => $now, 'updated_at' => $now,
-		);
-		$existing_note = $wpdb->get_var( $wpdb->prepare( 'SELECT post_id FROM ' . axismundi_note_table() . ' WHERE post_id = %d', $ax_note_post ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- fixture-owned row check.
-		if ( null === $existing_note ) {
-			$wpdb->insert( axismundi_note_table(), $note_fixture ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- regression fixture row.
-		} else {
-			$wpdb->update( axismundi_note_table(), $note_fixture, array( 'post_id' => $ax_note_post ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- make the automatic writer's fixture row deterministic.
-		}
-		$ax_note_object = axismundi_op_local_object_profile( get_post( $ax_note_post ) );
-		ax_object_registry_assert(
-			$ax_results,
-			'a note without a poll resolves as Note through the profile resolver',
-			is_array( $ax_note_object ) && 'Note' === (string) ( $ax_note_object['type'] ?? '' )
-		);
-		$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- regression fixture row.
-			axismundi_note_questions_table(),
-			array( 'note_post_id' => $ax_note_post, 'mode' => 'oneOf', 'created_at' => $now, 'updated_at' => $now )
-		);
-		$ax_question_object = axismundi_op_local_object_profile( get_post( $ax_note_post ) );
-		ax_object_registry_assert(
-			$ax_results,
-			'the same post resolves as Question once its poll row exists, because the source decides the type and the container does not',
-			is_array( $ax_question_object ) && 'Question' === (string) ( $ax_question_object['type'] ?? '' )
-		);
-	}
 
 	$ax_attachment = (int) wp_insert_post(
 		array(
@@ -170,7 +124,7 @@ try {
 		$attachment instanceof WP_Post
 			&& '' === axismundi_op_attachment_actor_uri( $attachment )
 			&& ( ! is_array( $media ) || '' === (string) ( $media['attributed_to_uri'] ?? '' ) )
-			&& false !== strpos( $ax_attachment_actor_source, "apply_filters( 'axismundi_op_attachment_actor_uri', '', \$attachment" )
+			&& str_contains( $ax_attachment_actor_source, "apply_filters( 'axismundi_op_attachment_actor_uri', axismundi_op_stored_post_attribution( \$attachment->ID )" )
 	);
 
 	if ( defined( 'AXISMUNDI_MEDIA_MODE_OPTION' ) ) {
@@ -349,22 +303,13 @@ try {
 } finally {
 	$delete_gate = has_filter( 'pre_delete_post', 'axismundi_act_pre_delete_post_lifecycle' );
 	if ( false !== $delete_gate ) { remove_filter( 'pre_delete_post', 'axismundi_act_pre_delete_post_lifecycle', $delete_gate ); }
-	foreach ( array_merge( $ax_registry_posts, array( $ax_note_post, $ax_attachment, $ax_page ) ) as $id ) {
-		if ( (int) $id > 0 ) { $wpdb->delete( axismundi_op_objects_table(), array( 'source_ref' => (int) $id, 'source_owner' => (int) $id === $ax_note_post ? 'axismundi-note' : 'wordpress-core' ) ); }
+	foreach ( array_merge( $ax_registry_posts, array( $ax_attachment, $ax_page ) ) as $id ) {
+		if ( (int) $id > 0 ) { $wpdb->delete( axismundi_op_objects_table(), array( 'source_ref' => (int) $id, 'source_owner' => 'wordpress-core' ) ); }
 	}
 	foreach ( $ax_registry_posts as $ax_registry_fixture ) {
 		if ( (int) $ax_registry_fixture > 0 ) {
 			wp_delete_post( (int) $ax_registry_fixture, true );
 		}
-	}
-	if ( $ax_note_post > 0 ) {
-		if ( function_exists( 'axismundi_note_questions_table' ) ) {
-			$wpdb->delete( axismundi_note_questions_table(), array( 'note_post_id' => $ax_note_post ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- fixture cleanup.
-		}
-		if ( function_exists( 'axismundi_note_table' ) ) {
-			$wpdb->delete( axismundi_note_table(), array( 'post_id' => $ax_note_post ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- fixture cleanup.
-		}
-		wp_delete_post( $ax_note_post, true );
 	}
 	if ( $ax_attachment > 0 ) {
 		wp_delete_post( $ax_attachment, true );

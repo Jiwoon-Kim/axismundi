@@ -4,12 +4,6 @@ defined( 'ABSPATH' ) || exit( 1 );
 require_once WP_PLUGIN_DIR . '/axismundi-actors/includes/admin.php';
 $mode = (string) getenv( 'AX_ACTOR_AXIS_MUTATION' );
 switch ( $mode ) {
-	case 'topic':
-		$name = 'axismundi_forum_topic_author';
-		$from = 'return $id > 0 ? axismundi_actors_get_by_identity( $id ) : null;';
-		$to = 'return $id > 0 ? axismundi_actors_get_by_identity( $id ) : axismundi_actors_get_for_user( (int) $topic->post_author );';
-		$expected = 'Unknown Topic attribution is not inferred from either User or current Account';
-		break;
 	case 'folder':
 		// Reintroducing the retired API must fail even without emitting a Create.
 		eval( 'function axismundi_media_folder_uri( int $id, bool $create = true ) : string { return ""; }' );
@@ -39,7 +33,7 @@ switch ( $mode ) {
 		$expected = 'Transport inventory includes multiple Persons and Organization without User inference';
 		break;
 	default:
-		throw new RuntimeException( 'Set AX_ACTOR_AXIS_MUTATION to topic, folder, selection, profile or plural.' );
+		throw new RuntimeException( 'Set AX_ACTOR_AXIS_MUTATION to folder, selection, profile or plural.' );
 }
 $reflection = new ReflectionFunction( $name );
 $source = implode( '', array_slice( file( $reflection->getFileName() ), $reflection->getStartLine() - 1,

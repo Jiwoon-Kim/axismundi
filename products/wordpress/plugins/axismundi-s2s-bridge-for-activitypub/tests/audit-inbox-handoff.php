@@ -26,7 +26,7 @@ $ax_bridge_fallback_activity = '';
 $ax_bridge_accept_activity = '';
 $ax_bridge_update_activity = 'https://example.com/activities/' . wp_generate_uuid4();
 $ax_bridge_quote_activity  = 'https://example.com/activities/' . wp_generate_uuid4();
-$ax_bridge_quote_create    = home_url( '/activities/' . wp_generate_uuid4() );
+$ax_bridge_quote_create    = '';
 $ax_bridge_quote_decision  = '';
 $ax_bridge_quote_delete    = '';
 $ax_bridge_quote_auth      = '';
@@ -195,7 +195,12 @@ try {
 	ax_bridge_inbox_assert( $ax_bridge_inbox_results, 'a verified complete Update(Actor) refreshes the existing cache row and records the Activity', $update_response instanceof WP_REST_Response && 202 === $update_response->get_status() && $updated_remote instanceof Axismundi_Actor && 'Bridge Remote Updated' === $updated_remote->get_display_name() && axismundi_act_get( $ax_bridge_update_activity ) instanceof Axismundi_Activity );
 
 	add_filter( 'axismundi_op_post_lifecycle_owner', 'ax_bridge_inbox_fixture_lifecycle_owner', 100 );
-	$ax_bridge_quote_post = wp_insert_post( array( 'post_type' => 'post', 'post_status' => 'publish', 'post_author' => $ax_bridge_inbox_user, 'post_title' => 'Quote target', 'post_content' => '<p>Quoted.</p>' ) );
+	$ax_bridge_quote_post = (int) wp_insert_post( array( 'post_type' => 'post', 'post_status' => 'draft', 'post_author' => $ax_bridge_inbox_user, 'post_title' => 'Quote target', 'post_content' => '<p>Quoted.</p>' ) );
+	if ( $ax_bridge_quote_post > 0 && $local instanceof Axismundi_Actor ) {
+		$assignment = axismundi_op_set_post_attribution( $ax_bridge_quote_post, $local->get_uri(), $ax_bridge_inbox_user );
+		if ( is_wp_error( $assignment ) ) { throw new RuntimeException( $assignment->get_error_message() ); }
+		wp_update_post( array( 'ID' => $ax_bridge_quote_post, 'post_status' => 'publish' ) );
+	}
 	remove_filter( 'axismundi_op_post_lifecycle_owner', 'ax_bridge_inbox_fixture_lifecycle_owner', 100 );
 	$quoted_uri = $ax_bridge_quote_post > 0 ? add_query_arg( 'p', $ax_bridge_quote_post, home_url( '/' ) ) : '';
 	update_post_meta( $ax_bridge_quote_post, AXISMUNDI_OP_POST_QUOTE_POLICY_META, 'anyone' );
@@ -209,15 +214,15 @@ try {
 	$quote_create = $local instanceof Axismundi_Actor
 		? axismundi_act_record_activity(
 			array(
-				'id'     => $ax_bridge_quote_create,
 				'type'   => 'Create',
 				'actor'  => $local->get_uri(),
 				'object' => $quoted_uri,
 				'to'     => array( 'https://www.w3.org/ns/activitystreams#Public' ),
 			),
-			'local'
+			'outbound'
 		)
 		: null;
+	if ( $quote_create instanceof Axismundi_Activity ) { $ax_bridge_quote_create = $quote_create->get_uri(); }
 	ax_bridge_inbox_assert( $ax_bridge_inbox_results, 'the quoted Object carries the attribution its recorded publication gave it', $quote_create instanceof Axismundi_Activity && $local instanceof Axismundi_Actor && $local->get_uri() === axismundi_act_get_object_attribution( $quoted_uri ) );
 	$quote_payload = array(
 		'id'         => $ax_bridge_quote_activity,
@@ -240,14 +245,15 @@ try {
 	ax_bridge_inbox_assert( $ax_bridge_inbox_results, 'a verified QuoteRequest composes through the generic Inbox into one Activities-owned Accept and authorization', $quote_response instanceof WP_REST_Response && 202 === $quote_response->get_status() && $quote_stored instanceof Axismundi_Activity && $quote_decision instanceof Axismundi_Activity && 'Accept' === $quote_decision->get_type() && 'outbound' === $quote_decision->get_direction() && is_array( $quote_authorization ) && 'active' === $quote_authorization['status'] );
 
 	add_filter( 'axismundi_op_post_lifecycle_owner', 'ax_bridge_inbox_fixture_lifecycle_owner', 100 );
-	$ax_bridge_note_post = wp_insert_post( array( 'post_type' => AXISMUNDI_NOTE_POST_TYPE, 'post_status' => 'draft', 'post_author' => $ax_bridge_inbox_user, 'post_title' => 'Reaction target', 'post_content' => '<p>React here.</p>' ) );
-	if ( $ax_bridge_note_post > 0 ) {
-		axismundi_note_save( $ax_bridge_note_post, array( 'visibility' => 'public', 'language_tag' => 'en' ) );
+	$ax_bridge_note_post = (int) wp_insert_post( array( 'post_status' => 'draft', 'post_author' => $ax_bridge_inbox_user, 'post_title' => 'Reaction target', 'post_content' => '<p>React here.</p>' ) );
+	if ( $ax_bridge_note_post > 0 && $local instanceof Axismundi_Actor ) {
+		$assignment = axismundi_op_set_post_attribution( $ax_bridge_note_post, $local->get_uri(), $ax_bridge_inbox_user );
+		if ( is_wp_error( $assignment ) ) { throw new RuntimeException( $assignment->get_error_message() ); }
 		wp_update_post( array( 'ID' => $ax_bridge_note_post, 'post_status' => 'publish' ) );
 	}
 	remove_filter( 'axismundi_op_post_lifecycle_owner', 'ax_bridge_inbox_fixture_lifecycle_owner', 100 );
-	$note_envelope = $ax_bridge_note_post > 0 ? axismundi_note_get( $ax_bridge_note_post ) : null;
-	$note_uri      = is_array( $note_envelope ) ? axismundi_note_object_uri( (string) $note_envelope['local_uuid'] ) : '';
+	$reaction_post = get_post( $ax_bridge_note_post );
+	$note_uri      = $reaction_post instanceof WP_Post ? axismundi_op_post_object_uri( $reaction_post ) : '';
 
 	/*
 	 * Misskey uses Like plus both `content` and `_misskey_reaction`, rather than a

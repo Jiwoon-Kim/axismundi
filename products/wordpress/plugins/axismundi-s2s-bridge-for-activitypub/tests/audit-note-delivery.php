@@ -1,6 +1,6 @@
 <?php
 /**
- * Optional Note lifecycle -> Bridge delivery composition regression (dev-only).
+ * C2S Note lifecycle -> Bridge delivery composition regression (dev-only).
  *
  * @package AxismundiActivityPubBridge
  */
@@ -11,7 +11,7 @@ global $wpdb;
 $ax_bnd_results      = array();
 $ax_bnd_user_ids     = array();
 $ax_bnd_identity_ids = array();
-$ax_bnd_post_ids     = array();
+require_once dirname( __DIR__, 2 ) . '/axismundi-object-projections/tests/local-note-fixtures.php';
 $ax_bnd_object_uris  = array();
 $ax_bnd_activity_uris = array();
 $ax_bnd_previous_user = get_current_user_id();
@@ -27,7 +27,7 @@ function ax_bnd_assert( array &$results, string $label, bool $condition ) : void
 /** Prove enqueue composition performs no network request. */
 function ax_bnd_http( $preempt ) {
 	++$GLOBALS['ax_bnd_http'];
-	return $preempt;
+	return new WP_Error( 'audit_no_network', 'Unexpected network access in enqueue audit.' );
 }
 
 try {
@@ -61,50 +61,45 @@ try {
 		$ax_bnd_identity_ids[] = $remote->get_identity_id();
 	}
 
-	$post_id = (int) wp_insert_post( array( 'post_type' => AXISMUNDI_NOTE_POST_TYPE, 'post_status' => 'draft', 'post_author' => $uid, 'post_content' => '<p>Direct Note one.</p>' ) );
-	$ax_bnd_post_ids[] = $post_id;
-	axismundi_note_save_envelope(
-		$post_id,
-		array(
-			'visibility' => 'mentioned',
-			'language'   => 'en',
-			'mentions'   => array( $remote_uri ),
-		)
-	);
-	$envelope = axismundi_note_get( $post_id );
-	$object_uri = is_array( $envelope ) ? axismundi_note_object_uri( (string) $envelope['local_uuid'] ) : '';
+	$create = axismundi_act_submit_outbox( $uid, $local, array(
+		'type' => 'Note', 'contentMap' => array( 'en' => '<p>Direct Note one.</p>' ), 'to' => array( $remote_uri ),
+	) );
+	if ( is_wp_error( $create ) ) { throw new RuntimeException( $create->get_error_message() ); }
+	$object_uri = $create->get_object_uri();
 	$ax_bnd_object_uris[] = $object_uri;
-	wp_update_post( array( 'ID' => $post_id, 'post_status' => 'publish' ) );
-
-	$create = axismundi_act_get_object_lifecycle( $object_uri );
 	if ( $create instanceof Axismundi_Activity ) {
 		$ax_bnd_activity_uris[] = $create->get_uri();
 	}
 	$create_job = $create instanceof Axismundi_Activity ? axismundi_activitypub_bridge_get_delivery( axismundi_activitypub_bridge_find_delivery( $create->get_uri() ) ) : null;
 	$create_payload = is_object( $create_job ) ? json_decode( (string) $create_job->payload_json, true ) : array();
 	$create_inboxes = is_object( $create_job ) ? json_decode( (string) $create_job->inboxes_json, true ) : array();
+	if ( ! is_object( $create_job ) ) {
+		printf( "[INFO] Create recipients=%d, resolved inboxes=%d\n",
+			count( $create->get_audience()['to'] ?? array() ), count( axismundi_activitypub_bridge_activity_inboxes( $create ) ) );
+	}
 	ax_bnd_assert(
 		$ax_bnd_results,
-		'a mentioned-only Note Create queues one embedded Object to the exact remote inbox',
+		'a directly addressed Note Create queues its Object URI to the exact remote inbox',
 		$create instanceof Axismundi_Activity
 		&& 'Create' === $create->get_type()
 		&& is_object( $create_job )
 		&& array( 'https://example.com/note-inbox' ) === $create_inboxes
 		&& $remote_uri === ( $create_payload['to'][0] ?? '' )
-		&& $object_uri === ( $create_payload['object']['id'] ?? '' )
+		&& $object_uri === ( $create_payload['object'] ?? '' )
 	);
 
-	wp_update_post( array( 'ID' => $post_id, 'post_content' => '<p>Direct Note two.</p>' ) );
-	$update = axismundi_act_get_object_lifecycle( $object_uri );
+	$update = axismundi_act_submit_outbox( $uid, $local, array( 'type' => 'Update', 'actor' => $local->get_uri(), 'object' => array(
+		'id' => $object_uri, 'contentMap' => array( 'en' => '<p>Direct Note two.</p>' ),
+	) ) );
 	if ( $update instanceof Axismundi_Activity ) {
 		$ax_bnd_activity_uris[] = $update->get_uri();
 	}
 	$update_job = $update instanceof Axismundi_Activity ? axismundi_activitypub_bridge_get_delivery( axismundi_activitypub_bridge_find_delivery( $update->get_uri() ) ) : null;
 	$update_payload = is_object( $update_job ) ? json_decode( (string) $update_job->payload_json, true ) : array();
-	ax_bnd_assert( $ax_bnd_results, 'a later Note snapshot queues one Update with the edited contentMap representation', $update instanceof Axismundi_Activity && 'Update' === $update->get_type() && is_object( $update_job ) && false !== strpos( (string) ( $update_payload['object']['contentMap']['en'] ?? '' ), 'Direct Note two.' ) );
+	$edited = axismundi_op_get_local_object( $object_uri );
+	ax_bnd_assert( $ax_bnd_results, 'a Note edit queues an Update for the same URI and updates its contentMap', $update instanceof Axismundi_Activity && 'Update' === $update->get_type() && is_object( $update_job ) && $object_uri === ( $update_payload['object'] ?? '' ) && str_contains( (string) ( $edited['document']['contentMap']['en'] ?? '' ), 'Direct Note two.' ) );
 
-	wp_update_post( array( 'ID' => $post_id, 'post_status' => 'draft' ) );
-	$delete = axismundi_act_get_object_lifecycle( $object_uri );
+	$delete = axismundi_act_submit_outbox( $uid, $local, array( 'type' => 'Delete', 'actor' => $local->get_uri(), 'object' => $object_uri ) );
 	if ( $delete instanceof Axismundi_Activity ) {
 		$ax_bnd_activity_uris[] = $delete->get_uri();
 	}
@@ -120,12 +115,7 @@ try {
 	foreach ( array_unique( $ax_bnd_object_uris ) as $object_uri ) {
 		$wpdb->delete( axismundi_act_activities_table(), array( 'object_uri_hash' => hash( 'sha256', $object_uri ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 	}
-	foreach ( array_unique( $ax_bnd_post_ids ) as $post_id ) {
-		$wpdb->delete( axismundi_note_table(), array( 'post_id' => (int) $post_id ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		if ( get_post( (int) $post_id ) instanceof WP_Post ) {
-			wp_delete_post( (int) $post_id, true );
-		}
-	}
+	ax_op_audit_remove_local_notes( $ax_bnd_object_uris );
 	foreach ( array_unique( $ax_bnd_identity_ids ) as $identity_id ) {
 		foreach ( array( axismundi_actors_texts_table(), axismundi_actors_addresses_table(), axismundi_actors_endpoints_table(), axismundi_actors_asset_cache_table(), axismundi_actors_keys_table(), axismundi_actors_fetch_state_table() ) as $table ) {
 			$wpdb->delete( $table, array( 'identity_id' => (int) $identity_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery

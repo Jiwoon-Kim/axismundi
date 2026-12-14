@@ -186,8 +186,6 @@ try {
 
 	// -- Consumers are wired ------------------------------------------------------------------
 
-	$ax_out_note = file_get_contents( WP_PLUGIN_DIR . '/axismundi-note/includes/federation.php' );
-	ax_out_assert( $ax_out_results, 'a Note declares the emoji its content uses', is_string( $ax_out_note ) && str_contains( $ax_out_note, 'axismundi_emoji_outbound_tags' ) );
 	$ax_out_article = file_get_contents( WP_PLUGIN_DIR . '/axismundi-object-projections/includes/post-article.php' );
 	ax_out_assert( $ax_out_results, 'and so does an Article', is_string( $ax_out_article ) && str_contains( $ax_out_article, 'axismundi_emoji_outbound_tags' ) );
 
@@ -254,7 +252,7 @@ try {
 	 * deactivated — the shortcode simply travels alone, which is what a receiver shows
 	 * when it has no declaration to resolve.
 	 */
-	ax_out_assert( $ax_out_results, 'both guard the call, so neither product requires this plugin', is_string( $ax_out_note ) && str_contains( $ax_out_note, "function_exists( 'axismundi_emoji_outbound_tags' )" ) && is_string( $ax_out_article ) && str_contains( $ax_out_article, "function_exists( 'axismundi_emoji_outbound_tags' )" ) );
+	ax_out_assert( $ax_out_results, 'Article projection guards the optional Emoji call', is_string( $ax_out_article ) && str_contains( $ax_out_article, "function_exists( 'axismundi_emoji_outbound_tags' )" ) );
 } catch ( Throwable $ax_out_error ) {
 	ax_out_assert( $ax_out_results, 'the outbound suite ran to completion: ' . $ax_out_error->getMessage(), false );
 } finally {

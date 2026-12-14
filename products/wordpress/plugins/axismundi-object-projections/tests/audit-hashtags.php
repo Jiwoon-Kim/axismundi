@@ -29,7 +29,7 @@ try {
 	$installed = axismundi_op_install();
 	axismundi_op_register_hashtag_taxonomy();
 	$table = axismundi_op_remote_object_hashtags_table();
-	ax_hashtag_assert( $ax_hashtag_results, 'the shared ax_hashtag taxonomy registers for Posts, attachments, and Notes without replacing post_tag', taxonomy_exists( AXISMUNDI_OP_HASHTAG_TAXONOMY ) && is_object_in_taxonomy( 'post', AXISMUNDI_OP_HASHTAG_TAXONOMY ) && is_object_in_taxonomy( 'attachment', AXISMUNDI_OP_HASHTAG_TAXONOMY ) && is_object_in_taxonomy( 'ax_note', AXISMUNDI_OP_HASHTAG_TAXONOMY ) && taxonomy_exists( 'post_tag' ) );
+	ax_hashtag_assert( $ax_hashtag_results, 'the shared ax_hashtag taxonomy registers for Posts and attachments without replacing post_tag', taxonomy_exists( AXISMUNDI_OP_HASHTAG_TAXONOMY ) && is_object_in_taxonomy( 'post', AXISMUNDI_OP_HASHTAG_TAXONOMY ) && is_object_in_taxonomy( 'attachment', AXISMUNDI_OP_HASHTAG_TAXONOMY ) && taxonomy_exists( 'post_tag' ) );
 	ax_hashtag_assert( $ax_hashtag_results, 'normalization strips one hash and case-folds comparison without collapsing distinct spelling', array( 'name' => 'Busan', 'key' => 'busan' ) === axismundi_op_normalize_hashtag( '#Busan' ) && '부산_여행' !== ( axismundi_op_normalize_hashtag( '부산여행' )['name'] ?? '' ) );
 
 	$payload = array(

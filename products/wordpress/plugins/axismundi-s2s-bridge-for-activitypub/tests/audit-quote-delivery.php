@@ -77,23 +77,13 @@ function ax_qd_remote_actor( array &$actor_ids, string $slug ) : ?Axismundi_Acto
 }
 
 /** Create and publish one fixture Note. */
-function ax_qd_note( array &$post_ids, int $author_id, string $content, string $quote_target = '' ) : array {
-	$post_id = (int) wp_insert_post( array( 'post_type' => AXISMUNDI_NOTE_POST_TYPE, 'post_status' => 'draft', 'post_author' => $author_id, 'post_content' => $content ) );
-	$post_ids[] = $post_id;
-	if ( '' !== $quote_target ) {
-		axismundi_note_save( $post_id, array( 'quote_target_uri' => $quote_target ) );
-	}
-	wp_update_post( array( 'ID' => $post_id, 'post_status' => 'publish' ) );
-	$envelope = axismundi_note_get( $post_id );
-	return array( 'post_id' => $post_id, 'uri' => is_array( $envelope ) ? axismundi_note_object_uri( (string) $envelope['local_uuid'] ) : '' );
+function ax_qd_note( array &$uris, int $author_id, string $content ) : array {
+	require_once dirname( __DIR__, 2 ) . '/axismundi-object-projections/tests/local-note-fixtures.php';
+	$row = ax_op_audit_local_note( $uris, $author_id, $content );
+	return array( 'uri' => $row['object_uri'], 'document' => $row['document'] );
 }
 
 try {
-	add_action( 'axismundi_note_lifecycle_failed', static function ( WP_Error $error ) {
-		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CLI fixture diagnostic.
-		printf( "[INFO] Note lifecycle: %s\n", $error->get_error_code() );
-	} );
-
 	$author = ax_qd_local_author( $ax_qd_user_ids, $ax_qd_actor_ids );
 	$actor  = $author instanceof WP_User ? axismundi_actors_get_for_user( $author->ID ) : null;
 	$actor_uri = $actor instanceof Axismundi_Actor ? $actor->get_uri() : '';
@@ -107,9 +97,14 @@ try {
 		: null;
 	$ax_qd_remote_uris[] = $remote_target_uri;
 
-	$quoting = ax_qd_note( $ax_qd_post_ids, (int) $author->ID, 'Quoting a remote object.', $remote_target_uri );
+	$quoting = ax_qd_note( $ax_qd_post_ids, (int) $author->ID, 'Quoting a remote object.' );
+	$quoting['document']['quote'] = $remote_target_uri;
 	$outbound_request = $remote_target_actor instanceof Axismundi_Actor
-		? axismundi_act_get_outbound_quote_request( $quoting['uri'], $remote_target_uri, $actor_uri, $remote_target_actor->get_uri(), 1 )
+		? axismundi_act_record_outbound_quote_request( array(
+			'instrument' => $quoting['document'], 'quoted_object_uri' => $remote_target_uri,
+			'author_actor_uri' => $actor_uri, 'target_author_uri' => $remote_target_actor->get_uri(),
+			'direction' => 'outbound', 'generation' => 1,
+		) )
 		: null;
 	$outbound_job_id = $outbound_request instanceof Axismundi_Activity ? axismundi_activitypub_bridge_find_delivery( $outbound_request->get_uri() ) : 0;
 	$outbound_job     = $outbound_job_id > 0 ? axismundi_activitypub_bridge_get_delivery( $outbound_job_id ) : null;
@@ -148,7 +143,9 @@ try {
 	// local automatic Accept must itself queue back to the requester's Inbox.
 	$requester = ax_qd_remote_actor( $ax_qd_actor_ids, 'requester-' . strtolower( wp_generate_password( 6, false, false ) ) );
 	$quoted    = ax_qd_note( $ax_qd_post_ids, (int) $author->ID, 'Our object, open to anyone.' );
-	axismundi_note_save( $quoted['post_id'], array( 'quote_policy' => 'anyone' ) );
+	$approve_fixture = static fn( $target, $uri ) => $quoted['uri'] === $uri
+		? array( 'object_uri' => $uri, 'author_actor_uri' => $actor_uri, 'policy' => 'anyone' ) : $target;
+	add_filter( 'axismundi_act_resolve_quote_request_target', $approve_fixture, 10, 2 );
 
 	$inbound_quoting_uri = $requester instanceof Axismundi_Actor ? $requester->get_uri() . '/statuses/' . strtolower( wp_generate_password( 6, false, false ) ) : '';
 	$inbound_request_uri = $inbound_quoting_uri . '/quote-request';
@@ -224,6 +221,7 @@ try {
 	$self_request = axismundi_act_get_outbound_quote_request( $self_quote['uri'], $self_target['uri'], $actor_uri, $actor_uri, 1 );
 	ax_qd_assert( $ax_qd_results, 'a self-quote never records an outbound QuoteRequest or a Bridge delivery row', null === $self_request );
 } finally {
+	if ( isset( $approve_fixture ) ) { remove_filter( 'axismundi_act_resolve_quote_request_target', $approve_fixture, 10 ); }
 	remove_filter( 'pre_http_request', 'ax_qd_http_mock', 99 );
 	foreach ( array_unique( $ax_qd_delivery_ids ) as $delivery_id ) {
 		for ( $attempt = 1; $attempt <= 10; ++$attempt ) {
@@ -234,12 +232,7 @@ try {
 	foreach ( array_unique( $ax_qd_remote_uris ) as $uri ) {
 		axismundi_op_delete_remote_object( $uri );
 	}
-	foreach ( array_unique( $ax_qd_post_ids ) as $post_id ) {
-		$wpdb->delete( axismundi_note_table(), array( 'post_id' => (int) $post_id ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		if ( get_post( (int) $post_id ) instanceof WP_Post ) {
-			wp_delete_post( (int) $post_id, true );
-		}
-	}
+	if ( $ax_qd_post_ids ) { ax_op_audit_remove_local_notes( $ax_qd_post_ids ); }
 	$actor_hashes = array();
 	foreach ( array_unique( $ax_qd_actor_ids ) as $identity_id ) {
 		$identity = $wpdb->get_row( $wpdb->prepare( 'SELECT canonical_uri FROM ' . axismundi_actors_identities_table() . ' WHERE id = %d', $identity_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery

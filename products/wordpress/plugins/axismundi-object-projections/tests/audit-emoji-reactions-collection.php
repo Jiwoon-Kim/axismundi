@@ -29,7 +29,6 @@ defined( 'ABSPATH' ) || exit( 1 );
 global $wpdb;
 $ax_rx_results    = array();
 $ax_rx_posts      = array();
-$ax_rx_note_posts = array();
 $ax_rx_note_uris  = array();
 $ax_rx_actors     = array();
 $ax_rx_users      = array();
@@ -89,44 +88,34 @@ function ax_rx_local_author( array &$users, array &$identities ) : int {
 	return $id;
 }
 
-/** Create and publish one Note through its own envelope lifecycle. */
-function ax_rx_note( array &$posts, array &$uris, int $author_id ) : string {
-	$post_id = (int) wp_insert_post(
-		array(
-			'post_type'    => AXISMUNDI_NOTE_POST_TYPE,
-			'post_status'  => 'draft',
-			'post_author'  => $author_id,
-			'post_title'   => 'Emoji reaction collection Note fixture',
-			'post_content' => 'Fixture Note body.',
-		)
-	);
-	$posts[] = $post_id;
-	axismundi_note_save( $post_id, array( 'visibility' => 'public' ) );
-	wp_update_post( array( 'ID' => $post_id, 'post_status' => 'publish' ) );
-	$envelope = axismundi_note_get( $post_id );
-	$uri      = is_array( $envelope ) ? axismundi_note_object_uri( (string) $envelope['local_uuid'] ) : '';
-	$uris[]   = $uri;
-	return $uri;
+/** Create a server-owned Note distinct from the Post fixture. */
+function ax_rx_note( array &$uris, int $author_id ) : string {
+	require_once __DIR__ . '/local-note-fixtures.php';
+	return ax_op_audit_local_note( $uris, $author_id, 'Fixture Note body.' )['object_uri'];
 }
 
 try {
 	axismundi_op_install();
 
+	$author_id = ax_rx_local_author( $ax_rx_users, $ax_rx_identities );
 	$ax_rx_post = (int) wp_insert_post(
 		array(
 			'post_type'    => 'post',
-			'post_status'  => 'publish',
-			'post_author'  => ax_rx_local_author( $ax_rx_users, $ax_rx_identities ),
+			'post_status'  => 'draft',
+			'post_author'  => $author_id,
 			'post_title'   => 'Emoji reaction collection fixture',
 			'post_content' => 'Fixture body.',
 		)
 	);
 	$ax_rx_posts[] = $ax_rx_post;
+	$assigned = axismundi_op_set_post_attribution( $ax_rx_post, axismundi_actors_get_for_user( $author_id )->get_uri(), $author_id );
+	if ( is_wp_error( $assigned ) ) { throw new RuntimeException( $assigned->get_error_message() ); }
+	wp_update_post( array( 'ID' => $ax_rx_post, 'post_status' => 'publish' ) );
 	$ax_rx_object  = axismundi_op_transform_object( get_post( $ax_rx_post ) );
 	ax_rx_assert( $ax_rx_results, 'the fixture post projects to a public Object', is_array( $ax_rx_object ) && ! empty( $ax_rx_object['id'] ) );
 
 	$ax_rx_uri = (string) $ax_rx_object['id'];
-	$ax_rx_note_uri = ax_rx_note( $ax_rx_note_posts, $ax_rx_note_uris, (int) get_post_field( 'post_author', $ax_rx_post ) );
+	$ax_rx_note_uri = ax_rx_note( $ax_rx_note_uris, (int) get_post_field( 'post_author', $ax_rx_post ) );
 	$ax_rx_note_source = axismundi_op_authoritative_source_from_object_uri( $ax_rx_note_uri );
 	$ax_rx_note_object = null !== $ax_rx_note_source ? axismundi_op_transform_object( $ax_rx_note_source ) : null;
 	ax_rx_assert( $ax_rx_results, 'a public Note resolves through the authoritative source path and advertises all three interaction collections', is_array( $ax_rx_note_object ) && isset( $ax_rx_note_object['likes'], $ax_rx_note_object['shares'], $ax_rx_note_object['http://fedibird.com/ns#emojiReactions'] ) );
@@ -170,18 +159,18 @@ try {
 	);
 	$ax_rx_note_author = is_array( $ax_rx_note_object ) ? (string) $ax_rx_note_object['attributedTo'] : '';
 	axismundi_act_record_activity(
-		array( 'id' => 'https://example.com/a/' . wp_generate_uuid4(), 'type' => 'Like', 'actor' => $ax_rx_alice, 'object' => $ax_rx_note_uri, 'to' => array( $ax_rx_note_author ) ),
+		array( 'id' => 'https://example.com/a/' . wp_generate_uuid4(), 'type' => 'Like', 'actor' => $ax_rx_alice, 'object' => $ax_rx_note_uri, 'to' => array( $ax_rx_note_author, 'https://www.w3.org/ns/activitystreams#Public' ) ),
 		'inbound'
 	);
 	axismundi_act_record_activity(
 		$ax_rx_react( $ax_rx_bob, $ax_rx_note_uri, '👍', $ax_rx_note_author ),
 		'inbound'
 	);
-	$ax_rx_note_likes_request = new WP_REST_Request( 'GET', '/axismundi/v1/objects/likes' );
+	$ax_rx_note_likes_request = new WP_REST_Request( 'GET', '/axismundi/activitypub/objects/likes' );
 	$ax_rx_note_likes_request->set_param( 'object', $ax_rx_note_uri );
-	$ax_rx_note_reactions_request = new WP_REST_Request( 'GET', '/axismundi/v1/objects/emoji-reactions' );
+	$ax_rx_note_reactions_request = new WP_REST_Request( 'GET', '/axismundi/activitypub/objects/emoji-reactions' );
 	$ax_rx_note_reactions_request->set_param( 'object', $ax_rx_note_uri );
-	$ax_rx_note_shares_request = new WP_REST_Request( 'GET', '/axismundi/v1/objects/shares' );
+	$ax_rx_note_shares_request = new WP_REST_Request( 'GET', '/axismundi/activitypub/objects/shares' );
 	$ax_rx_note_shares_request->set_param( 'object', $ax_rx_note_uri );
 	$ax_rx_note_likes_response = axismundi_op_get_object_likes( $ax_rx_note_likes_request );
 	$ax_rx_note_reactions_response = axismundi_op_get_object_emoji_reactions( $ax_rx_note_reactions_request );
@@ -292,10 +281,7 @@ try {
 	foreach ( array_unique( $ax_rx_posts ) as $ax_rx_post_id ) {
 		wp_delete_post( (int) $ax_rx_post_id, true );
 	}
-	foreach ( array_unique( $ax_rx_note_posts ) as $ax_rx_note_post_id ) {
-		$wpdb->delete( axismundi_note_table(), array( 'post_id' => (int) $ax_rx_note_post_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		wp_delete_post( (int) $ax_rx_note_post_id, true );
-	}
+	if ( $ax_rx_note_uris ) { ax_op_audit_remove_local_notes( $ax_rx_note_uris ); }
 	foreach ( array_unique( $ax_rx_identities ) as $ax_rx_identity ) {
 		ax_rx_forget_identity( (int) $ax_rx_identity );
 	}

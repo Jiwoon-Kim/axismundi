@@ -167,7 +167,7 @@ try {
 	$ax_or_shadow_prefix = $ax_or_real_prefix . 'axor' . $ax_or_suffix . '_';
 	// The installer now backfills identities and local sources too. Give the
 	// isolated site empty dependencies instead of reading the real site's posts.
-	foreach ( array( 'ax_identities', 'ax_actors', 'ax_notes' ) as $dependency ) {
+	foreach ( array( 'ax_identities', 'ax_actors' ) as $dependency ) {
 		$real_table = $ax_or_real_prefix . $dependency;
 		if ( $real_table === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $real_table ) ) ) {
 			$wpdb->query( $wpdb->prepare( 'CREATE TABLE %i LIKE %i', $ax_or_shadow_prefix . $dependency, $real_table ) );
@@ -198,7 +198,7 @@ try {
 		axismundi_op_delete_remote_object( $source_uri );
 	}
 	if ( '' !== $ax_or_shadow_prefix ) {
-		foreach ( array( 'posts', 'ax_identities', 'ax_actors', 'ax_notes', 'ax_remote_objects', 'ax_object_leases', 'ax_object_relations', 'ax_remote_object_hashtags', 'ax_tag_references', 'ax_term_usage', 'ax_object_mentions', 'ax_thread_edges', 'ax_objects', 'ax_object_index' ) as $shadow_name ) {
+		foreach ( array( 'posts', 'ax_identities', 'ax_actors', 'ax_remote_objects', 'ax_object_leases', 'ax_object_relations', 'ax_remote_object_hashtags', 'ax_tag_references', 'ax_term_usage', 'ax_object_mentions', 'ax_thread_edges', 'ax_objects', 'ax_object_index' ) as $shadow_name ) {
 			$wpdb->query( "DROP TABLE IF EXISTS {$ax_or_shadow_prefix}{$shadow_name}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- fixture-owned shadow cleanup.
 		}
 	}

@@ -27,7 +27,9 @@ try {
 	$assert( ! is_wp_error( $user ), 'Fixture User exists' );
 	wp_set_current_user( $user );
 	foreach ( array( 'Person', 'Group', 'Application' ) as $type ) {
-		$a = axismundi_actors_create_local( array( 'actor_type' => $type, 'initial_owner_user_id' => $user, 'personal_owner_user_id' => 'Person' === $type ? $user : null ) );
+		$a = 'Person' === $type ? axismundi_actors_get_for_user( $user ) : axismundi_actors_create_local(
+			array( 'actor_type' => $type, 'initial_owner_user_id' => $user )
+		);
 		$assert( $a instanceof Axismundi_Actor && 'public' === $a->get_status(), 'Creation defaults to public for ' . $type );
 		$ids[] = $a->get_identity_id();
 	}
@@ -96,11 +98,7 @@ try {
 				$wpdb->delete( axismundi_act_activities_table(), array( 'actor_uri_hash' => $hash ) );
 			}
 		}
-		$tables = array();
-		foreach ( array( 'axismundi_forum_settings_table' => 'group_identity_id' ) as $accessor => $foreign_key ) {
-			if ( function_exists( $accessor ) ) { $tables[ $accessor() ] = $foreign_key; }
-		}
-		foreach ( array_merge( $tables, array( axismundi_actors_managers_table() => 'identity_id', axismundi_actors_addresses_table() => 'identity_id', axismundi_actors_signing_keys_table() => 'identity_id', axismundi_actors_keys_table() => 'identity_id', axismundi_actors_endpoints_table() => 'identity_id', axismundi_actors_texts_table() => 'identity_id', axismundi_actors_actors_table() => 'identity_id', axismundi_actors_identities_table() => 'id' ) ) as $table => $key ) { $wpdb->delete( $table, array( $key => $id ) ); }
+		foreach ( array( axismundi_actors_managers_table() => 'identity_id', axismundi_actors_addresses_table() => 'identity_id', axismundi_actors_signing_keys_table() => 'identity_id', axismundi_actors_keys_table() => 'identity_id', axismundi_actors_endpoints_table() => 'identity_id', axismundi_actors_texts_table() => 'identity_id', axismundi_actors_actors_table() => 'identity_id', axismundi_actors_identities_table() => 'id' ) as $table => $key ) { $wpdb->delete( $table, array( $key => $id ) ); }
 	}
 	foreach ( $objects as $id ) { $wpdb->delete( axismundi_op_objects_table(), array( 'id' => $id ) ); }
 	wp_set_current_user( $old_user );

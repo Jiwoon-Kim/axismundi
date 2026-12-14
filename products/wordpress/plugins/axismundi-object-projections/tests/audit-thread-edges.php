@@ -43,12 +43,9 @@ function ax_te_author( array &$user_ids, array &$actor_ids, string $status = 'pu
 
 /** Create, optionally reply, and publish one fixture Note. */
 function ax_te_note( array &$post_ids, int $author_id, string $content, string $in_reply_to = '', string $visibility = 'public' ) : array {
-	$post_id = (int) wp_insert_post( array( 'post_type' => AXISMUNDI_NOTE_POST_TYPE, 'post_status' => 'draft', 'post_author' => $author_id, 'post_content' => $content ) );
-	$post_ids[] = $post_id;
-	axismundi_note_save( $post_id, array( 'in_reply_to_uri' => $in_reply_to, 'visibility' => $visibility ) );
-	wp_update_post( array( 'ID' => $post_id, 'post_status' => 'publish' ) );
-	$envelope = axismundi_note_get( $post_id );
-	return array( 'post_id' => $post_id, 'uri' => is_array( $envelope ) ? axismundi_note_object_uri( (string) $envelope['local_uuid'] ) : '' );
+	require_once __DIR__ . '/local-note-fixtures.php';
+	$row = ax_op_audit_local_note( $post_ids, $author_id, $content, $in_reply_to, 'public' === $visibility );
+	return array( 'uri' => $row['object_uri'] );
 }
 
 /** Fixture-only filter that hides a known set of non-text interaction URIs. */
@@ -247,7 +244,7 @@ try {
 	$stored_remote_grandchild = axismundi_op_store_remote_object( array( 'id' => $remote_grandchild_uri, 'type' => 'Note', 'attributedTo' => $remote_actor_uri, 'inReplyTo' => $remote_reply_uri, 'to' => array( 'https://www.w3.org/ns/activitystreams#Public' ), 'content' => 'Remote reply below a deleted parent.' ) );
 	$ax_te_remote_uris[] = $remote_grandchild_uri;
 	$ax_te_edge_uris[]   = $remote_grandchild_uri;
-	$root_source = new Axismundi_Note_Source( axismundi_note_get( $root['post_id'] ), get_post( $root['post_id'] ) );
+	$root_source = axismundi_op_authoritative_source_from_object_uri( $root['uri'] );
 	$root_model  = axismundi_op_object_view_model( $root_source );
 	$remaining   = 50;
 	$reply_tree  = axismundi_op_render_reply_tree( $root['uri'], $remaining, array( $root['uri'] ) );
@@ -328,22 +325,24 @@ try {
 			&& false !== strpos( $ax_te_sensitive_html, 'AX-TE-WARNING' )
 	);
 
-	// A local Note that stops being a reply (edited to clear in_reply_to, then
-	// republished) drops its edge -- the envelope write alone does not, since the
-	// index only reads the object actually committed to the ledger.
-	axismundi_note_save( $reply['post_id'], array( 'in_reply_to_uri' => '' ) );
-	wp_update_post( array( 'ID' => $reply['post_id'], 'post_content' => 'Public reply, no longer a reply.' ) );
+	// Reprojecting an updated local Note removes its previous reply edge.
+	$row = axismundi_op_get_local_object( $reply['uri'] );
+	$document = $row['document'];
+	unset( $document['inReplyTo'] );
+	$document['content'] = 'Public reply, no longer a reply.';
+	$updated = axismundi_op_update_local_object( $row, $document );
+	if ( is_wp_error( $updated ) ) { throw new RuntimeException( $updated->get_error_message() ); }
 	ax_te_assert( $ax_te_results, 'clearing an authored in_reply_to and republishing removes the standing edge rather than leaving a stale parent', null === axismundi_op_get_thread_edge( $reply['uri'] ) );
 
 	// The reply-context and replies blocks read the current view model, not $_GET.
-	$root_source = new Axismundi_Note_Source( axismundi_note_get( $root['post_id'] ), get_post( $root['post_id'] ) );
+	$root_source = axismundi_op_authoritative_source_from_object_uri( $root['uri'] );
 	$root_model  = axismundi_op_object_view_model( $root_source );
 	axismundi_op_set_current_object_view_model( $root_model );
 	$replies_html = axismundi_op_render_replies_block();
 	axismundi_op_set_current_object_view_model( null );
 	ax_te_assert( $ax_te_results, 'the replies block renders the remaining public reply for the bound current view model', false !== strpos( $replies_html, 'axismundi-thread--replies' ) && false === strpos( $replies_html, $private_reply['uri'] ) );
 
-	$waiting_source = new Axismundi_Note_Source( axismundi_note_get( $waiting_reply['post_id'] ), get_post( $waiting_reply['post_id'] ) );
+	$waiting_source = axismundi_op_authoritative_source_from_object_uri( $waiting_reply['uri'] );
 	$waiting_model  = axismundi_op_object_view_model( $waiting_source );
 	axismundi_op_set_current_object_view_model( $waiting_model );
 	$context_html = axismundi_op_render_reply_context_block();
@@ -383,12 +382,7 @@ try {
 	foreach ( array_unique( $ax_te_edge_uris ) as $uri ) {
 		$wpdb->delete( axismundi_op_thread_edges_table(), array( 'child_uri_hash' => hash( 'sha256', $uri ), 'child_uri' => $uri ), array( '%s', '%s' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 	}
-	foreach ( array_unique( $ax_te_post_ids ) as $post_id ) {
-		$wpdb->delete( axismundi_note_table(), array( 'post_id' => (int) $post_id ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		if ( get_post( (int) $post_id ) instanceof WP_Post ) {
-			wp_delete_post( (int) $post_id, true );
-		}
-	}
+	if ( $ax_te_post_ids ) { ax_op_audit_remove_local_notes( $ax_te_post_ids ); }
 	foreach ( array_unique( $ax_te_actor_ids ) as $identity_id ) {
 		foreach ( array( axismundi_actors_texts_table(), axismundi_actors_addresses_table(), axismundi_actors_endpoints_table(), axismundi_actors_asset_cache_table(), axismundi_actors_keys_table(), axismundi_actors_fetch_state_table() ) as $actor_table ) {
 			$wpdb->delete( $actor_table, array( 'identity_id' => (int) $identity_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery

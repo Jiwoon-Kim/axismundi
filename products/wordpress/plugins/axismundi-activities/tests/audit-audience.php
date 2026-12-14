@@ -305,7 +305,6 @@ try {
 	}
 	foreach ( $ax_aud_identity_ids as $ax_aud_extra ) {
 		global $wpdb;
-		if ( function_exists( 'axismundi_forum_settings_table' ) ) { $wpdb->delete( axismundi_forum_settings_table(), array( 'group_identity_id' => (int) $ax_aud_extra ) ); }
 		$wpdb->delete( axismundi_actors_managers_table(), array( 'identity_id' => (int) $ax_aud_extra ) );
 		$wpdb->delete( axismundi_actors_actors_table(), array( 'identity_id' => (int) $ax_aud_extra ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- fixture-owned Group cleanup.
 		$wpdb->delete( axismundi_actors_identities_table(), array( 'id' => (int) $ax_aud_extra ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- fixture-owned identity cleanup.

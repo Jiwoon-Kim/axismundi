@@ -1,9 +1,6 @@
 <?php
 /** Unordered attribution: publisher authority, complete recipients and collection passthrough. */
 defined( 'ABSPATH' ) || exit( 1 );
-// Exercise installed-but-inactive Forum services without activating the plugin or retired Note runtime.
-foreach ( array( 'repository', 'topics', 'memberships', 'outbound-topics', 'distribution', 'votes' ) as $module ) { require_once WP_PLUGIN_DIR . '/axismundi-forum/includes/' . $module . '.php'; }
-axismundi_forum_install();
 global $wpdb;
 $checks = 0;
 $assert = static function ( $ok, string $label ) use ( &$checks ) : void {
@@ -102,24 +99,6 @@ try {
 		&& $latest->get_uri() === axismundi_act_get_object_lifecycle( $uri )->get_uri(), 'Direct snapshot Update cannot remove a published collaborator' );
 	$removal = axismundi_op_set_post_attribution( $post_id, $publisher->get_uri(), $user, array( $collaborator->get_uri() ) );
 	$assert( is_wp_error( $removal ) && 'ax_op_attribution_removal' === $removal->get_error_code(), 'Removing a published collaborator is rejected' );
-	if ( class_exists( 'Axismundi_Note_Source' ) && function_exists( 'axismundi_forum_note_reply_parent_actor_uris' ) ) {
-		$reply_source = new Axismundi_Note_Source( array( 'in_reply_to_uri' => $uri ), null );
-		$assert( 3 === count( axismundi_forum_note_reply_parent_actor_uris( $reply_source ) ), 'Retired Note reply adapter retains every parent author as a recipient' );
-	}
-	if ( function_exists( 'axismundi_forum_submitted_object_community_group' ) ) {
-		$group_uri = 'https://example.com/groups/joint-' . wp_generate_uuid4();
-		$group = axismundi_actors_upsert_remote( array( 'uri' => $group_uri, 'actor_type' => 'Group', 'preferred_username' => 'joint-audit', 'display_name' => 'Joint audit', 'profile_url' => $group_uri, 'endpoints' => array( 'inbox' => $group_uri . '/inbox', 'outbox' => $group_uri . '/outbox', 'followers' => $group_uri . '/followers' ), 'payload' => array( 'id' => $group_uri, 'type' => 'Group', 'inbox' => $group_uri . '/inbox', 'outbox' => $group_uri . '/outbox', 'followers' => $group_uri . '/followers' ) ) );
-		if ( is_wp_error( $group ) ) { echo 'GROUP FIXTURE ERROR: ' . $group->get_error_message() . "\n"; }
-		$assert( $group instanceof Axismundi_Actor, 'Remote Group fixture is available without a network request' );
-		$submission_object = $reversed; $submission_object['audience'] = $group_uri;
-		$submission = array( 'type' => 'Create', 'actor' => $collaborator->get_uri(), 'object' => $submission_object, 'to' => array( $group_uri ) );
-		$forged_submission = axismundi_act_record_source_activity( $submission, 'outbound', 'joint-forged:' . wp_generate_uuid4() );
-		$assert( $forged_submission instanceof Axismundi_Activity && null === axismundi_forum_submitted_object_community_group( $uri, false ), 'First-position collaborator cannot submit the publisher\'s Object to a Group' );
-		$submission['actor'] = $publisher->get_uri();
-		$good_submission = axismundi_act_record_source_activity( $submission, 'outbound', 'joint-valid:' . wp_generate_uuid4() );
-		$resolved_group = axismundi_forum_submitted_object_community_group( $uri, false );
-		$assert( $good_submission instanceof Axismundi_Activity && $resolved_group && $group_uri === $resolved_group->get_uri(), 'Second-position registry publisher can submit the same joint Object to the Group' );
-	}
 	echo "PASS $checks joint attribution checks\n";
 } finally {
 	foreach ( $posts as $post_id ) { wp_delete_post( $post_id, true ); }

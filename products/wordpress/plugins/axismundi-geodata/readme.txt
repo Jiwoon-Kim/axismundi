@@ -42,7 +42,7 @@ auto-imported or auto-published — the public toggle defaults off.
 Posts and pages express location through the Geo Area / Geotag taxonomies. The
 separate Axismundi Map plugin consumes this data for front-end place, media,
 track, and geo-archive maps. Attachments carry coordinate meta only — they are
-never auto-tagged with place terms. A future ax_note post type can opt into the
+never auto-tagged with place terms. A custom post type can opt into the
 geo taxonomies through the `axismundi_geodata_object_types` filter.
 
 Both public taxonomies include plugin-owned block templates for their archive

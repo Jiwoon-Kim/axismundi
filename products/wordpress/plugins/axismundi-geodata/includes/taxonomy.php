@@ -10,7 +10,7 @@
  *   geotag    flat          — place / content geo tags (topical).
  *                             광안리해수욕장, 광안대교, 야경명소
  *
- * Both attach to the term-bearing object types (post / page; ax_note later via
+ * Both attach to the term-bearing object types (post / page; custom post types via
  * the axismundi_geodata_object_types filter). Attachments are NOT included —
  * they carry coordinate meta only.
  *

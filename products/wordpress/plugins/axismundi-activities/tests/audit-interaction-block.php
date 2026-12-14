@@ -42,14 +42,12 @@ try {
 	axismundi_actors_set_status( $actor->get_identity_id(), 'public' );
 	$actor = axismundi_act_current_local_actor();
 
-	$note          = (int) wp_insert_post( array( 'post_type' => AXISMUNDI_NOTE_POST_TYPE, 'post_status' => 'draft', 'post_author' => $owner, 'post_content' => '<p>Interaction target.</p>' ) );
-	$ax_ib_posts[] = $note;
-	$saved         = axismundi_note_save( $note, array( 'visibility' => 'public' ) );
-	if ( ! is_wp_error( $saved ) ) {
-		wp_update_post( array( 'ID' => $note, 'post_status' => 'publish' ) );
-	}
-	$envelope   = axismundi_note_get( $note );
-	$object_uri = is_array( $envelope ) ? axismundi_note_object_uri( (string) $envelope['local_uuid'] ) : '';
+	$post_id       = (int) wp_insert_post( array( 'post_status' => 'draft', 'post_author' => $owner, 'post_content' => '<p>Interaction target.</p>' ) );
+	$ax_ib_posts[] = $post_id;
+	$saved         = axismundi_op_set_post_attribution( $post_id, $actor->get_uri(), $owner );
+	if ( is_wp_error( $saved ) ) { throw new RuntimeException( $saved->get_error_message() ); }
+	wp_update_post( array( 'ID' => $post_id, 'post_status' => 'publish' ) );
+	$object_uri = axismundi_op_post_object_uri( get_post( $post_id ) );
 	$markup     = '<!-- wp:axismundi/interaction {"type":"like","objectUri":"' . esc_url_raw( $object_uri ) . '"} /-->';
 
 	ax_ib_assert(
@@ -185,7 +183,10 @@ try {
 	 * two-state control claims `aria-pressed`, because promising a pressed state on a Reply
 	 * describes a state it does not have.
 	 */
-	$reply_html = do_blocks( '<!-- wp:axismundi/interaction {"type":"reply","objectUri":"' . esc_url_raw( $object_uri ) . '"} /-->' );
+	$reply_destination = static fn( $url, $uri ) => add_query_arg( 'reply', $uri, home_url( '/audit-composer/' ) );
+	add_filter( 'axismundi_act_reply_compose_url', $reply_destination, 10, 2 );
+	try { $reply_html = do_blocks( '<!-- wp:axismundi/interaction {"type":"reply","objectUri":"' . esc_url_raw( $object_uri ) . '"} /-->' ); }
+	finally { remove_filter( 'axismundi_act_reply_compose_url', $reply_destination, 10 ); }
 	ax_ib_assert(
 		$ax_ib_results,
 		'Reply is a link for a reader who can use it and never claims a pressed state',
@@ -200,7 +201,10 @@ try {
 	 * navigation. Neither has a pressed state — quoting makes a new Object of the reader's own,
 	 * and whether they have done it before is not a property of what they quoted.
 	 */
-	$quote_html = do_blocks( '<!-- wp:axismundi/interaction {"type":"quote","objectUri":"' . esc_url_raw( $object_uri ) . '"} /-->' );
+	$quote_destination = static fn( $url, $uri ) => add_query_arg( 'ax_quote_target', $uri, home_url( '/audit-composer/' ) );
+	add_filter( 'axismundi_act_quote_compose_url', $quote_destination, 10, 2 );
+	try { $quote_html = do_blocks( '<!-- wp:axismundi/interaction {"type":"quote","objectUri":"' . esc_url_raw( $object_uri ) . '"} /-->' ); }
+	finally { remove_filter( 'axismundi_act_quote_compose_url', $quote_destination, 10 ); }
 	ax_ib_assert(
 		$ax_ib_results,
 		'Quote opens a composer prefilled with what is being quoted, and claims no pressed state',

@@ -76,7 +76,6 @@ try {
 		'<p>:wordpress: made this</p>' === trim( (string) ( $ax_ct_note['content'] ?? '' ) )
 			&& '<p>:wordpress: made this</p>' === trim( (string) ( $ax_ct_note['contentMap']['en'] ?? '' ) )
 	);
-	ax_ct_assert( $ax_ct_results, 'the Note projection hook is registered without making Note a hard dependency', 20 === has_filter( 'axismundi_note_project_object', 'axismundi_emoji_restore_projected_object' ) );
 
 	if ( function_exists( 'axismundi_op_post_to_article' ) ) {
 		/*

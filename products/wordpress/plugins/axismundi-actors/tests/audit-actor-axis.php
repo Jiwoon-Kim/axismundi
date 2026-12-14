@@ -8,7 +8,7 @@ global $wpdb;
 $original_user = get_current_user_id();
 $cookies = $_COOKIE;
 $get = $_GET;
-$users = $actors = $posts = $folders = $object_ids = array();
+$users = $actors = $folders = $signup_ids = array();
 $checks = 0;
 $gate = static fn() => true;
 $adapter = static fn() => true;
@@ -29,6 +29,8 @@ try {
 			'user_pass' => wp_generate_password(), 'role' => $role ) );
 		$assert( ! is_wp_error( $id ), 'User fixture created' );
 		$users[] = (int) $id;
+		$signup = axismundi_actors_get_for_user( (int) $id );
+		if ( $signup ) { $signup_ids[] = $signup->get_identity_id(); }
 	}
 	$user = $users[0];
 	wp_set_current_user( $user );
@@ -47,28 +49,11 @@ try {
 	$assert( $actors[1] === axismundi_act_current_local_actor()->get_identity_id(), 'Social actor follows selected Person B' );
 	$assert( $person_b->get_uri() === axismundi_cal_signed_in_actor_uri(), 'Calendar participation follows selected Account' );
 	$assert( $actors[1] === axismundi_cal_authoring_actor_identity(), 'New Event authoring uses shared selection kernel' );
-	$assert( $actors[1] === axismundi_forum_selected_actor( $user, true )->get_identity_id(), 'Forum submission uses selected Person B' );
 	$choices = axismundi_cal_admin_creatable_authorities();
 	$assert( isset( $choices[ $person_a->get_uri() ], $choices[ $person_b->get_uri() ], $choices[ $organization->get_uri() ] ), 'Explicit Calendar authority picker offers every directly authorized Account' );
 	$inventory = axismundi_actors_list_local_actors( 'public' );
 	$assert( isset( $inventory[ $actors[0] ], $inventory[ $actors[1] ], $inventory[ $actors[2] ] ), 'Transport inventory includes multiple Persons and Organization without User inference' );
-	$assert( axismundi_forum_is_community( $actors[3] ), 'Published Group has Forum policy' );
-	$assert( true === axismundi_forum_set_posting_policy( $actors[3], $user, 'open' ), 'Community accepts explicit Person submissions' );
-	$id = wp_insert_post( array( 'post_type' => AXISMUNDI_FORUM_TOPIC_POST_TYPE, 'post_status' => 'draft',
-		'post_author' => $user, 'post_title' => 'Second Account Topic fixture', 'post_content' => '<p>Stored publisher.</p>' ), true );
-	$assert( ! is_wp_error( $id ), 'Topic source created' );
-	$posts[] = (int) $id;
-	$entry = axismundi_forum_admit_local_topic( $actors[3], $id, $user );
-	$assert( ! is_wp_error( $entry ), 'Selected Person B submits a Topic' );
-	$entry = axismundi_forum_get_topic_entry( $id );
-	$assert( $actors[1] === (int) $entry['submission_actor_identity_id'], 'Initial submission freezes selected Account B' );
-	$topic = get_post( $id );
-	$uri = axismundi_forum_topic_object_uri( $topic );
-	$create = axismundi_act_get_object_lifecycle( $uri );
-	$assert( $create instanceof Axismundi_Activity && 'Create' === $create->get_type() && $person_b->get_uri() === $create->get_actor_uri(), 'Topic Create uses B, not post_author Person A' );
 	$assert( true === axismundi_actors_set_account_selection( $actors[2] ), 'Switch to Organization' );
-	$projection = axismundi_forum_topic_to_article( $topic );
-	$assert( is_array( $projection ) && $person_b->get_uri() === $projection['attributedTo'], 'Topic projection retains B after switch to Organization' );
 	$assert( null === axismundi_act_current_local_actor(), 'Organization does not bypass the existing Person social policy' );
 	$assert( $organization->get_uri() === axismundi_cal_signed_in_actor_uri(), 'Calendar data identity may be an Organization' );
 	$assert( $actors[2] === axismundi_actors_admin_profile_actor()->get_identity_id(), 'Actor Profile edits selected Organization' );
@@ -86,15 +71,7 @@ try {
 	$assert( false !== $wpdb->insert( axismundi_actors_managers_table(), $grant ), 'Fixture authority restored explicitly' );
 	$assert( true === axismundi_actors_set_principal_role( $actors[1], 'wp_user', $users[1], 'editor' ), 'Another User may operate Person B' );
 	$assert( true === axismundi_actors_set_principal_role( $actors[3], 'local_account', $actors[1], 'manager' ), 'Person B has explicit Group moderation authority' );
-	$assert( isset( axismundi_forum_moderated_communities( $users[1] )[ $actors[3] ] ) && '' === axismundi_actors_account_role( $actors[3], $users[1] ), 'Plural Forum inventory sees B moderation without granting transitive Account access' );
-	wp_update_post( array( 'ID' => $id, 'post_author' => $users[1] ) );
-	$assert( $person_b->get_uri() === axismundi_forum_topic_author( get_post( $id ) )->get_uri(), 'Changing WordPress editor responsibility does not change Topic publisher' );
-	$delete = axismundi_forum_record_topic_delete( get_post( $id ) );
-	$assert( $delete instanceof Axismundi_Activity && 'Delete' === $delete->get_type() && $person_b->get_uri() === $delete->get_actor_uri(), 'Topic Delete uses recorded publisher B' );
-	wp_update_post( array( 'ID' => $id, 'post_author' => $user ) );
-	$wpdb->delete( axismundi_act_activities_table(), array( 'object_uri_hash' => hash( 'sha256', $uri ) ) );
-	$wpdb->update( axismundi_forum_entries_table(), array( 'submission_actor_identity_id' => 0 ), array( 'source_post_id' => $id ) );
-	$assert( null === axismundi_forum_topic_author( get_post( $id ) ) && is_wp_error( axismundi_forum_topic_to_article( get_post( $id ) ) ), 'Unknown Topic attribution is not inferred from either User or current Account' );
+	$assert( '' === axismundi_actors_account_role( $actors[3], $users[1] ), 'Group moderation does not grant transitive Account access' );
 
 	$folder = axismundi_media_create_folder( 'Axis folder ' . wp_generate_uuid4(), 0, $user );
 	$assert( ! is_wp_error( $folder ), 'Folder fixture created' );
@@ -104,24 +81,13 @@ try {
 	$assert( '' === get_term_meta( $folder, '_ax_media_folder_uuid', true ), 'Folder ownership change does not mint an Actor identity' );
 	axismundi_actors_clear_account_selection();
 	$assert( null === axismundi_act_current_local_actor() && '' === axismundi_cal_signed_in_actor_uri()
-		&& null === axismundi_forum_selected_actor( $user ) && is_wp_error( axismundi_actors_admin_profile_actor() ), 'Missing selection fails closed in every acting surface' );
+		&& is_wp_error( axismundi_actors_admin_profile_actor() ), 'Missing selection fails closed in every acting surface' );
 	$assert( get_term( $folder, AXISMUNDI_MEDIA_FOLDER_TAX ) instanceof WP_Term, 'User folder remains available without Account selection' );
 } finally {
-	foreach ( $posts as $id ) {
-		$post = get_post( $id );
-		if ( $post instanceof WP_Post ) {
-			$uri = axismundi_forum_topic_object_uri( $post );
-			$identity = axismundi_op_get_object_by_uri( $uri );
-			if ( is_array( $identity ) ) { $object_ids[] = (int) $identity['identity_id']; }
-			$wpdb->delete( axismundi_act_activities_table(), array( 'object_uri_hash' => hash( 'sha256', $uri ) ) );
-		}
-		$wpdb->delete( axismundi_forum_entries_table(), array( 'source_post_id' => $id ) );
-		wp_delete_post( $id, true );
-	}
 	foreach ( $folders as $id ) {
 		wp_delete_term( $id, AXISMUNDI_MEDIA_FOLDER_TAX );
 	}
-	foreach ( $actors as $id ) {
+	foreach ( array_unique( array_merge( $actors, $signup_ids ) ) as $id ) {
 		$actor = axismundi_actors_get_by_identity( $id );
 		if ( $actor instanceof Axismundi_Actor ) {
 			$hash = hash( 'sha256', $actor->get_uri() );
@@ -134,15 +100,9 @@ try {
 				$wpdb->delete( axismundi_cal_calendars_table(), array( 'id' => $calendar ) );
 			}
 		}
-		$wpdb->delete( axismundi_forum_memberships_table(), array( 'group_identity_id' => $id ) );
-		$wpdb->delete( axismundi_forum_memberships_table(), array( 'actor_identity_id' => $id ) );
-		$wpdb->delete( axismundi_forum_settings_table(), array( 'group_identity_id' => $id ) );
 		foreach ( array( axismundi_actors_managers_table(), axismundi_actors_addresses_table(), axismundi_actors_signing_keys_table(), axismundi_actors_keys_table(), axismundi_actors_endpoints_table(), axismundi_actors_texts_table(), axismundi_actors_actors_table() ) as $table ) { $wpdb->delete( $table, array( 'identity_id' => $id ) ); }
 		$wpdb->delete( axismundi_actors_managers_table(), array( 'principal_kind' => 'local_account', 'principal_id' => $id ) );
 		$wpdb->delete( axismundi_actors_identities_table(), array( 'id' => $id ) );
-	}
-	foreach ( $object_ids as $id ) {
-		$wpdb->delete( axismundi_op_objects_table(), array( 'id' => $id ) );
 	}
 	wp_set_current_user( $original_user );
 	foreach ( $users as $id ) {

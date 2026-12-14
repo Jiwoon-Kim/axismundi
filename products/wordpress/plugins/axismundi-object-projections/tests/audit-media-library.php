@@ -37,15 +37,6 @@ try {
 		update_option( AXISMUNDI_MEDIA_MODE_OPTION, 'independent' );
 		$independent = axismundi_op_transform_object( get_post( $ids[0] ) );
 		$check( $core === $independent && $first === $independent, 'Media Library modes return the same document and collection IRIs' );
-		// The legacy Note plugin is intentionally inert; exercise its descriptor consumer directly.
-		require_once dirname( __DIR__, 2 ) . '/axismundi-note/includes/attachments.php';
-		$subject = (int) wp_insert_post( array( 'post_title' => 'Descriptor audit', 'post_status' => 'draft' ) );
-		$result = axismundi_media_relations_replace(
-			array( 'post_id' => $subject, 'type' => 'post' ), 'audit-descriptor',
-			array( array( 'object_attachment_id' => $ids[0], 'predicate' => 'as:attachment', 'role' => 'content' ) ), 'usage', false
-		);
-		$check( ! is_wp_error( $result ) && array( axismundi_op_attachment_descriptor( $ids[0] ) )
-			=== axismundi_note_attachment_descriptors( get_post( $subject ) )['attachments'], 'Legacy Note relations use OP core descriptors' );
 	}
 	$check( 'Image' === ( $first['type'] ?? null ) && ! isset( $first['usedIn'] )
 		&& str_contains( $first['likes'] ?? '', '/collections/' )

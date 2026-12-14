@@ -63,7 +63,7 @@ try {
 	ax_oq_assert( $ax_oq_results, 'the fixture created three public local actors', '' !== $author && '' !== $target && '' !== $other );
 
 	$s        = strtolower( wp_generate_password( 8, false, false ) );
-	$quoting  = home_url( '/?ax_note=' . $s );
+	$quoting  = home_url( '/audit/objects/' . $s );
 	$quoted   = 'https://example.com/notes/' . $s;
 	$auth_uri = 'https://example.com/authorizations/' . $s;
 	$inst     = array( 'id' => $quoting, 'type' => 'Note', 'content' => '<p>quoting</p>' );
@@ -114,7 +114,7 @@ try {
 
 	// A fresh request whose first decision is a Reject reconciles to rejected.
 	$s2       = strtolower( wp_generate_password( 8, false, false ) );
-	$quoting2 = home_url( '/?ax_note=' . $s2 );
+	$quoting2 = home_url( '/audit/objects/' . $s2 );
 	$quoted2  = 'https://example.com/notes/' . $s2;
 	$qr2      = axismundi_act_record_outbound_quote_request( array_merge( $common, array( 'instrument' => array( 'id' => $quoting2, 'type' => 'Note' ), 'quoted_object_uri' => $quoted2, 'generation' => 1 ) ) );
 	$ax_oq_uris[] = $qr2 instanceof Axismundi_Activity ? $qr2->get_uri() : '';
@@ -125,12 +125,12 @@ try {
 
 	// P2: a bare-URI instrument and a mismatched attribution are refused at the API.
 	$uri_only = axismundi_act_record_outbound_quote_request( array_merge( $common, array( 'instrument' => $quoting, 'quoted_object_uri' => $quoted, 'generation' => 9 ) ) );
-	$bad_attr = axismundi_act_record_outbound_quote_request( array_merge( $common, array( 'instrument' => array( 'id' => home_url( '/?ax_note=' . $s . '-c' ), 'attributedTo' => $other ), 'quoted_object_uri' => $quoted, 'generation' => 9 ) ) );
+	$bad_attr = axismundi_act_record_outbound_quote_request( array_merge( $common, array( 'instrument' => array( 'id' => home_url( '/audit/objects/' . $s . '-c' ), 'attributedTo' => $other ), 'quoted_object_uri' => $quoted, 'generation' => 9 ) ) );
 	ax_oq_assert( $ax_oq_results, 'a bare-URI instrument and a mismatched attribution are refused', is_wp_error( $uri_only ) && 'ax_act_outbound_quote_instrument' === $uri_only->get_error_code() && is_wp_error( $bad_attr ) && 'ax_act_outbound_quote_attribution' === $bad_attr->get_error_code() );
 
 	// P1: the first valid decision is found past a full page of earlier invalid responses.
 	$sp        = strtolower( wp_generate_password( 8, false, false ) );
-	$quoting_p = home_url( '/?ax_note=' . $sp );
+	$quoting_p = home_url( '/audit/objects/' . $sp );
 	$quoted_p  = 'https://example.com/notes/' . $sp;
 	$auth_p    = 'https://example.com/authorizations/' . $sp;
 	$qr_p      = axismundi_act_record_outbound_quote_request( array_merge( $common, array( 'instrument' => array( 'id' => $quoting_p, 'type' => 'Note' ), 'quoted_object_uri' => $quoted_p, 'generation' => 1 ) ) );

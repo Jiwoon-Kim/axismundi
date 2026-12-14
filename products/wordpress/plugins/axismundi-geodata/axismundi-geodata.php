@@ -27,10 +27,10 @@ define( 'AXISMUNDI_GEODATA_TAXONOMY_MIGRATION_VERSION', 1 );
  * Object types that can carry geo TERMS (geo_area / geotag).
  *
  * Attachments are intentionally excluded — they carry coordinate meta only (from
- * file/EXIF metadata), never auto-applied place terms. A future ax_note CPT opts
+ * file/EXIF metadata), never auto-applied place terms. A custom post type opts
  * in through this filter:
  *
- *   add_filter( 'axismundi_geodata_object_types', fn( $t ) => [ ...$t, 'ax_note' ] );
+ *   add_filter( 'axismundi_geodata_object_types', fn( $t ) => [ ...$t, 'my_post_type' ] );
  *
  * @return string[]
  */

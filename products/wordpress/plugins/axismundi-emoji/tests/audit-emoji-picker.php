@@ -161,18 +161,16 @@ try {
 	 * Emoji offers the picker itself. With only consumers asking, a site running Emoji alone
 	 * had no button (Playground demo, 2026-09-17), and the check above still passed because
 	 * Object Projections was active here. Run this file with
-	 * `--skip-plugins=axismundi-note,axismundi-object-projections` to prove it at runtime.
+	 * `--skip-plugins=axismundi-object-projections` to prove it at runtime.
 	 */
 	ax_pick_assert( $ax_pick_results, 'Emoji hooks the block editor itself, so it needs no consumer', false !== has_action( 'enqueue_block_editor_assets', 'axismundi_emoji_enqueue_block_editor_picker' ) );
 
-	$ax_pick_note = (string) file_get_contents( WP_PLUGIN_DIR . '/axismundi-note/includes/editor.php' );
 	$ax_pick_art  = (string) file_get_contents( WP_PLUGIN_DIR . '/axismundi-object-projections/includes/post-settings.php' );
-	ax_pick_assert( $ax_pick_results, 'the Note editor asks for it', str_contains( $ax_pick_note, 'axismundi_emoji_enqueue_picker' ) );
 	ax_pick_assert( $ax_pick_results, 'the Article editor asks for it', str_contains( $ax_pick_art, 'axismundi_emoji_enqueue_picker' ) );
 	ax_pick_assert(
 		$ax_pick_results,
-		'both guard the call, so neither editor breaks with Emoji deactivated',
-		str_contains( $ax_pick_note, "function_exists( 'axismundi_emoji_enqueue_picker' )" ) && str_contains( $ax_pick_art, "function_exists( 'axismundi_emoji_enqueue_picker' )" )
+		'the Article editor guards the call and does not break with Emoji deactivated',
+		str_contains( $ax_pick_art, "function_exists( 'axismundi_emoji_enqueue_picker' )" )
 	);
 
 	// The format is registered for the toolbar seam, never applied, so no markup is saved.

@@ -82,7 +82,7 @@ try {
 	$_GET = $core_query;
 	$check( 'raw Core tag ids are not newly promoted into public query variables', array() === axismundi_op_route_numeric_hashtag( array() ) );
 	$_GET = $original_get;
-	foreach ( array( array(), array( 'tag_id' => array( $term->term_id ) ), array( 'tag_id' => $term->term_id . 'junk' ), array( 'tag_id' => '-1' ), array( 'tag_id' => '9999999999999999999999999999' ), array( 'tag_id' => '999999999' ), array( 'tag_id' => $term->term_id, 'p' => 15 ), array( 'tag_id' => $term->term_id, 'ax_note' => 'some-note' ) ) as $invalid ) {
+	foreach ( array( array(), array( 'tag_id' => array( $term->term_id ) ), array( 'tag_id' => $term->term_id . 'junk' ), array( 'tag_id' => '-1' ), array( 'tag_id' => '9999999999999999999999999999' ), array( 'tag_id' => '999999999' ), array( 'tag_id' => $term->term_id, 'p' => 15 ) ) as $invalid ) {
 		$check( 'unowned or ambiguous query is not hijacked: ' . wp_json_encode( $invalid ), $invalid === axismundi_op_route_numeric_hashtag( $invalid ) );
 	}
 	$old_slug = $term->slug;

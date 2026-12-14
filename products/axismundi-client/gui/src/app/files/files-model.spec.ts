@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { ROOT, shortWhen, accessLabel, batchReport, mayPreview, previewNote, type Preview, fileKind, folderTrail, moveBlocked, usageError, usageSummary, type Usage, endsFolder, folderSort, folderTree, holdsAllFolders, formatBytes, quotaLines, setFailure, uploadError, uploadOutcome, type Listing, type Quotas, type UploadResult } from "./files-model.ts";
-import { copyBlocked, saveUploaded, type CopyResult } from "./files-model.ts";
+import { copyBlocked, saveUploaded, type CopyResult, type FileNode, shareKind, sharedTrail } from "./files-model.ts";
 import { clearFinished, enqueue, settle, summary } from "../shell/upload-queue.ts";
 
 const fixture: {listing: Listing; copy: Record<string, CopyResult>; upload: Record<string, UploadResult>; quota: Record<string, Quotas>; usage: Usage; preview: Record<string, Preview>} =
@@ -183,3 +183,47 @@ test("a card says when in as few words as the date allows", () => {
   assert.equal(shortWhen(undefined, now), "");
   assert.equal(shortWhen("not a date", now), "");
 });
+
+// --- §4b: how another Account reaches the user, on evidence only -------------------------------------
+{
+  const dir = (id: string, mayRead: boolean | undefined, parentId: string | null = null): FileNode =>
+    ({"@type": "Directory", id, parentId, name: id, ...(mayRead === undefined ? {} : {myRights: {mayRead}})});
+  const file = (id: string): FileNode => ({"@type": "File", id, parentId: null, name: id});
+  const tree: Record<string, FileNode[]> = {
+    home: [dir("alice", false, "home")],
+    alice: [dir("shared", false, "alice"), dir("private", false, "alice")],
+    shared: [dir("forBob", true, "shared")],
+    private: [],
+  };
+  const list = async (id: string) => tree[id] ?? [];
+
+  test("top-level create rights mean the whole Account", async () => {
+    assert.deepEqual(await shareKind([dir("a", true)], true, list), {kind: "account"});
+  });
+  test("a top-level File means more than a folder share", async () => {
+    assert.deepEqual(await shareKind([file("photo.jpg"), dir("a", true)], false, list), {kind: "account"});
+  });
+  test("a readable top-level folder without create rights is a shared folder", async () => {
+    const kind = await shareKind([dir("b", true), dir("a", undefined)], false, list);
+    assert.deepEqual(kind.kind === "folders" && kind.roots.map(node => node.id), ["a", "b"]);
+  });
+  test("the walk goes down through unreadable folders to the share", async () => {
+    const kind = await shareKind([dir("home", false)], undefined, list);
+    assert.deepEqual(kind.kind === "folders" && kind.roots.map(node => node.id), ["forBob"]);
+  });
+  test("nothing readable is nothing to show", async () => {
+    assert.deepEqual(await shareKind([dir("private", false)], false, list), {kind: "none"});
+    assert.deepEqual(await shareKind([], false, list), {kind: "none"});
+  });
+  test("the walk stops at its budget", async () => {
+    let calls = 0;
+    const deep = async (id: string) => { calls++; return [dir(id + "x", false, id)]; };
+    assert.deepEqual(await shareKind([dir("d", false)], false, deep, 5), {kind: "none"});
+    assert.ok(calls <= 5);
+  });
+  test("the crumbs of a shared folder start at the share", () => {
+    assert.deepEqual(sharedTrail([dir("home", false), dir("alice", false), dir("forBob", true), dir("sub", undefined)]).map(node => node.id),
+      ["forBob", "sub"]);
+    assert.deepEqual(sharedTrail([dir("x", true)]).map(node => node.id), ["x"]);
+  });
+}

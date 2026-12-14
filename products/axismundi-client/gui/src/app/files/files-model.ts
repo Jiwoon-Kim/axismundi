@@ -228,6 +228,11 @@ export interface FolderNode { id: string; node: FileNode | null; children: Folde
  * cycle cannot recurse forever.
  */
 export function folderTree(listed: ReadonlyMap<string, readonly FileNode[]>, partial: ReadonlySet<string> = new Set()): FolderNode {
+  return folderBranch(listed, partial, null);
+}
+
+/** The same tree from one folder down (null for the Account's top level). */
+export function folderBranch(listed: ReadonlyMap<string, readonly FileNode[]>, partial: ReadonlySet<string>, top: FileNode | null): FolderNode {
   const build = (node: FileNode | null, seen: ReadonlySet<string>): FolderNode => {
     const id = node?.id ?? ROOT, inside = new Set(seen).add(id), children = listed.get(id);
     if (!children) return {id, node, children: null};
@@ -235,7 +240,57 @@ export function folderTree(listed: ReadonlyMap<string, readonly FileNode[]>, par
     if (partial.has(id)) rows.push({id: `more:${id}`, node: null, children: [], more: id});
     return {id, node, children: rows};
   };
-  return build(null, new Set());
+  return build(top, new Set());
+}
+
+// --- navigation: own Accounts, shared folders, shared Accounts (docs/BRIEF-FILES-GUI-COVERAGE.md §4b) ---
+/**
+ * How another Account's files reach this user, judged only on evidence:
+ * - "account": the whole Account is open to the user. Evidence: the Account lets the user create at the
+ *   top level, or a File is discoverable at the top level (draft-ietf-jmap-filenode-22 §6: a top-level
+ *   node without children is discoverable only by the owner, so seeing one means more than a folder
+ *   share — or a server outside the draft; either way the Account is shown whole, not called a share).
+ * - "folders": only shared folders. Each is a readable Directory whose parent is absent or unreadable.
+ * - "none": nothing to show.
+ */
+export type ShareKind =
+  | {kind: "account"}
+  | {kind: "folders"; roots: readonly FileNode[]}
+  | {kind: "none"};
+
+const readable = (node: FileNode) => node.myRights?.["mayRead"] !== false;
+
+/**
+ * Classifies an Account from its top level, then walks down through unreadable folders to the shared
+ * roots under them. `list(parentId)` reads one folder's items; the walk stops after `budget` folders.
+ */
+export async function shareKind(top: readonly FileNode[], mayCreateTopLevel: boolean | undefined,
+  list: (parentId: string) => Promise<readonly FileNode[]>, budget = 50): Promise<ShareKind> {
+  if (mayCreateTopLevel === true || top.some(node => !isFolder(node))) return {kind: "account"};
+  const roots: FileNode[] = [];
+  let unread = top.filter(isFolder);
+  const seen = new Set<string>();
+  while (unread.length && budget > 0) {
+    const next: FileNode[] = [];
+    for (const folder of unread) {
+      if (seen.has(folder.id)) continue;
+      seen.add(folder.id);
+      if (readable(folder)) { roots.push(folder); continue; }
+      if (budget-- <= 0) break;
+      next.push(...(await list(folder.id)).filter(isFolder));
+    }
+    unread = next;
+  }
+  return roots.length ? {kind: "folders", roots: [...roots].sort((a, b) => a.name.localeCompare(b.name))} : {kind: "none"};
+}
+
+/**
+ * The breadcrumb inside a shared folder: the path from the shared root down. Ancestors the user cannot
+ * read are only how the server reaches the share (§6); they are not where the user can go.
+ */
+export function sharedTrail(path: readonly FileNode[]): FileNode[] {
+  const first = path.findIndex(readable);
+  return first < 0 ? [] : path.slice(first);
 }
 
 /**

@@ -55,6 +55,30 @@
   </div>
 </ng-template>
 
+<!-- One navigation row's content, shared by the sections and the copy/move picker. -->
+<ng-template #navRow let-folder let-tree="tree" let-active="active">
+  <!-- Leading disclosure, as file trees do: it moves with the indent, so depth reads at a glance.
+       A row with nothing to expand keeps the space, so the icons stay in one column. -->
+  @if (expandable(folder)) {
+    <button matIconButton matTreeNodeToggle type="button" class="toggle" tabindex="-1" aria-hidden="true"
+      (click)="$event.stopPropagation()">
+      <mat-icon>{{ tree.isExpanded(folder) ? "arrow_drop_down" : "arrow_right" }}</mat-icon>
+    </button>
+  } @else { <span class="toggle-space" aria-hidden="true"></span> }
+  @switch (folder.kind) {
+    @case ("more") { <mat-icon aria-hidden="true">more_horiz</mat-icon><span class="name">More folders</span> }
+    @case ("account") {
+      <mat-icon aria-hidden="true">{{ folder.own ? "home_storage" : "folder_shared" }}</mat-icon><span class="name">{{ folder.label }}</span>
+    }
+    @default {
+      <mat-icon aria-hidden="true">{{ active ? "folder_open" : "folder" }}</mat-icon>
+      @if (folder.owner) {
+        <span class="name"><span class="primary">{{ folder.node.name }}</span><span class="secondary">{{ folder.owner }}</span></span>
+      } @else { <span class="name">{{ folder.node?.name }}</span> }
+    }
+  }
+</ng-template>
+
 <ng-template #moveDialog>
   <h2 mat-dialog-title>{{ isCopy() ? "Copy" : "Move" }} {{ moving().length === 1 ? "“" + moving()[0].name + "”" : moving().length + " items" }}</h2>
   <mat-dialog-content class="move-content">
@@ -63,26 +87,10 @@
       [childrenAccessor]="navChildren" [expansionKey]="navKey" [trackBy]="trackNav">
       <mat-tree-node *matTreeNodeDef="let folder; let level = level" [style.padding-inline-start.px]="4 + level * 16"
         [isExpandable]="expandable(folder)" [class.active]="pickerActive(folder)" [class.more]="folder.kind === 'more'"
-        [class.root]="level === 0" [class.two-line]="!!folder.owner" [attr.aria-selected]="pickerActive(folder)"
+        [class.two-line]="!!folder.owner" [attr.aria-selected]="pickerActive(folder)"
         [title]="folder.kind === 'more' ? 'More folders (open the folder to pick them)' : (folder.node?.name ?? folder.label)"
         (expandedChange)="$event && listNav(folder)" (click)="pickTarget(folder)" (activation)="pickTarget(folder)">
-        @if (expandable(folder)) {
-          <button matIconButton matTreeNodeToggle type="button" class="toggle" tabindex="-1" aria-hidden="true"
-            (click)="$event.stopPropagation()">
-            <mat-icon>{{ moveTree.isExpanded(folder) ? "arrow_drop_down" : "arrow_right" }}</mat-icon>
-          </button>
-        } @else { <span class="toggle-space" aria-hidden="true"></span> }
-        @switch (folder.kind) {
-          @case ("more") { <mat-icon aria-hidden="true">more_horiz</mat-icon><span class="name">More folders (open the folder to pick them)</span> }
-          @case ("shared") { <mat-icon aria-hidden="true">folder_shared</mat-icon><span class="name">{{ folder.label }}</span> }
-          @case ("account") { <mat-icon aria-hidden="true">{{ folder.own ? "home_storage" : "cloud" }}</mat-icon><span class="name">{{ folder.label }}</span> }
-          @default {
-            <mat-icon aria-hidden="true">folder</mat-icon>
-            @if (folder.owner) {
-              <span class="name"><span class="primary">{{ folder.node.name }}</span><span class="secondary">{{ folder.owner }}</span></span>
-            } @else { <span class="name">{{ folder.node?.name }}</span> }
-          }
-        }
+        <ng-container *ngTemplateOutlet="navRow; context: {$implicit: folder, tree: moveTree, active: false}" />
       </mat-tree-node>
     </mat-tree>
     @if (moveProblem(); as problem) { <p class="move-problem" role="status">{{ problem }}</p> }
@@ -113,46 +121,43 @@
     </button>
     <!-- Folder tree (CDK tree pattern, as the Mail mailbox tree: one tab stop, arrow keys move, Right/Left
          expand). A folder is listed the first time it is expanded; until then it keeps its toggle. -->
+    <!-- Navigation drawer sections (BRIEF-FILES-GUI-COVERAGE.md §4b, M3 navigation drawer with section headers):
+         own Accounts, "Shared with me" (confirmed shared folders), "Accounts" (every other Account). Each tree is
+         the CDK tree pattern, as the Mail mailbox tree: one tab stop, arrow keys move, Right/Left expand. -->
     <nav class="folder-nav" aria-label="Folders">
-      <!-- One tree for every Account (BRIEF-FILES-GUI-COVERAGE.md §4b): own Accounts, "Shared with me", then
-           Accounts open to the user as a whole. Each root keeps its expansion; opening a folder only moves the
-           highlight. CDK tree pattern, as the Mail mailbox tree: one tab stop, arrow keys move, Right/Left expand. -->
-      <mat-tree #tree class="folder-tree" aria-label="Folders" [dataSource]="navRoots()"
+      <mat-tree #ownTree class="folder-tree" aria-label="My files" [dataSource]="nav().own"
         [childrenAccessor]="navChildren" [expansionKey]="navKey" [trackBy]="trackNav">
         <mat-tree-node *matTreeNodeDef="let folder; let level = level" [style.padding-inline-start.px]="4 + level * 16"
-          [isExpandable]="expandable(folder)" [class.more]="folder.kind === 'more'" [class.root]="level === 0"
-          [class.two-line]="!!folder.owner" [class.active]="navActive(folder)"
-          [attr.aria-current]="navActive(folder) ? 'page' : null"
-          [title]="folder.kind === 'more' ? 'Some folders are not shown here. Open the folder to see all of it.'
-            : (folder.node?.name ?? folder.label) + (folder.owner ? ' — shared by ' + folder.owner : '')"
+          [isExpandable]="expandable(folder)" [class.more]="folder.kind === 'more'" [class.two-line]="!!folder.owner"
+          [class.active]="navActive(folder)" [attr.aria-current]="navActive(folder) ? 'page' : null" [title]="navTitle(folder)"
           (expandedChange)="$event && listNav(folder)" (click)="openNav(folder)" (activation)="openNav(folder)">
-          <!-- Leading disclosure, as file trees do: it moves with the indent, so depth reads at a glance.
-               A row with nothing to expand keeps the space, so the icons stay in one column. -->
-          @if (expandable(folder)) {
-            <button matIconButton matTreeNodeToggle type="button" class="toggle" tabindex="-1" aria-hidden="true"
-              (click)="$event.stopPropagation()">
-              <mat-icon>{{ tree.isExpanded(folder) ? "arrow_drop_down" : "arrow_right" }}</mat-icon>
-            </button>
-          } @else { <span class="toggle-space" aria-hidden="true"></span> }
-          @switch (folder.kind) {
-            @case ("more") {
-              <mat-icon aria-hidden="true">more_horiz</mat-icon><span class="name">More folders</span>
-            }
-            @case ("shared") {
-              <mat-icon aria-hidden="true">folder_shared</mat-icon><span class="name">{{ folder.label }}</span>
-            }
-            @case ("account") {
-              <mat-icon aria-hidden="true">{{ folder.own ? "home_storage" : "cloud" }}</mat-icon><span class="name">{{ folder.label }}</span>
-            }
-            @default {
-              <mat-icon aria-hidden="true">{{ navActive(folder) ? "folder_open" : "folder" }}</mat-icon>
-              @if (folder.owner) {
-                <span class="name"><span class="primary">{{ folder.node.name }}</span><span class="secondary">{{ folder.owner }}</span></span>
-              } @else { <span class="name">{{ folder.node?.name }}</span> }
-            }
-          }
+          <ng-container *ngTemplateOutlet="navRow; context: {$implicit: folder, tree: ownTree, active: navActive(folder)}" />
         </mat-tree-node>
       </mat-tree>
+      @if (nav().shared.length) {
+        <h2 class="nav-heading" id="nav-shared">Shared with me</h2>
+      <mat-tree #shareTree class="folder-tree" aria-label="Shared with me" [dataSource]="nav().shared"
+        [childrenAccessor]="navChildren" [expansionKey]="navKey" [trackBy]="trackNav">
+        <mat-tree-node *matTreeNodeDef="let folder; let level = level" [style.padding-inline-start.px]="4 + level * 16"
+          [isExpandable]="expandable(folder)" [class.more]="folder.kind === 'more'" [class.two-line]="!!folder.owner"
+          [class.active]="navActive(folder)" [attr.aria-current]="navActive(folder) ? 'page' : null" [title]="navTitle(folder)"
+          (expandedChange)="$event && listNav(folder)" (click)="openNav(folder)" (activation)="openNav(folder)">
+          <ng-container *ngTemplateOutlet="navRow; context: {$implicit: folder, tree: shareTree, active: navActive(folder)}" />
+        </mat-tree-node>
+      </mat-tree>
+      }
+      @if (nav().accounts.length) {
+        <h2 class="nav-heading" id="nav-accounts">Accounts</h2>
+      <mat-tree #accountTree class="folder-tree" aria-label="Accounts" [dataSource]="nav().accounts"
+        [childrenAccessor]="navChildren" [expansionKey]="navKey" [trackBy]="trackNav">
+        <mat-tree-node *matTreeNodeDef="let folder; let level = level" [style.padding-inline-start.px]="4 + level * 16"
+          [isExpandable]="expandable(folder)" [class.more]="folder.kind === 'more'" [class.two-line]="!!folder.owner"
+          [class.active]="navActive(folder)" [attr.aria-current]="navActive(folder) ? 'page' : null" [title]="navTitle(folder)"
+          (expandedChange)="$event && listNav(folder)" (click)="openNav(folder)" (activation)="openNav(folder)">
+          <ng-container *ngTemplateOutlet="navRow; context: {$implicit: folder, tree: accountTree, active: navActive(folder)}" />
+        </mat-tree-node>
+      </mat-tree>
+      }
     </nav>
     <section class="storage" aria-label="Storage">
       <h2>Storage</h2>

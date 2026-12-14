@@ -147,10 +147,7 @@ td.mat-column-size, td.mat-column-kind, td.mat-column-modified { white-space: no
 .narrow-action { display: none; }
 @container pane (width < 480px) { .view-toggle, .wide-action { display: none; } .view-switch, .narrow-action { display: inline-flex; } }
 
-/* Tree roots (own Accounts, "Shared with me", shared Accounts) read as headings of their trees; a shared
-   folder carries who shared it on a second line. */
-.folder-tree mat-tree-node.root { margin-block-start: 8px; color: var(--mat-sys-on-surface); }
-.folder-tree mat-tree-node.root:first-child { margin-block-start: 0; }
+/* A shared folder carries who shared it on a second line. */
 .folder-tree mat-tree-node.two-line { --mat-tree-node-min-height: 52px; border-radius: var(--mat-sys-corner-large); }
 .folder-tree .name .primary, .folder-tree .name .secondary { display: block; overflow: hidden; text-overflow: ellipsis; }
 .folder-tree .name .secondary { font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }

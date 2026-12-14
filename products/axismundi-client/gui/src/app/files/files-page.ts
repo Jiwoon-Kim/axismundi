@@ -1,6 +1,6 @@
 import { Component, DestroyRef, TemplateRef, computed, effect, inject, signal, untracked, viewChild } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
-import { DatePipe, DecimalPipe } from "@angular/common";
+import { DatePipe, DecimalPipe, NgTemplateOutlet } from "@angular/common";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { BreakpointObserver } from "@angular/cdk/layout";
 import { map } from "rxjs";
@@ -30,7 +30,7 @@ import { EXPANDED } from "../shell/scaffold";
 import { UploadQueueComponent } from "../shell/upload-queue.component";
 import { type QueueFile, type QueueItem, clearFinished, enqueue, settle } from "../shell/upload-queue";
 import { FILENODE, FILENODE_REVISION, type FileNode, type FolderNode, type Listing, type Quotas, type UploadResult, ROOT, accessLabel, batchReport, endsFolder, folderTrail, moveBlocked, folderSort, fileKind, folderTree, formatBytes, type Usage, usageError, usageSummary, type Preview, mayPreview, previewNote, holdsAllFolders,
-  isFolder, kindLabel, quotaLines, saveUploaded, setFailure, uploadError, uploadOutcome, type UploadedFile, copyBlocked, type CopyResult, folderBranch, shareKind, type ShareKind, sharedTrail } from "./files-model";
+  isFolder, kindLabel, quotaLines, saveUploaded, setFailure, uploadError, uploadOutcome, type UploadedFile, copyBlocked, type CopyResult, folderBranch, confirmedShares, sharedTrail } from "./files-model";
 
 const PAGE = 200;
 /** Thumbnail requests in flight at once; the rest wait, and leave the queue when their tile leaves the view. */
@@ -45,21 +45,21 @@ const PAGES = 20;
 
 type Scope = {connectionId: number; accountId: string; readOnly: boolean};
 /**
- * One row of the navigation tree (BRIEF-FILES-GUI-COVERAGE.md §4b): an Account's root ("account"), the
- * fixed "Shared with me" row ("shared"), a folder, or a "more" row. Every row carries the Account it
- * belongs to, so several Accounts' trees can be open at once.
+ * One row of the navigation trees (BRIEF-FILES-GUI-COVERAGE.md §4b): an Account's root, a folder, or a
+ * "more" row. Every row carries the Account it belongs to, so several Accounts' trees can be open at once.
+ * `share` marks the rows under a "Shared with me" shortcut, which can repeat folders of an Account's tree.
  */
-type NavNode = Omit<FolderNode, "children"> & {kind: "account" | "shared" | "folder" | "more"; accountId: string;
-  children: NavNode[] | null; label?: string; owner?: string; own?: boolean};
+type NavNode = Omit<FolderNode, "children"> & {kind: "account" | "folder" | "more"; accountId: string;
+  children: NavNode[] | null; label?: string; owner?: string; own?: boolean; share?: boolean};
 const SHARED = "shared";
 /** The folder ids from an Account's root (or a shared folder) down to `id`, both ends included; null when not shown. */
 function navTrail(roots: readonly NavNode[], accountId: string, id: string): string[] | null {
   const find = (node: NavNode): string[] | null => {
     if (node.kind === "more") return null;
-    if (node.kind !== "shared" && node.accountId === accountId && node.id === id) return [node.id];
+    if (node.accountId === accountId && node.id === id) return [node.id];
     for (const child of node.children ?? []) {
       const trail = find(child);
-      if (trail) return node.kind === "shared" ? trail : [node.id, ...trail];
+      if (trail) return [node.id, ...trail];
     }
     return null;
   };
@@ -75,7 +75,7 @@ const sameScope = (a: Scope | null, b: Scope | null) => a?.connectionId === b?.c
  * The open folder lives in the URL (`?folder=`); uploads go through the shared upload queue.
  */
 @Component({
-  imports: [DatePipe, DecimalPipe, RouterLink, FilesGridComponent, MatButtonToggle, MatButtonToggleGroup, MatCheckbox, MatMenuContent, MatButton, MatFabButton, MatIconButton, MatCard, MatChip, MatDialogActions, MatDialogClose, MatDialogContent,
+  imports: [DatePipe, DecimalPipe, NgTemplateOutlet, RouterLink, FilesGridComponent, MatButtonToggle, MatButtonToggleGroup, MatCheckbox, MatMenuContent, MatButton, MatFabButton, MatIconButton, MatCard, MatChip, MatDialogActions, MatDialogClose, MatDialogContent,
     MatDialogTitle, MatFormField, MatLabel, MatIcon, MatInput, MatMenu, MatMenuItem, MatMenuTrigger, MatProgressBar, MatSidenav,
     MatSidenavContainer, MatSidenavContent, MatTableModule, MatToolbar, MatTooltip, MatTree, MatTreeNode, MatTreeNodeDef, MatTreeNodeToggle, UploadQueueComponent],
   templateUrl: "./files-page.html",
@@ -110,6 +110,8 @@ export class FilesPage {
   /** The user's own Accounts, home first; they are roots of their own, like "My files". */
   protected readonly own = computed(() => [this.home(), ...this.shared().filter(account => account.isPersonal)]
     .filter(account => !!account));
+  /** Accounts that are not the user's own, each a root under "Accounts", whatever they hold (§4b). */
+  protected readonly others = computed(() => this.shared().filter(account => !account.isPersonal));
   /** "Shared with me" as a page: the shared folders, flat, as Drive's list is (`?view=shared`). */
   protected readonly sharedView = computed(() => this.query().get("view") === SHARED);
   /** The Account the open folder belongs to: `?account=` when it names a FileNode Account, else home. */
@@ -122,20 +124,20 @@ export class FilesPage {
   }, {equal: sameScope});
   protected readonly atHome = computed(() => this.scope()?.accountId === this.home()?.id);
   protected readonly accountName = (id: string | undefined) => this.fileAccounts().find(item => item.id === id)?.name || id || "";
-  /** How the open Account reaches this user; own Accounts are not classified. */
-  protected readonly scopeKind = computed(() => {
-    const id = this.scope()?.accountId;
-    if (!id || this.own().some(account => account.id === id)) return null;
-    const kind = this.shareKinds().get(id);
-    return kind && typeof kind === "object" && "kind" in kind ? kind : null;
+  /** The confirmed shared folders' ids in the open Account (files-model confirmedShares). */
+  private readonly scopeShares = computed(() => {
+    const found = this.shares().get(this.scope()?.accountId ?? "");
+    return new Set(Array.isArray(found) ? found.map(node => node.id) : []);
   });
+  /** Inside a confirmed shared folder the crumbs start at it, under "Shared with me"; otherwise at the root. */
+  private readonly shareTrail = computed(() => sharedTrail(this.path(), this.scopeShares()));
   /** The first crumb: the root the open folder is under, and where it leads. */
   protected readonly rootCrumb = computed(() => {
-    if (this.sharedView() || this.scopeKind()?.kind === "folders") return {label: "Shared with me", params: {view: SHARED}};
-    return {label: this.atHome() ? "My files" : this.accountName(this.scope()?.accountId), params: this.at(null)};
+    if (this.sharedView() || this.shareTrail()) return {label: "Shared with me", params: {view: SHARED}};
+    const id = this.scope()?.accountId;
+    return {label: id === this.home()?.id ? "My files" : this.accountName(id), params: this.at(null)};
   });
-  /** The crumbs after it; inside a shared folder, from the shared folder down (sharedTrail). */
-  protected readonly crumbs = computed(() => this.scopeKind()?.kind === "folders" ? sharedTrail(this.path()) : this.path());
+  protected readonly crumbs = computed(() => this.shareTrail() ?? this.path());
   /** Query params for a folder in the open Account; home carries no `account`. */
   protected readonly at = (folder: string | null, accountId = this.scope()?.accountId) => {
     const params: Record<string, string> = {};
@@ -143,15 +145,14 @@ export class FilesPage {
     if (folder) params["folder"] = folder;
     return params;
   };
-  /** How each other Account reaches this user (files-model shareKind), read when the Accounts change. */
-  protected readonly shareKinds = signal<ReadonlyMap<string, ShareKind | "loading" | {error: string}>>(new Map());
-  /** Every shared folder the user can open, for the "Shared with me" page, by name. */
-  protected readonly sharedFolders = computed(() => this.shared().flatMap(account => {
-    const kind = this.shareKinds().get(account.id);
-    return kind && typeof kind === "object" && "kind" in kind && kind.kind === "folders"
-      ? kind.roots.map(node => ({node, accountId: account.id, owner: this.accountName(account.id)})) : [];
+  /** The confirmed shared folders of each other Account (files-model confirmedShares), read when the Accounts change. */
+  protected readonly shares = signal<ReadonlyMap<string, readonly FileNode[] | "loading" | {error: string}>>(new Map());
+  /** Every confirmed shared folder, for the "Shared with me" section and page, by name. */
+  protected readonly sharedFolders = computed(() => this.others().flatMap(account => {
+    const found = this.shares().get(account.id);
+    return Array.isArray(found) ? found.map(node => ({node, accountId: account.id, owner: this.accountName(account.id)})) : [];
   }).sort((a, b) => a.node.name.localeCompare(b.node.name)));
-  protected readonly sharedLoading = computed(() => [...this.shareKinds().values()].some(kind => kind === "loading"));
+  protected readonly sharedLoading = computed(() => [...this.shares().values()].some(found => found === "loading"));
   /** The sort this server can do; empty means its own order, which the table says. */
   private fileCapability(accountId?: string) {
     const session = this.connection.connected()?.jmap_document as {accounts?: Record<string, {accountCapabilities?: Record<string, {
@@ -248,20 +249,14 @@ export class FilesPage {
    * a move keeps only the open Account's rows; a copy keeps every Account the user may write to.
    */
   protected readonly pickerRoots = computed<NavNode[]>(() => {
-    const accountId = this.scope()?.accountId, copy = this.isCopy();
+    const accountId = this.scope()?.accountId, copy = this.isCopy(), {own, shared, accounts} = this.nav();
     const writable = new Set(this.copyAccounts().map(account => account.id));
-    return this.navRoots().flatMap(root => {
-      if (root.kind === "shared") {
-        const children = (root.children ?? []).filter(child => copy ? writable.has(child.accountId) : child.accountId === accountId);
-        return children.length ? [{...root, children}] : [];
-      }
-      return (copy ? writable.has(root.accountId) : root.accountId === accountId) ? [root] : [];
-    });
+    return [...own, ...shared, ...accounts].filter(root => copy ? writable.has(root.accountId) : root.accountId === accountId);
   });
-  protected readonly pickerActive = (node: NavNode) => node.kind !== "shared" && node.kind !== "more"
+  protected readonly pickerActive = (node: NavNode) => node.kind !== "more"
     && node.accountId === this.destinationAccount() && node.id === this.moveTarget();
   protected pickTarget(node: NavNode): void {
-    if (node.kind === "shared" || node.kind === "more") return;
+    if (node.kind === "more") return;
     this.destinationAccount.set(node.accountId);
     this.moveTarget.set(node.id);
   }
@@ -298,50 +293,46 @@ export class FilesPage {
   /** Not listed yet means it may have subfolders, so it keeps its toggle until it is listed. */
   protected readonly expandable = (node: {children: unknown[] | null}) => node.children === null || node.children.length > 0;
   protected readonly activeFolder = computed(() => this.folderId() ?? ROOT);
-  private readonly tree = viewChild<MatTree<NavNode, string>>("tree");
+  private readonly ownTree = viewChild<MatTree<NavNode, string>>("ownTree");
+  private readonly shareTree = viewChild<MatTree<NavNode, string>>("shareTree");
+  private readonly accountTree = viewChild<MatTree<NavNode, string>>("accountTree");
 
   /**
-   * The navigation tree (BRIEF-FILES-GUI-COVERAGE.md §4b): the user's own Accounts, then "Shared with me"
-   * holding the shared folders, then the Accounts open to the user as a whole. Fixed: opening a folder
-   * anywhere only moves the highlight, and every root keeps its own expansion.
+   * The navigation sections (BRIEF-FILES-GUI-COVERAGE.md §4b, M3 navigation drawer sections): the user's own
+   * Accounts ("My files" for the FileNode primary, the Account name for the rest), then "Shared with me"
+   * with the confirmed shared folders, then "Accounts" with every other Account. Fixed: opening a folder
+   * only moves the highlight, every root keeps its own expansion, and nothing moves when a folder empties.
    */
-  protected readonly navRoots = computed<NavNode[]>(() => {
-    const tag = (folder: FolderNode, accountId: string): NavNode => ({...folder, accountId,
-      kind: folder.more !== undefined ? "more" : "folder", children: folder.children?.map(child => tag(child, accountId)) ?? null});
+  protected readonly nav = computed(() => {
+    const tag = (folder: FolderNode, accountId: string, share = false): NavNode => ({...folder, accountId, share,
+      kind: folder.more !== undefined ? "more" : "folder", children: folder.children?.map(child => tag(child, accountId, share)) ?? null});
+    const listed = (accountId: string) => this.listedBy().get(accountId) ?? new Map<string, readonly FileNode[]>();
+    const partial = (accountId: string) => this.partialBy().get(accountId) ?? new Set<string>();
     const accountRoot = (accountId: string, label: string, own: boolean): NavNode => ({
-      ...tag(folderTree(this.listedBy().get(accountId) ?? new Map(), this.partialBy().get(accountId) ?? new Set()), accountId),
-      kind: "account", label, own});
-    const roots: NavNode[] = this.own().map(account => accountRoot(account.id,
-      account.id === this.home()?.id ? "My files" : this.accountName(account.id), true));
-    const others = this.shared().filter(account => !account.isPersonal);
-    if (others.length) {
-      const folders = this.sharedFolders().map(({node, accountId, owner}) => ({
-        ...tag(folderBranch(this.listedBy().get(accountId) ?? new Map(), this.partialBy().get(accountId) ?? new Set(), node), accountId),
-        owner}));
-      roots.push({id: SHARED, node: null, kind: "shared", accountId: "", label: "Shared with me", children: folders});
-      for (const account of others) {
-        if ((this.shareKinds().get(account.id) as ShareKind | undefined)?.kind === "account") {
-          roots.push(accountRoot(account.id, this.accountName(account.id), false));
-        }
-      }
-    }
-    return roots;
+      ...tag(folderTree(listed(accountId), partial(accountId)), accountId), kind: "account", label, own});
+    return {
+      own: this.own().map(account => accountRoot(account.id, account.id === this.home()?.id ? "My files" : this.accountName(account.id), true)),
+      shared: this.sharedFolders().map(({node, accountId, owner}) =>
+        ({...tag(folderBranch(listed(accountId), partial(accountId), node), accountId, true), owner})),
+      accounts: this.others().map(account => accountRoot(account.id, this.accountName(account.id), false)),
+    };
   });
   protected readonly navChildren = (node: NavNode) => node.children ?? [];
-  protected readonly navKey = (node: NavNode) => node.kind === "shared"
-    ? JSON.stringify([this.connection.connected()?.id, SHARED]) : JSON.stringify([this.connection.connected()?.id, node.accountId, node.id]);
+  protected readonly navTitle = (node: NavNode) => node.kind === "more" ? "Some folders are not shown here. Open the folder to see all of it."
+    : (node.node?.name ?? node.label ?? "") + (node.owner ? ` — shared by ${node.owner}` : "");
+  protected readonly navKey = (node: NavNode) => JSON.stringify([this.connection.connected()?.id, node.share ? SHARED : "", node.accountId, node.id]);
   protected readonly trackNav = (_: number, node: NavNode) => this.navKey(node);
-  protected readonly navActive = (node: NavNode) => node.kind === "shared" ? this.sharedView()
-    : !this.sharedView() && node.kind !== "more" && node.accountId === this.scope()?.accountId && node.id === this.activeFolder();
+  /** The open folder's row: in the shortcut when the crumbs go through "Shared with me", else in its Account's tree. */
+  protected readonly navActive = (node: NavNode) => !this.sharedView() && node.kind !== "more" && !!node.share === !!this.shareTrail()
+    && node.accountId === this.scope()?.accountId && node.id === this.activeFolder();
   protected openNav(node: NavNode): void {
     this.drawer.set(false);
-    if (node.kind === "shared") { void this.router.navigate([], {relativeTo: this.route, queryParams: {view: SHARED}}); return; }
     const folder = node.more ?? node.id;
     void this.router.navigate([], {relativeTo: this.route, queryParams: this.at(folder === ROOT ? null : folder, node.accountId)});
   }
   protected listNav(node: NavNode): void {
     const connectionId = this.connection.connected()?.id;
-    if (connectionId === undefined || node.kind === "shared" || node.kind === "more") return;
+    if (connectionId === undefined || node.kind === "more") return;
     void this.listFolders(node.id, {connectionId, accountId: node.accountId, readOnly: false});
   }
 
@@ -482,15 +473,15 @@ export class FilesPage {
       this.scope();
       if (open && node) untracked(() => this.requestPreview(node));
     });
-    // A new connection starts a new tree, and each other Account is classified again (shareKind).
+    // A new connection starts new trees, and each other Account's confirmed shares are looked for again.
     effect(() => {
-      const connectionId = this.connection.connected()?.id, accounts = this.shared().filter(account => !account.isPersonal);
+      const connectionId = this.connection.connected()?.id, accounts = this.others();
       untracked(() => {
         this.listedBy.set(new Map()); this.partialBy.set(new Map()); this.listing.clear(); this.opened.clear();
-        this.shareKinds.set(new Map(accounts.map(account => [account.id, "loading" as const])));
+        this.shares.set(new Map(accounts.map(account => [account.id, "loading" as const])));
         if (connectionId === undefined) return;
         for (const account of this.own()) void this.listFolders(ROOT, {connectionId, accountId: account.id, readOnly: account.isReadOnly});
-        for (const account of accounts) void this.loadShareKind(connectionId, account.id);
+        for (const account of accounts) void this.loadShares(connectionId, account.id);
       });
     });
     // A new Account or folder drops what was read for the old one's files.
@@ -499,35 +490,18 @@ export class FilesPage {
       untracked(() => { this.thumbQueue.clear(); this.thumbs.set(new Map()); this.previews.set(new Map()); this.usages.set(new Map()); });
     });
     // The open folder is never hidden inside a collapsed one: expand the rows above it, listing any that
-    // were not listed yet. Each root opens once by itself (home and "Shared with me"); after that the
-    // user's expansion stands.
+    // were not listed yet. "My files" opens once by itself; after that the user's expansion stands.
     effect(() => {
-      const tree = this.tree(), roots = this.navRoots(), scope = this.scope(), path = this.path(), kind = this.scopeKind(), shared = this.sharedView();
+      const trees = [this.ownTree(), this.shareTree(), this.accountTree()], nav = this.nav(), scope = this.scope();
+      const path = this.path(), trail = this.shareTrail();
       untracked(() => {
-        if (!tree || !scope) return;
-        const connectionId = scope.connectionId;
-        const keys = new Set<string>();
-        for (const root of roots) {
-          if ((root.kind === "account" && root.accountId === this.home()?.id) || root.kind === "shared") {
-            const key = this.navKey(root);
-            if (!this.opened.has(key)) { this.opened.add(key); keys.add(key); }
-          }
-        }
-        if (shared) keys.add(JSON.stringify([connectionId, SHARED]));
-        else if (kind?.kind === "folders") {
-          keys.add(JSON.stringify([connectionId, SHARED]));
-          for (const node of sharedTrail(path).slice(0, -1)) keys.add(JSON.stringify([connectionId, scope.accountId, node.id]));
-        } else {
-          for (const id of [ROOT, ...path.slice(0, -1).map(node => node.id)]) keys.add(JSON.stringify([connectionId, scope.accountId, id]));
-        }
-        const walk = (nodes: NavNode[]) => nodes.forEach(node => {
-          if (keys.has(this.navKey(node))) {
-            if (node.children === null) this.listNav(node);
-            if (!tree.isExpanded(node)) tree.expand(node);
-          }
-          walk(node.children ?? []);
-        });
-        walk(roots);
+        if (!scope) return;
+        const connectionId = scope.connectionId, keys = new Set<string>();
+        const home = nav.own.find(root => root.accountId === this.home()?.id);
+        if (home && !this.opened.has(this.navKey(home))) { this.opened.add(this.navKey(home)); keys.add(this.navKey(home)); }
+        if (trail) for (const node of trail.slice(0, -1)) keys.add(JSON.stringify([connectionId, SHARED, scope.accountId, node.id]));
+        else for (const id of [ROOT, ...path.slice(0, -1).map(node => node.id)]) keys.add(JSON.stringify([connectionId, "", scope.accountId, id]));
+        [nav.own, nav.shared, nav.accounts].forEach((roots, index) => this.expandKeys(trees[index], roots, keys));
       });
     });
     // The window's native drop registers files for upload; this screen takes them into the open folder.
@@ -583,30 +557,24 @@ export class FilesPage {
       this.listing.delete(key);
     }
   }
-  /** Classifies another Account (files-model shareKind), listing the folders it walks through on the way. */
-  private async loadShareKind(connectionId: number, accountId: string): Promise<void> {
+  /** Looks for another Account's confirmed shared folders (files-model confirmedShares), listing what it walks through. */
+  private async loadShares(connectionId: number, accountId: string): Promise<void> {
     const scope: Scope = {connectionId, accountId, readOnly: false};
-    let result: ShareKind | {error: string};
-    try {
-      const top = await this.readFolders(ROOT, scope, true);
-      if (connectionId !== this.connection.connected()?.id) return;
-      this.setListed(ROOT, top.items, top.complete, accountId);
-      result = await shareKind(top.items, this.fileCapability(accountId)?.mayCreateTopLevelFileNode, async parentId => {
-        const {items, complete} = await this.readFolders(parentId, scope, true);
-        if (connectionId === this.connection.connected()?.id) this.setListed(parentId, items, complete, accountId);
-        return items;
-      });
-    } catch (error) {
-      result = {error: String(error)};
-    }
-    if (connectionId === this.connection.connected()?.id && this.shareKinds().has(accountId)) {
-      this.shareKinds.update(kinds => new Map(kinds).set(accountId, result));
+    const read = async (parentId: string) => {
+      const {items, complete} = await this.readFolders(parentId, scope);
+      if (connectionId === this.connection.connected()?.id) this.setListed(parentId, items, complete, accountId);
+      return items;
+    };
+    let result: FileNode[] | {error: string};
+    try { result = await confirmedShares(await read(ROOT), read); }
+    catch (error) { result = {error: String(error)}; }
+    if (connectionId === this.connection.connected()?.id && this.shares().has(accountId)) {
+      this.shares.update(found => new Map(found).set(accountId, result));
     }
   }
   /** Rows opened once by themselves this connection (see the expansion effect). */
   private readonly opened = new Set<string>();
-  /** Reads a folder until every subfolder is in; `all` keeps the files too (shareKind looks for top-level files). */
-  private async readFolders(id: string, scope: Scope, all = false): Promise<{items: FileNode[]; complete: boolean}> {
+  private async readFolders(id: string, scope: Scope): Promise<{items: FileNode[]; complete: boolean}> {
     const sort = folderSort(this.fileCapability(scope.accountId)?.fileNodeQuerySortOptions ?? []);
     const items: FileNode[] = [];
     let queryState: string | null = null, restarts = 0;
@@ -620,9 +588,7 @@ export class FilesPage {
       }
       queryState = listing.queryState;
       items.push(...listing.nodes);
-      if (holdsAllFolders(items, endsFolder(listing), sort) && (!all || endsFolder(listing) || items.some(item => !isFolder(item)))) {
-        return {items, complete: true};
-      }
+      if (holdsAllFolders(items, endsFolder(listing), sort)) return {items, complete: true};
     }
     return {items, complete: false};
   }
@@ -799,19 +765,23 @@ export class FilesPage {
     if (this.listedBy().get(accountId)?.has(target)) void this.listFolders(target, {connectionId: scope.connectionId, accountId, readOnly: false});
     this.snackBar.open(batchReport("Copied", nodes.length, reasons), reasons.length ? "Dismiss" : undefined, {duration: reasons.length ? 8000 : 2500});
   }
-  /** Expands the picker down to the open folder: its Account's root (or "Shared with me") and each folder above it. */
+  /** Expands the picker down to the open folder: its root (or its shared shortcut) and each folder above it. */
   private expandTo(tree: MatTree<NavNode, string> | undefined): void {
     const scope = this.scope();
-    if (!tree || !scope) return;
-    const connectionId = scope.connectionId, kind = this.scopeKind();
-    const keys = new Set(kind?.kind === "folders"
-      ? [JSON.stringify([connectionId, SHARED]), ...sharedTrail(this.path()).map(node => JSON.stringify([connectionId, scope.accountId, node.id]))]
-      : [ROOT, ...this.path().map(node => node.id)].map(id => JSON.stringify([connectionId, scope.accountId, id])));
-    const walk = (nodes: NavNode[]) => nodes.forEach(node => {
+    if (!scope) return;
+    const connectionId = scope.connectionId, trail = this.shareTrail();
+    const keys = new Set(trail ? trail.map(node => JSON.stringify([connectionId, SHARED, scope.accountId, node.id]))
+      : [ROOT, ...this.path().map(node => node.id)].map(id => JSON.stringify([connectionId, "", scope.accountId, id])));
+    this.expandKeys(tree, this.pickerRoots(), keys);
+  }
+  /** Expands the rows with these keys in a tree, listing any that were not listed yet. */
+  private expandKeys(tree: MatTree<NavNode, string> | undefined, roots: readonly NavNode[], keys: ReadonlySet<string>): void {
+    if (!tree) return;
+    const walk = (nodes: readonly NavNode[]) => nodes.forEach(node => {
       if (keys.has(this.navKey(node))) { if (node.children === null) this.listNav(node); if (!tree.isExpanded(node)) tree.expand(node); }
       walk(node.children ?? []);
     });
-    walk(this.pickerRoots());
+    walk(roots);
   }
   private moveBlocked(target: string): boolean {
     return !!moveBlocked(target, navTrail(this.pickerRoots(), this.scope()?.accountId ?? "", target), this.moving(), this.folderId() ?? ROOT);

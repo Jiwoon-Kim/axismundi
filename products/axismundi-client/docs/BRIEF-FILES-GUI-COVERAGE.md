@@ -75,39 +75,35 @@ Bulwark는 UX 선례로만 본다(코드 아님).
   구조가 움직인다.
 - 경로(breadcrumb)가 없어 어디서 왔는지 안 보인다.
 
-**모델: Google Drive의 두 구역을 그대로 빌린다.** Drive는 "공유 문서함"(남이 공유한 항목)과 "공유 드라이브"(조직 소유
-저장소 전체)를 나눈다. JMAP에서도 두 경우가 다른 것이다 — 폴더 공유(`shareWith`)와 Account 전체 접근(위임·system Actor).
-구분은 **접근의 종류**로 하고, 내용 개수로 하지 않는다.
+**모델: M3 navigation drawer의 섹션 + 추측 없는 배치(2026-12-14 개정).** 처음엔 Drive의 "공유 문서함/공유 드라이브"처럼
+접근 종류로 나누려 했으나, JMAP에는 "Account 전체 접근"을 확인해 주는 값이 없다. `mayCreateTopLevelFileNode: true`는
+최상위에 쓸 수 있다는 뜻이지 Account 전체를 읽을 수 있다는 뜻이 아니고, 최상위 File이 보이는 것(Stalwart 사례)은 원인
+미확인이다(Codex 리뷰). 그래서 **자리는 Account의 소유 여부(`isPersonal`)로만 정하고**, 공유라는 이름은 확인된 경우에만
+붙인다.
 
 **표시 규칙:**
-1. **사이드바는 위치와 무관하게 고정이다.** 순서: My files(트리) → Shared with me(고정 노드) → Shared accounts(있을 때만).
+1. **사이드바는 섹션으로 나뉘고 위치와 무관하게 고정이다**(M3 navigation drawer, 섹션 헤더 + 위 구분선).
+   - 첫 섹션(헤더 없음): `isPersonal` Account. FileNode primary는 **"My files"**, 나머지는 Account 이름(Actor 핸들).
+   - **"Shared with me"**: 확인된 공유 폴더의 바로가기(2번). 없으면 섹션째 없다.
+   - **"Accounts"**: `isPersonal`이 아닌 Account 전부, Account 이름 루트로. 비어 있든 무엇이 있든 늘 같은 자리
+     (복사·업로드 대상). 공유 유형은 단정하지 않는다.
    어디로 이동해도 항목이 사라지거나 자리를 바꾸지 않는다. 바뀌는 것은 강조 표시뿐.
-2. **Shared with me = 폴더 공유.** 자식은 **공유 루트**: `myRights.mayRead`가 true이고 `parentId`가 null이거나 부모가
-   `mayRead: false`인 Directory. 조상 체인은 `mayRead: false` 노드를 따라 내려가며 찾는다(읽을 수 없는 노드의 자식 query는
-   발견 가능한 자식만 돌려준다, §6). 이름은 **폴더 이름**, 공유한 사람은 툴팁·둘째 줄. 정렬은 폴더 이름.
-   "Shared with me" 자체를 누르면 Drive 공유 문서함처럼 공유 루트 전부를 평평한 목록(이름·공유한 사람·수정 시각)으로.
-3. **Shared accounts = Account 전체 접근.** 최상위가 읽히는(`mayCreateTopLevelFileNode` true 또는 최상위 노드 `mayRead` true)
-   Account는 My files와 같은 급의 **트리 루트**로 둔다 — 이름은 Account 이름, 비어 있어도 보인다(복사·업로드 대상).
-   Account를 루트 폴더로 취급하는 것은 여기서만.
-3a. **여러 루트를 동시에 펼친다.** 지금은 다른 Account에 들어가면 My files 트리가 접히고(자식이 안 보임) 그 Account만
-   펼쳐지며, 그 Account의 자식(`2`)이 Account와 같은 들여쓰기로 붙는다 — 깊이가 틀렸고, 두 트리를 나란히 펼 수 없어
-   Account 간 복사·이동 대상 고르기가 어렵다(2026-12-14 소유자 실측). 규칙:
-   - 루트(My files, Shared with me, 각 Shared account)는 모두 깊이 0. 그 아래 폴더는 깊이 1부터 일관되게.
-   - 펼침 상태는 루트별로 독립이고 **이동해도 접히지 않는다**(위치는 강조로만). 여러 루트가 동시에 펼쳐진 상태가 정상.
-   - 복사·이동 대상 선택기도 같은 다중 루트 트리를 쓴다(지금의 Account `<select>` + 단일 트리 대신). 쓰기 불가 루트는
-     비활성으로 보인다. 나중의 끌어 놓기(drag and drop)와 Ctrl+C/V 붙여넣기도 이 트리를 대상으로 삼는다.
-3b. **증거 없이 공유 유형을 추측하지 않는다.** 폴더 공유로 분류하려면 공유 루트 판정(2번: 읽을 수 없는 조상 아래의 읽을
-   수 있는 Directory)이 성립해야 하고, Account 전체 접근은 `mayCreateTopLevelFileNode` true 또는 최상위 Directory의
-   `mayRead` true가 근거다. 둘 다 아니면서 뭔가 읽히는 경우(예: Stalwart에서 최상위 File이 다른 사용자에게 보이는 사례 —
-   File 자체 `shareWith`인지 Account 정책인지 미확인)는 Account 이름 루트 아래에 그대로 두고 "공유 폴더"라고 부르지 않는다.
+2. **확인된 공유 폴더** = 읽을 수 없는(`mayRead: false`) 조상 아래의 읽을 수 있는 Directory. 초안 §6상 그런 폴더는 공유로만
+   보인다. 최상위 Account에서 `mayRead: false` 폴더만 따라 내려가며 찾는다(읽을 수 없는 노드의 자식 query는 발견 가능한
+   자식만 돌려준다). 최상위의 읽을 수 있는 폴더는 공유인지 더 넓은 접근인지 모르므로 **공유라 부르지 않고** Accounts의 그
+   Account 루트 아래에만 둔다. 항목은 첫 줄 폴더 이름, 둘째 줄 공유한 사람. 정렬은 폴더 이름.
+   같은 폴더가 Account 루트 아래(조상 경로를 따라)에도 보일 수 있다 — 바로가기는 중복을 허용한다.
+3. **"Shared with me" 페이지**(`?view=shared`): 확인된 공유 폴더 전부를 평평한 목록(이름·공유한 사람)으로. 공유 폴더 안의
+   경로 첫 칸 "Shared with me"가 이 페이지로 간다(섹션 헤더는 M3대로 누르는 항목이 아님).
+3a. **여러 루트를 동시에 펼친다.** 모든 루트는 깊이 0, 그 아래 폴더는 깊이 1부터. 펼침 상태는 루트별로 독립이고 **이동해도
+   접히지 않는다**. 복사·이동 대상 선택기도 같은 루트들(한 트리)을 쓴다: 복사는 쓰기 가능한 모든 Account, 이동은 같은
+   Account만. 나중의 끌어 놓기와 Ctrl+C/V도 이 트리를 대상으로 삼는다.
 4. **File은 사이드바 항목이 되지 않는다.** 최상위 File은 해당 루트를 열었을 때 목록에만.
-5. **경로 표시:** "Shared with me › e2e-copy › …", "wordpress@localhost:8884 › 2". 읽을 수 없는 조상은 경로에 넣지 않고
-   Details에 "위치: home › alice › shared" 문자열로만.
-6. File에는 Share 컨트롤을 두지 않는다(Bulwark는 File에 Share를 보여 서버 오류 "shareWith is only defined for Directory
-   nodes"를 받는다). Directory의 Share는 `myRights.mayShare`일 때만.
-7. 서버 차이는 응답으로: WordPress는 FileNode 공유가 4단계 전이라 지금은 3번(Shared accounts)만 나온다 — 지금
-   `wordpress@localhost:8884`가 "Shared with me"에 있는 것은 이 규칙으로 Shared accounts로 옮겨 간다. 2번은
-   Stalwart(공유 폴더 `axismundi-gui-probe`)로 먼저 확인한다.
+5. **경로 표시:** 확인된 공유 폴더 안이면 "Shared with me › forBob › …"(읽을 수 없는 조상 제외), 그 밖은 루트 이름부터
+   ("My files › …", "wordpress@localhost:8884 › 2"). 읽을 수 없는 조상은 Details의 위치 문자열에만.
+6. File에는 Share 컨트롤을 두지 않는다(초안 §3.1.2·§6: `shareWith`는 Directory만). Directory의 Share는 `myRights.mayShare`일 때만.
+7. 검증 상태: wp-env(폴더 공유 없음)에서 섹션·다중 루트·교차 Account 복사 확인. 확인된 공유 폴더 표시는 **미검증** —
+   Stalwart(공유 폴더)나 WP FileNode 4단계 뒤 alice 사용자로 확인한다.
 
 ## 5. 서버 마이너 묶음 (WordPress 플러그인, 1–4와 별도 커밋)
 

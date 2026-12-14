@@ -243,54 +243,44 @@ export function folderBranch(listed: ReadonlyMap<string, readonly FileNode[]>, p
   return build(top, new Set());
 }
 
-// --- navigation: own Accounts, shared folders, shared Accounts (docs/BRIEF-FILES-GUI-COVERAGE.md §4b) ---
-/**
- * How another Account's files reach this user, judged only on evidence:
- * - "account": the whole Account is open to the user. Evidence: the Account lets the user create at the
- *   top level, or a File is discoverable at the top level (draft-ietf-jmap-filenode-22 §6: a top-level
- *   node without children is discoverable only by the owner, so seeing one means more than a folder
- *   share — or a server outside the draft; either way the Account is shown whole, not called a share).
- * - "folders": only shared folders. Each is a readable Directory whose parent is absent or unreadable.
- * - "none": nothing to show.
+// --- navigation: own Accounts, shared folders, other Accounts (docs/BRIEF-FILES-GUI-COVERAGE.md §4b) ---
+/*
+ * Placement takes no guess about how an Account reaches the user. Every other Account is a root of its own,
+ * under its name, whatever it holds. "Shared with me" adds shortcuts to the folders that are confirmed
+ * shares: readable Directories under an ancestor the user cannot read. Under draft-ietf-jmap-filenode-22 §6
+ * such a folder is visible only through a share. A readable top-level folder could be a share or wider
+ * access, and a visible top-level File is unexplained (a Stalwart case), so neither is called a share.
  */
-export type ShareKind =
-  | {kind: "account"}
-  | {kind: "folders"; roots: readonly FileNode[]}
-  | {kind: "none"};
-
 const readable = (node: FileNode) => node.myRights?.["mayRead"] !== false;
 
 /**
- * Classifies an Account from its top level, then walks down through unreadable folders to the shared
- * roots under them. `list(parentId)` reads one folder's items; the walk stops after `budget` folders.
+ * The confirmed shared folders of an Account: walks down from its unreadable top-level folders through
+ * unreadable ones, collecting the readable Directories found under them. `list(parentId)` reads one
+ * folder's items; the walk stops after `budget` folders.
  */
-export async function shareKind(top: readonly FileNode[], mayCreateTopLevel: boolean | undefined,
-  list: (parentId: string) => Promise<readonly FileNode[]>, budget = 50): Promise<ShareKind> {
-  if (mayCreateTopLevel === true || top.some(node => !isFolder(node))) return {kind: "account"};
-  const roots: FileNode[] = [];
-  let unread = top.filter(isFolder);
-  const seen = new Set<string>();
+export async function confirmedShares(top: readonly FileNode[], list: (parentId: string) => Promise<readonly FileNode[]>,
+  budget = 50): Promise<FileNode[]> {
+  const roots: FileNode[] = [], seen = new Set<string>();
+  let unread = top.filter(node => isFolder(node) && !readable(node));
   while (unread.length && budget > 0) {
     const next: FileNode[] = [];
     for (const folder of unread) {
-      if (seen.has(folder.id)) continue;
-      seen.add(folder.id);
-      if (readable(folder)) { roots.push(folder); continue; }
-      if (budget-- <= 0) break;
-      next.push(...(await list(folder.id)).filter(isFolder));
+      if (seen.has(folder.id) || budget <= 0) continue;
+      seen.add(folder.id); budget--;
+      for (const child of (await list(folder.id)).filter(isFolder)) (readable(child) ? roots : next).push(child);
     }
     unread = next;
   }
-  return roots.length ? {kind: "folders", roots: [...roots].sort((a, b) => a.name.localeCompare(b.name))} : {kind: "none"};
+  return roots.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**
  * The breadcrumb inside a shared folder: the path from the shared root down. Ancestors the user cannot
  * read are only how the server reaches the share (§6); they are not where the user can go.
  */
-export function sharedTrail(path: readonly FileNode[]): FileNode[] {
-  const first = path.findIndex(readable);
-  return first < 0 ? [] : path.slice(first);
+export function sharedTrail(path: readonly FileNode[], shares: ReadonlySet<string>): FileNode[] | null {
+  const first = path.findIndex(node => shares.has(node.id));
+  return first < 0 ? null : path.slice(first);
 }
 
 /**

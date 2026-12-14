@@ -108,7 +108,7 @@ final class Axismundi_Act_Collections_CMS {
 		if ( ! $actor ) { wp_die( 'Actor not found.', '', array( 'response' => 404 ) ); }
 		$result = self::save_attachment( $actor, $role, $post( 'state' ), trim( $post( 'uuid' ) ) );
 		if ( is_wp_error( $result ) ) {
-			wp_die( esc_html( $result->get_error_message() ), '', array( 'response' => $result->get_error_data()['status'], 'back_link' => true ) );
+			wp_die( esc_html( $result->get_error_message() ), '', array( 'response' => (int) ( $result->get_error_data()['status'] ?? 400 ), 'back_link' => true ) );
 		}
 		$url = wp_get_referer() ?: add_query_arg( 'identity_id', $actor->get_identity_id(), axismundi_actors_admin_url() );
 		wp_safe_redirect( add_query_arg( 'ax_collection_saved', '1', $url ) . '#ax-collection-attachments' );

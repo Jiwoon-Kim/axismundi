@@ -80,7 +80,7 @@
       <mat-tree-node *matTreeNodeDef="let folder; let level = level" [style.padding-inline-start.px]="indent(folder, level)"
         [isExpandable]="expandable(folder)" [class.active]="pickerActive(folder)" [class.more]="folder.kind === 'more'"
         [class.two-line]="!!folder.owner" [attr.aria-selected]="pickerActive(folder)"
-        [title]="folder.kind === 'more' ? 'More folders (open the folder to pick them)' : (folder.node?.name ?? folder.label)"
+        [title]="folder.kind === 'more' ? 'More folders (open the folder to pick them)' : navTitle(folder)"
         (expandedChange)="$event && listNav(folder)" (click)="pickTarget(folder)" (activation)="pickTarget(folder)">
         <!-- An Account's root keeps its toggle at the end, as an M3 drawer section does; folders lead with theirs. -->
         @if (folder.kind !== "account") {

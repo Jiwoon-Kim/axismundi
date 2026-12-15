@@ -660,7 +660,9 @@ export class FilesPage {
     };
   });
   protected readonly navChildren = (node: NavNode) => node.children ?? [];
+  /** Hover text: the folder's name, or for an Account root the Account's own name ("My files" says only which one is home). */
   protected readonly navTitle = (node: NavNode) => node.kind === "more" ? "Some folders are not shown here. Open the folder to see all of it."
+    : node.kind === "account" ? this.accountName(node.accountId)
     : (node.node?.name ?? node.label ?? "") + (node.owner ? ` — shared by ${node.owner}` : "");
   protected readonly navKey = (node: NavNode) => JSON.stringify([this.connection.connected()?.id, node.share ? SHARED : "", node.accountId, node.id]);
   protected readonly trackNav = (_: number, node: NavNode) => this.navKey(node);

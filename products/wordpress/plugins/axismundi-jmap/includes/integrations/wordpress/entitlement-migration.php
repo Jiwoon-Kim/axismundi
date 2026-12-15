@@ -91,7 +91,9 @@ function migrate_entitlement_store() : array {
 		$catalog = $registry->legacy_permission_catalog();
 		$providers = $registry->account_providers();
 		$base = array();
-		foreach ( $catalog as $items ) {
+		foreach ( $catalog as $uri => $items ) {
+			// Todo and its Principal directory were opt-in on existing sites.
+			if ( in_array( $uri, array( TodoPoc\CAPABILITY, TodoPoc\PRINCIPALS ), true ) ) { continue; }
 			foreach ( $items as $permission ) {
 				if ( ! str_ends_with( strtolower( $permission ), 'share' ) ) { $base[ $permission ] = true; }
 			}

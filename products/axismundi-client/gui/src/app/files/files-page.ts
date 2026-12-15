@@ -548,7 +548,9 @@ export class FilesPage {
     try {
       const answer = await invoke<FileChanges>("files_changes", {...scope, sinceState: known});
       if (generation !== this.generation || known !== this.fileState) return;
-      if (known !== null && answer.changed) await this.load(scope, folder);
+      // newState is already a baseline for the re-read: a change after it shows in the listing and is
+      // reported again by the next check, which costs one extra read and loses nothing.
+      if (known !== null && answer.changed) await this.load(scope, folder, false, answer.state);
       else this.fileState = answer.state;
     } catch {
       // A failed check changes nothing on screen; the next focus, timer or manual refresh tries again.
@@ -558,7 +560,7 @@ export class FilesPage {
     }
   }
 
-  private async load(scope: ReturnType<FilesPage["scope"]>, folder: string | null, append = false): Promise<void> {
+  private async load(scope: ReturnType<FilesPage["scope"]>, folder: string | null, append = false, baseline: string | null = null): Promise<void> {
     const generation = ++this.generation;
     if (!scope) { this.nodes.set([]); return; }
     this.loading.set(true);
@@ -566,10 +568,11 @@ export class FilesPage {
     try {
       // The baseline is read before the listing, so a change made in between is reported by the next
       // poll instead of being lost.
-      if (!append) {
-        const baseline = await invoke<FileChanges>("files_changes", {...scope, sinceState: null}).catch(() => null);
+      if (!append && baseline !== null) this.fileState = baseline;
+      else if (!append) {
+        const current = await invoke<FileChanges>("files_changes", {...scope, sinceState: null}).catch(() => null);
         if (generation !== this.generation) return;
-        this.fileState = baseline?.state ?? null;
+        this.fileState = current?.state ?? null;
       }
       const position = append ? this.nodes().length : 0;
       let listing = await invoke<Listing>("files_list", {...scope, parentId: folder, sort: this.sort(), position, limit: PAGE});

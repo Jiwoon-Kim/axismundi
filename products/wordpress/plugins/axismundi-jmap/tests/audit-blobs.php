@@ -176,7 +176,8 @@ try {
 				}
 				if ( $enabled ) {
 					$link = Blobs\Admin\download_url( $account, array( 'blob_id' => end( $files ), 'content_type' => $extra[ $ext ] ) );
-					$assert( str_ends_with( wp_parse_url( $link, PHP_URL_PATH ), '.' . $ext ), 'Admin filename uses the additional MIME mapping for ' . $ext );
+					parse_str( wp_parse_url( $link, PHP_URL_QUERY ) ?? '', $link_query );
+					$assert( str_ends_with( $link_query['name'] ?? '', '.' . $ext ), 'Admin filename uses the additional MIME mapping for ' . $ext );
 				}
 			}
 		}
@@ -217,6 +218,23 @@ try {
 	$r = $http( 'GET', $download_path, $auth );
 	if ( is_wp_error( $r ) || $bytes !== wp_remote_retrieve_body( $r ) ) { echo 'DOWNLOAD ERROR: ' . ( is_wp_error( $r ) ? $r->get_error_message() : wp_remote_retrieve_response_code( $r ) . ' ' . substr( wp_remote_retrieve_body( $r ), 0, 600 ) ) . "\n"; }
 	$assert( ! is_wp_error( $r ) && 200 === wp_remote_retrieve_response_code( $r ) && $bytes === wp_remote_retrieve_body( $r ), 'Authenticated HTTP download returns exactly the uploaded bytes' );
+	$session_response = $http( 'GET', '/wp-json/axismundi/jmap/v1/users/session', $auth );
+	$template = json_decode( wp_remote_retrieve_body( $session_response ) )->downloadUrl ?? '';
+	foreach ( array( 'preview.png' => 'image/png', 'report%20final.pdf' => 'application/pdf' ) as $filename => $mime ) {
+		$url = strtr( $template, array( '{accountId}' => $account, '{blobId}' => $id, '{name}' => rawurlencode( $filename ), '{type}' => rawurlencode( $mime ) ) );
+		$parts = wp_parse_url( $url );
+		$assert( $id === basename( $parts['path'] ?? '' ), 'Session download template keeps the extension out of the path: ' . $filename );
+		$download = $http( 'GET', $parts['path'] . '?' . $parts['query'], $auth );
+		$assert( 200 === wp_remote_retrieve_response_code( $download ) && $bytes === wp_remote_retrieve_body( $download )
+			&& $mime === wp_remote_retrieve_header( $download, 'content-type' )
+			&& str_contains( wp_remote_retrieve_header( $download, 'content-disposition' ), "filename*=UTF-8''" . rawurlencode( $filename ) ),
+			'Query filename preserves literal characters, requested MIME and exact bytes: ' . $filename );
+	}
+	$canonical = '/wp-json/axismundi/jmap/v1/download/' . $account . '/' . $id;
+	foreach ( array( '', '?name[]=x.png', '?name=a%2Fb.png', '?name=x%0D%0A.png' ) as $query ) {
+		$invalid = $http( 'GET', $canonical . $query, $auth );
+		$assert( 400 === wp_remote_retrieve_response_code( $invalid ), 'Canonical download rejects malformed filename: ' . $query );
+	}
 	try {
 		foreach ( array( '', '../' . basename( $place['root'] ) . '/' . $row['storage_path'] ) as $unsafe_path ) {
 			$GLOBALS['wpdb']->update( Blobs\table(), array( 'storage_path' => $unsafe_path ), array( 'blob_id' => $id ) );
@@ -273,17 +291,18 @@ try {
 	$admin_url = null;
 	while ( $parser->next_tag( 'A' ) ) {
 		$href = $parser->get_attribute( 'href' );
-		if ( is_string( $href ) && str_contains( $href, '/download/' . $account . '/' . $id . '/' ) ) { $admin_url = $href; break; }
+		if ( is_string( $href ) && str_ends_with( wp_parse_url( $href, PHP_URL_PATH ) ?? '', '/download/' . $account . '/' . $id ) ) { $admin_url = $href; break; }
 	}
 	$assert( 200 === wp_remote_retrieve_response_code( $admin_html ) && is_string( $admin_url ), 'Admin list exposes a download link for the stored blob' );
 	$parts = wp_parse_url( $admin_url );
 	parse_str( $parts['query'] ?? '', $admin_query );
-	$assert( basename( $parts['path'] ) === $id . '.txt' && 'text/plain' === ( $admin_query['type'] ?? '' ), 'Admin URL supplies blobId plus extension and the stored MIME type' );
+	$assert( $id . '.txt' === ( $admin_query['name'] ?? '' ) && 'text/plain' === ( $admin_query['type'] ?? '' ), 'Admin URL supplies blobId plus extension and the stored MIME type' );
 	$admin_download = $http( 'GET', $parts['path'] . '?' . $parts['query'], array( 'Cookie' => $cookie ) );
 	$assert( 200 === wp_remote_retrieve_response_code( $admin_download ) && $bytes === wp_remote_retrieve_body( $admin_download ) && str_contains( wp_remote_retrieve_header( $admin_download, 'content-disposition' ), 'filename="' . $id . '.txt"' ) && str_starts_with( wp_remote_retrieve_header( $admin_download, 'content-type' ), 'text/plain' ), 'Following the actual admin link yields exact bytes with a usable filename and MIME type' );
 	foreach ( array( 'image/png' => 'png', 'audio/ogg' => 'ogg', 'application/x-unknown-blob' => 'bin' ) as $mime => $extension ) {
 		$url = \Axismundi\Jmap\Blobs\Admin\download_url( $account, array( 'blob_id' => $id, 'content_type' => $mime ) );
-		$assert( basename( wp_parse_url( $url, PHP_URL_PATH ) ) === $id . '.' . $extension, 'Admin download extension follows MIME or safely falls back: ' . $mime );
+		parse_str( wp_parse_url( $url, PHP_URL_QUERY ) ?? '', $query );
+		$assert( $id . '.' . $extension === ( $query['name'] ?? '' ), 'Admin download extension follows MIME or safely falls back: ' . $mime );
 	}
 	foreach ( array( str_repeat( '0', 64 ), 'b098951e1-2a08-421e-889e-1c5239d17347' ) as $old_id ) {
 		$old_response = $http( 'GET', '/wp-json/axismundi/jmap/v1/download/' . $account . '/' . $old_id . '/old.txt', $auth );

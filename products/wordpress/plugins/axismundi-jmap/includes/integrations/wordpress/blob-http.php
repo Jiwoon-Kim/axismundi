@@ -33,9 +33,12 @@ function download( \WP_REST_Request $request ) {
 	$params = $request->get_url_params();
 	$entry = row( $params['accountId'], $params['blobId'] );
 	if ( is_wp_error( $entry ) ) { return $entry; }
-	$name = disposition( rawurldecode( $params['name'] ) );
+	$query = $request->get_query_params();
+	$filename = isset( $params['name'] ) ? rawurldecode( $params['name'] ) : ( $query['name'] ?? null );
+	if ( ! is_string( $filename ) ) { return failure( 'Invalid download name.', 400 ); }
+	$name = disposition( $filename );
 	if ( is_wp_error( $name ) ) { return $name; }
-	$type = $request->get_query_params()['type'] ?? $entry['content_type'];
+	$type = $query['type'] ?? $entry['content_type'];
 	if ( ! is_string( $type ) || strlen( $type ) > 255 || preg_match( '/[\x00-\x1f\x7f]/', $type ) || ! preg_match( '~\A[a-zA-Z0-9!#$&^_.+-]+/[a-zA-Z0-9!#$&^_.+-]+(?:;[^\r\n]*)?\z~D', $type ) ) { return failure( 'Invalid download media type.', 400 ); }
 	// Fetch and verify only after the name and type are valid, so a bad request costs no transfer.
 	$bytes = materialize( $entry );
@@ -72,5 +75,8 @@ add_filter( 'rest_pre_dispatch', static function ( $result, $server, $request ) 
 
 add_action( 'rest_api_init', static function () : void {
 	register_rest_route( \Axismundi\Jmap\Http\REST_NAMESPACE, '/upload/(?P<accountId>a[0-9a-f]{32})', array( 'methods' => 'POST', 'permission_callback' => '\\Axismundi\\Jmap\\Http\\permission', 'callback' => __NAMESPACE__ . '\\upload' ) );
-	register_rest_route( \Axismundi\Jmap\Http\REST_NAMESPACE, '/download/(?P<accountId>a[0-9a-f]{32})/(?P<blobId>' . ID_PATTERN . ')/(?P<name>[^/]+)', array( 'methods' => 'GET', 'permission_callback' => '\\Axismundi\\Jmap\\Http\\permission', 'callback' => __NAMESPACE__ . '\\download' ) );
+	$route = '/download/(?P<accountId>a[0-9a-f]{32})/(?P<blobId>' . ID_PATTERN . ')';
+	$args = array( 'methods' => 'GET', 'permission_callback' => '\\Axismundi\\Jmap\\Http\\permission', 'callback' => __NAMESPACE__ . '\\download' );
+	register_rest_route( \Axismundi\Jmap\Http\REST_NAMESPACE, $route, $args );
+	register_rest_route( \Axismundi\Jmap\Http\REST_NAMESPACE, $route . '/(?P<name>[^/]+)', $args );
 } );

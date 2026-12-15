@@ -11,7 +11,8 @@ POST는 405이고 본문·자격증명을 다른 경로로 재전송하도록 �
 | /wp-json/axismundi/jmap/v1/session | GET, HEAD | 새 Session URL로 308, 쿼리 유지 |
 | /wp-json/axismundi/jmap/v1 | POST | apiUrl. 단일 JMAP 메서드 배치.  GET 은 코어 네임스페이스 인덱스 |
 | /wp-json/axismundi/jmap/v1/upload/{accountId} | POST | uploadUrl |
-| /wp-json/axismundi/jmap/v1/download/{accountId}/{blobId}/{name} | GET | downloadUrl |
+| /wp-json/axismundi/jmap/v1/download/{accountId}/{blobId}?name={name}&type={type} | GET | downloadUrl (파일 확장자가 경로 끝에 오지 않음) |
+| /wp-json/axismundi/jmap/v1/download/{accountId}/{blobId}/{name} | GET | 기존 다운로드 URL 호환 |
 | /wp-json/axismundi/jmap/v1/eventsource | GET | eventSourceUrl. 기본 비활성이면 인증 후 204 |
 
 JMAP 전송 URL 은 전부 `axismundi/jmap/v1` 한 namespace 아래에 둔다. Stalwart 가

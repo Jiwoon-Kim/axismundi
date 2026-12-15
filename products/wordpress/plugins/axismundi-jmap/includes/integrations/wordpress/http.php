@@ -48,10 +48,11 @@ function dispatch( \WP_REST_Request $request ) {
 
 function session_transport() : \stdClass {
 	$base = rest_url( REST_NAMESPACE . '/' );
+	$query_separator = str_contains( $base, '?' ) ? '&' : '?';
 	return (object) array(
 		'apiUrl' => untrailingslashit( $base ),
 		'uploadUrl' => $base . 'upload/{accountId}',
-		'downloadUrl' => $base . 'download/{accountId}/{blobId}/{name}?type={type}',
+		'downloadUrl' => $base . 'download/{accountId}/{blobId}' . $query_separator . 'name={name}&type={type}',
 		'eventSourceUrl' => $base . 'eventsource?types={types}&closeafter={closeafter}&ping={ping}',
 	);
 }

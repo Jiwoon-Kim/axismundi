@@ -19,7 +19,7 @@ function download_url( string $account, array $entry ) : string {
 	$type = (string) $entry['content_type'];
 	$extension = Blobs\upload_extension( $type, get_current_user_id() ) ?? 'bin';
 	$name = $entry['blob_id'] . '.' . $extension;
-	return add_query_arg( array( '_wpnonce' => wp_create_nonce( 'wp_rest' ), 'type' => $type ), rest_url( \Axismundi\Jmap\Http\REST_NAMESPACE . '/download/' . $account . '/' . $entry['blob_id'] . '/' . rawurlencode( $name ) ) );
+	return add_query_arg( array( '_wpnonce' => wp_create_nonce( 'wp_rest' ), 'name' => $name, 'type' => $type ), rest_url( \Axismundi\Jmap\Http\REST_NAMESPACE . '/download/' . $account . '/' . $entry['blob_id'] ) );
 }
 
 /** The form the blob storage settings submit with, which lives outside Settings > Media's own form. */

@@ -486,6 +486,23 @@ Account별 용량     역할·Account의 quota 키 maxDiskBytes. 관리자가 �
     Account별 `/accounts/{id}?context=edit`(account_quotas, revision CAS). 본인의 edit 컨텍스트라도 quota 칸은 읽기 전용.
     관리자라는 이유로 그 Account의 파일 접근권이 생기지는 않는다.
   - 공유(S)로 소유 Account에 업로드해도 소유 Account 한도가 적용된다. 초과 시 남은 바이트 수를 알려 주지 않고 거절한다.
+  - **사이트 전체 용량은 `scope: domain` Quota(소유자 2026-12-15).** RFC 9425 §3.1 domain = "이 도메인을 공유하는 모든
+    Account", global = "서버의 모든 Account". WordPress 사이트 = domain, 멀티사이트 네트워크 = global.
+    - 사이트 관리자(`manage_options`)가 접근할 수 있는 Account에서만 domain Quota를 노출한다.
+      `Quota/get`, `Quota/query`, `Quota/changes`, `Quota/queryChanges`에 같은 가시성 규칙을 적용한다.
+      일반 사용자는 직접 위임 Account에서도 account scope만 본다(RFC 9425 §8).
+    - `used`는 사이트가 저장한 JMAP blob 바이트다. Account별 사용량을 더하지 않고 같은 저장 객체를 한 번만 센다.
+      `hardLimit`은 설정 → 미디어의 JMAP 저장소 한도이며, 같은 집계 기준으로 집행한다.
+      `name` 또는 `description`에는 현재 백엔드를 명시한다. 관리자가 한도를 설정하지 않았으면 domain 객체를
+      내지 않는다(`hardLimit` 필수). 사용량은 관리 화면에서 본다.
+    - global은 멀티사이트 단위로 플러그인을 확장할 때 검토(네트워크 전체, `manage_network`). 지금은 내지 않는다.
+    - 거절은 Account 한도든 사이트 한도든 같은 모양(`overQuota`·업로드 거절, 남은 바이트 없음) — 사이트 상태가 새지 않게.
+    - **백엔드 진단은 별개다.** WP 미디어(`wp/v2/media`)는 JMAP 사용량에 포함하지 않는다. 파일시스템에서는
+      JMAP 저장 경로의 여유 공간을 읽을 수 있을 때만 관리자에게 표시하고, WP 미디어와 같은 볼륨임을 확인한
+      경우에만 공유 공간이라고 표시한다. 파일시스템 여유 공간을 호스팅 계정의 남은 할당량으로 해석하지 않는다.
+      R2·S3는 WordPress 호스트의 디스크 용량과 별개이며, 공급자 한도나 잔량을 확인할 수 없으면 알 수 없음으로 표시한다.
+      JMAP 한도 이내에서 백엔드 쓰기가 실패하면 저장소 오류로 처리한다. 사용자에게 내부 용량 수치를 노출하지 않고
+      관리자 진단에서는 한도 초과와 백엔드 쓰기 실패를 구분한다.
   - **비표준 확장은 범위 밖(소유자 2026-12-15).** 공유받은 사람에게 quota 공개, 공유 폴더별 하위 할당 같은 것은
     표준(8620·9670·9425·9404) 100% 달성, 엣지 케이스 정리, 안정화 이후에야 검토한다. quota를 보여 주려면 위임(G)을 준다.
 - 사용량은 백엔드와 무관하게 blob 행의 `size` 합으로 센다. 백엔드를 바꿔도 기존 행이 옛 저장소에 남아 있으므로

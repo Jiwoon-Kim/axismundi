@@ -111,7 +111,7 @@ function event_source_headers() : void {
 
 function event_source_retry() : void {
 	event_source_headers();
-	printf( "retry: %d\n\n", wp_rand( 5000, 15000 ) );
+	echo 'retry: ' . absint( wp_rand( 5000, 15000 ) ) . "\n\n";
 }
 
 add_filter( 'rest_pre_serve_request', static function ( $served, $response, $request ) {

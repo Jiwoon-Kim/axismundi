@@ -239,7 +239,7 @@ U(user, account) = 이 User가 이 Account로 할 수 있는 동작          ←
 myRights(obj)    = 객체 ACL(소유·shareWith)로 정한 권리 ∩ U(user, account)의 해당 동작
                    (예: mayDelete ⇐ jmapFileNodeDestroy ∈ U,  mayShare ⇐ fileNodeShare ∈ U)
 
-Session          accountCapabilities 는 §5.2c 노출 규칙을 따른다(2026-12-15 — 표준 URN은 U로 키를 빼지 않는다)
+Session          accountCapabilities[C] 나옴 ⇔ 이 User가 이 Account에서 C의 메서드를 하나라도 쓸 수 있음(§5.2c, RFC 8620 §2)
                  isReadOnly ⇔ U 에 쓰기 계열 권한이 하나도 없음
 메서드 실행      FileNode/set 의 create·update·destroy 를 각각 jmapFileNodeCreate/Update/Destroy 로 검사
 한도             모듈이 등록한 quota 키(§5.1a): 역할 값 → Account 값(키 단위 대체) → (User 몫은 좁히기만)
@@ -279,8 +279,7 @@ Session 에 Account 가 나옴 ⇔ G(user, account) 있음  ∨  S(user, account
 S(user, account) = 이 User에게 공유된 객체들의 권리(shareWith 항목) 합  — 객체 범위
 
 U_S(user, account) = A(account) ∩ WP(user) ∩ (S 의 권리를 권한 이름으로 바꾼 것)
-  accountCapabilities  §5.2c — 표준 URN 전부(personal 전용 선언 제외). 범위는 /query·myRights 가 자른다
-                       (2026-12-15 변경. 이전안: 공유된 객체 타입의 capability 만)
+  accountCapabilities  공유된 객체 타입의 capability 만 (예: FileNode 만 공유됐으면 filenode 만, RFC 8620 §2)
   isPersonal           false
   isReadOnly           공유 권리에 쓰기 계열이 없으면 true
   메서드 결과          공유된 객체(와 그 하위)만. /query·/changes 도 그 범위로 잘림
@@ -296,26 +295,37 @@ G 와 S 가 둘 다 있으면  U = U_G ∪ U_S 가 아니라, G 범위는 G 대�
 - Account owner(personal)도 다른 User에게 Account 접근권을 주지 못한다 — 관리자에게 요청한다.
   나중에 owner 위임을 열면 Stalwart 규칙("주는 사람은 자기 실효 권한 안에서만")을 함께 넣는다.
 
-### 5.2c capability 노출 규칙 — 표준 URN과 특수 URN (소유자 2026-12-15)
+### 5.2c capability 노출 규칙 — 표준 URN과 특수 URN (소유자 2026-12-15, 같은 날 RFC 대조로 정정)
+
+**RFC 8620 §2가 정한다:** `accountCapabilities`에는 그 User가 이 Account에서 해당 capability의 메서드를 쓸 수 있을 때만
+키를 넣는다(MUST), 쓸 수 없으면 넣지 않는다(MUST NOT). 쓸 수 없는 Account에 호출하면 `accountNotSupportedByMethod`.
+RFC의 예도 "contacts만 공유된 Account는 contacts capability만"이다. 처음 적었던 "표준 URN은 모든 Account에 서버
+capabilities 그대로"는 이 MUST NOT을 어겨서 버렸다(Codex 지적, 원문 확인).
 
 ```txt
+키 있음 ⇔ 이 User가 이 Account에서 그 capability의 메서드를 하나라도 쓸 수 있음(읽기 포함)
+          = U(G 경로) 또는 S(공유 객체 타입)에 그 capability 소속 권한이 하나라도 있음
+
 표준 URN   core·blob·blob2·filenode·quota, 이후 calendars·contacts …
-           accountCapabilities = 서버 capabilities (Session 에 나온 모든 Account 에)
-           가부는 메서드·객체 단위: isReadOnly, capability 속성의 may*(예: 최상위 생성), 객체 myRights,
-           메서드 forbidden, uploadUrl 403. 판정 입력 = U(WP 관문·G·isPersonal) / S / 객체 ACL.
-           예외: 모듈이 personal 전용으로 선언한 URN(성질상 소유자만 쓰는 것 — quota, 이후 submission·
-           vacationresponse·sieve)은 isPersonal Account 에만. Stalwart fixture 에서 공유 Account b 에
-           submission·sieve·quota·vacationresponse 가 없는 것과 같은 모양. 역할로 거르는 것이 아니다.
+           관문 기본값이 read 라(§5 L3) 개인·위임 Account 에서는 사실상 늘 키가 있다.
+           쓰기 제한은 키를 빼지 않고 isReadOnly·capability 속성 may*(최상위 생성 등)·객체 myRights·
+           메서드 forbidden·uploadUrl 403 으로 낸다 — 읽기 메서드가 하나라도 되면 키는 남는다.
+           공유로만 보이는 Account(S)는 공유된 객체 타입의 capability 만(c27d207 동작이 맞다).
+           quota(RFC 9425)는 Account 에 걸린 한도라 "이 Account 의 quota 를 읽을 권한"으로 판단한다:
+           개인 Account 와 직접 위임(G, 읽기 전용 포함) Account 에는 키, 공유(S)로만 보이는 Account 에는 없음
+           (소유 Account 전체 사용량·한도는 공유받은 사람에게 숨긴다). 이후 submission·vacationresponse·sieve 처럼
+           성질상 소유자 메서드인 URN 은 각 모듈이 같은 방식으로 G/S 범위를 선언한다.
 특수 URN   서버 관리·벤더·실험(todo urn:com.example:jmap:todo, Stalwart urn:stalwart:jmap 류)
-           accountCapabilities 키를 Account 역할·덮어쓰기(A)로 거른다. 키가 있으면 그 Account에서 쓸 수 있다.
+           Account 역할·덮어쓰기(A)가 그 capability 권한을 주지 않으면 키가 없다.
 ```
 
-- 판정식 U는 그대로다. 바뀌는 것은 U가 Session에 **나타나는 방식**뿐: 표준 URN에서는 키 제거가 아니라
-  `isReadOnly`·`may*`·`myRights`·`forbidden`·403으로 나간다.
+- 판정식 U는 그대로다. 소유자 의도("세부 가부는 메서드 단위")는 **쓰기** 쪽에 적용된다: 읽기가 되는 한 키는 남고,
+  쓰기는 메서드·객체 단위로 막는다. 키 자체가 빠지는 것은 그 capability의 메서드를 하나도 못 쓸 때뿐이다.
 - Todo는 Tasks GUI 이후 서버·클라이언트에서 걷어낼 가능성이 높아, Account 역할 필터를 실험하는 특수 URN으로 둔다.
-- 관문 밖 User(예: 새 설치의 구독자)도 표준 URN이 광고된다. blob 생성 관문 밖이면 업로드 403·`Blob/upload` 거부,
-  FileNode 쓰기 없으면 `may*` false·`isReadOnly` true.
-- 이 규칙은 현재 동작과 같은 모양이다(blob·filenode는 `read` 사용자 전부에 광고, Todo만 Account별) — 이관 보존이 쉽다.
+- 관문 밖 User(예: 새 설치의 구독자): FileNode·blob 읽기는 `read`라 키가 있고, blob 생성 관문 밖이면 업로드 403·
+  `Blob/upload` 거부, FileNode 쓰기 없으면 `may*` false·`isReadOnly` true.
+- 이 규칙은 현재 동작과 같은 모양이다(blob·filenode는 `read` 사용자 전부에 광고, Todo만 Account별, 공유 Account는
+  공유 타입만) — 이관 보존이 쉽다.
 
 ### 5.2b Replace는 자기 층 안에서만 대체한다
 
@@ -470,10 +480,14 @@ Account별 용량     역할·Account의 quota 키 maxDiskBytes. 관리자가 �
   못 읽었다고 적는다(추정치를 만들지 않는다).
 - **보기와 바꾸기를 나눈다(소유자 2026-12-15).**
   - 사용자는 자기 quota를 **표준 JMAP Quotas(RFC 9425, `urn:ietf:params:jmap:quota`)로 읽기만** 한다.
-    RFC 9425에는 `Quota/set`이 없다(get·changes·query·queryChanges만). personal 전용 URN(§5.2c).
+    RFC 9425에는 `Quota/set`이 없다(get·changes·query·queryChanges만). 개인·직접 위임(G) Account에만(§5.2c), 공유(S)로만 보이는 Account에는 없음.
     quota 키 `maxDiskBytes` → Quota 객체(`resourceType` octets, `scope` account, `used`, `hardLimit`).
   - 바꾸는 곳은 관리 REST뿐이고 `manage_options`만: 역할 기본값 `/account-roles`(role_quotas),
     Account별 `/accounts/{id}?context=edit`(account_quotas, revision CAS). 본인의 edit 컨텍스트라도 quota 칸은 읽기 전용.
+    관리자라는 이유로 그 Account의 파일 접근권이 생기지는 않는다.
+  - 공유(S)로 소유 Account에 업로드해도 소유 Account 한도가 적용된다. 초과 시 남은 바이트 수를 알려 주지 않고 거절한다.
+  - **비표준 확장은 범위 밖(소유자 2026-12-15).** 공유받은 사람에게 quota 공개, 공유 폴더별 하위 할당 같은 것은
+    표준(8620·9670·9425·9404) 100% 달성, 엣지 케이스 정리, 안정화 이후에야 검토한다. quota를 보여 주려면 위임(G)을 준다.
 - 사용량은 백엔드와 무관하게 blob 행의 `size` 합으로 센다. 백엔드를 바꿔도 기존 행이 옛 저장소에 남아 있으므로
   사용량에서 빠지지 않는다.
 
@@ -501,8 +515,9 @@ Session 하나만 읽어 다음 열을 만든다. WordPress JMAP 서버가 이 �
 
 따라서:
 
-- (2026-12-15 §5.2c로 좁힘) **Server Yes · Account No**는 특수 URN이 역할로 걸렸거나 personal 전용 URN이 비개인
-  Account에 없는 경우만 뜻한다. 표준 URN의 허가 여부는 `isReadOnly`·`may*`·`myRights`로 본다. 그래서
+- **Server Yes · Account No**는 "서버는 지원하지만 이 User가 이 Account에서 그 메서드를 하나도 못 씀"을 뜻한다
+  (특수 URN이 역할로 걸림, 공유 Account에 그 타입이 없음, S 전용 Account의 quota). 쓰기만 막힌 경우는 `isReadOnly`·`may*`·
+  `myRights`로 본다(§5.2c). 그래서
   Session 최상위 `capabilities`를 사용자별로 줄이지 않는다(§11-5 정리).
 - **Account마다 다른 집합**이 나와야 한다 — 개인 Account와 Group Account에 붙인 역할(§5 L1)이
   다르고, 개별 덮어쓰기가 있으면 그 Account만 다르다. "Compare accounts"가 이 차이를 보여 준다.
@@ -663,8 +678,8 @@ subscriber       (없음)      ← Account·Actor는 만들지만 JMAP 권한 0
 - `myRights`의 true가 항상 U의 해당 권한을 함의하는지(객체 ACL이 owner여도).
 - 마이그레이션 동작 변화 0: 기존 허가 행·`read` 역할 상태에서 업그레이드 전후 Session 바이트 동일.
 - WP 역할 대응: inherit Account는 `set_user_role` 후 다음 요청에서 대응 역할, 직접 지정 Account는 그대로.
-  구독자(새 설치) = Account·Actor는 있고 표준 URN은 광고되지만 쓰기 관문 밖이면 `isReadOnly` true·`may*` false·
-  업로드 403(§5.2c, 2026-12-15 변경. 이전안: `accountCapabilities` {}).
+  구독자(새 설치) = Account·Actor는 있고 읽기 메서드가 되는 표준 URN은 광고되지만 쓰기 관문 밖이면 `isReadOnly` true·
+  `may*` false·업로드 403(§5.2c, 2026-12-15 변경. 이전안: `accountCapabilities` {}).
 - 역할 회수 → 다음 메서드에서 즉시 거부, Session `state` 변경.
 - **첫 감사의 핵심 — 권한이 교차하지 않는가.** 세 User를 따로 둔다:
   C2S 발행만(managers editor, JMAP 접근 없음) / JMAP 쓰기만 / JMAP 읽기만.
@@ -681,8 +696,9 @@ subscriber       (없음)      ← Account·Actor는 만들지만 JMAP 권한 0
 - `maxDiskBytes` quota: 업로드 잠금 안에서 경계값 정확히(한도 = 사용량 + 증가분은 허용, +1은 거부).
 - quota 보기·바꾸기 분리: `Quota/get`이 자기 personal Account 값을 내고 `Quota/set`은 `unknownMethod`,
   일반 User의 `accounts/{자기 id}` quota PATCH는 403, 관리자 변경은 다음 업로드부터 반영.
-- 노출 규칙(§5.2c): 표준 URN은 모든 Account `accountCapabilities` = 서버 `capabilities`(personal 전용 제외),
-  특수 URN만 역할로 빠짐. 관문 밖 User에게 쓰기 메서드·업로드가 실제로 거부되는지 호출로 단언.
+- 노출 규칙(§5.2c, RFC 8620 §2): 모든 Account·User 조합에서 키가 있으면 그 capability 메서드 하나 이상이 실제로
+  성공하고, 키가 없으면 호출이 `accountNotSupportedByMethod`. 공유 Account는 공유 타입만. 관문 밖 User에게 쓰기
+  메서드·업로드가 실제로 거부되는지 호출로 단언.
 - known-positive: 판정을 일부러 우회한 변형(mutant)이 해당 단언에서 잡히는지.
 
 ## 13. 관리 API — REST인가 JMAP인가
@@ -740,7 +756,7 @@ User u4 (WP author)
   A8  Group Account           G = write 프리셋(JMAP 쓰기 가능), managers 행 없음 → C2S 발행 불가
                               (A5의 반대 방향 — 양방향 분리 증명)
 User u2 (WP subscriber)
-  A6  개인 Account            관문 밖 → 표준 URN 광고·isReadOnly true·업로드 403, 특수 URN(Todo) 없음
+  A6  개인 Account            쓰기 관문 밖 → 읽기 되는 표준 URN 광고·isReadOnly true·업로드 403, 특수 URN(Todo) 없음
   A2  같은 Group Account      G = read → A2를 u1과 다른 모양으로 봄
 User u3 (WP editor, 역할 직접 지정으로 고정)
   WP 역할을 subscriber로 내려도 Account 역할 그대로

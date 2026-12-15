@@ -1,0 +1,29 @@
+# Account 권한 슬라이스 1 기준선
+
+2026-12-15. 서버 권한 구현 전, wp-env에서 UUID Account ID를 사용한다.
+`AX_C2S_HTTP_ORIGIN=http://wordpress wp eval-file wp-content/plugins/axismundi-jmap/tests/audit-permission-crossing.php`
+(CLI 컨테이너에서 UID 33:33). S3 감사와 HTTP 업로드는 실행하지 않는다.
+실측 33개 중 26개 통과, 알려진 차이 7개.
+
+| Fixture | 구현 전 실측 |
+| --- | --- |
+| A1 | 저자가 자기 Account에 쓸 수 있다. |
+| A2 | 같은 Account에서 writer와 reader를 구분하고, 사이트 관리 권한만으로는 접근할 수 없다. 기존 위임은 개별 Destroy deny를 표현하지 못해 writer의 삭제가 실행된다. |
+| A3 | 읽기 위임이 보이고 쓰기는 허용되지 않는다. Replace가 Account 상한을 넘지 못하는지에 대한 단언은 새 저장·판정이 필요하다. |
+| A4 | 공유 목록만 직접 조회할 수 있다. 미구독 공유 Account는 Session에 나오지 않는다. |
+| A5 | C2S 201이지만 Session 미노출, JMAP `accountNotFound`, Blob 접근 거부. 앞으로도 통과해야 한다. |
+| A6 | 기존 설치의 구독자는 개인 Account를 유지하며 Todo가 자동으로 활성화되지 않는다. 새 설치의 빈 capability 검사는 별도다. |
+| A7 | 기존 G 읽기와 S 쓰기를 함께 부여하면 L1만 수정된다. L2는 `forbidden`; S 회수 후에도 G 읽기와 Session 노출은 남는다. |
+| A8 | 기존 G 쓰기의 JMAP 쓰기와 Blob 권한 판정은 성공한다. 같은 사용자의 C2S는 권한에서 403으로 거부된다. |
+| 저장 API | 역할 저장·삭제, Account 역할 지정, 접근 부여·회수에 필요한 공개 PHP 함수 다섯 개가 아직 없다. |
+
+기준선의 알려진 차이는 `[BASELINE]`으로 출력한다. 회귀 검사가 실패하면 명령도 실패하며,
+새 접근 부여 API가 들어오면 알려진 차이도 더 이상 허용하지 않는다.
+
+## 구현 전 확인할 결정
+
+현재 Session은 공유 Account 후보를 수집할 때 구독된 목록만 본다. 메서드 인가는 구독 여부와
+독립이다. 설계의 `G ∨ S`를 미구독 공유에도 적용하면 기존 사용자 Session 바이트가 달라진다.
+이관 시 기존 구독 투영을 유지할지, 이 차이를 의도된 변경으로 인정할지 정해야 한다.
+역할 고정·상속, Replace, 새 설치와 업그레이드 전후 비교, 실제 업로드 quota는 아직 이 기준선의
+합격 판정 범위가 아니다.

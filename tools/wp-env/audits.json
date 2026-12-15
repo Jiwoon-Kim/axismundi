@@ -9,6 +9,7 @@
   "requirements": {
     "axismundi-actors/tests/audit-accounts-navigation-http.php": ["AX_ADMIN_HTTP_ORIGIN"],
     "axismundi-activities/tests/audit-c2s-outbox-http.php": ["AX_C2S_HTTP_ORIGIN"],
+    "axismundi-jmap/tests/audit-permission-crossing.php": ["AX_C2S_HTTP_ORIGIN"],
     "axismundi-actors/tests/audit-actor-uri-preservation.php": ["AX_ACTOR_URI_BASELINE"]
   },
   "environment": {
@@ -16,6 +17,9 @@
       "AX_ADMIN_HTTP_ORIGIN": "http://wordpress"
     },
     "axismundi-activities/tests/audit-c2s-outbox-http.php": {
+      "AX_C2S_HTTP_ORIGIN": "http://wordpress"
+    },
+    "axismundi-jmap/tests/audit-permission-crossing.php": {
       "AX_C2S_HTTP_ORIGIN": "http://wordpress"
     },
     "axismundi-activities/tests/audit-wp-post-deletion.php": {

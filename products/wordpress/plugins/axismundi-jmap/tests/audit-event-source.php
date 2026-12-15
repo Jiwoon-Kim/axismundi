@@ -5,12 +5,15 @@ if ( 'local' !== wp_get_environment_type() ) { exit( 1 ); }
 require_once ABSPATH . 'wp-admin/includes/user.php';
 
 use Axismundi\Jmap\TodoPoc;
+use const Axismundi\Jmap\Http\EVENT_SOURCE_OPTION;
 use function Axismundi\Jmap\Http\{event_source_states, event_source_delta, event_source_acquire_slots, event_source_release_slots};
 
 global $wpdb;
 $users = array();
 $actors = array();
 $original = get_current_user_id();
+$saved_option = get_option( EVENT_SOURCE_OPTION, null );
+$saved_cookie = $_COOKIE[LOGGED_IN_COOKIE] ?? null;
 $check = static function ( bool $ok, string $label ): void {
 	if ( ! $ok ) { throw new RuntimeException( $label ); }
 	echo "PASS $label\n";
@@ -52,15 +55,37 @@ try {
 	$headers = array(
 		'Host' => $host, 'Cookie' => LOGGED_IN_COOKIE . '=' . $cookie, 'X-WP-Nonce' => wp_create_nonce( 'wp_rest' ),
 	);
-	$get = static fn() => wp_remote_get( $origin . $path, array( 'timeout' => 20, 'redirection' => 0, 'headers' => $headers ) );
-	$busy = static fn( $r ) => 503 === wp_remote_retrieve_response_code( $r ) && '5' === wp_remote_retrieve_header( $r, 'retry-after' );
+	$get = static fn( string $route = '' ) => wp_remote_get( $origin . ( $route ?: $path ), array( 'timeout' => 30, 'redirection' => 0, 'headers' => $headers ) );
+	$busy = static function ( $r ) : bool {
+		return 200 === wp_remote_retrieve_response_code( $r )
+			&& str_starts_with( (string) wp_remote_retrieve_header( $r, 'content-type' ), 'text/event-stream' )
+			&& preg_match( '/\Aretry: ([0-9]+)\n\n\z/D', wp_remote_retrieve_body( $r ), $match )
+			&& (int) $match[1] >= 5000 && (int) $match[1] <= 15000
+			&& '' === wp_remote_retrieve_header( $r, 'retry-after' );
+	};
+	delete_option( EVENT_SOURCE_OPTION );
+	$disabled = $get();
+	$check( 204 === wp_remote_retrieve_response_code( $disabled ) && '' === wp_remote_retrieve_body( $disabled ), 'default authenticated response is empty 204' );
+	$invalid_path = strtok( $path, '?' ) . '?types=!';
+	$check( 204 === wp_remote_retrieve_response_code( $get( $invalid_path ) ), 'disabled endpoint does not parse stream parameters' );
+	$denied = wp_remote_get( $origin . $path, array( 'timeout' => 30, 'headers' => array( 'Host' => $host ) ) );
+	$check( 401 === wp_remote_retrieve_response_code( $denied ), 'disabled endpoint still requires authentication' );
+	$session_path = wp_parse_url( rest_url( \Axismundi\Jmap\Http\REST_NAMESPACE . '/session' ), PHP_URL_PATH );
+	$session_response = $get( $session_path );
+	$session = json_decode( wp_remote_retrieve_body( $session_response ), true );
+	$template = $session['eventSourceUrl'] ?? null;
+	$check( 200 === wp_remote_retrieve_response_code( $session_response ) && is_string( $template )
+		&& str_contains( $template, '{types}' ) && str_contains( $template, '{closeafter}' ) && str_contains( $template, '{ping}' ),
+		'disabled Session still publishes the EventSource URL template' );
+	update_option( EVENT_SOURCE_OPTION, '1', false );
+	$check( 400 === wp_remote_retrieve_response_code( $get( $invalid_path ) ), 'enabled endpoint validates stream parameters' );
 	$held = event_source_acquire_slots( $owner );
 	try {
-		$check( 2 === count( $held ) && $busy( $get() ), 'second stream for the same user gets 503 and Retry-After' );
+		$check( 2 === count( $held ) && $busy( $get() ), 'second stream for the same user gets only a retry directive' );
 	} finally { event_source_release_slots( $held ); }
 	$held = event_source_acquire_slots( $peer );
 	try {
-		$check( 2 === count( $held ) && 200 === wp_remote_retrieve_response_code( $get() ), 'different users can stream concurrently' );
+		$check( 2 === count( $held ) && str_contains( wp_remote_retrieve_body( $get() ), 'event: state' ), 'different users can stream concurrently' );
 		// Occupy the remaining site slots on this DB connection while HTTP uses another.
 		$site_slots = array();
 		try {
@@ -69,9 +94,9 @@ try {
 				$check( '1' === (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $slot ) ), 'site slot ' . $i . ' occupied' );
 				$site_slots[] = $slot;
 			}
-			$check( $busy( $get() ), 'site limit gets 503 and Retry-After' );
+			$check( $busy( $get() ), 'site limit gets only a retry directive' );
 		} finally { event_source_release_slots( $site_slots ); }
-		$check( 200 === wp_remote_retrieve_response_code( $get() ), 'freed site slot and rejected user slot can be acquired again' );
+		$check( str_contains( wp_remote_retrieve_body( $get() ), 'event: state' ), 'freed site slot and rejected user slot can be acquired again' );
 	} finally { event_source_release_slots( $held ); }
 	$r = wp_remote_get( $origin . $path, array( 'timeout' => 20, 'redirection' => 0, 'headers' => $headers ) );
 	if ( is_wp_error( $r ) ) { throw new RuntimeException( $r->get_error_message() ); }
@@ -92,6 +117,10 @@ try {
 	$check( 200 === wp_remote_retrieve_response_code( $idle ) && str_contains( $body, "event: ping\ndata: {\"interval\":1}" )
 		&& ! str_contains( $body, 'event: state' ) && ! str_contains( $body, 'id:' ), 'unchanged reconnect has only pings, with no new event ID' );
 } finally {
+	if ( null === $saved_option ) { delete_option( EVENT_SOURCE_OPTION ); }
+	else { update_option( EVENT_SOURCE_OPTION, $saved_option ); }
+	if ( null === $saved_cookie ) { unset( $_COOKIE[LOGGED_IN_COOKIE] ); }
+	else { $_COOKIE[LOGGED_IN_COOKIE] = $saved_cookie; }
 	global $wpdb;
 	wp_set_current_user( $original );
 	foreach ( $actors as $id ) {

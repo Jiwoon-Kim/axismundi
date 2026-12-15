@@ -45,24 +45,23 @@ or start a daemon. If your site is served over HTTPS, it can serve JMAP.
 * **Your choice of where the bytes live.** A directory on the server -- verified before use,
   so that the files cannot be fetched from a public URL -- or any S3-compatible bucket such as
   Amazon S3, Cloudflare R2 or MinIO. Uploads to the WordPress Media Library are not affected.
-* **Push over EventSource.** Clients can hold a short event stream and are told which data
-  types changed, so they sync only when something did. Connections are short and limited, so
-  that streams do not tie up your PHP workers.
+* **Optional push over EventSource.** Off by default. When enabled, clients can open a short
+  event stream to learn which supported data types changed. Each open stream occupies a PHP
+  worker, so both stream duration and concurrent connections are limited.
 * **A worked example data type.** A small Todo list type, using the example capability from the
   JMAP sharing specification (`urn:com.example:jmap:todo`), with sharing between users through
   Principals (RFC 9670). It exists so that a client author can test sync, sharing and copying
   end to end against a real server. It is deliberately limited to what the specification
   example describes.
-* **An extension point.** Other plugins register their own capabilities and methods, and get
-  accounts, permissions, blobs, state tracking and push for free. Axismundi JMAP FileNode is the
-  first one.
+* **An extension point.** Other plugins register their own capabilities and methods, and can
+  reuse the account, permission and blob services. Axismundi JMAP FileNode is the first one.
 
 = What this version does not do =
 
 * It is not a mail server. There is no `Mailbox` or `Email` type, and no SMTP or IMAP.
 * There are no Contacts or Calendars methods yet.
-* Push is EventSource only. `PushSubscription` (push to a URL the client supplies) is not
-  implemented, so clients that rely on it must poll.
+* `PushSubscription` (push to a URL the client supplies) is not implemented. Clients can
+  poll the supported `*/changes` methods to stay in sync without push.
 * There is no WebSocket transport (RFC 8887).
 * JMAP clients sign in with a WordPress **Application Password** (or, in wp-admin, the normal
   login cookie). There is no OAuth flow.
@@ -126,7 +125,15 @@ what this plugin provides. Mail would be a separate extension, and none is inclu
 It needs nothing beyond WordPress, PHP 8.1 and HTTPS. Two things depend on the host: whether a
 directory can be kept private from the web (the plugin checks this and refuses to store files
 if it cannot -- on nginx hosts, use an S3-compatible bucket instead), and how long the host lets
-an event stream stay open (streams are kept short for this reason).
+an optional event stream stay open. Polling does not require an open stream.
+
+= How do I enable EventSource? =
+
+If your host can spare PHP workers for short streams, run
+`wp option update ax_jmap_event_source_enabled 1`, or enable the
+`axismundi_jmap_event_source_enabled` filter. Set the option to `0` to turn it off
+when no filter overrides it. The Session keeps its EventSource URL either way; when off,
+authenticated requests to it return HTTP 204.
 
 = Can clients see each other's files? =
 
@@ -187,5 +194,5 @@ The plugin does not contact jmap.io, the plugin author, or any analytics service
 
 * First public release: RFC 8620 session and request engine, Actor-backed accounts with
   administrator-assigned capabilities and quotas, private blob storage on a local directory or
-  S3-compatible bucket (RFC 9404 and the `blob2` draft), EventSource push, Principals
+  S3-compatible bucket (RFC 9404 and the `blob2` draft), opt-in EventSource push, Principals
   (RFC 9670), and the Todo example type.

@@ -7,6 +7,8 @@ use function Axismundi\Jmap\server;
 
 defined( 'ABSPATH' ) || exit;
 
+const EVENT_SOURCE_OPTION = 'ax_jmap_event_source_enabled';
+
 function event_source_options( array $query ) : ?array {
 	$types = $query['types'] ?? null;
 	$close = $query['closeafter'] ?? null;
@@ -56,6 +58,9 @@ function event_source_id( int $user, array $states ) : string {
 }
 
 function event_source( \WP_REST_Request $request ) {
+	if ( ! apply_filters( 'axismundi_jmap_event_source_enabled', '1' === (string) get_option( EVENT_SOURCE_OPTION, '0' ) ) ) {
+		return new \WP_REST_Response( null, 204 );
+	}
 	$options = event_source_options( $request->get_query_params() );
 	if ( null === $options ) {
 		return new \WP_Error( 'ax_jmap_event_source_options', 'Invalid EventSource parameters.', array( 'status' => 400 ) );
@@ -99,28 +104,41 @@ function event_source_acquire_slots( int $user ) : array {
 	}
 }
 
+function event_source_headers() : void {
+	header( 'Content-Type: text/event-stream; charset=UTF-8' );
+	header( 'X-Accel-Buffering: no' );
+}
+
+function event_source_retry() : void {
+	event_source_headers();
+	printf( "retry: %d\n\n", wp_rand( 5000, 15000 ) );
+}
+
 add_filter( 'rest_pre_serve_request', static function ( $served, $response, $request ) {
 	if ( $served || '/' . REST_NAMESPACE . '/eventsource' !== $request->get_route()
 		|| 'GET' !== $request->get_method() || 200 !== $response->get_status() ) {
 		return $served;
 	}
 	$user = get_current_user_id();
-	$slots = event_source_acquire_slots( $user );
-	if ( ! $slots ) {
-		status_header( 503 );
-		header( 'Retry-After: 5' );
-		return true;
-	}
+	$slots = array();
+	$started = false;
 	$previous_abort = ignore_user_abort( true );
 	try {
+		$slots = event_source_acquire_slots( $user );
+		if ( ! $slots ) {
+			// Sample saturation logs without adding another database operation.
+			if ( 1 === wp_rand( 1, 128 ) ) { error_log( 'JMAP EventSource slots are busy.' ); }
+			event_source_retry();
+			return true;
+		}
 		[ $types, $close, $ping ] = event_source_options( $request->get_query_params() );
 		$current = event_source_states( $user, $types );
 		$last_id = $request->get_header( 'Last-Event-ID' );
 		$seen = hash_equals( event_source_id( $user, $current ), (string) $last_id ) ? $current : array();
-		header( 'Content-Type: text/event-stream; charset=UTF-8' );
-		header( 'X-Accel-Buffering: no' );
+		event_source_headers();
 		// The type and event ID below are fixed tokens; payloads are single JSON lines.
 		echo "retry: 3000\n\n";
+		$started = true;
 		wp_ob_end_flush_all();
 		flush();
 		$deadline = microtime( true ) + 12;
@@ -145,7 +163,7 @@ add_filter( 'rest_pre_serve_request', static function ( $served, $response, $req
 		}
 	} catch ( \Throwable $error ) {
 		error_log( 'JMAP EventSource failed: ' . get_class( $error ) );
-		if ( ! headers_sent() ) { status_header( 503 ); }
+		if ( ! $started && ! headers_sent() ) { event_source_retry(); }
 	} finally {
 		event_source_release_slots( $slots );
 		ignore_user_abort( $previous_abort );

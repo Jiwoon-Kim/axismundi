@@ -13,17 +13,7 @@ $check = static function ( bool $ok, string $name ) use ( &$count ): void {
 	++$count;
 	echo "PASS $name\n";
 };
-$off = static fn() => '0';
-$on = static fn() => '1';
-add_filter( 'pre_option_ax_jmap_filenode_preview', $off );
-$registry = \Axismundi\Jmap\core_registry();
-FileNode\register( $registry );
-$check( ! $registry->supports( CAPABILITY ), 'No opt-in means no registration' );
-remove_filter( 'pre_option_ax_jmap_filenode_preview', $off );
-add_filter( 'pre_option_ax_jmap_filenode_preview', $on );
-// WordPress reads WP_ENVIRONMENT_TYPE before any options and offers no filter.
-$check( FileNode\preview_enabled(), 'Local explicit opt-in enables the preview' );
-$check( ! FileNode\preview_allowed( 'staging', true ) && ! FileNode\preview_allowed( 'production', true ), 'Neither staging nor production can opt into the preview' );
+$check( ! function_exists( '\Axismundi\Jmap\FileNode\preview_enabled' ) && ! function_exists( '\Axismundi\Jmap\FileNode\preview_allowed' ), 'No environment gate or separate opt-in: activation is the opt-in' );
 FileNode\maybe_install();
 $registry = \Axismundi\Jmap\core_registry();
 FileNode\register( $registry );
@@ -105,6 +95,5 @@ try {
 	}
 	wp_set_current_user( $old );
 	foreach ( $users as $id ) { wp_delete_user( $id ); }
-	remove_filter( 'pre_option_ax_jmap_filenode_preview', $on );
 }
 echo "PASS $count FileNode checks\n";

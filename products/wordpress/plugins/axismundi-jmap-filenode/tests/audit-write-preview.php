@@ -17,8 +17,7 @@ $owner = get_current_user_id();
 $users = $actors = $blobs = array();
 $dir = Blobs\private_temp_dir();
 if ( is_wp_error( $dir ) ) { throw new RuntimeException( $dir->get_error_message() ); }
-$options = array( 'ax_jmap_blob_backend' => 'fs', 'ax_jmap_blob_root' => $dir . '/filenode-' . wp_generate_uuid4(),
-	'ax_jmap_filenode_preview' => '1' );
+$options = array( 'ax_jmap_blob_backend' => 'fs', 'ax_jmap_blob_root' => $dir . '/filenode-' . wp_generate_uuid4() );
 $storage_keys = array( 'ax_jmap_blob_backend', 'ax_jmap_blob_root', 'ax_jmap_blob_verified' );
 $storage_options = static fn() => array_map( static fn( $key ) => get_option( $key, null ), $storage_keys );
 $original_storage = $storage_options();

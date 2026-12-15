@@ -1,12 +1,11 @@
 # Axismundi JMAP FileNode
 
-Development-only preview for draft-ietf-jmap-filenode-22. Requires
-Axismundi JMAP, its current blob/account schemas, and PHP intl (Normalizer).
+JMAP FileNode for draft-ietf-jmap-filenode-22. Requires Axismundi JMAP, its
+current blob/account schemas, and PHP intl (Normalizer).
 
-Activate the plugin in wp-env and opt in with the boolean
-`AXISMUNDI_JMAP_FILENODE_PREVIEW` constant or the option
-`ax_jmap_filenode_preview=1`. Both controls are ignored on staging and
-production. With no opt-in there is no FileNode registration or schema write.
+Activating the plugin is the opt-in: there is no environment gate and no
+separate switch. If a dependency is missing there is no FileNode registration
+or schema write. The capability is the draft's `urn:ietf:params:jmap:filenode`.
 
 The preview provides get, query, changes, queryChanges, set, and copy.
 FileNode records and their Blob references commit in one transaction.

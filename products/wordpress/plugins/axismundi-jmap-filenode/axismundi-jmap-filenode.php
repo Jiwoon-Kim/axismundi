@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: Axismundi JMAP FileNode
- * Description: Opt-in local preview of JMAP FileNode.
- * Version: 0.1.0-dev
+ * Description: JMAP FileNode (draft-ietf-jmap-filenode-22) for Axismundi JMAP: folders and files over the JMAP blob store.
+ * Version: 0.1.0-dev.1
  * Requires at least: 6.7
  * Requires PHP: 8.1
  * Requires Plugins: axismundi-jmap
@@ -15,17 +15,10 @@ require_once __DIR__ . '/includes/store.php';
 require_once __DIR__ . '/includes/methods.php';
 require_once __DIR__ . '/includes/writes.php';
 
-function preview_enabled() : bool {
-	return preview_allowed( wp_get_environment_type(),
-		true === ( defined( 'AXISMUNDI_JMAP_FILENODE_PREVIEW' ) ? AXISMUNDI_JMAP_FILENODE_PREVIEW : '1' === get_option( 'ax_jmap_filenode_preview' ) ) );
-}
-
-function preview_allowed( string $environment, bool $opt_in ) : bool {
-	return $opt_in && in_array( $environment, array( 'local', 'development' ), true );
-}
-
+// Activating the plugin is the opt-in: there is no environment gate and no separate switch.
+// The capability URI is the IETF draft's (draft-ietf-jmap-filenode); the readme names the revision.
 function dependencies_ready() : bool {
-	return preview_enabled() && class_exists( '\Normalizer' ) && class_exists( '\Axismundi\Jmap\Registry' )
+	return class_exists( '\Normalizer' ) && class_exists( '\Axismundi\Jmap\Registry' )
 		&& defined( '\Axismundi\Jmap\Blobs\SCHEMA_VERSION' )
 		&& \Axismundi\Jmap\Blobs\SCHEMA_VERSION === get_option( 'ax_jmap_blob_version' )
 		&& function_exists( '\Axismundi\Jmap\account_access' ) && \Axismundi\Jmap\access_ready();

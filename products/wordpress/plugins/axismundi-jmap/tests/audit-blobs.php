@@ -259,7 +259,16 @@ try {
 	$invalid_link = $http( 'GET', $download_path . '&_wpnonce=invalid', array( 'Cookie' => $cookie ) );
 	$assert( in_array( wp_remote_retrieve_response_code( $invalid_link ), array( 401, 403 ), true ), 'Cookie with invalid query nonce cannot download' );
 	// Read the real admin HTML, not a hand-built URL, so the link producer is part of the regression.
-	$admin_html = $http( 'GET', '/wp-admin/tools.php?page=axismundi-jmap-blobs&account=' . $account, array( 'Cookie' => $cookie ) );
+	$admin_path = '/wp-admin/tools.php?page=axismundi-jmap-blobs&account=' . $account;
+	$denied_admin = $http( 'GET', $admin_path, array( 'Cookie' => $cookie ) );
+	$assert( 403 === wp_remote_retrieve_response_code( $denied_admin ), 'A Blob owner without manage_options cannot open the admin tool' );
+	$fixture_owner = get_userdata( $users[0] );
+	$fixture_owner->add_cap( 'manage_options' );
+	try {
+		$admin_html = $http( 'GET', $admin_path, array( 'Cookie' => $cookie ) );
+	} finally {
+		$fixture_owner->remove_cap( 'manage_options' );
+	}
 	$parser = new WP_HTML_Tag_Processor( wp_remote_retrieve_body( $admin_html ) );
 	$admin_url = null;
 	while ( $parser->next_tag( 'A' ) ) {

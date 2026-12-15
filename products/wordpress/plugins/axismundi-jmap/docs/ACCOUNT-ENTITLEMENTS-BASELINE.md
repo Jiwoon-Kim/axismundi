@@ -33,5 +33,13 @@ Account와 꺼진 Account, 미구독 공유 수신자를 포함한 픽스처 사
 양쪽 리비전에서 실행한다. Session JSON의 필드 순서와 `state`를 포함한 SHA-256 지문이
 모두 일치해야 한다. 이 도구는 Session 원문이나 자격 증명을 출력하지 않고 DB를 바꾸지 않는다.
 
+**Known-positive (wp-env):** 임시 저자 Account의 Todo를 켜자 저자의 지문만 바뀌었다.
+임시 구독자와 편집자의 지문은 같았다. 정책·Todo Account·Principal 픽스처 행을 원복하자
+세 지문이 모두 처음 값으로 돌아왔다. 이 단언은 `audit-permission-crossing.php`에 있다.
+
+**Session `state`:** 사용자 ID와 `state`를 넣기 전 Session의 canonical JSON을 SHA-256으로
+해시한다. DB 버전과 Account revision은 직접 입력되지 않으므로, 투영의 값이 같다면 이관
+자체가 `state`를 바꾸지 않는다. 별도의 바이트 지문은 필드 순서까지 검사한다.
+
 역할 고정·상속, Replace, 새 설치와 업그레이드 전후 비교, 실제 업로드 quota는 아직 이 기준선의
 합격 판정 범위가 아니다.

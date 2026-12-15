@@ -171,6 +171,36 @@ try {
 	$id8 = $account( $a8 );
 	$accounts = array( $aa1, $id2, $id3, $id4, $id5, $id6, $aa7, $id8, $account( $personal[ $u4 ] ) );
 
+	// This control restores the legacy rows directly, before the new store is installed.
+	if ( ! $has( 'set_account_access' ) ) {
+		$capture = static function ( array $subjects ) : array {
+			$variable = 'AX_JMAP_COMPAT_USER_IDS';
+			$old = getenv( $variable );
+			putenv( $variable . '=' . implode( ',', $subjects ) );
+			ob_start();
+			try {
+				( static function () { require __DIR__ . '/entitlement-session-fingerprints.php'; } )();
+				return json_decode( ob_get_contents(), true, 32, JSON_THROW_ON_ERROR );
+			} finally {
+				ob_end_clean();
+				putenv( false === $old ? $variable : $variable . '=' . $old );
+			}
+		};
+		$subjects = array( $u1, $u2, $u3 );
+		$before = $capture( $subjects );
+		$require( array_keys( $before ) === $subjects, 'fingerprint tool captures exactly the requested users' );
+		wp_set_current_user( $admin );
+		$require( true === enable_account( $aa1 ), 'known-positive: enable Todo on the temporary author Account' );
+		$after_enable = $capture( $subjects );
+		$check( array_keys( array_diff_assoc( $before, $after_enable ) ) === array( $u1 )
+			&& array_keys( $after_enable ) === $subjects, 'Known positive: enabling Todo changes only the author Session fingerprint' );
+		$owner_id = $personal[ $u1 ]->get_identity_id();
+		$require( 2 === $wpdb->delete( \Axismundi\Jmap\policies_table(), array( 'account_id' => $owner_id ) )
+			&& 1 === $wpdb->delete( table( 'accounts' ), array( 'account_id' => $aa1 ) )
+			&& 1 === $wpdb->delete( table( 'principals' ), array( 'actor_id' => $owner_id ) ), 'known-positive: restore the unprovisioned fixture Account' );
+		$check( $before === $capture( $subjects ), 'Known positive: restoring the Account restores every Session fingerprint' );
+	}
+
 	wp_set_current_user( $admin );
 	foreach ( array( $aa1, $id2, $id3, $id4, $aa7, $id5, $id8 ) as $id ) { $require( true === enable_account( $id ), "Todo enabled on {$id}" ); }
 	$require( true === axismundi_actors_set_principal_role( $a5->get_identity_id(), 'wp_user', $u1, 'editor' ), 'u1 is a managers editor of A5' );

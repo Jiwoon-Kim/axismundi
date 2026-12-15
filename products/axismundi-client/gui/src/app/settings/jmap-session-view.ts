@@ -287,7 +287,10 @@ export function sessionView(session: unknown): SessionView {
     transport: [
       {label: "WebSocket", on: "urn:ietf:params:jmap:websocket" in capabilities,
         detail: websocket["supportsPush"] === true ? "Push over WebSocket" : "Requests only"},
-      {label: "Event source", on: !!text(root["eventSourceUrl"]), detail: "Push over HTTP"},
+      // RFC 8620 §2 makes eventSourceUrl a required String, so its presence says nothing about whether
+      // the server streams: a server that does not push still lists it (and answers 204). This app
+      // syncs by polling, so it reports the URL as listed and never probes it.
+      {label: "Event source", on: !!text(root["eventSourceUrl"]), detail: "URL listed · this app polls"},
       {label: "Web Push", on: "urn:ietf:params:jmap:webpush-vapid" in capabilities, detail: "VAPID key advertised"},
     ],
     apps: apps.map(app => {

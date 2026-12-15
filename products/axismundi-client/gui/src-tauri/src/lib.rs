@@ -42,6 +42,7 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             files::files_save_uploaded,
             files::files_download,
             files::files_quotas,
+            files::files_changes,
             files::files_usage,
             files_preview::files_preview,
             wordpress::wp_me,

@@ -498,6 +498,70 @@ pub(crate) async fn files_quotas(
     .await
 }
 
+/// Whether the Account's files changed since a state, for polling sync.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Changes {
+    /// The state to ask from next time; `None` when the server could not say what changed.
+    state: Option<String>,
+    changed: bool,
+}
+
+/// Without `since_state`, reads the current FileNode state (RFC 8620 §5.1 `/get` with no ids) as a
+/// baseline. With it, asks `FileNode/changes` (§5.2) and reports only whether anything changed: the
+/// screen re-reads its folder rather than patching it. `cannotCalculateChanges` counts as changed.
+#[tauri::command]
+pub(crate) async fn files_changes(
+    state: tauri::State<'_, Connection>,
+    connection_id: u32,
+    account_id: Option<String>,
+    since_state: Option<String>,
+) -> Result<Changes, String> {
+    run(
+        &state,
+        connection_id,
+        account_id.as_deref(),
+        move |a, s, id| {
+            let Some(since) = since_state else {
+                let answer = filenode::get(&a.client, s, id, &[], false).map_err(error)?;
+                let current = answer["state"]
+                    .as_str()
+                    .ok_or("FileNode/get omitted state.")?;
+                return Ok(Changes {
+                    state: Some(current.into()),
+                    changed: false,
+                });
+            };
+            match filenode::changes(&a.client, s, id, &since) {
+                Ok(answer) => {
+                    let empty = |key: &str| answer[key].as_array().is_some_and(|list| list.is_empty());
+                    let changed = !(empty("created") && empty("updated") && empty("destroyed"))
+                        || answer["hasMoreChanges"] == true;
+                    let next = answer["newState"]
+                        .as_str()
+                        .ok_or("FileNode/changes omitted newState.")?;
+                    Ok(Changes {
+                        state: Some(next.into()),
+                        changed,
+                    })
+                }
+                Err(failure) => {
+                    let message = error(failure);
+                    if message.contains("\"cannotCalculateChanges\"") {
+                        Ok(Changes {
+                            state: None,
+                            changed: true,
+                        })
+                    } else {
+                        Err(message)
+                    }
+                }
+            }
+        },
+    )
+    .await
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Usage {

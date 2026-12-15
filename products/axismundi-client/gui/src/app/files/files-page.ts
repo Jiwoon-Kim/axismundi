@@ -42,8 +42,15 @@ function readView(): View {
 }
 /** The most pages the tree reads from one folder before it stops and says so. */
 const PAGES = 20;
+/**
+ * How often the open folder is checked for changes made elsewhere while the window is visible.
+ * Sync is polling plus manual refresh by design: no EventSource or PushSubscription here.
+ */
+const POLL_MS = 45_000;
 
 type Scope = {connectionId: number; accountId: string; readOnly: boolean};
+/** files_changes in src-tauri/src/files.rs. */
+type FileChanges = {state: string | null; changed: boolean};
 /**
  * One row of the navigation trees (BRIEF-FILES-GUI-COVERAGE.md §4b): an Account's root, a folder, or a
  * "more" row. Every row carries the Account it belongs to, so several Accounts' trees can be open at once.
@@ -509,6 +516,46 @@ export class FilesPage {
     // The window's native drop registers files for upload; this screen takes them into the open folder.
     const unlisten = listen<QueueFile[]>("compose-files-dropped", event => this.add(event.payload));
     inject(DestroyRef).onDestroy(() => { void unlisten.then(stop => stop()); this.release(this.queue().map(item => item.file.handle)); });
+    // Changes made by another client: check on return to the window and on a timer while it is seen.
+    const onFocus = () => void this.poll();
+    const onVisible = () => { if (!document.hidden) void this.poll(); };
+    const timer = setInterval(() => { if (!document.hidden) void this.poll(); }, POLL_MS);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisible);
+    inject(DestroyRef).onDestroy(() => {
+      clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisible);
+    });
+  }
+
+  private polling = false;
+  private pollAgain = false;
+  /** The Account's FileNode state when the open folder was last read; `null` until a baseline is read. */
+  private fileState: string | null = null;
+  /**
+   * Asks FileNode/changes (RFC 8620 §5.2) whether anything in the Account changed since the open
+   * folder was read; if so the folder is read again, which also takes a new baseline. Renames and
+   * replaced content count, unlike a queryState probe. One check at a time, none while loading.
+   */
+  private async poll(): Promise<void> {
+    // A check asked for while one is running (focus right after a timer tick) runs once it ends: the
+    // running one may have read the server before the change the user came back to see.
+    if (this.polling) { this.pollAgain = true; return; }
+    const scope = this.scope(), folder = this.folderId(), generation = this.generation, known = this.fileState;
+    if (!scope || this.loading()) return;
+    this.polling = true;
+    try {
+      const answer = await invoke<FileChanges>("files_changes", {...scope, sinceState: known});
+      if (generation !== this.generation || known !== this.fileState) return;
+      if (known !== null && answer.changed) await this.load(scope, folder);
+      else this.fileState = answer.state;
+    } catch {
+      // A failed check changes nothing on screen; the next focus, timer or manual refresh tries again.
+    } finally {
+      this.polling = false;
+      if (this.pollAgain) { this.pollAgain = false; void this.poll(); }
+    }
   }
 
   private async load(scope: ReturnType<FilesPage["scope"]>, folder: string | null, append = false): Promise<void> {
@@ -517,6 +564,13 @@ export class FilesPage {
     this.loading.set(true);
     this.error.set("");
     try {
+      // The baseline is read before the listing, so a change made in between is reported by the next
+      // poll instead of being lost.
+      if (!append) {
+        const baseline = await invoke<FileChanges>("files_changes", {...scope, sinceState: null}).catch(() => null);
+        if (generation !== this.generation) return;
+        this.fileState = baseline?.state ?? null;
+      }
       const position = append ? this.nodes().length : 0;
       let listing = await invoke<Listing>("files_list", {...scope, parentId: folder, sort: this.sort(), position, limit: PAGE});
       if (generation !== this.generation) return;

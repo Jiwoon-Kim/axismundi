@@ -11,6 +11,17 @@ function item_error( string $type, array $extra = array() ) : array {
 }
 
 function mutation( string $account, ?string $expected, callable $work, ?string $source = null ) : array {
+	$owner = account_actor( $account );
+	if ( null === $owner ) { throw new MethodError( 'accountNotFound' ); }
+	$result = Blobs\with_account_quota_lock(
+		$owner->get_identity_id(),
+		static fn() => mutation_locked( $account, $expected, $work, $source )
+	);
+	if ( is_wp_error( $result ) ) { throw new MethodError( 'serverFail' ); }
+	return $result;
+}
+
+function mutation_locked( string $account, ?string $expected, callable $work, ?string $source ) : array {
 	global $wpdb;
 	$locks = array();
 	checked( $wpdb->query( 'SET TRANSACTION ISOLATION LEVEL READ COMMITTED' ) );

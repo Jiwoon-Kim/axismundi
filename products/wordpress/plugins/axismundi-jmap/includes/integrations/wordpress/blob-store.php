@@ -478,6 +478,13 @@ function store( string $account, array $file, bool $http_upload = false ) {
 
 /** Shared commit path; caller must authorize, stage, validate, and hold its upload lock. */
 function store_staged( string $account, int $owner, int $user, array $place, string $staged, int $size, string $type, string $digest ) {
+	return with_account_quota_lock(
+		$owner,
+		static fn() => store_staged_locked( $account, $owner, $user, $place, $staged, $size, $type, $digest )
+	);
+}
+
+function store_staged_locked( string $account, int $owner, int $user, array $place, string $staged, int $size, string $type, string $digest ) {
 	global $wpdb;
 	$id = new_blob_id( $digest );
 	if ( ! lock( $id ) ) { return failure( 'Blob is busy.', 409 ); }

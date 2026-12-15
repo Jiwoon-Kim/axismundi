@@ -14,6 +14,15 @@ function copy_binding( string $source, string $destination, string $id, ?string 
 		return failure( 'Invalid destination reference.', 400 );
 	}
 	if ( ! valid_blob_id( $id ) ) { return failure( 'Blob not found.', 404 ); }
+	$owner = actor( $destination, true );
+	if ( is_wp_error( $owner ) ) { return $owner; }
+	return with_account_quota_lock(
+		$owner->get_identity_id(),
+		static fn() => copy_binding_locked( $source, $destination, $id, $kind, $ref )
+	);
+}
+
+function copy_binding_locked( string $source, string $destination, string $id, ?string $kind, ?string $ref ) {
 	if ( ! lock( $id ) ) { return failure( 'Blob is busy.', 409 ); }
 	try {
 		global $wpdb;

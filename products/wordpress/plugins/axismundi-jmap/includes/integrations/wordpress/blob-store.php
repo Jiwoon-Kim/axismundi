@@ -765,13 +765,10 @@ function expire() : void {
 	foreach ( $rows ?: array() as $entry ) { delete_unreferenced( $entry, true ); }
 }
 
-/** Account logical usage sums uploader bindings, independent of physical deduplication. */
+/** Authorized Account usage uses the same bytes as quota enforcement. */
 function usage( string $account ) {
 	$owner = actor( $account );
-	if ( is_wp_error( $owner ) ) { return $owner; }
-	global $wpdb;
-	$size = $wpdb->get_var( $wpdb->prepare( 'SELECT COALESCE(SUM(u.size),0) FROM %i u WHERE u.account_identity_id=%d AND (u.expires_at>=UTC_TIMESTAMP() OR EXISTS (SELECT 1 FROM %i r WHERE r.blob_id=u.blob_id AND r.account_identity_id=u.account_identity_id))', uploads_table(), $owner->get_identity_id(), refs_table() ) );
-	return $wpdb->last_error ? failure( 'Usage is unavailable.' ) : (int) $size;
+	return is_wp_error( $owner ) ? $owner : account_quota_bytes( $owner->get_identity_id() );
 }
 
 /**
@@ -794,6 +791,22 @@ function account_quota_bytes( int $actor_id ) : int|\WP_Error {
 	$value = filter_var( $bytes, FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 0 ) ) );
 	return $wpdb->last_error || null === $bytes || false === $value
 		? failure( 'Quota usage is unavailable.' ) : $value;
+}
+
+/** Keep the quota decision and destination binding commit in one critical section. */
+function with_account_quota_lock( int $actor_id, callable $work ) {
+	if ( $actor_id <= 0 ) { return failure( 'Quota usage is unavailable.' ); }
+	$key = 'quota-account:' . $actor_id;
+	if ( ! lock( $key ) ) { return failure( 'Account storage is busy.', 429 ); }
+	try { return $work(); }
+	finally { unlock( $key ); }
+}
+
+/** Caller holds the Account quota lock and computes the incremental logical bytes. */
+function account_quota_allows( int $actor_id, int $limit, int $increase ) : bool|\WP_Error {
+	if ( $limit < 0 || $increase < 0 ) { return failure( 'Invalid quota calculation.' ); }
+	$used = account_quota_bytes( $actor_id );
+	return is_wp_error( $used ) ? $used : $used <= $limit - $increase;
 }
 
 add_action( 'axismundi_jmap_blob_expire', __NAMESPACE__ . '\\expire' );

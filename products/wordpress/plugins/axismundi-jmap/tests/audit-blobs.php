@@ -202,7 +202,7 @@ try {
 		$assert( 200 === wp_remote_retrieve_response_code( $both ) && $bytes === wp_remote_retrieve_body( $both ), 'Each uploader can download their own identical unreferenced upload' );
 	}
 	wp_set_current_user( $users[1] );
-	$assert( 2 * strlen( $bytes ) === Blobs\usage( $account ), 'Account usage charges both uploaders full logical bytes despite physical reuse' );
+	$assert( strlen( $bytes ) === Blobs\usage( $account ), 'Two uploaders in one Account are billed once for the same bytes' );
 	$GLOBALS['wpdb']->update( Blobs\uploads_table(), array( 'expires_at' => '2000-01-01 00:00:00' ), array( 'blob_id' => $id, 'uploader_user_id' => $users[1] ) );
 	Blobs\expire();
 	$assert( is_file( $disk ) && is_wp_error( Blobs\row( $account, $id ) ), 'One expired upload does not remove another uploader\'s bytes' );

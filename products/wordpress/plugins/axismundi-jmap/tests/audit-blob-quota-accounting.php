@@ -65,6 +65,36 @@ try {
 	$check( 34 === Blobs\account_quota_bytes( $a ), 'Active unreferenced uploads count; expired or pending bytes do not' );
 	$ref( $expired, $a, 'pinned' );
 	$check( 39 === Blobs\account_quota_bytes( $a ), 'A live reference keeps bytes billable after upload expiry' );
+
+	$first = $blob( 10 );
+	$second = $blob( 10 );
+	$active_connection = $wpdb;
+	$peer = new wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+	$peer->set_prefix( $wpdb->base_prefix );
+	$peer->set_blog_id( get_current_blog_id() );
+	$try_peer = static function () use ( $peer, $active_connection, $a, $second, $upload, $future ) {
+		$GLOBALS['wpdb'] = $peer;
+		try {
+			return Blobs\with_account_quota_lock( $a, static function () use ( $a, $second, $upload, $future ) {
+				$allowed = Blobs\account_quota_allows( $a, 49, 10 );
+				if ( true === $allowed ) { $upload( $second, $a, 2, 10, $future ); }
+				return $allowed;
+			} );
+		} finally { $GLOBALS['wpdb'] = $active_connection; }
+	};
+	try {
+		$result = Blobs\with_account_quota_lock( $a, static function () use ( $a, $first, $upload, $future, $try_peer, $check ) {
+			$check( true === Blobs\account_quota_allows( $a, 49, 10 )
+				&& false === Blobs\account_quota_allows( $a, 49, 11 ), 'Exact remaining bytes are accepted and one more byte is rejected' );
+			$busy = $try_peer();
+			$check( is_wp_error( $busy ) && 429 === ( $busy->get_error_data()['status'] ?? null ),
+				'A second connection to the same Account cannot check or bind while the first holds the lock' );
+			$upload( $first, $a, 1, 10, $future );
+			return true;
+		} );
+		$check( true === $result && false === $try_peer() && 49 === Blobs\account_quota_bytes( $a ),
+			'The second connection sees the first binding on retry and cannot exceed the limit' );
+	} finally { $peer->close(); }
 } finally {
 	foreach ( $ids as $id ) {
 		foreach ( array( Blobs\refs_table(), Blobs\uploads_table(), Blobs\table() ) as $table ) {

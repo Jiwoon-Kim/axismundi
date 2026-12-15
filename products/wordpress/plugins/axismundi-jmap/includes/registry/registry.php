@@ -41,6 +41,22 @@ final class Registry {
 		$this->frozen = true;
 	}
 
+	/** Inventory existing operations for the legacy store migration, not request authorization. */
+	public function legacy_permission_catalog() : array {
+		$catalog = array( CORE => array( 'jmapBlobUpload', 'jmapBlobDownload' ) );
+		foreach ( $this->methods as $name => $method ) {
+			if ( ! $method['account_bound'] ) { continue; }
+			[ $type, $operation ] = explode( '/', $name );
+			$operations = 'set' === $operation ? array( 'Create', 'Update', 'Destroy' ) : array( ucfirst( $operation ) );
+			if ( 'TodoList/set' === $name ) { $operations[] = 'Share'; }
+			if ( 'FileNode/set' === $name ) { $catalog[ $method['capability'] ][] = 'fileNodeShare'; }
+			foreach ( array( $method['capability'], ...array_keys( $this->method_variants[ $name ] ?? array() ) ) as $uri ) {
+				foreach ( $operations as $verb ) { $catalog[ $uri ][] = 'jmap' . $type . $verb; }
+			}
+		}
+		return array_map( static fn( $items ) => array_values( array_unique( $items ) ), $catalog );
+	}
+
 	public function register_capability_conflict( string $left, string $right ) : void {
 		if ( $this->frozen || $left === $right || ! $this->supports( $left ) || ! $this->supports( $right )
 			|| isset( $this->capability_conflicts[$left][$right], $this->capability_conflicts[$right][$left] ) ) {

@@ -1,4 +1,4 @@
-import { Component, DestroyRef, TemplateRef, computed, effect, inject, signal, untracked, viewChild } from "@angular/core";
+import { Component, DestroyRef, ElementRef, TemplateRef, computed, effect, inject, signal, untracked, viewChild } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { DatePipe, DecimalPipe, NgTemplateOutlet } from "@angular/common";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
@@ -25,6 +25,7 @@ import { MatToolbar } from "@angular/material/toolbar";
 import { MatTooltip } from "@angular/material/tooltip";
 import { ConnectionService } from "../connection.service";
 import { FilesGridComponent } from "./files-grid";
+import { type Selection, everything, pick, step } from "./selection";
 import { ThumbnailQueue } from "./thumbnail-queue";
 import { EXPANDED } from "../shell/scaffold";
 import { UploadQueueComponent } from "../shell/upload-queue.component";
@@ -73,6 +74,11 @@ function navTrail(roots: readonly NavNode[], accountId: string, id: string): str
   for (const root of roots) { const trail = find(root); if (trail) return trail; }
   return null;
 }
+/**
+ * Items cut or copied with Ctrl/Cmd+X or C, for a paste into another folder. Held by this window only (the
+ * system clipboard cannot carry FileNode ids), from one Account of one connection.
+ */
+type Clip = {mode: "cut" | "copy"; connectionId: number; accountId: string; from: string; nodes: readonly FileNode[]};
 type UsageState = {summary: ReturnType<typeof usageSummary>} | {error: string} | "loading";
 const sameScope = (a: Scope | null, b: Scope | null) => a?.connectionId === b?.connectionId && a?.accountId === b?.accountId;
 
@@ -221,25 +227,162 @@ export class FilesPage {
     if (scope && !this.thumbs().has(key)) this.thumbQueue.want(key, {node, scope});
   }
 
-  // --- selection mode -----------------------------------------------------------------------------
+  // --- selection ----------------------------------------------------------------------------------
   /**
-   * The checked items, by id, in the open folder. Checking one turns the toolbar into the selection bar
-   * (M3 contextual top app bar); a folder change, a new Account or a finished batch clears it, except
-   * for the items a batch could not handle, which stay checked so the user sees which.
+   * The selected items, by id, in the open folder, chosen as desktop file managers and Drive do (selection.ts):
+   * click, Ctrl/Cmd+click, Shift+click, the checkboxes, arrows, Ctrl/Cmd+A. Selecting turns the toolbar into
+   * the selection bar (M3 contextual top app bar); a folder change, a new Account or a finished batch clears
+   * it, except for the items a batch could not handle, which stay selected so the user sees which.
+   * `selectedId` is the lead, the item last acted on: the details describe it and arrows move from it.
    */
   protected readonly checked = signal<ReadonlySet<string>>(new Set());
+  private anchor: string | null = null;
   protected readonly checkedNodes = computed(() => this.nodes().filter(node => this.checked().has(node.id)));
   protected readonly allChecked = computed(() => !!this.nodes().length && this.checkedNodes().length === this.nodes().length);
   protected readonly busy = signal(false);
+  /** The items in screen order: the grid puts folders before files, the list keeps the server's order. */
+  private readonly order = computed(() => {
+    const nodes = this.nodes();
+    return (this.view() === "grid" ? [...nodes.filter(isFolder), ...nodes.filter(node => !isFolder(node))] : nodes).map(node => node.id);
+  });
+  private get selection(): Selection { return {ids: this.checked(), anchor: this.anchor, lead: this.selectedId()}; }
+  private setSelection(selection: Selection): void {
+    this.checked.set(selection.ids); this.anchor = selection.anchor; this.selectedId.set(selection.lead);
+  }
+  /** A click on a row or tile: plain, Ctrl/Cmd (toggle) or Shift (range), as in a file manager. */
+  protected pickItem(node: FileNode, event?: MouseEvent): void {
+    const toggle = !!event && (event.ctrlKey || event.metaKey), range = !!event?.shiftKey;
+    this.setSelection(pick(this.selection, this.order(), node.id, toggle, range));
+    // Focus follows the click, as in a file manager, so the keys act on what was just picked.
+    if (event && !(event.target as Element | null)?.closest("mat-checkbox")) this.focusLead();
+  }
+  /** A checkbox adds or removes its item, like Ctrl/Cmd+click. */
   protected toggleChecked(node: FileNode): void {
-    const next = new Set(this.checked());
-    if (!next.delete(node.id)) next.add(node.id);
-    this.checked.set(next);
+    this.setSelection(pick(this.selection, this.order(), node.id, true, false));
   }
   protected toggleAll(): void {
-    this.checked.set(this.allChecked() ? new Set() : new Set(this.nodes().map(node => node.id)));
+    if (this.allChecked()) this.clearChecked(); else this.setSelection(everything(this.order()));
   }
-  protected clearChecked(): void { this.checked.set(new Set()); }
+  protected clearChecked(): void { this.checked.set(new Set()); this.anchor = null; this.selectedId.set(null); }
+  /** A click on the empty part of the pane clears the selection, as in a file manager. */
+  protected emptyClick(event: MouseEvent): void {
+    const target = event.target as Element | null;
+    if (target?.closest("tr, li, button, a, mat-checkbox, input")) return;
+    if (!event.ctrlKey && !event.metaKey && !event.shiftKey) this.clearChecked();
+    this.scroller()?.nativeElement.focus({preventScroll: true});
+  }
+
+  // --- keyboard and clipboard -------------------------------------------------------------------------
+  protected readonly clipboard = signal<Clip | null>(null);
+  /** The cut items, shown faded until they are pasted, as file managers show them. */
+  protected readonly cutIds = computed(() => {
+    const clip = this.clipboard(), scope = this.scope();
+    return clip?.mode === "cut" && clip.accountId === scope?.accountId ? new Set(clip.nodes.map(node => node.id)) : new Set<string>();
+  });
+  private readonly scroller = viewChild<ElementRef<HTMLElement>>("scroller");
+  /**
+   * The file manager keys, while focus is in the pane and not in a text field or a menu: arrows (Shift to
+   * extend), Home/End, Enter to open, Ctrl/Cmd+A, Escape, Delete, F2, and Ctrl/Cmd+X, C and V.
+   */
+  protected paneKey(event: KeyboardEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("input, textarea, [contenteditable], .mat-mdc-menu-panel") || this.sharedView()) return;
+    const mod = event.ctrlKey || event.metaKey, key = event.key;
+    const nodes = this.checkedNodes();
+    const move = (by: number) => {
+      event.preventDefault();
+      this.setSelection(step(this.selection, this.order(), by, event.shiftKey));
+      this.focusLead();
+    };
+    const vertical = (down: boolean) => {
+      if (this.view() !== "grid") return move(down ? 1 : -1);
+      event.preventDefault();
+      const id = this.tileBelow(down);
+      if (id) { this.setSelection(pick(this.selection, this.order(), id, false, event.shiftKey)); this.focusLead(); }
+    };
+    if (!mod && !event.altKey) {
+      switch (key) {
+        case "ArrowDown": return vertical(true);
+        case "ArrowUp": return vertical(false);
+        case "ArrowRight": if (this.view() === "grid") return move(1); return;
+        case "ArrowLeft": if (this.view() === "grid") return move(-1); return;
+        case "Home": return move(-Infinity);
+        case "End": return move(Infinity);
+        case "Escape": if (this.checked().size) { event.preventDefault(); this.clearChecked(); } return;
+        case "Delete": if (nodes.length && this.folderAllowsUpload() && !this.busy()) { event.preventDefault(); void this.destroyChecked(); } return;
+        case "F2": if (nodes.length === 1 && this.folderAllowsUpload()) { event.preventDefault(); void this.rename(nodes[0]); } return;
+      }
+      return;
+    }
+    if (!mod || event.altKey) return;
+    // Finder deletes with Cmd+Backspace.
+    if (key === "Backspace" && event.metaKey && nodes.length && this.folderAllowsUpload() && !this.busy()) { event.preventDefault(); void this.destroyChecked(); return; }
+    switch (key.toLowerCase()) {
+      case "a": event.preventDefault(); this.setSelection(everything(this.order())); return;
+      case "c": case "x": {
+        const scope = this.scope();
+        if (!nodes.length || !scope) return;
+        event.preventDefault();
+        const mode = key.toLowerCase() === "x" ? "cut" : "copy";
+        this.clipboard.set({mode, connectionId: scope.connectionId, accountId: scope.accountId, from: this.folderId() ?? ROOT, nodes});
+        const items = `${nodes.length} ${nodes.length === 1 ? "item" : "items"}`;
+        this.snackBar.open(`${mode === "cut" ? "Cut" : "Copied"} ${items}. Open a folder and paste.`, undefined, {duration: 2500});
+        return;
+      }
+      case "v": if (this.clipboard()) { event.preventDefault(); void this.paste(); } return;
+    }
+  }
+  /**
+   * The grid's Up and Down, read from the layout as a file manager does: the tile in the next row up or
+   * down nearest the lead's column, across the folders and files sections; none past the first or last row.
+   * With no lead, Down starts at the first tile and Up at the last.
+   */
+  private tileBelow(down: boolean): string | null {
+    const tiles = [...(this.scroller()?.nativeElement.querySelectorAll<HTMLElement>("li [data-node]") ?? [])]
+      .map(element => ({id: element.dataset["node"]!, box: element.closest("li")!.getBoundingClientRect()}));
+    const lead = tiles.find(tile => tile.id === this.selectedId());
+    if (!lead) return (down ? tiles[0] : tiles.at(-1))?.id ?? null;
+    const middle = (box: DOMRect) => box.left + box.width / 2;
+    const row = tiles.filter(tile => down ? tile.box.top >= lead.box.bottom - 1 : tile.box.bottom <= lead.box.top + 1);
+    if (!row.length) return null;
+    const edge = down ? Math.min(...row.map(tile => tile.box.top)) : Math.max(...row.map(tile => tile.box.top));
+    return row.filter(tile => tile.box.top === edge)
+      .reduce((best, tile) => Math.abs(middle(tile.box) - middle(lead.box)) < Math.abs(middle(best.box) - middle(lead.box)) ? tile : best).id;
+  }
+  /** Moves focus to the lead's row or tile and brings it into view, so the keyboard and the screen agree. */
+  private focusLead(): void {
+    const lead = this.selectedId();
+    const item = lead ? this.scroller()?.nativeElement.querySelector<HTMLElement>(`[data-node="${CSS.escape(lead)}"]`) : null;
+    item?.focus({preventScroll: true});
+    item?.scrollIntoView({block: "nearest"});
+  }
+  /**
+   * Pastes the clipboard into the open folder. A copy may go to any Account the user can write to; a cut
+   * moves within its own Account only (FileNode has no move between Accounts), then the clipboard empties.
+   */
+  protected async paste(): Promise<void> {
+    const clip = this.clipboard(), scope = this.scope();
+    if (!clip || !scope || this.busy()) return;
+    if (clip.connectionId !== scope.connectionId) { this.clipboard.set(null); return; }
+    const say = (text: string) => { this.snackBar.open(text, "Dismiss", {duration: 6000}); };
+    if (!this.folderAllowsUpload()) return say("You cannot add items here.");
+    const target = this.folderId() ?? ROOT, trail = [ROOT, ...this.path().map(node => node.id)];
+    if (target === ROOT ? this.fileCapability(scope.accountId)?.mayCreateTopLevelFileNode === false
+      : this.path().at(-1)?.myRights?.["mayAddChildren"] === false) return say("You cannot add items to this folder.");
+    if (clip.mode === "cut") {
+      if (clip.accountId !== scope.accountId) return say("Items can only be moved within their account. Copy them instead.");
+      const problem = moveBlocked(target, trail, clip.nodes, clip.from);
+      if (problem) return say(problem);
+      this.clipboard.set(null);
+      await this.batch("Moved", clip.nodes, node => ({kind: "move", nodeId: node.id, parentId: target === ROOT ? null : target}), "notUpdated");
+      for (const folder of [clip.from, target]) if (this.listed().has(folder)) void this.listFolders(folder);
+      return;
+    }
+    const problem = copyBlocked(target, trail, clip.nodes, clip.accountId === scope.accountId);
+    if (problem) return say(problem);
+    const source: Scope = {connectionId: clip.connectionId, accountId: clip.accountId, readOnly: true};
+    await this.copyNodes(source, clip.nodes, scope.accountId, target);
+  }
 
   /** The move dialog's chosen folder (ROOT for the top level) and the items it moves. */
   protected readonly moveTarget = signal<string | null>(null);
@@ -350,10 +493,15 @@ export class FilesPage {
   protected readonly selected = computed(() => this.nodes().find(node => node.id === this.selectedId()) ?? null);
   /** With nothing selected the sheet describes the open folder; at the root, the root itself (null). */
   protected readonly detail = computed(() => this.selected() ?? this.path().at(-1) ?? null);
-  /** The folders that hold the described item, root first. */
+  /** The folders that hold the described items, root first. */
   protected readonly location = computed(() => {
     const trail = ["Files", ...this.path().map(node => node.name)];
-    return this.selected() ? trail : trail.slice(0, -1);
+    return this.selected() || this.checkedNodes().length > 1 ? trail : trail.slice(0, -1);
+  });
+  /** What several selected items add up to (folder sizes are not known, so only files count bytes). */
+  protected readonly selectionSummary = computed(() => {
+    const nodes = this.checkedNodes(), files = nodes.filter(node => !isFolder(node));
+    return {folders: nodes.length - files.length, files: files.length, bytes: files.reduce((sum, node) => sum + (node.size ?? 0), 0)};
   });
   /**
    * Where the selected file is used (RFC 9404 Blob/lookup through files_usage), asked for when its
@@ -457,7 +605,7 @@ export class FilesPage {
     });
     effect(() => {
       const scope = this.scope(), folder = this.folderId();
-      untracked(() => { this.lightboxRef?.close(); this.thumbQueue.clear(); this.selectedId.set(null); this.checked.set(new Set()); void this.load(scope, folder); });
+      untracked(() => { this.lightboxRef?.close(); this.thumbQueue.clear(); this.clearChecked(); void this.load(scope, folder); });
     });
     effect(() => {
       const scope = this.scope();
@@ -484,7 +632,7 @@ export class FilesPage {
     effect(() => {
       const connectionId = this.connection.connected()?.id, accounts = this.others();
       untracked(() => {
-        this.listedBy.set(new Map()); this.partialBy.set(new Map()); this.listing.clear(); this.opened.clear();
+        this.listedBy.set(new Map()); this.partialBy.set(new Map()); this.listing.clear(); this.opened.clear(); this.clipboard.set(null);
         this.shares.set(new Map(accounts.map(account => [account.id, "loading" as const])));
         if (connectionId === undefined) return;
         for (const account of this.own()) void this.listFolders(ROOT, {connectionId, accountId: account.id, readOnly: account.isReadOnly});
@@ -520,6 +668,11 @@ export class FilesPage {
     const onFocus = () => void this.poll();
     const onVisible = () => { if (!document.hidden) void this.poll(); };
     const timer = setInterval(() => { if (!document.hidden) void this.poll(); }, POLL_MS);
+    // With focus nowhere (on the page body, after a dialog or the tree's navigation) the keys still reach
+    // the pane, as Drive's do; a focused control elsewhere keeps its own keys.
+    const onKey = (event: KeyboardEvent) => { if (event.target === document.body && !this.dialog.openDialogs.length) this.paneKey(event); };
+    document.addEventListener("keydown", onKey);
+    inject(DestroyRef).onDestroy(() => document.removeEventListener("keydown", onKey));
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisible);
     inject(DestroyRef).onDestroy(() => {
@@ -685,12 +838,16 @@ export class FilesPage {
     void this.load(this.scope(), this.folderId());
   }
   protected loadMore(): void { void this.load(this.scope(), this.folderId(), true); }
+  /** Opens a folder, shows an image full window, and shows any other file's details. */
   protected open(node: FileNode): void {
     if (mayPreview(node)) return this.openLightbox(node);
-    if (isFolder(node)) void this.router.navigate([], {relativeTo: this.route, queryParams: this.at(node.id)});
+    if (isFolder(node)) {
+      // The list stays the focus inside the opened folder, so arrows and paste work there at once.
+      this.scroller()?.nativeElement.focus({preventScroll: true});
+      void this.router.navigate([], {relativeTo: this.route, queryParams: this.at(node.id)});
+    } else this.details(node);
   }
-  protected select(node: FileNode): void { this.selectedId.set(node.id); }
-  protected details(node: FileNode): void { this.selectedId.set(node.id); this.detailsOpen.set(true); }
+  protected details(node: FileNode): void { this.pickItem(node); this.detailsOpen.set(true); }
   protected readonly isFolder = isFolder;
   protected readonly isList = (value: unknown): value is readonly FileNode[] => Array.isArray(value);
   protected readonly kindLabel = kindLabel;
@@ -791,6 +948,10 @@ export class FilesPage {
     const accountId = this.destinationAccount();
     if (target === undefined || this.moveProblem() || !sameScope(scope, this.scope())
       || !this.copyAccounts().some(account => account.id === accountId)) return;
+    await this.copyNodes(scope, nodes, accountId, target);
+  }
+  /** Copies items from `scope` into a folder of `accountId` (ROOT for its top level), one request each. */
+  private async copyNodes(scope: Scope, nodes: readonly FileNode[], accountId: string, target: string): Promise<void> {
     const parentId = target === ROOT ? null : target;
     const failed = new Set<string>(), reasons: string[] = [];
     this.busy.set(true);

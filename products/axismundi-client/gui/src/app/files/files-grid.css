@@ -59,3 +59,5 @@
   .tile-name { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical;
     -webkit-line-clamp: 2; line-clamp: 2; height: calc(2 * var(--mat-sys-title-small-line-height)); align-content: center; }
 }
+.tile { user-select: none; }
+.tile.cut { opacity: 0.55; }

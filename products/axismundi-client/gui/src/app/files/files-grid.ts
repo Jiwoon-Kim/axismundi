@@ -21,6 +21,8 @@ export class FilesGridComponent {
   readonly nodes = input.required<readonly FileNode[]>();
   readonly checked = input.required<ReadonlySet<string>>();
   readonly selectedId = input.required<string | null>();
+  /** Items cut to the clipboard, faded until pasted. */
+  readonly cut = input<ReadonlySet<string>>(new Set());
   /** Thumbnails by `${id} ${blobId}`; a card without one shows its kind icon. */
   readonly thumbs = input.required<ReadonlyMap<string, Preview>>();
   /** The row menu, shared with the list. */
@@ -30,7 +32,8 @@ export class FilesGridComponent {
   /** Called as a card enters and leaves the view, and as it leaves on removal. */
   readonly watch = input.required<(node: FileNode) => (visible: boolean) => void>();
 
-  readonly select = output<FileNode>();
+  /** A click, with its event so the page can read Ctrl/Cmd and Shift. */
+  readonly select = output<{node: FileNode; event: MouseEvent}>();
   readonly open = output<FileNode>();
   readonly toggle = output<FileNode>();
   /** The thumbnail's <img> failed to load. */

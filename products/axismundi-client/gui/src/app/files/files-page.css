@@ -57,7 +57,8 @@ td.mat-column-actions, th.mat-column-actions { width: 56px; text-align: end; }
 @container (width < 420px) { .mat-column-size { display: none; } }
 
 /* Selected row: the item the details sheet describes. */
-tr.mat-mdc-row { cursor: default; }
+/* Clicks select, so Shift+click selects no text. */
+tr.mat-mdc-row { cursor: default; user-select: none; }
 tr.mat-mdc-row.selected { background: var(--mat-sys-secondary-container); }
 tr.mat-mdc-row.selected td { color: var(--mat-sys-on-secondary-container); }
 .name-link.file mat-icon { color: var(--mat-sys-on-surface-variant); }

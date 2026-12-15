@@ -193,6 +193,18 @@
         <button matIconButton type="button" aria-label="Close details" (click)="detailsOpen.set(false)"><mat-icon>close</mat-icon></button>
       </header>
       <div class="sheet-body">
+        @if (checkedNodes().length > 1) {
+        <!-- Several items: what they add up to, as Drive's details do, not the last one clicked. -->
+        <div class="detail-title">
+          <mat-icon aria-hidden="true">checklist</mat-icon>
+          <h3>{{ checkedNodes().length }} items selected</h3>
+        </div>
+        <dl>
+          @if (selectionSummary().folders) { <dt>Folders</dt><dd>{{ selectionSummary().folders }}</dd> }
+          @if (selectionSummary().files) { <dt>Files</dt><dd>{{ selectionSummary().files }}</dd><dt>Size of files</dt><dd>{{ formatBytes(selectionSummary().bytes) }}</dd> }
+          @if (location().length) { <dt>Location</dt><dd class="location" [title]="location().join(' › ')">{{ location().join(" › ") }}</dd> }
+        </dl>
+        } @else {
         @let node = detail();
         @if (preview(); as preview) {
           <!-- The picture, or the kind icon while it loads and whenever there is none (BRIEF-FILES-PREVIEW.md). -->
@@ -256,16 +268,26 @@
             @for (line of storage(); track line.text) { <p>{{ line.text }}</p> }
           </section>
         }
+        }
       </div>
     </div>
   </mat-sidenav>
   <mat-sidenav-content>
-    <mat-card appearance="filled" class="pane">
+    <!-- File manager keys while focus is anywhere in the pane (paneKey): arrows, Ctrl/Cmd+A/X/C/V, Delete, F2. -->
+    <mat-card appearance="filled" class="pane" (keydown)="paneKey($event)">
       @if (checked().size) {
       <mat-toolbar class="bar selection-bar" role="toolbar" aria-label="Selected items">
         <button matIconButton type="button" aria-label="Clear selection" matTooltip="Clear selection" (click)="clearChecked()"><mat-icon>close</mat-icon></button>
         <span class="selection-count" aria-live="polite">{{ checked().size }} selected</span>
         <span class="spacer"></span>
+        @if (checkedNodes().length === 1) {
+          @let one = checkedNodes()[0];
+          @if (!isFolder(one)) {
+            <button matIconButton type="button" aria-label="Download" matTooltip="Download" (click)="download(one)"><mat-icon>download</mat-icon></button>
+          }
+          <button matIconButton type="button" aria-label="Rename" matTooltip="Rename (F2)" [disabled]="busy() || !folderAllowsUpload()"
+            (click)="rename(one)"><mat-icon>edit</mat-icon></button>
+        }
         <button matIconButton type="button" [attr.aria-label]="allChecked() ? 'Deselect all' : 'Select all'" [matTooltip]="allChecked() ? 'Deselect all' : 'Select all'"
           [disabled]="busy()" (click)="toggleAll()"><mat-icon>{{ allChecked() ? "deselect" : "select_all" }}</mat-icon></button>
         <button matIconButton type="button" aria-label="Move" matTooltip="Move" [disabled]="busy() || !folderAllowsUpload()"
@@ -274,6 +296,8 @@
           (click)="copyTo(checkedNodes())"><mat-icon>content_copy</mat-icon></button>
         <button matIconButton type="button" aria-label="Delete" matTooltip="Delete" [disabled]="busy() || !folderAllowsUpload()"
           (click)="destroyChecked()"><mat-icon>delete</mat-icon></button>
+        <button matIconButton type="button" aria-label="Details" matTooltip="Details" [class.toggled]="detailsOpen()"
+          [attr.aria-expanded]="detailsOpen()" aria-controls="file-details-sheet" (click)="detailsOpen.set(!detailsOpen())"><mat-icon>info</mat-icon></button>
       </mat-toolbar>
       } @else {
       <mat-toolbar class="bar">
@@ -293,6 +317,11 @@
         <mat-icon class="experimental-mark" role="img" aria-label="Experimental"
           [matTooltip]="'Experimental: follows ' + revision + ', an Internet-Draft'">science</mat-icon>
         <span class="spacer"></span>
+        @if (clipboard(); as clip) {
+          <button matIconButton type="button" [attr.aria-label]="'Paste ' + clip.nodes.length + (clip.nodes.length === 1 ? ' item' : ' items')"
+            [matTooltip]="(clip.mode === 'cut' ? 'Move ' : 'Paste ') + clip.nodes.length + (clip.nodes.length === 1 ? ' item' : ' items') + ' here'"
+            [disabled]="busy() || !folderAllowsUpload()" (click)="paste()"><mat-icon>content_paste</mat-icon></button>
+        }
         <button matIconButton type="button" class="wide-action" aria-label="New folder" matTooltip="New folder" [disabled]="!folderAllowsUpload()"
           (click)="newFolder()"><mat-icon>create_new_folder</mat-icon></button>
         <button matIconButton type="button" class="wide-action" aria-label="Refresh" matTooltip="Refresh" (click)="refresh()"><mat-icon>refresh</mat-icon></button>
@@ -345,10 +374,10 @@
         }
       </div>
       } @else {
-      <div class="table-scroll" #scroller>
+      <div class="table-scroll" #scroller tabindex="-1" (click)="emptyClick($event)">
         @if (view() === "grid") {
-        <app-files-grid [nodes]="nodes()" [checked]="checked()" [selectedId]="selectedId()" [thumbs]="thumbs()" [menu]="rowMenu"
-          [root]="scroller" [watch]="watchTile" (select)="select($event)" (open)="open($event)" (toggle)="toggleChecked($event)"
+        <app-files-grid [nodes]="nodes()" [checked]="checked()" [selectedId]="selectedId()" [cut]="cutIds()" [thumbs]="thumbs()" [menu]="rowMenu"
+          [root]="scroller" [watch]="watchTile" (select)="pickItem($event.node, $event.event)" (open)="open($event)" (toggle)="toggleChecked($event)"
           (broken)="thumbBroken($event)" />
         } @else {
         <table mat-table [dataSource]="nodes()" aria-label="Folder contents">
@@ -365,11 +394,10 @@
           <ng-container matColumnDef="name">
             <th mat-header-cell *matHeaderCellDef>Name</th>
             <td mat-cell *matCellDef="let node">
-              @if (isFolder(node)) {
-                <button type="button" class="name-link" (click)="open(node)"><mat-icon aria-hidden="true">folder</mat-icon><span [title]="node.name">{{ node.name }}</span></button>
-              } @else {
-                <button type="button" class="name-link file" (click)="details(node); $event.stopPropagation()"><mat-icon aria-hidden="true">{{ fileKind(node).icon }}</mat-icon><span [title]="node.name">{{ node.name }}</span></button>
-              }
+              <!-- The row's focus stop: a click selects (the row's handler), Enter or a double click opens. -->
+              <button type="button" class="name-link" [class.file]="!isFolder(node)" [attr.data-node]="node.id"
+                [attr.aria-pressed]="checked().has(node.id)" (keydown.enter)="$event.preventDefault(); open(node)">
+                <mat-icon aria-hidden="true">{{ isFolder(node) ? "folder" : fileKind(node).icon }}</mat-icon><span [title]="node.name">{{ node.name }}</span></button>
             </td>
           </ng-container>
           <ng-container matColumnDef="size">
@@ -393,7 +421,7 @@
           </ng-container>
           <tr mat-header-row *matHeaderRowDef="columns; sticky: true"></tr>
           <tr mat-row *matRowDef="let node; columns: columns" [class.selected]="node.id === selectedId()" [class.checked]="checked().has(node.id)"
-            (click)="select(node)" (dblclick)="open(node)"></tr>
+            [style.opacity]="cutIds().has(node.id) ? 0.55 : null" (click)="pickItem(node, $event)" (dblclick)="open(node)"></tr>
         </table>
         }
         @if (!loading() && !error() && !nodes().length) { <p class="status" role="status">This folder is empty.</p> }

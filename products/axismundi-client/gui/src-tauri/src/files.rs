@@ -510,6 +510,26 @@ pub(crate) struct Changes {
 /// Without `since_state`, reads the current FileNode state (RFC 8620 §5.1 `/get` with no ids) as a
 /// baseline. With it, asks `FileNode/changes` (§5.2) and reports only whether anything changed: the
 /// screen re-reads its folder rather than patching it. `cannotCalculateChanges` counts as changed.
+/// Whether each folder (empty id: the top level) holds a subfolder; `null` where the server could not say.
+#[tauri::command]
+pub(crate) async fn files_subfolders(
+    state: tauri::State<'_, Connection>,
+    connection_id: u32,
+    account_id: Option<String>,
+    parent_ids: Vec<String>,
+) -> Result<Vec<Option<bool>>, String> {
+    run(
+        &state,
+        connection_id,
+        account_id.as_deref(),
+        move |a, s, id| {
+            let parents: Vec<&str> = parent_ids.iter().map(String::as_str).collect();
+            filenode::has_subfolders(&a.client, s, id, &parents).map_err(error)
+        },
+    )
+    .await
+}
+
 #[tauri::command]
 pub(crate) async fn files_changes(
     state: tauri::State<'_, Connection>,

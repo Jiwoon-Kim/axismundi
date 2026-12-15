@@ -388,3 +388,25 @@ export function previewNote(preview: Preview): string | null {
     case "failed": return "The preview could not be loaded.";
   }
 }
+
+// --- drag and drop ---------------------------------------------------------------------------------------
+/**
+ * What dropping dragged items on a folder does, as file managers decide it: within one Account a drop
+ * moves and Ctrl (Option on a Mac) makes it a copy; into another Account it copies, since FileNode has no
+ * move between Accounts. `trail` is the target's folder ids from its root down (null when unknown).
+ */
+export type DropPlan = {kind: "move" | "copy"} | {kind: "none"; reason: string};
+export function dropPlan(drag: {accountId: string; from: string; nodes: readonly FileNode[]},
+  target: {accountId: string; folderId: string; trail: readonly string[] | null; writable: boolean}, copyKey: boolean): DropPlan {
+  const same = drag.accountId === target.accountId;
+  if (!target.writable) return {kind: "none", reason: "You cannot add items to this folder."};
+  if (drag.nodes.some(node => same && node.id === target.folderId)) return {kind: "none", reason: "A folder cannot go inside itself."};
+  if (!same || copyKey) {
+    const problem = copyBlocked(target.folderId, target.trail, drag.nodes, same);
+    return problem ? {kind: "none", reason: problem} : {kind: "copy"};
+  }
+  const problem = moveBlocked(target.folderId, target.trail, drag.nodes, drag.from);
+  return problem ? {kind: "none", reason: problem} : {kind: "move"};
+}
+/** A press becomes a drag only after the pointer travels this far, so clicks stay clicks. */
+export const startsDrag = (dx: number, dy: number) => Math.hypot(dx, dy) >= 5;

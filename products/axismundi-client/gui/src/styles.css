@@ -47,3 +47,14 @@
   color: var(--mat-sys-on-surface-variant);
 }
 .account-menu .menu-note { color: var(--mat-sys-on-surface-variant); }
+
+/* Files drag and drop (files-page.ts): the folder under the pointer, and the note beside it. Global because
+   the targets live in several components (the list, the grid, the navigation trees and the crumbs). */
+.files-drop-over { outline: 2px solid var(--mat-sys-primary); outline-offset: -2px;
+  background: color-mix(in srgb, var(--mat-sys-primary) 12%, transparent) !important; }
+body.files-dragging, body.files-dragging * { cursor: grabbing !important; user-select: none; }
+.files-drag-ghost { position: fixed; z-index: 1100; pointer-events: none; display: flex; align-items: center; gap: 8px;
+  max-inline-size: 360px; padding: 6px 12px; border-radius: 8px; font: var(--mat-sys-label-large);
+  background: var(--mat-sys-inverse-surface); color: var(--mat-sys-inverse-on-surface); box-shadow: var(--mat-sys-level2); }
+.files-drag-ghost.refused { background: var(--mat-sys-error-container); color: var(--mat-sys-on-error-container); }
+.files-drag-ghost span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

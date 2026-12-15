@@ -23,6 +23,8 @@ export class FilesGridComponent {
   readonly selectedId = input.required<string | null>();
   /** Items cut to the clipboard, faded until pasted. */
   readonly cut = input<ReadonlySet<string>>(new Set());
+  /** The Account the folders belong to, so a folder tile is a drop target (the page's drag and drop). */
+  readonly dropAccount = input<string | null>(null);
   /** Thumbnails by `${id} ${blobId}`; a card without one shows its kind icon. */
   readonly thumbs = input.required<ReadonlyMap<string, Preview>>();
   /** The row menu, shared with the list. */

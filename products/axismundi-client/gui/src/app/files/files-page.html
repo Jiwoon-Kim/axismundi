@@ -77,18 +77,27 @@
     <!-- The navigation tree's rows: a copy can go to any Account the user may write to, a move stays in this one. -->
     <mat-tree #moveTree class="folder-tree" aria-label="Destination folder" [dataSource]="pickerRoots()"
       [childrenAccessor]="navChildren" [expansionKey]="navKey" [trackBy]="trackNav">
-      <mat-tree-node *matTreeNodeDef="let folder; let level = level" [style.padding-inline-start.px]="4 + level * 16"
+      <mat-tree-node *matTreeNodeDef="let folder; let level = level" [style.padding-inline-start.px]="indent(folder, level)"
         [isExpandable]="expandable(folder)" [class.active]="pickerActive(folder)" [class.more]="folder.kind === 'more'"
         [class.two-line]="!!folder.owner" [attr.aria-selected]="pickerActive(folder)"
         [title]="folder.kind === 'more' ? 'More folders (open the folder to pick them)' : (folder.node?.name ?? folder.label)"
         (expandedChange)="$event && listNav(folder)" (click)="pickTarget(folder)" (activation)="pickTarget(folder)">
-        @if (expandable(folder)) {
+        <!-- An Account's root keeps its toggle at the end, as an M3 drawer section does; folders lead with theirs. -->
+        @if (folder.kind !== "account") {
+          @if (expandable(folder)) {
           <button matIconButton matTreeNodeToggle type="button" class="toggle" tabindex="-1" aria-hidden="true"
             (click)="$event.stopPropagation()">
             <mat-icon>{{ moveTree.isExpanded(folder) ? "arrow_drop_down" : "arrow_right" }}</mat-icon>
           </button>
-        } @else { <span class="toggle-space" aria-hidden="true"></span> }
+          } @else { <span class="toggle-space" aria-hidden="true"></span> }
+        }
         <ng-container *ngTemplateOutlet="navRow; context: {$implicit: folder, active: false}" />
+        @if (folder.kind === "account" && expandable(folder)) {
+          <button matIconButton matTreeNodeToggle type="button" class="toggle" tabindex="-1" aria-hidden="true"
+            (click)="$event.stopPropagation()">
+            <mat-icon>{{ moveTree.isExpanded(folder) ? "expand_less" : "expand_more" }}</mat-icon>
+          </button>
+        }
       </mat-tree-node>
     </mat-tree>
     @if (moveProblem(); as problem) { <p class="move-problem" role="status">{{ problem }}</p> }
@@ -125,34 +134,54 @@
     <nav class="folder-nav" aria-label="Folders">
       <mat-tree #ownTree class="folder-tree" aria-label="My files" [dataSource]="nav().own"
         [childrenAccessor]="navChildren" [expansionKey]="navKey" [trackBy]="trackNav">
-        <mat-tree-node *matTreeNodeDef="let folder; let level = level" [style.padding-inline-start.px]="4 + level * 16"
+        <mat-tree-node *matTreeNodeDef="let folder; let level = level" [style.padding-inline-start.px]="indent(folder, level)"
           [isExpandable]="expandable(folder)" [class.more]="folder.kind === 'more'" [class.two-line]="!!folder.owner"
           [class.active]="navActive(folder)" [attr.aria-current]="navActive(folder) ? 'page' : null" [title]="navTitle(folder)"
-          (expandedChange)="$event && listNav(folder)" (click)="openNav(folder)" (activation)="openNav(folder)">
-          @if (expandable(folder)) {
+          [attr.data-drop-folder]="folder.kind === 'more' ? null : folder.id" [attr.data-drop-account]="folder.accountId"
+          [attr.data-drop-name]="folder.node?.name ?? folder.label" (expandedChange)="$event && listNav(folder)" (click)="openNav(folder)" (activation)="openNav(folder)">
+          <!-- An Account's root keeps its toggle at the end, as an M3 drawer section does; folders lead with theirs. -->
+          @if (folder.kind !== "account") {
+            @if (expandable(folder)) {
             <button matIconButton matTreeNodeToggle type="button" class="toggle" tabindex="-1" aria-hidden="true"
               (click)="$event.stopPropagation()">
               <mat-icon>{{ ownTree.isExpanded(folder) ? "arrow_drop_down" : "arrow_right" }}</mat-icon>
             </button>
-          } @else { <span class="toggle-space" aria-hidden="true"></span> }
+            } @else { <span class="toggle-space" aria-hidden="true"></span> }
+          }
           <ng-container *ngTemplateOutlet="navRow; context: {$implicit: folder, active: navActive(folder)}" />
+          @if (folder.kind === "account" && expandable(folder)) {
+            <button matIconButton matTreeNodeToggle type="button" class="toggle" tabindex="-1" aria-hidden="true"
+              (click)="$event.stopPropagation()">
+              <mat-icon>{{ ownTree.isExpanded(folder) ? "expand_less" : "expand_more" }}</mat-icon>
+            </button>
+          }
         </mat-tree-node>
       </mat-tree>
       @if (nav().shared.length) {
         <h2 class="nav-heading" id="nav-shared">Shared with me</h2>
       <mat-tree #shareTree class="folder-tree" aria-label="Shared with me" [dataSource]="nav().shared"
         [childrenAccessor]="navChildren" [expansionKey]="navKey" [trackBy]="trackNav">
-        <mat-tree-node *matTreeNodeDef="let folder; let level = level" [style.padding-inline-start.px]="4 + level * 16"
+        <mat-tree-node *matTreeNodeDef="let folder; let level = level" [style.padding-inline-start.px]="indent(folder, level)"
           [isExpandable]="expandable(folder)" [class.more]="folder.kind === 'more'" [class.two-line]="!!folder.owner"
           [class.active]="navActive(folder)" [attr.aria-current]="navActive(folder) ? 'page' : null" [title]="navTitle(folder)"
-          (expandedChange)="$event && listNav(folder)" (click)="openNav(folder)" (activation)="openNav(folder)">
-          @if (expandable(folder)) {
+          [attr.data-drop-folder]="folder.kind === 'more' ? null : folder.id" [attr.data-drop-account]="folder.accountId"
+          [attr.data-drop-name]="folder.node?.name ?? folder.label" (expandedChange)="$event && listNav(folder)" (click)="openNav(folder)" (activation)="openNav(folder)">
+          <!-- An Account's root keeps its toggle at the end, as an M3 drawer section does; folders lead with theirs. -->
+          @if (folder.kind !== "account") {
+            @if (expandable(folder)) {
             <button matIconButton matTreeNodeToggle type="button" class="toggle" tabindex="-1" aria-hidden="true"
               (click)="$event.stopPropagation()">
               <mat-icon>{{ shareTree.isExpanded(folder) ? "arrow_drop_down" : "arrow_right" }}</mat-icon>
             </button>
-          } @else { <span class="toggle-space" aria-hidden="true"></span> }
+            } @else { <span class="toggle-space" aria-hidden="true"></span> }
+          }
           <ng-container *ngTemplateOutlet="navRow; context: {$implicit: folder, active: navActive(folder)}" />
+          @if (folder.kind === "account" && expandable(folder)) {
+            <button matIconButton matTreeNodeToggle type="button" class="toggle" tabindex="-1" aria-hidden="true"
+              (click)="$event.stopPropagation()">
+              <mat-icon>{{ shareTree.isExpanded(folder) ? "expand_less" : "expand_more" }}</mat-icon>
+            </button>
+          }
         </mat-tree-node>
       </mat-tree>
       }
@@ -160,17 +189,27 @@
         <h2 class="nav-heading" id="nav-accounts">Accounts</h2>
       <mat-tree #accountTree class="folder-tree" aria-label="Accounts" [dataSource]="nav().accounts"
         [childrenAccessor]="navChildren" [expansionKey]="navKey" [trackBy]="trackNav">
-        <mat-tree-node *matTreeNodeDef="let folder; let level = level" [style.padding-inline-start.px]="4 + level * 16"
+        <mat-tree-node *matTreeNodeDef="let folder; let level = level" [style.padding-inline-start.px]="indent(folder, level)"
           [isExpandable]="expandable(folder)" [class.more]="folder.kind === 'more'" [class.two-line]="!!folder.owner"
           [class.active]="navActive(folder)" [attr.aria-current]="navActive(folder) ? 'page' : null" [title]="navTitle(folder)"
-          (expandedChange)="$event && listNav(folder)" (click)="openNav(folder)" (activation)="openNav(folder)">
-          @if (expandable(folder)) {
+          [attr.data-drop-folder]="folder.kind === 'more' ? null : folder.id" [attr.data-drop-account]="folder.accountId"
+          [attr.data-drop-name]="folder.node?.name ?? folder.label" (expandedChange)="$event && listNav(folder)" (click)="openNav(folder)" (activation)="openNav(folder)">
+          <!-- An Account's root keeps its toggle at the end, as an M3 drawer section does; folders lead with theirs. -->
+          @if (folder.kind !== "account") {
+            @if (expandable(folder)) {
             <button matIconButton matTreeNodeToggle type="button" class="toggle" tabindex="-1" aria-hidden="true"
               (click)="$event.stopPropagation()">
               <mat-icon>{{ accountTree.isExpanded(folder) ? "arrow_drop_down" : "arrow_right" }}</mat-icon>
             </button>
-          } @else { <span class="toggle-space" aria-hidden="true"></span> }
+            } @else { <span class="toggle-space" aria-hidden="true"></span> }
+          }
           <ng-container *ngTemplateOutlet="navRow; context: {$implicit: folder, active: navActive(folder)}" />
+          @if (folder.kind === "account" && expandable(folder)) {
+            <button matIconButton matTreeNodeToggle type="button" class="toggle" tabindex="-1" aria-hidden="true"
+              (click)="$event.stopPropagation()">
+              <mat-icon>{{ accountTree.isExpanded(folder) ? "expand_less" : "expand_more" }}</mat-icon>
+            </button>
+          }
         </mat-tree-node>
       </mat-tree>
       }
@@ -305,12 +344,14 @@
           <button matIconButton type="button" aria-label="Folders" (click)="drawer.set(true)"><mat-icon>menu</mat-icon></button>
         }
         <nav class="crumbs" aria-label="Folder path">
-          @if (crumbs().length) { <a routerLink="/files" [queryParams]="rootCrumb().params">{{ rootCrumb().label }}</a> }
+          @if (crumbs().length) { <a routerLink="/files" [queryParams]="rootCrumb().params" [attr.data-drop-folder]="shareTrail() ? null : ''"
+            [attr.data-drop-account]="scopeAccount()" [attr.data-drop-name]="rootCrumb().label">{{ rootCrumb().label }}</a> }
           @else { <span aria-current="page">{{ rootCrumb().label }}</span> }
           @for (node of crumbs(); track node.id; let last = $last) {
             <mat-icon aria-hidden="true">chevron_right</mat-icon>
             @if (last) { <span aria-current="page">{{ node.name }}</span> }
-            @else { <a routerLink="/files" [queryParams]="at(node.id)">{{ node.name }}</a> }
+            @else { <a routerLink="/files" [queryParams]="at(node.id)" [attr.data-drop-folder]="node.id" [attr.data-drop-account]="scopeAccount()"
+              [attr.data-drop-name]="node.name">{{ node.name }}</a> }
           }
         </nav>
         <mat-chip class="experimental" disabled [matTooltip]="'Follows ' + revision + ', an Internet-Draft'">Experimental</mat-chip>
@@ -374,9 +415,10 @@
         }
       </div>
       } @else {
-      <div class="table-scroll" #scroller tabindex="-1" (click)="emptyClick($event)">
+      <div class="table-scroll" #scroller tabindex="-1" (click)="emptyClick($event)" (pointerdown)="pressItem($event)"
+        (contextmenu)="contextMenu($event)">
         @if (view() === "grid") {
-        <app-files-grid [nodes]="nodes()" [checked]="checked()" [selectedId]="selectedId()" [cut]="cutIds()" [thumbs]="thumbs()" [menu]="rowMenu"
+        <app-files-grid [nodes]="nodes()" [checked]="checked()" [selectedId]="selectedId()" [cut]="cutIds()" [dropAccount]="scopeAccount()" [thumbs]="thumbs()" [menu]="rowMenu"
           [root]="scroller" [watch]="watchTile" (select)="pickItem($event.node, $event.event)" (open)="open($event)" (toggle)="toggleChecked($event)"
           (broken)="thumbBroken($event)" />
         } @else {
@@ -421,7 +463,8 @@
           </ng-container>
           <tr mat-header-row *matHeaderRowDef="columns; sticky: true"></tr>
           <tr mat-row *matRowDef="let node; columns: columns" [class.selected]="node.id === selectedId()" [class.checked]="checked().has(node.id)"
-            [style.opacity]="cutIds().has(node.id) ? 0.55 : null" (click)="pickItem(node, $event)" (dblclick)="open(node)"></tr>
+            [style.opacity]="cutIds().has(node.id) ? 0.55 : null" [attr.data-drop-folder]="isFolder(node) ? node.id : null"
+            [attr.data-drop-account]="scopeAccount()" [attr.data-drop-name]="node.name" (click)="pickItem(node, $event)" (dblclick)="open(node)"></tr>
         </table>
         }
         @if (!loading() && !error() && !nodes().length) { <p class="status" role="status">This folder is empty.</p> }
@@ -448,8 +491,41 @@
     }
     <button mat-menu-item type="button" (click)="details(node)"><mat-icon>info</mat-icon><span>Details</span></button>
     <button mat-menu-item type="button" (click)="rename(node)"><mat-icon>edit</mat-icon><span>Rename</span></button>
+    <mat-divider />
+    <button mat-menu-item type="button" (click)="toClipboard('cut', [node])"><mat-icon>content_cut</mat-icon><span>Cut</span></button>
+    <button mat-menu-item type="button" (click)="toClipboard('copy', [node])"><mat-icon>file_copy</mat-icon><span>Copy</span></button>
     <button mat-menu-item type="button" (click)="move([node])"><mat-icon>drive_file_move</mat-icon><span>Move…</span></button>
     <button mat-menu-item type="button" [disabled]="busy() || !copyAccounts().length" (click)="copyTo([node])"><mat-icon>content_copy</mat-icon><span>Copy to…</span></button>
     <button mat-menu-item type="button" (click)="destroy(node)"><mat-icon>delete</mat-icon><span>Delete</span></button>
   </ng-template>
 </mat-menu>
+
+<!-- The right-click menu opens at this zero-size anchor, moved to the pointer (contextMenu). -->
+<div #contextTrigger="matMenuTrigger" [matMenuTriggerFor]="paneMenu" aria-hidden="true"
+  style="position: fixed; inline-size: 0; block-size: 0" [style.left.px]="contextAt().x" [style.top.px]="contextAt().y"></div>
+<mat-menu #selectionMenu="matMenu">
+  <button mat-menu-item type="button" (click)="toClipboard('cut')"><mat-icon>content_cut</mat-icon><span>Cut</span></button>
+  <button mat-menu-item type="button" (click)="toClipboard('copy')"><mat-icon>file_copy</mat-icon><span>Copy</span></button>
+  <button mat-menu-item type="button" [disabled]="busy() || !folderAllowsUpload()" (click)="move(checkedNodes())"><mat-icon>drive_file_move</mat-icon><span>Move…</span></button>
+  <button mat-menu-item type="button" [disabled]="busy() || !copyAccounts().length" (click)="copyTo(checkedNodes())"><mat-icon>content_copy</mat-icon><span>Copy to…</span></button>
+  <mat-divider />
+  <button mat-menu-item type="button" [disabled]="busy() || !folderAllowsUpload()" (click)="destroyChecked()"><mat-icon>delete</mat-icon><span>Delete</span></button>
+</mat-menu>
+<mat-menu #paneMenu="matMenu">
+  @if (clipboard(); as clip) {
+    <button mat-menu-item type="button" [disabled]="busy() || !folderAllowsUpload()" (click)="paste()"><mat-icon>content_paste</mat-icon>
+      <span>Paste {{ clip.nodes.length }} {{ clip.nodes.length === 1 ? "item" : "items" }}</span></button>
+  }
+  <button mat-menu-item type="button" [disabled]="!folderAllowsUpload()" (click)="newFolder()"><mat-icon>create_new_folder</mat-icon><span>New folder</span></button>
+  <button mat-menu-item type="button" [disabled]="!folderAllowsUpload()" (click)="pick()"><mat-icon>upload</mat-icon><span>Upload files</span></button>
+  <button mat-menu-item type="button" [disabled]="!nodes().length" (click)="toggleAll()"><mat-icon>select_all</mat-icon><span>Select all</span></button>
+  <button mat-menu-item type="button" (click)="refresh()"><mat-icon>refresh</mat-icon><span>Refresh</span></button>
+</mat-menu>
+<!-- What a drop would do, beside the pointer while dragging. -->
+@if (dragging(); as drag) {
+  <div class="files-drag-ghost" [class.refused]="drag.aim === 'refused'" aria-hidden="true"
+    [style.left.px]="drag.x + 14" [style.top.px]="drag.y + 14">
+    <mat-icon>{{ drag.nodes.length > 1 ? "file_copy" : isFolder(drag.nodes[0]) ? "folder" : fileKind(drag.nodes[0]).icon }}</mat-icon>
+    <span>{{ drag.label }}</span>
+  </div>
+}

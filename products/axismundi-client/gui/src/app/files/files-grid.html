@@ -19,7 +19,8 @@
     <h3 class="grid-heading" id="files-grid-folders">Folders</h3>
     <ul class="grid folders" aria-labelledby="files-grid-folders">
       @for (node of folders(); track tileKey(node)) {
-        <li class="tile folder" [class.selected]="node.id === selectedId()" [class.checked]="checked().has(node.id)" [class.cut]="cut().has(node.id)">
+        <li class="tile folder" [attr.data-drop-folder]="node.id" [attr.data-drop-account]="dropAccount()" [attr.data-drop-name]="node.name"
+          [class.selected]="node.id === selectedId()" [class.checked]="checked().has(node.id)" [class.cut]="cut().has(node.id)">
           <button type="button" class="tile-main" [attr.aria-label]="node.name + ', folder'"
             [attr.data-node]="node.id" [attr.aria-pressed]="checked().has(node.id)" (click)="select.emit({node, event: $event})" (dblclick)="open.emit(node)" (keydown.enter)="$event.preventDefault(); open.emit(node)"></button>
           <ng-container *ngTemplateOutlet="tileHead; context: {$implicit: node}" />

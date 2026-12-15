@@ -3,7 +3,7 @@ import { toSignal } from "@angular/core/rxjs-interop";
 import { DatePipe, DecimalPipe, NgTemplateOutlet } from "@angular/common";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { BreakpointObserver } from "@angular/cdk/layout";
-import { map } from "rxjs";
+import { map, take } from "rxjs";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { MatButton, MatFabButton, MatIconButton } from "@angular/material/button";
@@ -16,6 +16,7 @@ import { MatFormField, MatLabel } from "@angular/material/form-field";
 import { MatIcon } from "@angular/material/icon";
 import { MatInput } from "@angular/material/input";
 import { MatMenu, MatMenuContent, MatMenuItem, MatMenuTrigger } from "@angular/material/menu";
+import { MatDivider } from "@angular/material/divider";
 import { MatProgressBar } from "@angular/material/progress-bar";
 import { MatSidenav, MatSidenavContainer, MatSidenavContent } from "@angular/material/sidenav";
 import { MatSnackBar } from "@angular/material/snack-bar";
@@ -31,7 +32,7 @@ import { EXPANDED } from "../shell/scaffold";
 import { UploadQueueComponent } from "../shell/upload-queue.component";
 import { type QueueFile, type QueueItem, clearFinished, enqueue, settle } from "../shell/upload-queue";
 import { FILENODE, FILENODE_REVISION, type FileNode, type FolderNode, type Listing, type Quotas, type UploadResult, ROOT, accessLabel, batchReport, endsFolder, folderTrail, moveBlocked, folderSort, fileKind, folderTree, formatBytes, type Usage, usageError, usageSummary, type Preview, mayPreview, previewNote, holdsAllFolders,
-  isFolder, kindLabel, quotaLines, saveUploaded, setFailure, uploadError, uploadOutcome, type UploadedFile, copyBlocked, type CopyResult, folderBranch, confirmedShares, sharedTrail } from "./files-model";
+  isFolder, kindLabel, quotaLines, dropPlan, startsDrag, saveUploaded, setFailure, uploadError, uploadOutcome, type UploadedFile, copyBlocked, type CopyResult, folderBranch, confirmedShares, sharedTrail } from "./files-model";
 
 const PAGE = 200;
 /** Thumbnail requests in flight at once; the rest wait, and leave the queue when their tile leaves the view. */
@@ -88,7 +89,7 @@ const sameScope = (a: Scope | null, b: Scope | null) => a?.connectionId === b?.c
  * The open folder lives in the URL (`?folder=`); uploads go through the shared upload queue.
  */
 @Component({
-  imports: [DatePipe, DecimalPipe, NgTemplateOutlet, RouterLink, FilesGridComponent, MatButtonToggle, MatButtonToggleGroup, MatCheckbox, MatMenuContent, MatButton, MatFabButton, MatIconButton, MatCard, MatChip, MatDialogActions, MatDialogClose, MatDialogContent,
+  imports: [MatDivider, DatePipe, DecimalPipe, NgTemplateOutlet, RouterLink, FilesGridComponent, MatButtonToggle, MatButtonToggleGroup, MatCheckbox, MatMenuContent, MatButton, MatFabButton, MatIconButton, MatCard, MatChip, MatDialogActions, MatDialogClose, MatDialogContent,
     MatDialogTitle, MatFormField, MatLabel, MatIcon, MatInput, MatMenu, MatMenuItem, MatMenuTrigger, MatProgressBar, MatSidenav,
     MatSidenavContainer, MatSidenavContent, MatTableModule, MatToolbar, MatTooltip, MatTree, MatTreeNode, MatTreeNodeDef, MatTreeNodeToggle, UploadQueueComponent],
   templateUrl: "./files-page.html",
@@ -136,6 +137,8 @@ export class FilesPage {
     return account ? {connectionId: connection.id, accountId: account.id, readOnly: account.isReadOnly} : null;
   }, {equal: sameScope});
   protected readonly atHome = computed(() => this.scope()?.accountId === this.home()?.id);
+  /** The open Account, for the drop targets in the list, the grid and the crumbs. */
+  protected readonly scopeAccount = computed(() => this.scope()?.accountId ?? null);
   protected readonly accountName = (id: string | undefined) => this.fileAccounts().find(item => item.id === id)?.name || id || "";
   /** The confirmed shared folders' ids in the open Account (files-model confirmedShares). */
   private readonly scopeShares = computed(() => {
@@ -311,6 +314,8 @@ export class FilesPage {
         case "Escape": if (this.checked().size) { event.preventDefault(); this.clearChecked(); } return;
         case "Delete": if (nodes.length && this.folderAllowsUpload() && !this.busy()) { event.preventDefault(); void this.destroyChecked(); } return;
         case "F2": if (nodes.length === 1 && this.folderAllowsUpload()) { event.preventDefault(); void this.rename(nodes[0]); } return;
+        case "ContextMenu": return this.keyMenu(event);
+        case "F10": if (event.shiftKey) this.keyMenu(event); return;
       }
       return;
     }
@@ -319,16 +324,9 @@ export class FilesPage {
     if (key === "Backspace" && event.metaKey && nodes.length && this.folderAllowsUpload() && !this.busy()) { event.preventDefault(); void this.destroyChecked(); return; }
     switch (key.toLowerCase()) {
       case "a": event.preventDefault(); this.setSelection(everything(this.order())); return;
-      case "c": case "x": {
-        const scope = this.scope();
-        if (!nodes.length || !scope) return;
-        event.preventDefault();
-        const mode = key.toLowerCase() === "x" ? "cut" : "copy";
-        this.clipboard.set({mode, connectionId: scope.connectionId, accountId: scope.accountId, from: this.folderId() ?? ROOT, nodes});
-        const items = `${nodes.length} ${nodes.length === 1 ? "item" : "items"}`;
-        this.snackBar.open(`${mode === "cut" ? "Cut" : "Copied"} ${items}. Open a folder and paste.`, undefined, {duration: 2500});
+      case "c": case "x":
+        if (nodes.length) { event.preventDefault(); this.toClipboard(key.toLowerCase() === "x" ? "cut" : "copy", nodes); }
         return;
-      }
       case "v": if (this.clipboard()) { event.preventDefault(); void this.paste(); } return;
     }
   }
@@ -369,20 +367,186 @@ export class FilesPage {
     const target = this.folderId() ?? ROOT, trail = [ROOT, ...this.path().map(node => node.id)];
     if (target === ROOT ? this.fileCapability(scope.accountId)?.mayCreateTopLevelFileNode === false
       : this.path().at(-1)?.myRights?.["mayAddChildren"] === false) return say("You cannot add items to this folder.");
+    const source: Scope = {connectionId: clip.connectionId, accountId: clip.accountId, readOnly: true};
     if (clip.mode === "cut") {
       if (clip.accountId !== scope.accountId) return say("Items can only be moved within their account. Copy them instead.");
       const problem = moveBlocked(target, trail, clip.nodes, clip.from);
       if (problem) return say(problem);
       this.clipboard.set(null);
-      await this.batch("Moved", clip.nodes, node => ({kind: "move", nodeId: node.id, parentId: target === ROOT ? null : target}), "notUpdated");
-      for (const folder of [clip.from, target]) if (this.listed().has(folder)) void this.listFolders(folder);
+      const moved = await this.place("move", source, clip.from, clip.nodes, scope.accountId, target);
+      // What could not be moved stays cut, so the user can paste it elsewhere or try again.
+      const left = clip.nodes.filter(node => !moved.includes(node.id));
+      if (left.length && !this.clipboard()) this.clipboard.set({...clip, nodes: left});
       return;
     }
     const problem = copyBlocked(target, trail, clip.nodes, clip.accountId === scope.accountId);
     if (problem) return say(problem);
-    const source: Scope = {connectionId: clip.connectionId, accountId: clip.accountId, readOnly: true};
-    await this.copyNodes(source, clip.nodes, scope.accountId, target);
+    await this.place("copy", source, clip.from, clip.nodes, scope.accountId, target);
   }
+  /** Puts items on the clipboard; a cut stays faded until it is pasted. */
+  protected toClipboard(mode: Clip["mode"], nodes: readonly FileNode[] = this.checkedNodes()): void {
+    const scope = this.scope();
+    if (!nodes.length || !scope) return;
+    this.clipboard.set({mode, connectionId: scope.connectionId, accountId: scope.accountId, from: this.folderId() ?? ROOT, nodes});
+    const items = `${nodes.length} ${nodes.length === 1 ? "item" : "items"}`;
+    this.snackBar.open(`${mode === "cut" ? "Cut" : "Copied"} ${items}. Open a folder and paste.`, undefined, {duration: 2500});
+  }
+  /**
+   * Moves or copies items into a folder (paste and drop). When that folder is the open one, what arrived is
+   * selected and focused afterwards, as a file manager does; otherwise focus stays in the list.
+   */
+  private async place(kind: "move" | "copy", source: Scope, from: string, nodes: readonly FileNode[], accountId: string, target: string): Promise<string[]> {
+    const before = this.selection;
+    const arrived = kind === "move"
+      ? await this.batch("Moved", nodes, node => ({kind: "move", nodeId: node.id, parentId: target === ROOT ? null : target}), "notUpdated")
+      : await this.copyNodes(source, nodes, accountId, target);
+    if (kind === "move") for (const folder of [from, target]) if (this.listed().has(folder)) void this.listFolders(folder);
+    // A folder that had no subfolders may have one now (and the source may have lost its last one).
+    void this.askSubfolders(accountId, [target, ...(kind === "move" ? [from] : [])], true);
+    const shown = this.scope()?.accountId === accountId && (this.folderId() ?? ROOT) === target
+      ? this.order().filter(id => arrived.includes(id)) : [];
+    if (shown.length) { this.setSelection({ids: new Set(shown), anchor: shown[0], lead: shown[0]}); this.focusLead(); return arrived; }
+    // Copied elsewhere: the originals stay selected, as in a file manager (a failed copy keeps its own mark).
+    if (kind === "copy" && !this.checked().size && (this.folderId() ?? ROOT) === from) this.setSelection(before);
+    this.scroller()?.nativeElement.focus({preventScroll: true});
+    return arrived;
+  }
+
+  // --- context menu ---------------------------------------------------------------------------------
+  /**
+   * The right-click menu, at the pointer: an item not in the selection is selected alone first, as in a file
+   * manager; several selected items get the selection's actions; the empty pane gets the folder's.
+   */
+  private readonly contextTrigger = viewChild.required("contextTrigger", {read: MatMenuTrigger});
+  private readonly rowMenu = viewChild.required<MatMenu>("rowMenu");
+  private readonly selectionMenu = viewChild.required<MatMenu>("selectionMenu");
+  private readonly paneMenu = viewChild.required<MatMenu>("paneMenu");
+  protected readonly contextAt = signal({x: 0, y: 0});
+  protected contextMenu(event: MouseEvent): void {
+    if (this.sharedView()) return;
+    event.preventDefault();
+    const id = this.itemAt(event.target);
+    const node = id ? this.nodes().find(item => item.id === id) : undefined;
+    if (node && !this.checked().has(node.id)) this.pickItem(node);
+    this.openContext(event.clientX, event.clientY, node);
+  }
+  /** The menu key or Shift+F10 opens the same menu at the lead item, or at the pane's corner. */
+  private keyMenu(event: KeyboardEvent): void {
+    event.preventDefault();
+    const lead = this.selectedId(), node = this.checked().has(lead ?? "") ? this.nodes().find(item => item.id === lead) : undefined;
+    const box = (node ? this.scroller()?.nativeElement.querySelector(`[data-node="${CSS.escape(node.id)}"]`) : this.scroller()?.nativeElement)
+      ?.getBoundingClientRect();
+    this.openContext((box?.left ?? 0) + 24, (box?.top ?? 0) + (box?.height ?? 0) / 2, node);
+  }
+  private openContext(x: number, y: number, node: FileNode | undefined): void {
+    const trigger = this.contextTrigger();
+    trigger.closeMenu();
+    this.contextAt.set({x, y});
+    trigger.menu = !node ? this.paneMenu() : this.checked().size > 1 ? this.selectionMenu() : this.rowMenu();
+    trigger.menuData = {node};
+    // The anchor cannot hold focus; on close it returns to the item (or the list) unless an action moved it.
+    trigger.restoreFocus = false;
+    trigger.menuClosed.pipe(take(1)).subscribe(() => setTimeout(() => {
+      // Still on the closing panel, or already on the page body: nothing else took focus.
+      const at = document.activeElement;
+      if ((at && at !== document.body && !at.closest(".cdk-overlay-container")) || this.dialog.openDialogs.length) return;
+      if (this.checked().has(this.selectedId() ?? "")) this.focusLead(); else this.scroller()?.nativeElement.focus({preventScroll: true});
+    }));
+    // The anchor moves first, so the menu opens at the new place.
+    setTimeout(() => trigger.openMenu());
+  }
+  /** The item id under an event target, from its row or tile (whichever view is showing). */
+  private itemAt(target: EventTarget | null): string | null {
+    return (target as Element | null)?.closest("tr, li")?.querySelector<HTMLElement>("[data-node]")?.dataset["node"] ?? null;
+  }
+
+  // --- drag and drop --------------------------------------------------------------------------------
+  /**
+   * Dragging items onto a folder: a row or tile in the list, a folder in the navigation trees, or a crumb,
+   * each marked `data-drop-folder` and `data-drop-account`. Pointer events, not HTML5 drag and drop: the
+   * window's native file drop (uploads) takes HTML5 drag events away from the page on Windows.
+   */
+  protected readonly dragging = signal<{nodes: readonly FileNode[]; accountId: string; from: string; x: number; y: number;
+    label: string; aim: "none" | "ok" | "refused"} | null>(null);
+  /** The press that may become a drag: only its pointer counts, and the pressed element holds the capture. */
+  private press: {x: number; y: number; id: string; pointerId: number; element: Element} | null = null;
+  private dropAt: HTMLElement | null = null;
+  protected pressItem(event: PointerEvent): void {
+    if (event.button !== 0 || this.busy() || (event.target as Element).closest("mat-checkbox, .mat-mdc-icon-button, input")) return;
+    const id = this.itemAt(event.target);
+    this.press = id ? {x: event.clientX, y: event.clientY, id, pointerId: event.pointerId, element: event.target as Element} : null;
+  }
+  private dragMove(event: PointerEvent): void {
+    const scope = this.scope();
+    if (!this.press || !scope || event.pointerId !== this.press.pointerId) return;
+    // The button came up where no pointerup reached the page: the drag is over, and nothing is dropped.
+    if (!(event.buttons & 1)) { void this.dragEnd(null); return; }
+    if (!this.dragging()) {
+      if (!startsDrag(event.clientX - this.press.x, event.clientY - this.press.y)) return;
+      const node = this.nodes().find(item => item.id === this.press!.id);
+      if (!node) { this.press = null; return; }
+      if (!this.checked().has(node.id)) this.pickItem(node);
+      document.body.classList.add("files-dragging");
+      // Capture keeps the pointerup (and a lost capture) coming to the page when the button is released outside it.
+      try { this.press.element.setPointerCapture(event.pointerId); } catch { /* the element left the page; moves still arrive */ }
+      this.dragging.set({nodes: this.checkedNodes(), accountId: scope.accountId, from: this.folderId() ?? ROOT,
+        x: event.clientX, y: event.clientY, label: "", aim: "none"});
+    }
+    this.aim(event.clientX, event.clientY, event.ctrlKey || event.altKey);
+  }
+  /** Finds the folder under the pointer and says what a drop there would do. */
+  private aim(x: number, y: number, copyKey: boolean): void {
+    const drag = this.dragging();
+    if (!drag) return;
+    const found = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-drop-folder]") ?? null;
+    if (found !== this.dropAt) { this.dropAt?.classList.remove("files-drop-over"); this.dropAt = found; }
+    const items = `${drag.nodes.length} ${drag.nodes.length === 1 ? "item" : "items"}`;
+    const plan = found ? this.planFor(found, copyKey, drag) : null;
+    found?.classList.toggle("files-drop-over", plan?.kind === "move" || plan?.kind === "copy");
+    const label = !plan ? items : plan.kind === "none" ? plan.reason
+      : `${plan.kind === "move" ? "Move" : "Copy"} ${items} to ${found!.dataset["dropName"] || "this folder"}`;
+    this.dragging.set({...drag, x, y, label, aim: !plan ? "none" : plan.kind === "none" ? "refused" : "ok"});
+  }
+  private planFor(element: HTMLElement, copyKey: boolean, drag: {accountId: string; from: string; nodes: readonly FileNode[]}) {
+    const accountId = element.dataset["dropAccount"]!, folderId = element.dataset["dropFolder"]!;
+    const {own, shared, accounts} = this.nav();
+    const trail = navTrail([...own, ...shared, ...accounts], accountId, folderId)
+      ?? (accountId === this.scope()?.accountId && this.nodes().some(node => node.id === folderId)
+        ? [ROOT, ...this.path().map(node => node.id), folderId] : null);
+    const account = this.fileAccounts().find(item => item.id === accountId);
+    // Folder ids are only unique within an Account: the open folder's items count only for the open Account.
+    const open = accountId === this.scope()?.accountId ? [...this.nodes(), ...this.path()] : [];
+    const known = [...open, ...[...(this.listedBy().get(accountId)?.values() ?? [])].flat()].find(node => node.id === folderId);
+    const writable = !!account && !account.isReadOnly && (folderId === ROOT
+      ? this.fileCapability(accountId)?.mayCreateTopLevelFileNode !== false : known?.myRights?.["mayAddChildren"] !== false);
+    return dropPlan(drag, {accountId, folderId, trail, writable}, copyKey);
+  }
+  /**
+   * Ends the press or the drag. A drop goes where the pointer was released, found again from the pointerup's
+   * own position (not the last folder a move pointed at); `null` cancels.
+   */
+  private async dragEnd(event: PointerEvent | null): Promise<void> {
+    if (event && this.press && event.pointerId !== this.press.pointerId) return;
+    const drag = this.dragging(), pressed = this.press;
+    this.press = null;
+    this.dropAt?.classList.remove("files-drop-over");
+    this.dropAt = null;
+    if (pressed?.element.hasPointerCapture?.(pressed.pointerId)) pressed.element.releasePointerCapture(pressed.pointerId);
+    document.body.classList.remove("files-dragging");
+    if (!drag) return;
+    this.dragging.set(null);
+    // The click that ends a drag is not a click on what is under it.
+    const swallow = (click: Event) => { click.stopPropagation(); click.preventDefault(); };
+    document.addEventListener("click", swallow, {capture: true, once: true});
+    setTimeout(() => document.removeEventListener("click", swallow, {capture: true}));
+    const scope = this.scope();
+    const at = event ? document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-drop-folder]") : null;
+    if (!event || !at || !scope) return;
+    const plan = this.planFor(at, event.ctrlKey || event.altKey, drag);
+    if (plan.kind === "none") { this.snackBar.open(plan.reason, "Dismiss", {duration: 4000}); return; }
+    await this.place(plan.kind, scope, drag.from, drag.nodes, at.dataset["dropAccount"]!, at.dataset["dropFolder"]!);
+  }
+
 
   /** The move dialog's chosen folder (ROOT for the top level) and the items it moves. */
   protected readonly moveTarget = signal<string | null>(null);
@@ -441,7 +605,35 @@ export class FilesPage {
   protected readonly folderKey = (node: FolderNode) => JSON.stringify([this.scope()?.connectionId, this.scope()?.accountId, node.id]);
   protected readonly trackFolder = (_: number, node: FolderNode) => this.folderKey(node);
   /** Not listed yet means it may have subfolders, so it keeps its toggle until it is listed. */
-  protected readonly expandable = (node: {children: unknown[] | null}) => node.children === null || node.children.length > 0;
+  /**
+   * A listed folder has a toggle when it holds subfolders. One not listed yet asks the server first
+   * (files_subfolders, the nodeType filter of draft-ietf-jmap-filenode-22 §3.6.1): no toggle when it says none,
+   * a toggle when it says some or cannot say, so expanding it still lists it.
+   */
+  protected readonly expandable = (node: NavNode) => node.children !== null ? node.children.length > 0
+    : node.kind !== "more" && this.subfoldersBy().get(node.accountId)?.get(node.id) !== false;
+  /** Which folders hold a subfolder, by Account and folder id (ROOT for the top level), as the server answered. */
+  private readonly subfoldersBy = signal<ReadonlyMap<string, ReadonlyMap<string, boolean>>>(new Map());
+  /** Asks about folders not listed and not asked yet, or again about `fresh` ones that may have changed. */
+  private async askSubfolders(accountId: string, ids: readonly string[], fresh = false): Promise<void> {
+    const connectionId = this.connection.connected()?.id, known = this.subfoldersBy().get(accountId), listed = this.listedBy().get(accountId);
+    const ask = [...new Set(ids)].filter(id => fresh || (!known?.has(id) && !listed?.has(id)));
+    if (connectionId === undefined || !ask.length) return;
+    let answers: (boolean | null)[];
+    try { answers = await invoke<(boolean | null)[]>("files_subfolders", {connectionId, accountId, parentIds: ask}); }
+    catch { return; } // Unknown stays a toggle; expanding lists the folder.
+    if (connectionId !== this.connection.connected()?.id) return;
+    const next = new Map(this.subfoldersBy().get(accountId) ?? []);
+    ask.forEach((id, i) => { const answer = answers[i]; if (typeof answer === "boolean") next.set(id, answer); else next.delete(id); });
+    this.subfoldersBy.set(new Map(this.subfoldersBy()).set(accountId, next));
+  }
+  /**
+   * Leading space in the navigation trees: an Account root's icon sits at 16px and its first folders' toggles
+   * are centred under that icon (the toggle is the indent), each deeper level 16px more. Shared folders are
+   * roots of their own and start at the edge.
+   */
+  protected readonly indent = (node: NavNode, level: number) =>
+    node.kind === "account" ? 16 : node.share ? 4 + level * 16 : 10 + Math.max(0, level - 1) * 16;
   protected readonly activeFolder = computed(() => this.folderId() ?? ROOT);
   private readonly ownTree = viewChild<MatTree<NavNode, string>>("ownTree");
   private readonly shareTree = viewChild<MatTree<NavNode, string>>("shareTree");
@@ -632,7 +824,8 @@ export class FilesPage {
     effect(() => {
       const connectionId = this.connection.connected()?.id, accounts = this.others();
       untracked(() => {
-        this.listedBy.set(new Map()); this.partialBy.set(new Map()); this.listing.clear(); this.opened.clear(); this.clipboard.set(null);
+        this.listedBy.set(new Map()); this.partialBy.set(new Map()); this.subfoldersBy.set(new Map());
+        this.listing.clear(); this.opened.clear(); this.clipboard.set(null);
         this.shares.set(new Map(accounts.map(account => [account.id, "loading" as const])));
         if (connectionId === undefined) return;
         for (const account of this.own()) void this.listFolders(ROOT, {connectionId, accountId: account.id, readOnly: account.isReadOnly});
@@ -672,7 +865,32 @@ export class FilesPage {
     // the pane, as Drive's do; a focused control elsewhere keeps its own keys.
     const onKey = (event: KeyboardEvent) => { if (event.target === document.body && !this.dialog.openDialogs.length) this.paneKey(event); };
     document.addEventListener("keydown", onKey);
-    inject(DestroyRef).onDestroy(() => document.removeEventListener("keydown", onKey));
+    // A drag follows the pointer anywhere in the window, and Escape or losing the pointer cancels it.
+    const onMove = (event: PointerEvent) => this.dragMove(event);
+    const onUp = (event: PointerEvent) => void this.dragEnd(event);
+    const onCancel = (event?: PointerEvent) => { if (!event || !this.press || event.pointerId === this.press.pointerId) void this.dragEnd(null); };
+    const onDragKey = (event: KeyboardEvent) => {
+      if (!this.dragging()) return;
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); void this.dragEnd(null); }
+      else if (event.key === "Control" || event.key === "Alt") { const at = this.dragging()!; this.aim(at.x, at.y, event.type === "keydown"); }
+    };
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", onUp);
+    document.addEventListener("pointercancel", onCancel);
+    // Capture lost (the element went away, or the system took the pointer) or the window lost focus: cancel.
+    document.addEventListener("lostpointercapture", onCancel);
+    const onBlur = () => onCancel();
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("keydown", onDragKey, {capture: true});
+    document.addEventListener("keyup", onDragKey, {capture: true});
+    inject(DestroyRef).onDestroy(() => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointermove", onMove); document.removeEventListener("pointerup", onUp);
+      document.removeEventListener("pointercancel", onCancel); document.removeEventListener("lostpointercapture", onCancel);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("keydown", onDragKey, {capture: true}); document.removeEventListener("keyup", onDragKey, {capture: true});
+      document.body.classList.remove("files-dragging");
+    });
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisible);
     inject(DestroyRef).onDestroy(() => {
@@ -816,6 +1034,7 @@ export class FilesPage {
     const partial = new Set(this.partialBy().get(accountId) ?? []);
     if (complete) partial.delete(id); else partial.add(id);
     this.partialBy.set(new Map(this.partialBy()).set(accountId, partial));
+    void this.askSubfolders(accountId, items.filter(isFolder).map(node => node.id));
   }
   protected openFolder(id: string): void {
     this.drawer.set(false);
@@ -831,11 +1050,11 @@ export class FilesPage {
     return trail;
   }
 
-  protected refresh(): void {
+  protected refresh(): Promise<void> {
     this.previews.set(new Map()); this.usages.set(new Map()); this.thumbs.set(new Map());
     // Tiles already in view see no new intersection, so ask again for them here.
     for (const [key, node] of this.inView) this.wantThumb(key, node);
-    void this.load(this.scope(), this.folderId());
+    return this.load(this.scope(), this.folderId());
   }
   protected loadMore(): void { void this.load(this.scope(), this.folderId(), true); }
   /** Opens a folder, shows an image full window, and shows any other file's details. */
@@ -912,7 +1131,10 @@ export class FilesPage {
   // --- folder and item actions ----------------------------------------------------------------------
   protected async newFolder(): Promise<void> {
     const name = await this.askName("New folder", "Create", "");
-    if (name) await this.mutate({kind: "createFolder", parentId: this.folderId(), name}, "notCreated", "folder", "Folder created");
+    if (!name) return;
+    await this.mutate({kind: "createFolder", parentId: this.folderId(), name}, "notCreated", "folder", "Folder created");
+    const accountId = this.scope()?.accountId;
+    if (accountId) void this.askSubfolders(accountId, [this.folderId() ?? ROOT], true);
   }
   protected async rename(node: FileNode): Promise<void> {
     const name = await this.askName(`Rename ${isFolder(node) ? "folder" : "file"}`, "Rename", node.name);
@@ -950,10 +1172,10 @@ export class FilesPage {
       || !this.copyAccounts().some(account => account.id === accountId)) return;
     await this.copyNodes(scope, nodes, accountId, target);
   }
-  /** Copies items from `scope` into a folder of `accountId` (ROOT for its top level), one request each. */
-  private async copyNodes(scope: Scope, nodes: readonly FileNode[], accountId: string, target: string): Promise<void> {
+  /** Copies items from `scope` into a folder of `accountId` (ROOT for its top level), one request each; returns the copies' ids. */
+  private async copyNodes(scope: Scope, nodes: readonly FileNode[], accountId: string, target: string): Promise<string[]> {
     const parentId = target === ROOT ? null : target;
-    const failed = new Set<string>(), reasons: string[] = [];
+    const failed = new Set<string>(), reasons: string[] = [], created: string[] = [];
     this.busy.set(true);
     try {
       for (const node of nodes) {
@@ -974,7 +1196,7 @@ export class FilesPage {
           }
           if (answer.kind === "rejected") {
             failed.add(node.id); reasons.push(answer.error.description || answer.error.type || "Copy refused.");
-          }
+          } else if (answer.kind === "copied") created.push(answer.id);
         } catch (error) {
           failed.add(node.id); reasons.push(String(error));
         }
@@ -983,9 +1205,10 @@ export class FilesPage {
       this.busy.set(false);
     }
     if (sameScope(scope, this.scope())) this.checked.set(failed);
-    if (this.scope()?.connectionId === scope.connectionId && this.scope()?.accountId === accountId && this.folderId() === parentId) this.refresh();
     if (this.listedBy().get(accountId)?.has(target)) void this.listFolders(target, {connectionId: scope.connectionId, accountId, readOnly: false});
     this.snackBar.open(batchReport("Copied", nodes.length, reasons), reasons.length ? "Dismiss" : undefined, {duration: reasons.length ? 8000 : 2500});
+    if (this.scope()?.connectionId === scope.connectionId && this.scope()?.accountId === accountId && this.folderId() === parentId) await this.refresh();
+    return created;
   }
   /** Expands the picker down to the open folder: its root (or its shared shortcut) and each folder above it. */
   private expandTo(tree: MatTree<NavNode, string> | undefined): void {
@@ -1019,11 +1242,14 @@ export class FilesPage {
     const ok = await this.dialog.open(this.confirmDialog(), {width: "420px"}).afterClosed().toPromise();
     if (ok) await this.batch("Deleted", nodes, node => ({kind: "destroy", nodeId: node.id, removeChildren: isFolder(node)}), "notDestroyed");
   }
-  /** Runs one mutation per item, one at a time, then reports once and keeps only the failed items checked. */
+  /**
+   * Runs one mutation per item, one at a time, then reports once, keeps only the failed items checked, and
+   * reads the folder again; returns the ids that succeeded.
+   */
   private async batch(verb: string, nodes: readonly FileNode[], mutation: (node: FileNode) => object,
-    key: "notUpdated" | "notDestroyed"): Promise<void> {
+    key: "notUpdated" | "notDestroyed"): Promise<string[]> {
     const scope = this.scope();
-    if (!scope) return;
+    if (!scope) return [];
     this.busy.set(true);
     const failed = new Set<string>(), reasons: string[] = [];
     for (const node of nodes) {
@@ -1038,7 +1264,8 @@ export class FilesPage {
     this.busy.set(false);
     if (sameScope(scope, this.scope())) this.checked.set(failed);
     this.snackBar.open(batchReport(verb, nodes.length, reasons), reasons.length ? "Dismiss" : undefined, {duration: reasons.length ? 8000 : 2500});
-    this.refresh();
+    await this.refresh();
+    return nodes.map(node => node.id).filter(id => !failed.has(id));
   }
   protected async destroy(node: FileNode): Promise<void> {
     // No trash role on this server means deletion is permanent; the dialog says so.

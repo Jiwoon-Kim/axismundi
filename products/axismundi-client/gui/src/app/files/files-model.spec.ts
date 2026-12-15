@@ -219,3 +219,22 @@ test("a card says when in as few words as the date allows", () => {
     assert.equal(sharedTrail(path, new Set()), null);
   });
 }
+
+test("a drop moves within an Account, copies with Ctrl or across Accounts, and refuses itself", async () => {
+  const { dropPlan, startsDrag } = await import("./files-model.ts");
+  const folder = {id: "f", "@type": "Directory", name: "f", parentId: null} as unknown as FileNode;
+  const file = {id: "x", "@type": "File", name: "x", parentId: "f", blobId: "b"} as unknown as FileNode;
+  const drag = {accountId: "A", from: ROOT, nodes: [folder]};
+  const into = (folderId: string, accountId = "A", trail: string[] | null = [ROOT, folderId], writable = true) => ({accountId, folderId, trail, writable});
+  assert.deepEqual(dropPlan(drag, into("g"), false), {kind: "move"});
+  assert.deepEqual(dropPlan(drag, into("g"), true), {kind: "copy"});
+  assert.deepEqual(dropPlan(drag, into("g", "B"), false), {kind: "copy"}, "another Account copies");
+  assert.equal(dropPlan(drag, into("f"), false).kind, "none", "onto itself");
+  assert.equal(dropPlan(drag, into("f"), true).kind, "none", "a copy into itself too");
+  assert.equal(dropPlan(drag, into("g", "A", [ROOT, "f", "g"]), false).kind, "none", "into its own subfolder");
+  assert.deepEqual(dropPlan(drag, into("f", "B"), false), {kind: "copy"}, "the same id in another Account is another folder");
+  assert.equal(dropPlan({accountId: "A", from: "f", nodes: [file]}, into("f"), false).kind, "none", "already there");
+  assert.equal(dropPlan(drag, into("g", "A", null, false), false).kind, "none", "not writable");
+  assert.equal(startsDrag(3, 3), false);
+  assert.equal(startsDrag(4, 4), true);
+});

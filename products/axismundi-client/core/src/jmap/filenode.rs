@@ -180,6 +180,51 @@ fn call(
     Ok(answer.clone())
 }
 
+/// Whether each folder holds at least one Directory, so a tree shows a toggle only where there is
+/// something to expand. One FileNode/query per folder with the nodeType filter
+/// (draft-ietf-jmap-filenode-22 §3.6.1) and limit 1, as many per request as maxCallsInRequest allows.
+/// An empty parent id stands for the top level (isTopLevel, §3.6.1). A folder whose answer is missing or
+/// an error (a server without that filter) is `None`: unknown.
+pub fn has_subfolders(
+    client: &Client,
+    session: &Session,
+    account: &str,
+    parents: &[&str],
+) -> Result<Vec<Option<bool>>, Error> {
+    capability(session, account)?;
+    let per_request = session
+        .capabilities
+        .get(CORE_CAPABILITY)
+        .and_then(|core| core["maxCallsInRequest"].as_u64())
+        .filter(|n| *n > 0)
+        .map_or(16, |n| n.min(64)) as usize;
+    let mut answers = Vec::with_capacity(parents.len());
+    for chunk in parents.chunks(per_request) {
+        let ids: Vec<String> = (0..chunk.len()).map(|i| format!("s{i}")).collect();
+        let calls = chunk
+            .iter()
+            .zip(&ids)
+            .map(|(parent, id)| {
+                let filter = if parent.is_empty() {
+                    json!({"isTopLevel": true, "nodeType": "Directory"})
+                } else {
+                    json!({"parentId": parent, "nodeType": "Directory"})
+                };
+                ("FileNode/query", json!({"accountId": account, "filter": filter, "limit": 1}), id.as_str())
+            })
+            .collect();
+        let batch = client.request(session, &[CORE_CAPABILITY, CAPABILITY], calls)?;
+        answers.extend(ids.iter().map(|id| {
+            batch
+                .response(id, "FileNode/query")
+                .ok()
+                .filter(|answer| answer.arguments["accountId"].as_str() == Some(account))
+                .and_then(|answer| answer.arguments["ids"].as_array().map(|ids| !ids.is_empty()))
+        }));
+    }
+    Ok(answers)
+}
+
 /// draft-ietf-jmap-filenode-22 §3.2.
 pub fn get(
     client: &Client,
@@ -641,6 +686,22 @@ mod tests {
             json!({"isTopLevel":true})
         );
         assert_eq!(calls[1]["methodCalls"][0][1].get("ids"), Some(&Value::Null));
+    }
+
+    #[test]
+    fn asks_each_folder_for_one_directory_and_leaves_missing_answers_unknown() {
+        let (client, session, log) = mock(vec![Some(json!({"accountId":"a","ids":["d"]}))]);
+        assert_eq!(has_subfolders(&client, &session, "a", &["p", "q"]).unwrap(), vec![Some(true), None]);
+        let calls = log.join().unwrap();
+        let sent = calls[0]["methodCalls"].as_array().unwrap();
+        assert_eq!(sent.len(), 2, "one request for both folders");
+        assert_eq!(sent[1][1]["filter"], json!({"parentId":"q","nodeType":"Directory"}));
+        assert_eq!(sent[0][1]["limit"], 1);
+        let (client, session, log) = mock(vec![Some(json!({"accountId":"a","ids":[]}))]);
+        assert_eq!(has_subfolders(&client, &session, "a", &[""]).unwrap(), vec![Some(false)]);
+        assert_eq!(log.join().unwrap()[0]["methodCalls"][0][1]["filter"], json!({"isTopLevel":true,"nodeType":"Directory"}));
+        let (client, session, _) = mock(vec![]);
+        assert!(has_subfolders(&client, &session, "a", &[]).unwrap().is_empty());
     }
 
     #[test]

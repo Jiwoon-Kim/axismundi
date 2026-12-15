@@ -549,8 +549,10 @@ export class FilesPage {
       const answer = await invoke<FileChanges>("files_changes", {...scope, sinceState: known});
       if (generation !== this.generation || known !== this.fileState) return;
       // newState is already a baseline for the re-read: a change after it shows in the listing and is
-      // reported again by the next check, which costs one extra read and loses nothing.
-      if (known !== null && answer.changed) await this.load(scope, folder, false, answer.state);
+      // reported again by the next check, which costs one extra read and loses nothing. With no
+      // baseline (the one taken with the listing failed) nothing says the listing is current, so it is
+      // read again rather than adopting a state it may predate.
+      if (known === null || answer.changed) await this.load(scope, folder, false, answer.state);
       else this.fileState = answer.state;
     } catch {
       // A failed check changes nothing on screen; the next focus, timer or manual refresh tries again.

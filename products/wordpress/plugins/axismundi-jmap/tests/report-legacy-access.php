@@ -7,7 +7,7 @@ $losses = array();
 foreach ( get_users( array( 'fields' => 'ID' ) ) as $user_id ) {
 	$user_id = (int) $user_id;
 	foreach ( axismundi_actors_workspace_options( $user_id ) as $actor ) {
-		$account = 'a' . $actor->get_identity_id();
+		$account = \Axismundi\Jmap\account_id_for_actor( (int) $actor->get_identity_id() );
 		if ( ! \Axismundi\Jmap\account_actor( $account ) || \Axismundi\Jmap\account_access( $actor, $user_id ) ) { continue; }
 		$losses[] = array( 'user' => $user_id, 'account' => $account );
 	}

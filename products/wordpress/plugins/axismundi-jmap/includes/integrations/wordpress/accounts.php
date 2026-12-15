@@ -7,13 +7,25 @@ defined( 'ABSPATH' ) || exit;
 
 /** Stored Account identity only. Does not provision, select, or grant access. */
 function account_actor( string $account_id ) : ?\Axismundi_Actor {
-	if ( ! function_exists( 'axismundi_actors_get_by_identity' ) || '1' !== get_option( 'ax_jmap_db_version' )
-		|| ! preg_match( '/\Aa([1-9][0-9]*)\z/D', $account_id, $match )
-		|| (string) (int) $match[1] !== $match[1] ) { return null; }
+	if ( ! function_exists( 'axismundi_actors_get_by_uuid' ) || '2' !== get_option( 'ax_jmap_db_version' )
+		|| ! preg_match( '/\Aa([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})\z/D', $account_id, $match ) ) { return null; }
+	$actor = axismundi_actors_get_by_uuid( implode( '-', array_slice( $match, 1 ) ) );
+	return $actor && $actor->is_local() && account_binding_exists( $actor->get_identity_id() ) ? $actor : null;
+}
+
+function account_id_for_actor( int $actor_id ) : ?string {
+	if ( ! function_exists( 'axismundi_actors_get_by_identity' ) || '2' !== get_option( 'ax_jmap_db_version' ) ) { return null; }
+	$actor = account_binding_exists( $actor_id ) ? axismundi_actors_get_by_identity( $actor_id ) : null;
+	return $actor && $actor->is_local() ? account_id_from_uuid( $actor->get_uuid() ) : null;
+}
+
+function account_id_from_uuid( string $uuid ) : string {
+	return 'a' . str_replace( '-', '', strtolower( $uuid ) );
+}
+
+function account_binding_exists( int $actor_id ) : bool {
 	global $wpdb;
-	$id = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT actor_id FROM %i WHERE actor_id=%d', accounts_table(), (int) $match[1] ) );
-	$actor = $id ? axismundi_actors_get_by_identity( $id ) : null;
-	return $actor instanceof \Axismundi_Actor && $actor->is_local() ? $actor : null;
+	return $actor_id > 0 && $actor_id === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT actor_id FROM %i WHERE actor_id=%d', accounts_table(), $actor_id ) );
 }
 
 /**
@@ -29,11 +41,6 @@ function account_actor( string $account_id ) : ?\Axismundi_Actor {
 function account_label( \Axismundi_Actor $actor ) : string {
 	$acct = function_exists( 'axismundi_actors_primary_acct_address' ) ? axismundi_actors_primary_acct_address( $actor ) : '';
 	return '' !== $acct ? $acct : $actor->get_display_name();
-}
-
-function account_id_for_actor( int $actor_id ) : ?string {
-	$id = 'a' . $actor_id;
-	return account_actor( $id ) ? $id : null;
 }
 
 function account_is_personal( \Axismundi_Actor $actor, int $user_id ) : bool {
@@ -74,14 +81,16 @@ function account_actors( int $user_id ) : array {
 		(int) get_option( 'ax_actors_system_actor_id' )
 	) );
 	foreach ( $ids as $id ) {
-		$actor = resolve_account_actor( 'a' . $id, $user_id );
-		if ( $actor ) { $result[ 'a' . $id ] = $actor; }
+		$actor = axismundi_actors_get_by_identity( (int) $id );
+		if ( $actor && null !== account_access( $actor, $user_id ) ) {
+			$result[ account_id_from_uuid( $actor->get_uuid() ) ] = $actor;
+		}
 	}
 	return $result;
 }
 
 function primary_account( int $user_id, string $uri, \stdClass $accounts ) : ?string {
-	$saved = get_user_meta( $user_id, 'ax_jmap_primary_' . hash( 'sha256', $uri ), true );
+	$saved = get_user_meta( $user_id, primary_account_key( $uri ), true );
 	if ( is_string( $saved ) && isset( $accounts->{$saved}->accountCapabilities->{$uri} ) ) { return $saved; }
 	foreach ( $accounts as $id => $account ) {
 		if ( $account->isPersonal && isset( $account->accountCapabilities->{$uri} ) ) { return $id; }
@@ -89,10 +98,15 @@ function primary_account( int $user_id, string $uri, \stdClass $accounts ) : ?st
 	return null;
 }
 
+function primary_account_key( string $uri ) : string {
+	global $wpdb;
+	return ( is_multisite() ? $wpdb->prefix : '' ) . 'ax_jmap_primary_' . hash( 'sha256', $uri );
+}
+
 /** Called by the authenticated User's preference surface after validating candidates. */
 function save_primary_account( int $user_id, string $uri, ?string $id, \stdClass $accounts ) : bool {
 	if ( $user_id <= 0 || get_current_user_id() !== $user_id || ( null !== $id && ! isset( $accounts->{$id}->accountCapabilities->{$uri} ) ) ) { return false; }
-	$key = 'ax_jmap_primary_' . hash( 'sha256', $uri );
+	$key = primary_account_key( $uri );
 	if ( null === $id ) { delete_user_meta( $user_id, $key ); return '' === get_user_meta( $user_id, $key, true ); }
 	update_user_meta( $user_id, $key, $id );
 	return $id === get_user_meta( $user_id, $key, true );

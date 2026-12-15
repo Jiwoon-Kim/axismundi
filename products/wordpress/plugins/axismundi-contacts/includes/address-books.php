@@ -36,8 +36,11 @@ function axismundi_contacts_account_permissions( int $account_id, int $user_id )
 	if ( ! axismundi_contacts_has_actors()
 		|| ! function_exists( 'axismundi_actors_resolve_workspace' )
 		|| ! function_exists( 'axismundi_actors_account_role' )
-		|| ! axismundi_contacts_has_jmap()
-		|| null === \Axismundi\Jmap\resolve_account_actor( 'a' . $account_id, $user_id ) ) {
+		|| ! axismundi_contacts_has_jmap() ) {
+		return $denied;
+	}
+	$id = \Axismundi\Jmap\account_id_for_actor( $account_id );
+	if ( null === $id || null === \Axismundi\Jmap\resolve_account_actor( $id, $user_id ) ) {
 		return $denied;
 	}
 	// Preserve existing owner/manager/editor access; no new viewer role or administrator override.
@@ -89,7 +92,8 @@ function axismundi_contacts_book_for_actor( int $owner_actor_id ) {
 	if ( ! axismundi_contacts_has_actors() || ! axismundi_contacts_has_jmap() ) {
 		return new WP_Error( 'ax_contacts_actors', __( 'Address books need Axismundi Actors and JMAP.', 'axismundi-contacts' ) );
 	}
-	$actor = \Axismundi\Jmap\account_actor( 'a' . $owner_actor_id );
+	$id = \Axismundi\Jmap\account_id_for_actor( $owner_actor_id );
+	$actor = null !== $id ? \Axismundi\Jmap\account_actor( $id ) : null;
 	if ( ! $actor instanceof Axismundi_Actor || ! $actor->is_local() ) {
 		return new WP_Error(
 			'ax_contacts_book_owner',

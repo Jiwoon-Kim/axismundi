@@ -41,7 +41,8 @@ try {
 		wp_set_current_user( $user_id );
 		try {
 			$session = \Axismundi\Jmap\server()->accounts();
-			$check( $next . '@' . $host === ( $session->accounts->{'a' . $a}->name ?? '' ), 'JMAP Session Account name follows the new slug' );
+			$account = \Axismundi\Jmap\account_id_for_actor( (int) $a );
+			$check( $next . '@' . $host === ( $session->accounts->{$account}->name ?? '' ), 'JMAP Session Account name follows the new slug' );
 		} finally { wp_set_current_user( $initial_user ); }
 	}
 	$b = $create();

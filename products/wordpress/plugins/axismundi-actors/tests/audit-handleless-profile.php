@@ -45,7 +45,8 @@ try {
 		$check( ! str_contains( $html, 'View public profile' ), "$type admin omits the profile link without an address" );
 		$subject = axismundi_actors_block_subject_from_actor( $actor );
 		$check( null === $subject['url'] && '' === $subject['handle'], "$type profile blocks have no destination or phantom handle" );
-		$check( $name === ( \Axismundi\Jmap\server()->accounts()->accounts->{'a' . $id}->name ?? null ), "$type JMAP Account uses its display name" );
+		$account = \Axismundi\Jmap\account_id_for_actor( (int) $id );
+		$check( $name === ( \Axismundi\Jmap\server()->accounts()->accounts->{$account}->name ?? null ), "$type JMAP Account uses its display name" );
 		if ( $origin ) {
 			$check( 404 === $get_status( home_url( $path ) ) && 404 === $get_status( $wf ), "$type unpublished slug returns HTTP 404" );
 		}

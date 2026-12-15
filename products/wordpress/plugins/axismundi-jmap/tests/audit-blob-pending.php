@@ -41,7 +41,7 @@ try {
 	$actor = axismundi_actors_create_local( array( 'actor_author' => $user ) );
 	$check( $actor instanceof Axismundi_Actor, 'Create disposable Account' );
 	$owner = $actor->get_identity_id();
-	$account = 'a' . $owner;
+	$account = \Axismundi\Jmap\account_id_for_actor( (int) $owner );
 	$config = S3\save_settings( array( 'endpoint' => 'https://jmap-pending.example.test', 'bucket' => 'fixture',
 		'access_key_id' => 'fake', 'secret_access_key' => 'fixture-only' ) );
 	$check( is_array( $config ), 'Install temporary mock S3 settings' );

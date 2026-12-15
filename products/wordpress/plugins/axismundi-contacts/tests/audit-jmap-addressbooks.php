@@ -8,7 +8,7 @@ $users = get_users( array( 'number' => 2, 'fields' => 'ids', 'orderby' => 'ID', 
 if ( count( $users ) < 2 || ! axismundi_contacts_ready() ) { throw new RuntimeException( 'Two existing Users and ready Contacts/JMAP required.' ); }
 $old_user = get_current_user_id();
 $owner = (int) $users[0]; $other = (int) $users[1];
-$tables = array( axismundi_actors_actors_table(), axismundi_actors_managers_table(), \Axismundi\Jmap\accounts_table(), axismundi_contacts_books_table(), axismundi_contacts_cards_table(), axismundi_contacts_profiles_table() );
+$tables = array( axismundi_actors_actors_table(), axismundi_actors_managers_table(), \Axismundi\Jmap\accounts_table(), \Axismundi\Jmap\delegates_table(), axismundi_contacts_books_table(), axismundi_contacts_cards_table(), axismundi_contacts_profiles_table() );
 $snapshot = static function () use ( $wpdb, $tables ) { return array_map( static fn( $table ) => $wpdb->get_results( 'SELECT * FROM ' . $table, ARRAY_A ), $tables ); };
 $before = $snapshot();
 $network = 0;
@@ -44,13 +44,14 @@ try {
 			if ( $local ) {
 				$wpdb->insert( axismundi_actors_managers_table(), array( 'identity_id' => $id, 'principal_kind' => 'wp_user', 'principal_id' => $owner, 'user_id' => $owner, 'role' => 'owner', 'created_at' => $now, 'updated_at' => $now ) );
 				if ( ! \Axismundi\Jmap\provision_account( axismundi_actors_get_by_identity( $id ) ) ) { throw new RuntimeException( 'Account provisioning fixture failed' ); }
+				if ( 1 !== $wpdb->insert( \Axismundi\Jmap\delegates_table(), array( 'account_id' => $id, 'user_id' => $owner, 'rights' => 'write' ) ) ) { throw new RuntimeException( 'Account delegation fixture failed' ); }
 			}
 			return $id;
 		};
 		foreach ( array( 'Person', 'Group', 'Organization', 'Service', 'Application' ) as $kind ) { $assert( axismundi_contacts_type_keeps_books( $kind ), $kind . ' Account may keep AddressBooks' ); }
 		$a = $make( 'Application' ); $b = $make( 'Group' ); $remote = $make( 'Person', false );
 		$aid = \Axismundi\Jmap\account_id_for_actor( $a );
-		$assert( 'a' . $a === $aid, 'Account ID comes from JMAP store' );
+		$assert( is_string( $aid ) && axismundi_actors_get_by_identity( $a )->get_identity_id() === \Axismundi\Jmap\account_actor( $aid )?->get_identity_id(), 'Account ID resolves to the same Actor' );
 		$assert( null === \Axismundi\Jmap\account_id_for_actor( $remote ), 'Remote Actor has no local Account' );
 		$assert( array() === axismundi_contacts_books_for_account( $aid ), 'Account read creates no default book' );
 		$assert( is_wp_error( axismundi_contacts_create_book_for_account( $aid, '' ) ), 'Unnamed additional book rejected' );
@@ -62,8 +63,8 @@ try {
 		$assert( is_int( $book ) && $book !== $default, 'Named book created in same Account' );
 		$books = axismundi_contacts_books_for_account( $aid );
 		$assert( 2 === count( $books ) && array( $a ) === array_values( array_unique( array_map( 'intval', array_column( $books, 'owner_actor_id' ) ) ) ), 'Stored ownership matches JMAP Account Actor ID' );
-		$assert( array() === axismundi_contacts_books_for_account( 'a' . $b ), 'Other Account remains isolated and unprovisioned for Contacts' );
-		$group_book = axismundi_contacts_create_book_for_account( 'a' . $b, '', true );
+		$assert( array() === axismundi_contacts_books_for_account( \Axismundi\Jmap\account_id_for_actor( (int) $b ) ), 'Other Account remains isolated and unprovisioned for Contacts' );
+		$group_book = axismundi_contacts_create_book_for_account( \Axismundi\Jmap\account_id_for_actor( (int) $b ), '', true );
 		$assert( is_int( $group_book ), 'Group Account may explicitly create a default book' );
 		$assert( 0 === axismundi_contacts_profile_card( $a ) && 0 === axismundi_contacts_profile_card( $b ), 'Creating Group/Application AddressBooks does not auto-publish profile Cards' );
 		wp_set_current_user( $other );
@@ -72,7 +73,8 @@ try {
 		wp_set_current_user( 0 );
 		$assert( is_wp_error( axismundi_contacts_books_for_account( $aid ) ), 'Anonymous Account access denied' );
 		wp_set_current_user( $owner );
-		foreach ( array( '', (string) $a, 'a0', 'a0' . $a, 'a99999999999999999999999999999', 'a' . $remote ) as $invalid ) {
+		$remote_id = \Axismundi\Jmap\account_id_from_uuid( axismundi_actors_get_by_identity( $remote )->get_uuid() );
+		foreach ( array( '', 'a' . $a, 'a0', 'a0' . $a, 'a99999999999999999999999999999', $remote_id ) as $invalid ) {
 			$assert( is_wp_error( axismundi_contacts_create_book_for_account( $invalid, 'Invalid' ) ), 'Explicit invalid/nonlocal Account denied: ' . $invalid );
 		}
 		foreach ( array( 'disabled', 'tombstone' ) as $status ) {
@@ -81,6 +83,7 @@ try {
 		}
 		$wpdb->update( axismundi_actors_actors_table(), array( 'status' => 'public' ), array( 'id' => $a ) );
 		$wpdb->delete( axismundi_actors_managers_table(), array( 'identity_id' => $a ) );
+		$wpdb->delete( \Axismundi\Jmap\delegates_table(), array( 'account_id' => $a, 'user_id' => $owner ) );
 		$assert( is_wp_error( axismundi_contacts_create_book_for_account( $aid, 'Revoked' ) ), 'Revocation applies before writes' );
 		$wpdb->delete( \Axismundi\Jmap\accounts_table(), array( 'actor_id' => $b ) );
 		$assert( is_wp_error( axismundi_contacts_book_for_actor( $b ) ), 'Legacy Actor-ID path cannot bypass absent JMAP Account' );

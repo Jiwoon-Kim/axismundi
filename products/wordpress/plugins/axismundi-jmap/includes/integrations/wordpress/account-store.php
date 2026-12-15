@@ -6,10 +6,10 @@ defined( 'ABSPATH' ) || exit;
 function accounts_table() : string { global $wpdb; return $wpdb->prefix . 'ax_jmap_accounts'; }
 function policies_table() : string { global $wpdb; return $wpdb->prefix . 'ax_jmap_account_capabilities'; }
 function delegates_table() : string { global $wpdb; return $wpdb->prefix . 'ax_jmap_account_delegates'; }
-function access_ready() : bool { return '1' === get_option( 'ax_jmap_db_version' ) && '1' === get_option( 'ax_jmap_access_version' ); }
+function access_ready() : bool { return '2' === get_option( 'ax_jmap_db_version' ) && '1' === get_option( 'ax_jmap_access_version' ); }
 
 function install_delegates() : void {
-	if ( access_ready() || '1' !== get_option( 'ax_jmap_db_version' ) ) { return; }
+	if ( access_ready() || '2' !== get_option( 'ax_jmap_db_version' ) ) { return; }
 	global $wpdb;
 	$table = delegates_table();
 	$parent = accounts_table();
@@ -35,7 +35,7 @@ add_action( 'delete_user', __NAMESPACE__ . '\\delete_user_delegations' );
 /** Read-only site inventory; not the authenticated Session's accessible Account list. */
 function admin_account_inventory( int $page = 1, int $per_page = 50 ) : array {
 	if ( ! current_user_can( 'manage_options' ) ) { throw new \RuntimeException( 'Account inventory requires site administration.' ); }
-	if ( '1' !== get_option( 'ax_jmap_db_version' ) ) { return array( 'items' => array(), 'total' => 0 ); }
+	if ( '2' !== get_option( 'ax_jmap_db_version' ) ) { return array( 'items' => array(), 'total' => 0 ); }
 	global $wpdb;
 	$per_page = max( 1, min( 100, $per_page ) );
 	$total = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', accounts_table() ) );
@@ -46,6 +46,8 @@ function admin_account_inventory( int $page = 1, int $per_page = 50 ) : array {
 
 function install_account_store() : bool {
 	if ( '1' !== get_option( 'ax_actors_body_version' ) || ! function_exists( 'axismundi_actors_actors_table' ) ) { return false; }
+	$version = get_option( 'ax_jmap_db_version' );
+	if ( '1' === $version ) { return migrate_account_ids(); }
 	global $wpdb;
 	require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 	$accounts = accounts_table();
@@ -74,17 +76,18 @@ function install_account_store() : bool {
 	}
 	// Activation/recovery writes configuration, never new Actors or access grants.
 	if ( false === $wpdb->query( "INSERT INTO {$accounts} (actor_id,revision,updated_at) SELECT id,1,UTC_TIMESTAMP() FROM {$actors} WHERE origin='local' ON DUPLICATE KEY UPDATE actor_id=VALUES(actor_id)" ) ) { return false; }
+	if ( '2' === $version ) { return true; }
 	update_option( 'ax_jmap_db_version', '1', false );
-	return '1' === get_option( 'ax_jmap_db_version' );
+	return migrate_account_ids();
 }
 
 function maybe_install_account_store() : void {
-	if ( '1' !== get_option( 'ax_jmap_db_version' ) ) { install_account_store(); }
+	if ( '2' !== get_option( 'ax_jmap_db_version' ) ) { install_account_store(); }
 }
 add_action( 'plugins_loaded', __NAMESPACE__ . '\\maybe_install_account_store', 20 );
 
 function provision_account( \Axismundi_Actor $actor ) : bool {
-	if ( ! $actor->is_local() || '1' !== get_option( 'ax_jmap_db_version' ) ) { return false; }
+	if ( ! $actor->is_local() || '2' !== get_option( 'ax_jmap_db_version' ) ) { return false; }
 	global $wpdb;
 	return false !== $wpdb->query( $wpdb->prepare( 'INSERT INTO %i (actor_id,revision,updated_at) VALUES (%d,1,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE actor_id=VALUES(actor_id)', accounts_table(), $actor->get_identity_id() ) );
 }
@@ -92,7 +95,7 @@ add_action( 'axismundi_actors_local_actor_created', __NAMESPACE__ . '\\provision
 
 /** Absence is denial. This function neither provisions nor repairs on a read. */
 function account_policy( int $actor_id, string $capability ) : ?\stdClass {
-	if ( '1' !== get_option( 'ax_jmap_db_version' ) ) { return null; }
+	if ( '2' !== get_option( 'ax_jmap_db_version' ) ) { return null; }
 	global $wpdb;
 	$row = $wpdb->get_row( $wpdb->prepare( 'SELECT enabled,limits_json FROM %i WHERE account_id=%d AND capability_uri=%s', policies_table(), $actor_id, $capability ), ARRAY_A );
 	if ( $wpdb->last_error ) { throw new \RuntimeException( 'Account policy storage is unavailable.' ); }
@@ -108,7 +111,7 @@ function set_account_policy( int $actor_id, string $capability, bool $enabled, \
 	$actor = axismundi_actors_get_by_identity( $actor_id );
 	if ( ! $actor instanceof \Axismundi_Actor || ! $actor->is_local() || 'tombstone' === $actor->get_status() ) { return new \WP_Error( 'ax_jmap_policy_account', 'A live local Account is required.' ); }
 	if ( CORE === $capability || ! $registry->validate_policy( $capability, $limits ) ) { return new \WP_Error( 'ax_jmap_policy_invalid', 'Unsupported capability or invalid limits.' ); }
-	if ( '1' !== get_option( 'ax_jmap_db_version' ) ) { return new \WP_Error( 'ax_jmap_policy_storage', 'Account storage is unavailable.' ); }
+	if ( '2' !== get_option( 'ax_jmap_db_version' ) ) { return new \WP_Error( 'ax_jmap_policy_storage', 'Account storage is unavailable.' ); }
 	global $wpdb;
 	if ( false === $wpdb->query( 'START TRANSACTION' ) ) { return new \WP_Error( 'ax_jmap_policy_storage', 'Could not start policy update.' ); }
 	try {

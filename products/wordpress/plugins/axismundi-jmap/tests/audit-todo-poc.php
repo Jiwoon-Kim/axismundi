@@ -57,7 +57,7 @@ try {
 		$assert( $actor instanceof Axismundi_Actor, 'Fixture Actor created' );
 		$actors[] = $actor->get_identity_id();
 	}
-	[ $aa, $ab, $ac ] = array_map( static fn( $id ) => 'a' . $id, $actors );
+	[ $aa, $ab, $ac ] = array_map( static fn( $id ) => \Axismundi\Jmap\account_id_for_actor( (int) $id ), $actors );
 	wp_set_current_user( $a );
 	$assert( is_wp_error( enable_account( $aa ) ), 'Subscriber cannot enable entitlement' );
 	wp_set_current_user( $admin );
@@ -65,7 +65,7 @@ try {
 	$group = axismundi_actors_create_local( array( 'actor_type' => 'Group', 'initial_owner_user_id' => $b, 'display_name' => 'Todo shared recipient' ) );
 	$assert( $group instanceof Axismundi_Actor, 'Non-personal sharing fixture created' );
 	$actors[] = $group->get_identity_id();
-	$ag = 'a' . $group->get_identity_id();
+	$ag = \Axismundi\Jmap\account_id_for_actor( (int) $group->get_identity_id() );
 	$assert( true === enable_account( $ag ), 'Administrator explicitly provisions the non-personal Account' );
 	$pg = principal_for_account( $ag );
 	$pa = principal_for_account( $aa );
@@ -418,7 +418,7 @@ try {
 	$_COOKIE = $cookies;
 	wp_set_current_user( $initial_user );
 	foreach ( array_unique( array_merge( $actors, $signup_ids ) ) as $id ) {
-		$wpdb->delete( table( 'accounts' ), array( 'account_id' => 'a' . $id ) );
+		$wpdb->delete( table( 'accounts' ), array( 'account_id' => \Axismundi\Jmap\account_id_for_actor( (int) $id ) ) );
 		$wpdb->delete( table( 'principals' ), array( 'actor_id' => $id ) );
 		$wpdb->delete( \Axismundi\Jmap\policies_table(), array( 'account_id' => $id ) );
 		$wpdb->delete( \Axismundi\Jmap\accounts_table(), array( 'actor_id' => $id ) );

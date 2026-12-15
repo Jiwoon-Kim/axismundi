@@ -64,7 +64,7 @@ try {
 	wp_set_current_user( $user );
 	$actor = axismundi_actors_create_local( array( 'actor_type' => 'Person', 'personal_owner_user_id' => $user, 'initial_owner_user_id' => $user, 'display_name' => 'Blob S3 fixture' ) );
 	$assert( $actor instanceof Axismundi_Actor, 'Person Account fixture created' );
-	$account = 'a' . $actor->get_identity_id();
+	$account = \Axismundi\Jmap\account_id_for_actor( (int) $actor->get_identity_id() );
 
 	$bytes = "JMAP S3 fixture\n" . bin2hex( random_bytes( 32 ) );
 	$staging_before = glob( wp_upload_dir()['basedir'] . '/axismundi-jmap/blobs/staging/*' ) ?: array();

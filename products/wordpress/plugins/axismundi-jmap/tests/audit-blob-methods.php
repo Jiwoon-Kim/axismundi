@@ -34,7 +34,7 @@ try {
 	$actor = axismundi_actors_create_local( array( 'actor_author' => $users[0] ) );
 	$check( $actor instanceof Axismundi_Actor, 'Authored Account fixture created' );
 	$owner = $actor->get_identity_id();
-	$account = 'a' . $owner;
+	$account = \Axismundi\Jmap\account_id_for_actor( (int) $owner );
 	$send = static function ( $using, ...$calls ) use ( $account ) {
 		$wire = array();
 		foreach ( $calls as $i => [ $name, $args ] ) { $wire[] = array( 'Blob/' . $name, (object) ( $args + array( 'accountId' => $account ) ), (string) $i ); }
@@ -52,7 +52,7 @@ try {
 	$copy_actor = axismundi_actors_create_local( array( 'actor_author' => $users[1] ) );
 	$check( $copy_actor instanceof Axismundi_Actor, 'Create independent Blob/copy destination' );
 	$copy_owner = $copy_actor->get_identity_id();
-	$destination = 'a' . $copy_owner;
+	$destination = \Axismundi\Jmap\account_id_for_actor( (int) $copy_owner );
 	$wpdb->insert( delegates_table(), array( 'account_id' => $copy_owner, 'user_id' => $users[0], 'rights' => 'read' ) );
 	$copy = static function ( string $from, string $to, string $id ): object {
 		return execute_json( wp_json_encode( array( 'using' => array( CORE ), 'methodCalls' => array(

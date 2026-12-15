@@ -49,7 +49,7 @@ try {
 		if ( ! $actor instanceof Axismundi_Actor ) { throw new RuntimeException( 'Actor fixture failed.' ); }
 		$actors[] = $actor->get_identity_id();
 	}
-	list( $a, $b, $c ) = array_map( static fn( $id ) => 'a' . $id, $actors );
+	list( $a, $b, $c ) = array_map( static fn( $id ) => \Axismundi\Jmap\account_id_for_actor( (int) $id ), $actors );
 	wp_set_current_user( $users[0] );
 	$bytes = 'FileNode preview audit ' . wp_generate_uuid4();
 	$before = $call( 'FileNode/query', $a );
@@ -156,7 +156,7 @@ try {
 } finally {
 	try {
 		foreach ( $actors as $id ) {
-			foreach ( array( 'nodes', 'state', 'changes', 'shares' ) as $table ) { $wpdb->delete( FileNode\table( $table ), array( 'account_id' => 'a' . $id ) ); }
+			foreach ( array( 'nodes', 'state', 'changes', 'shares' ) as $table ) { $wpdb->delete( FileNode\table( $table ), array( 'account_id' => \Axismundi\Jmap\account_id_for_actor( (int) $id ) ) ); }
 			$wpdb->delete( Blobs\refs_table(), array( 'account_identity_id' => $id, 'owner_kind' => 'FileNode' ) );
 			axismundi_actors_set_status( $id, 'tombstone' );
 		}

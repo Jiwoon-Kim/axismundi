@@ -16,7 +16,7 @@ $host = wp_parse_url( home_url(), PHP_URL_HOST );
 $port = wp_parse_url( home_url(), PHP_URL_PORT );
 $host .= $port ? ':' . $port : '';
 $request = static function ( string $method, string $path, array $headers = array(), string $body = '' ) use ( $origin, $host ) : array {
-	$r = wp_remote_request( $origin . $path, array( 'method' => $method, 'redirection' => 0, 'timeout' => 15, 'headers' => array_merge( array( 'Host' => $host, 'Content-Type' => 'application/json' ), $headers ), 'body' => $body ) );
+	$r = wp_remote_request( $origin . $path, array( 'method' => $method, 'redirection' => 0, 'timeout' => 30, 'headers' => array_merge( array( 'Host' => $host, 'Content-Type' => 'application/json' ), $headers ), 'body' => $body ) );
 	if ( is_wp_error( $r ) ) { throw new RuntimeException( $r->get_error_message() ); }
 	return array( wp_remote_retrieve_response_code( $r ), json_decode( wp_remote_retrieve_body( $r ), true ), wp_remote_retrieve_headers( $r ) );
 };
@@ -43,7 +43,7 @@ try {
 	}
 	$session = $request( 'GET', $session_path, $auth );
 	$assert( 200 === $session[0] && isset( $session[1]['capabilities']['urn:ietf:params:jmap:core'], $session[1]['accounts'], $session[1]['state'] ), 'Authenticated browser gets a complete Session' );
-	$assert( isset( $session[1]['accounts']['a' . $actor->get_identity_id()] ), 'Session contains the accessible Actor Account' );
+	$assert( isset( $session[1]['accounts'][\Axismundi\Jmap\account_id_for_actor( (int) $actor->get_identity_id() )] ), 'Session contains the accessible Actor Account' );
 	$assert( str_contains( (string) $session[2]['cache-control'], 'no-store' ), 'Canonical Session is not cacheable' );
 	// The Session has one URL. The two it replaced must stop serving it, not merely stop being advertised.
 	foreach ( array( '/wp-json/axismundi/v1/users/me/session', '/wp-json/axismundi/jmap/session' ) as $gone ) {
@@ -80,9 +80,10 @@ try {
 	$assert( 200 === $chained[0] && $chained[1] === $session[1], 'Chain: the Location serves the Session' );
 	$echo = $request( 'POST', $follow( (string) $chained[1]['apiUrl'] ), $auth, $body );
 	$assert( 200 === $echo[0] && 'world' === ( $echo[1]['methodResponses'][0][1]['hello'] ?? null ), 'Chain: Core/echo runs at the advertised apiUrl' );
-	foreach ( array( array( 'POST', '/upload/a0', 404 ), array( 'GET', '/download/a1/b1/name?type=text%2Fplain', 404 ), array( 'GET', '/eventsource?types=*&closeafter=state&ping=30', 501 ) ) as [$method, $path, $expected] ) {
+	$legacy = 'a' . $actor->get_identity_id();
+	foreach ( array( array( 'POST', '/upload/' . $legacy, 404 ), array( 'GET', '/download/' . $legacy . '/b1/name?type=text%2Fplain', 404 ) ) as [$method, $path, $expected] ) {
 		$r = $request( $method, $base . $path, $auth );
-		$assert( $expected === $r[0], 'Invalid blob route or unimplemented EventSource is rejected' );
+		$assert( $expected === $r[0], 'Legacy numeric Account ID has no Blob route alias' );
 	}
 	$app = WP_Application_Passwords::create_new_application_password( $user, array( 'name' => 'Disposable JMAP HTTP fixture' ) );
 	$assert( is_array( $app ), 'Temporary Application Password created' );

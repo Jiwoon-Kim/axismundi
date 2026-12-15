@@ -17,14 +17,18 @@
 | 항목 | 명세 계약 / 이번 제품 정책 |
 |---|---|
 | Account | User가 접근 가능한 데이터 경계. 로컬 Actor와 1:1인 것은 Axismundi 정책 |
-| accountId | 기존 `a<identity_id>` 매핑 유지. Actor URI나 WP User ID로 교체하지 않음 |
+| accountId | Actor의 불변 UUID에서 파생한 불투명 ID. 클라이언트는 형식을 파싱하지 않고 Session에서 받은 값을 그대로 사용 |
 | name | Actor의 검증된 primary acct 주소(`alice@example.com`, `acct:` 없음), 없으면 Actor 표시 이름. 인증 username과 독립. 라벨일 뿐 식별자 아님 (2026-11-21 변경, 아래) |
 | actorUri | **제거됨**(2026-11-21). `NON-STANDARD` 확장이었다. 소유자 결정: ActivityPub 과 JMAP 은 인증을 공유하는 별개 세션이고, 클라이언트는 JMAP Account 를 ActivityPub Actor 와 잇지 않는다. Account 에는 Actor 링크가 없다(아래) |
 | isPersonal | 현재 User에게 개인 귀속된 Account인지. 운영 owner 역할만으로 true가 되지 않음 |
 | isReadOnly | 전체 Account가 읽기 전용인지. 이번 투영에서는 허용된 provider 중 하나라도 writable이면 false |
 | accountCapabilities | 등록된 Account-bound 메서드와 provider가 현재 User/Actor에 허용한 기능만 포함 |
-| primaryAccounts | capability별 기본 Account. Actors의 로컬 purpose별 명시적 기본값만 사용 |
+| primaryAccounts | 접근 가능한 capability별 저장 기본값을 사용하고, 없으면 접근 가능한 개인 Account로 폴백 |
 | state | Session의 다른 필드 변경을 감지하는 값. 현재 선택한 Actor 자체는 표준 Session 필드가 아님 |
+
+Account 스키마 v2는 저장된 Todo·FileNode Account 키와 primary 선택을 한 번 이전한다.
+정책·위임·Blob 권한·Principal 연결의 내부 Actor 키는 그대로 둔다. 예전 숫자 ID는 API 별칭으로 제공하지 않는다.
+이미 Actor가 삭제된 FileNode 행은 삭제하거나 다른 Actor에 귀속하지 않고 접근 불가 키로 보존한다.
 
 ### 2026-11-21 — `name`을 표시 이름에서 핸들로
 

@@ -34,6 +34,9 @@
   슬롯 번호 0..N-1을 차례로 `GET_LOCK(…, 0)` 시도하는 방식 등, 락이 연결 종료(`finally`·연결 끊김)에서 반드시 풀리게.
 - 감사: 같은 사용자 두 번째 스트림 503, 다른 사용자 동시 스트림 성공, 상한 초과 503, 종료 뒤 슬롯 반환.
 
+구현의 사이트 상한은 `axismundi_jmap_event_source_site_limit` 필터로 조정한다(기본 4, 범위 1–32).
+한 사이트의 모든 요청에 같은 값을 적용한다. 슬롯이 없으면 대기하지 않고 `503`과 `Retry-After: 5`를 반환한다.
+
 ## 3. 감사·보고
 
 - JMAP 전체 감사(Session·Runtime·Todo·Blob·EventSource) + FileNode 감사 통과. 마이그레이션 전후로 같은 Account가 같은 Actor를

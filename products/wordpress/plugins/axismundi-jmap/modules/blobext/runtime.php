@@ -268,7 +268,7 @@ function touch_blob( string $account, string $id, $patch ) {
 		if ( ! is_array( $entry ) ) { return null; }
 		$expires = time() + DAY_IN_SECONDS;
 		$changed = $wpdb->update( Blobs\uploads_table(), array( 'expires_at' => gmdate( 'Y-m-d H:i:s', $expires ) ),
-			array( 'blob_id' => $id, 'account_identity_id' => (int) substr( $account, 1 ), 'uploader_user_id' => get_current_user_id() ) );
+			array( 'blob_id' => $id, 'account_identity_id' => (int) $entry['access_account_id'], 'uploader_user_id' => get_current_user_id() ) );
 		return false === $changed || ! isset( $entry['uploader_user_id'] ) ? false : gmdate( 'Y-m-d\TH:i:s\Z', $expires );
 	} finally { Blobs\unlock( $id ); }
 }

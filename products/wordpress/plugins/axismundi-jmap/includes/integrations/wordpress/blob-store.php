@@ -45,7 +45,7 @@ function failure( string $message, int $status = 503, array $details = array() )
 }
 
 function install() : void {
-	if ( '1' !== get_option( 'ax_jmap_db_version' ) || SCHEMA_VERSION === get_option( 'ax_jmap_blob_version' ) ) { return; }
+	if ( '2' !== get_option( 'ax_jmap_db_version' ) || SCHEMA_VERSION === get_option( 'ax_jmap_blob_version' ) ) { return; }
 	if ( ! lock( 'schema' ) ) { return; }
 	try {
 	global $wpdb;

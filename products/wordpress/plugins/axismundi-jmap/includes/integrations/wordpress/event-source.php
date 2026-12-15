@@ -69,15 +69,44 @@ add_action( 'rest_api_init', static function () : void {
 	) );
 } );
 
+function event_source_release_slots( array $slots ) : void {
+	global $wpdb;
+	foreach ( array_reverse( $slots ) as $slot ) {
+		$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $slot ) );
+	}
+}
+
+function event_source_acquire_slots( int $user ) : array {
+	global $wpdb;
+	$prefix = 'ax-jmap-sse-' . substr( hash( 'sha256', DB_NAME . ':' . $wpdb->prefix ), 0, 24 );
+	$limit = max( 1, min( 32, (int) apply_filters( 'axismundi_jmap_event_source_site_limit', 4 ) ) );
+	$own = $prefix . ':u' . $user;
+	if ( $user <= 0 || '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $own ) ) ) {
+		return array();
+	}
+	$acquired = false;
+	try {
+		for ( $i = 0; $i < $limit; ++$i ) {
+			$slot = $prefix . ':s' . $i;
+			if ( '1' === (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $slot ) ) ) {
+				$acquired = true;
+				return array( $own, $slot );
+			}
+		}
+		return array();
+	} finally {
+		if ( ! $acquired ) { event_source_release_slots( array( $own ) ); }
+	}
+}
+
 add_filter( 'rest_pre_serve_request', static function ( $served, $response, $request ) {
 	if ( $served || '/' . REST_NAMESPACE . '/eventsource' !== $request->get_route()
 		|| 'GET' !== $request->get_method() || 200 !== $response->get_status() ) {
 		return $served;
 	}
-	global $wpdb;
-	// One worker per WordPress site; never queue another stream behind a busy worker.
-	$slot = 'ax-jmap-sse-' . substr( hash( 'sha256', DB_NAME . ':' . $wpdb->prefix ), 0, 40 );
-	if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $slot ) ) ) {
+	$user = get_current_user_id();
+	$slots = event_source_acquire_slots( $user );
+	if ( ! $slots ) {
 		status_header( 503 );
 		header( 'Retry-After: 5' );
 		return true;
@@ -85,7 +114,6 @@ add_filter( 'rest_pre_serve_request', static function ( $served, $response, $req
 	$previous_abort = ignore_user_abort( true );
 	try {
 		[ $types, $close, $ping ] = event_source_options( $request->get_query_params() );
-		$user = get_current_user_id();
 		$current = event_source_states( $user, $types );
 		$last_id = $request->get_header( 'Last-Event-ID' );
 		$seen = hash_equals( event_source_id( $user, $current ), (string) $last_id ) ? $current : array();
@@ -119,7 +147,7 @@ add_filter( 'rest_pre_serve_request', static function ( $served, $response, $req
 		error_log( 'JMAP EventSource failed: ' . get_class( $error ) );
 		if ( ! headers_sent() ) { status_header( 503 ); }
 	} finally {
-		$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $slot ) );
+		event_source_release_slots( $slots );
 		ignore_user_abort( $previous_abort );
 	}
 	return true;

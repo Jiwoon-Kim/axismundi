@@ -115,7 +115,8 @@ try {
 	$assert( $v1['state'] !== $v1_empty['state'] && $v1['state'] === $request( $v1_path, $auth )[1]['state'],
 		'V1 Session state changes with grants and is stable for identical snapshots' );
 	if ( function_exists( 'Axismundi\Jmap\server' ) ) {
-		$account = \Axismundi\Jmap\server()->accounts()->accounts->{ 'a' . $id } ?? null;
+		$account_id = \Axismundi\Jmap\account_id_for_actor( (int) $id );
+		$account = \Axismundi\Jmap\server()->accounts()->accounts->{ $account_id } ?? null;
 		// JMAP and AP are separate sessions that share only authentication: the
 		// Account exists for the same login but carries no link to the Actor.
 		$assert( null !== $account && ! property_exists( $account, 'actorUri' )

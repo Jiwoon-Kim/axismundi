@@ -68,7 +68,7 @@ try {
 		}
 		$fixtures[] = $actor->get_identity_id();
 	}
-	$ids = array_map( static fn( $id ) => 'a' . $id, $fixtures );
+	$ids = array_map( static fn( $id ) => \Axismundi\Jmap\account_id_for_actor( (int) $id ), $fixtures );
 	$delegates = \Axismundi\Jmap\delegates_table();
 	$wpdb->insert( $delegates, array( 'account_id' => $fixtures[2], 'user_id' => $users[0], 'rights' => 'write' ) );
 	$plain = new SessionProjector( core_registry() );

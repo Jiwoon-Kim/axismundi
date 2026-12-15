@@ -392,7 +392,8 @@ function validate_shares( mixed $shares, string $account ) : void {
 	if ( ! $shares instanceof \stdClass ) { throw new MethodError( 'invalidProperties', 'shareWith' ); }
 	foreach ( $shares as $id => $grant ) {
 		$row = get_principal_row( (string) $id );
-		if ( ! $row || ! live_account( 'a' . $row['actor_id'] ) || (string) $id === principal_for_account( $account )
+		$target = $row ? \Axismundi\Jmap\account_id_for_actor( (int) $row['actor_id'] ) : null;
+		if ( null === $target || ! live_account( $target ) || (string) $id === principal_for_account( $account )
 			|| ! $grant instanceof \stdClass || array_diff( array_keys( get_object_vars( $grant ) ), array( 'mayRead', 'mayWrite', 'mayAdmin' ) ) ) { throw new MethodError( 'invalidProperties', 'shareWith' ); }
 		foreach ( array( 'mayRead', 'mayWrite', 'mayAdmin' ) as $key ) { if ( ! is_bool( $grant->{$key} ?? null ) ) { throw new MethodError( 'invalidProperties', 'shareWith' ); } }
 	}

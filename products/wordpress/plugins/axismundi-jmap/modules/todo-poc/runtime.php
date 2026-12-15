@@ -81,9 +81,10 @@ function directory_account( int $user ) : ?string {
 
 function decorate_account( \stdClass $object, \Axismundi_Actor $actor, int $user ) : \stdClass {
 	if ( ! isset( $object->accountCapabilities->{CAPABILITY} ) ) { return $object; }
-	$id = principal_for_account( 'a' . $actor->get_identity_id() );
+	$account = \Axismundi\Jmap\account_id_from_uuid( $actor->get_uuid() );
+	$id = principal_for_account( $account );
 	if ( null !== $id ) {
-		$object->accountCapabilities->{PRINCIPAL_OWNER} = (object) array( 'accountIdForPrincipal' => directory_account( $user ) ?? 'a' . $actor->get_identity_id(), 'principalId' => $id );
+		$object->accountCapabilities->{PRINCIPAL_OWNER} = (object) array( 'accountIdForPrincipal' => directory_account( $user ) ?? $account, 'principalId' => $id );
 	}
 	return $object;
 }
@@ -106,8 +107,8 @@ function principal_objects( int $user ) : array {
 	check_db();
 	$result = array();
 	foreach ( $rows as $row ) {
-		$id = 'a' . $row['actor_id'];
-		$actor = account_actor( $id );
+		$id = \Axismundi\Jmap\account_id_for_actor( (int) $row['actor_id'] );
+		$actor = $id ? account_actor( $id ) : null;
 		if ( ! $actor || ! live_account( $id ) ) { continue; }
 		$accounts = new \stdClass();
 		if ( available( $id, $user ) ) {
@@ -159,8 +160,8 @@ function register( Registry $registry ) : void {
 		if ( ! hash_equals( $current, $a->sinceState ) ) { throw new MethodError( 'cannotCalculateChanges' ); }
 		return (object) array( 'accountId' => $a->accountId, 'oldState' => $current, 'newState' => $current, 'hasMoreChanges' => false, 'created' => array(), 'updated' => array(), 'destroyed' => array() );
 	}, true );
-	$registry->register_account_provider( CAPABILITY, new \stdClass(), static fn( $actor, $user ) => grant( 'a' . $actor->get_identity_id(), $user ), 'todo_poc', null, __NAMESPACE__ . '\\shared_accounts' );
-	$registry->register_account_provider( PRINCIPALS, new \stdClass(), static fn( $actor, $user ) => available( 'a' . $actor->get_identity_id(), $user )
+	$registry->register_account_provider( CAPABILITY, new \stdClass(), static fn( $actor, $user ) => grant( \Axismundi\Jmap\account_id_from_uuid( $actor->get_uuid() ), $user ), 'todo_poc', null, __NAMESPACE__ . '\\shared_accounts' );
+	$registry->register_account_provider( PRINCIPALS, new \stdClass(), static fn( $actor, $user ) => available( \Axismundi\Jmap\account_id_from_uuid( $actor->get_uuid() ), $user )
 		? new AccountCapability( (object) array( 'currentUserPrincipalId' => current_user_principal( $user ) ), false ) : null, 'principals_poc' );
 }
 
@@ -172,7 +173,8 @@ function execute( string $json ) : \stdClass {
 function retire_principal( int $actor, string $status ) : void {
 	if ( 'tombstone' !== $status || '2' !== get_option( 'ax_jmap_todo_poc_version' ) ) { return; }
 	global $wpdb;
-	$principal = principal_for_account( 'a' . $actor );
+	$id = \Axismundi\Jmap\account_id_for_actor( $actor );
+	$principal = $id ? principal_for_account( $id ) : null;
 	if ( null !== $principal ) {
 		foreach ( $wpdb->get_col( $wpdb->prepare( 'SELECT account_id FROM %i', table( 'accounts' ) ) ) as $account ) {
 			begin( $account );

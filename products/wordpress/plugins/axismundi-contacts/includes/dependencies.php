@@ -73,7 +73,7 @@ function axismundi_contacts_has_jmap() : bool {
 	return function_exists( '\\Axismundi\\Jmap\\account_actor' )
 		&& function_exists( '\\Axismundi\\Jmap\\resolve_account_actor' )
 		&& method_exists( '\\Axismundi\\Jmap\\Registry', 'register_type' )
-		&& '1' === get_option( 'ax_jmap_db_version' );
+		&& function_exists( '\\Axismundi\\Jmap\\access_ready' ) && \Axismundi\Jmap\access_ready();
 }
 
 /**

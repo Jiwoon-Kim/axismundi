@@ -78,7 +78,10 @@ function install() : void {
 		check_db();
 		if ( 'InnoDB' !== $engine ) { throw new \RuntimeException( 'Todo storage requires InnoDB.' ); }
 	}
-	checked_write( $wpdb->query( $wpdb->prepare( 'UPDATE %i SET actor_id=CAST(SUBSTRING(account_id,2) AS UNSIGNED) WHERE actor_id IS NULL', table( 'accounts' ) ) ) );
+	checked_write( $wpdb->query( $wpdb->prepare(
+		"UPDATE %i t JOIN %i a ON t.account_id=CONCAT('a',REPLACE(LOWER(a.uuid),'-','')) SET t.actor_id=a.id WHERE t.actor_id IS NULL AND a.origin='local'",
+		table( 'accounts' ), axismundi_actors_actors_table()
+	) ) );
 	$fk_name = 'ax_todo_' . substr( md5( table( 'accounts' ) . ':actor_id' ), 0, 24 );
 	$exists = $wpdb->get_var( $wpdb->prepare( 'SELECT CONSTRAINT_NAME FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME=%s AND CONSTRAINT_NAME=%s', table( 'accounts' ), $fk_name ) );
 	check_db();
@@ -106,7 +109,7 @@ function install() : void {
 }
 
 add_action( 'plugins_loaded', static function () : void {
-	if ( '1' !== get_option( 'ax_jmap_todo_poc_version' ) ) { return; }
+	if ( '2' !== get_option( 'ax_jmap_db_version' ) || '1' !== get_option( 'ax_jmap_todo_poc_version' ) ) { return; }
 	try { install(); }
 	catch ( \Throwable $error ) { error_log( 'JMAP Todo schema upgrade failed: ' . get_class( $error ) ); }
 }, 31 );
@@ -147,7 +150,7 @@ function provision_todo_account( string $account ) : void {
 	global $wpdb;
 	if ( ! live_account( $account ) ) { throw new \InvalidArgumentException( 'A live local Account is required.' ); }
 	principal_for_account( $account, true );
-	checked_write( $wpdb->query( $wpdb->prepare( 'INSERT INTO %i (account_id,actor_id) VALUES (%s,%d) ON DUPLICATE KEY UPDATE account_id=account_id', table( 'accounts' ), $account, (int) substr( $account, 1 ) ) ) );
+	checked_write( $wpdb->query( $wpdb->prepare( 'INSERT INTO %i (account_id,actor_id) VALUES (%s,%d) ON DUPLICATE KEY UPDATE account_id=account_id', table( 'accounts' ), $account, \Axismundi\Jmap\account_actor( $account )->get_identity_id() ) ) );
 }
 
 function list_row( string $id, string $account ) : ?array {
@@ -170,8 +173,8 @@ function rights( array $list, int $user ) : \stdClass {
 	foreach ( $shares as $id => $grant ) {
 		if ( ! $grant instanceof \stdClass || true !== ( $grant->mayRead ?? false ) ) { continue; }
 		$principal = get_principal_row( (string) $id );
-		$target = 'a' . ( $principal['actor_id'] ?? 0 );
-		if ( ! live_account( $target ) || ! \Axismundi\Jmap\account_is_personal( \Axismundi\Jmap\account_actor( $target ), $user ) ) { continue; }
+		$target = \Axismundi\Jmap\account_id_for_actor( (int) ( $principal['actor_id'] ?? 0 ) );
+		if ( null === $target || ! live_account( $target ) || ! \Axismundi\Jmap\account_is_personal( \Axismundi\Jmap\account_actor( $target ), $user ) ) { continue; }
 		foreach ( $names as $name ) { $result->{$name} = $result->{$name} || true === ( $grant->{$name} ?? false ); }
 	}
 	return $result;
@@ -195,7 +198,9 @@ function begin( string $account, string ...$other_accounts ) : void {
 	try {
 		foreach ( $accounts as $account ) {
 			// Serialize capability-policy revocation with data access without reading Actors storage.
-			$policy_lock = $wpdb->get_var( $wpdb->prepare( 'SELECT actor_id FROM %i WHERE actor_id=%d FOR UPDATE', \Axismundi\Jmap\accounts_table(), (int) substr( $account, 1 ) ) );
+			$actor = \Axismundi\Jmap\account_actor( $account );
+			if ( ! $actor ) { throw new \RuntimeException( 'JMAP Account is unavailable.' ); }
+			$policy_lock = $wpdb->get_var( $wpdb->prepare( 'SELECT actor_id FROM %i WHERE actor_id=%d FOR UPDATE', \Axismundi\Jmap\accounts_table(), $actor->get_identity_id() ) );
 			check_db();
 			if ( null === $policy_lock ) { throw new \RuntimeException( 'JMAP Account is unavailable.' ); }
 			$row = $wpdb->get_row( $wpdb->prepare( 'SELECT revision,acl_revision FROM %i WHERE account_id=%s FOR UPDATE', table( 'accounts' ), $account ), ARRAY_A );

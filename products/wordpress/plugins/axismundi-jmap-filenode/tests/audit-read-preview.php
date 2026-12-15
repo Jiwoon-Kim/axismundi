@@ -42,7 +42,7 @@ try {
 	$actor = axismundi_actors_create_local( array( 'actor_author' => $users[0] ) );
 	if ( ! $actor instanceof Axismundi_Actor ) { throw new RuntimeException( 'Cannot create Account fixture.' ); }
 	$actor_id = $actor->get_identity_id();
-	$account = 'a' . $actor_id;
+	$account = \Axismundi\Jmap\account_id_for_actor( (int) $actor_id );
 	$call = static function ( string $method, array $args = array() ) use ( $server, $account ): object {
 		return $server->execute_json( wp_json_encode( array( 'using' => array( CORE, CAPABILITY ),
 			'methodCalls' => array( array( 'FileNode/' . $method, (object) ( $args + array( 'accountId' => $account ) ), 'a' ) ) ) ) )->methodResponses[0][1];
@@ -100,7 +100,7 @@ try {
 	$check( $attachments === (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_type='attachment'" ), 'No Media Library attachments created' );
 } finally {
 	if ( $actor_id ) {
-		foreach ( array( 'nodes', 'state', 'changes', 'shares' ) as $table ) { $wpdb->delete( FileNode\table( $table ), array( 'account_id' => 'a' . $actor_id ) ); }
+		foreach ( array( 'nodes', 'state', 'changes', 'shares' ) as $table ) { $wpdb->delete( FileNode\table( $table ), array( 'account_id' => \Axismundi\Jmap\account_id_for_actor( (int) $actor_id ) ) ); }
 		axismundi_actors_set_status( $actor_id, 'tombstone' );
 	}
 	wp_set_current_user( $old );

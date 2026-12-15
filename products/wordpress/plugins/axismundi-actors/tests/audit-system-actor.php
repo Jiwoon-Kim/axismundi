@@ -39,7 +39,7 @@ if ( function_exists( 'axismundi_op_post_article_generator' ) ) {
 axismundi_actors_seed();
 $assert( $before === (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . axismundi_actors_actors_table() ), 'Activation seed replay creates neither duplicate nor legacy site Actor' );
 $assert( 0 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE identity_id=%d', axismundi_actors_managers_table(), $id ) ), 'No implicit operating principal grant' );
-if ( function_exists( '\\Axismundi\\Jmap\\accounts_table' ) && '1' === get_option( 'ax_jmap_db_version' ) ) {
+if ( function_exists( '\\Axismundi\\Jmap\\access_ready' ) && \Axismundi\Jmap\access_ready() ) {
 	$assert( 1 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE actor_id=%d', \Axismundi\Jmap\accounts_table(), $id ) ), 'JMAP Account shares the Actor ID' );
 }
 $wpdb->query( 'START TRANSACTION' );
@@ -65,9 +65,10 @@ try {
 			$assert( is_array( $session ) && ! in_array( $actor->get_uri(), array_column( $session['actors'], 'id' ), true ), 'A stale grant does not enter AP Session' );
 			$assert( is_wp_error( axismundi_act_outbox_authorize( $user_id, $actor ) ), 'A stale grant cannot submit to the system outbox' );
 		}
-		if ( function_exists( 'Axismundi\\Jmap\\server' ) ) {
+		if ( function_exists( 'Axismundi\\Jmap\\access_ready' ) && \Axismundi\Jmap\access_ready() ) {
 			$accounts = \Axismundi\Jmap\server()->accounts()->accounts;
-			$assert( ! isset( $accounts->{ 'a' . $id } ), 'A stale grant does not enter JMAP Accounts' );
+			$account = \Axismundi\Jmap\account_id_for_actor( $id );
+			$assert( isset( $accounts->{$account} ) && false === $accounts->{$account}->isPersonal, 'The system JMAP Account remains non-personal for administrators' );
 		}
 	} finally {
 		wp_set_current_user( $previous_user );

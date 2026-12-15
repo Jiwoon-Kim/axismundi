@@ -34,7 +34,7 @@ $register = static function ( $registry ) use ( $a, $b, &$used, &$admin ) : void
 	$registry->register_method( 'Widget/revoke', $a, static function ( $args ) use ( $a, &$admin ) {
 		$user = get_current_user_id();
 		wp_set_current_user( $admin );
-		try { $result = set_account_policy( (int) substr( $args->accountId, 1 ), $a, false, (object) array( 'maxItems' => 2 ), runtime_registry() ); }
+		try { $result = set_account_policy( \Axismundi\Jmap\account_actor( $args->accountId )->get_identity_id(), $a, false, (object) array( 'maxItems' => 2 ), runtime_registry() ); }
 		finally { wp_set_current_user( $user ); }
 		if ( true !== $result ) { throw new RuntimeException( 'Fixture policy revocation failed.' ); }
 		return new stdClass();
@@ -63,7 +63,11 @@ try {
 	$assert( $actor instanceof Axismundi_Actor, 'Local Actor created' );
 	$id = $actor->get_identity_id();
 	$actors[] = $id;
-	$account = 'a' . $id;
+	$account = \Axismundi\Jmap\account_id_for_actor( (int) $id );
+	$assert( 'a' . str_replace( '-', '', $actor->get_uuid() ) === $account
+		&& $id === \Axismundi\Jmap\account_actor( $account )?->get_identity_id()
+		&& null === \Axismundi\Jmap\account_actor( 'a' . $id ), 'UUID Account IDs round-trip to the local Actor without numeric aliases' );
+	$assert( \Axismundi\Jmap\migrate_account_ids() && $account === \Axismundi\Jmap\account_id_for_actor( $id ), 'Completed Account ID migration is replay-safe' );
 	$assert( $id === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT actor_id FROM %i WHERE actor_id=%d', accounts_table(), $id ) ), 'Account configuration uses the Actor ID immediately after creation' );
 	$columns = $wpdb->get_col( 'SHOW COLUMNS FROM ' . accounts_table() );
 	$assert( array( 'actor_id','revision','updated_at' ) === $columns, 'No independent Account UUID, status or identity is stored' );

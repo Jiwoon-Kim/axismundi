@@ -36,29 +36,37 @@ try {
 	if ( ! $person instanceof Axismundi_Actor ) {
 		throw new RuntimeException( 'Person fixture failed.' );
 	}
-	$personal_id = 'a' . $person->get_identity_id();
+	$personal_id = \Axismundi\Jmap\account_id_for_actor( (int) $person->get_identity_id() );
 	$assert( null !== resolve_account_actor( $personal_id, $users[0] ), 'Own Person is an Account' );
-	$assert( ! $person->is_handle_locked() && ! axismundi_actors_can_act_as( $person, $users[0] ), 'Unactivated Person has data access, not publication access' );
+	$assert( ! $person->is_handle_locked() && axismundi_actors_can_act_as( $person, $users[0] ), 'Handleless public Person keeps data and publication access' );
 	$assert( isset( axismundi_actors_workspace_options( $users[0] )[ $person->get_identity_id() ] ), 'Actors independently lists the workspace' );
-	$assert( array() === axismundi_actors_acting_actor_options( $users[0] ), 'Unactivated workspace is not a publishing option' );
+	$acting = array_map( static fn( $actor ) => $actor->get_identity_id(), axismundi_actors_acting_actor_options( $users[0] ) );
+	$assert( in_array( $person->get_identity_id(), $acting, true ), 'Handleless public workspace can publish' );
 	$assert( null === resolve_account_actor( $personal_id, $users[1] ), 'Admin cannot read another personal Account' );
 	$managed = axismundi_actors_create_managed_actor( array( 'owner_user_id' => $users[0], 'actor_type' => 'Organization', 'preferred_username' => 'axjmap' . strtolower( wp_generate_password( 10, false, false ) ), 'status' => 'public' ) );
 	if ( is_wp_error( $managed ) ) {
 		throw new RuntimeException( $managed->get_error_message() );
 	}
-	$account_id = 'a' . $managed->get_identity_id();
-	$assert( null !== resolve_account_actor( $account_id, $users[0] ), 'Owner has managed Account access' );
+	$account_id = \Axismundi\Jmap\account_id_for_actor( (int) $managed->get_identity_id() );
+	global $wpdb;
+	$delegate = static fn( int $user ) => array( 'account_id' => $managed->get_identity_id(), 'user_id' => $user );
+	$assert( null === resolve_account_actor( $account_id, $users[0] ), 'Actor management does not implicitly grant JMAP access' );
+	$assert( 1 === $wpdb->insert( \Axismundi\Jmap\delegates_table(), $delegate( $users[0] ) + array( 'rights' => 'write' ) ), 'Owner receives an explicit JMAP delegation' );
+	$assert( null !== resolve_account_actor( $account_id, $users[0] ), 'Owner can resolve delegated Account' );
 	$assert( null === resolve_account_actor( $account_id, $users[1] ), 'No implicit admin override' );
 	$assert( isset( account_actors( $users[0] )[ $personal_id ], account_actors( $users[0] )[ $account_id ] ), 'Lists personal and managed Accounts' );
 	$result = axismundi_actors_add_manager( $managed->get_identity_id(), $users[1], 'editor' );
 	if ( is_wp_error( $result ) ) {
 		throw new RuntimeException( $result->get_error_message() );
 	}
-	$assert( null !== resolve_account_actor( $account_id, $users[1] ), 'Delegated editor can resolve Account identity' );
+	$assert( null === resolve_account_actor( $account_id, $users[1] ), 'Actor editor role alone does not grant JMAP access' );
+	$assert( 1 === $wpdb->insert( \Axismundi\Jmap\delegates_table(), $delegate( $users[1] ) + array( 'rights' => 'read' ) ), 'Editor receives an explicit JMAP delegation' );
+	$assert( null !== resolve_account_actor( $account_id, $users[1] ), 'JMAP delegate can resolve Account identity' );
 	$result = axismundi_actors_remove_manager( $managed->get_identity_id(), $users[1] );
 	if ( is_wp_error( $result ) ) {
 		throw new RuntimeException( $result->get_error_message() );
 	}
+	$assert( 1 === $wpdb->delete( \Axismundi\Jmap\delegates_table(), $delegate( $users[1] ) ), 'JMAP delegation removed' );
 	$assert( null === resolve_account_actor( $account_id, $users[1] ), 'Revocation takes effect immediately' );
 	$assert( ! isset( account_actors( $users[1] )[ $account_id ] ), 'Revoked Account disappears from list' );
 	axismundi_actors_set_status( $managed->get_identity_id(), 'disabled' );
@@ -67,7 +75,8 @@ try {
 	$assert( null !== resolve_account_actor( $account_id, $users[0] ), 'Restored workspace becomes accessible' );
 	axismundi_actors_register_handle( $person->get_identity_id(), 'axjmap' . strtolower( wp_generate_password( 10, false, false ) ) );
 	$person = axismundi_actors_get_by_identity( $person->get_identity_id() );
-	$assert( axismundi_actors_can_act_as( $person, $users[0] ), 'Handle activation enables publication' );
+	$assert( axismundi_actors_can_act_as( $person, $users[0] )
+		&& $personal_id === \Axismundi\Jmap\account_id_for_actor( $person->get_identity_id() ), 'Handle registration does not change Account identity or publishing rights' );
 	$choice = axismundi_actors_set_acting_actor( $users[0], $managed->get_identity_id() );
 	$assert( true === $choice, 'Existing publishing selector still works' );
 	$assert( $managed->get_identity_id() === axismundi_actors_acting_actor( $users[0] )->get_identity_id(), 'Selection persists' );
@@ -80,7 +89,8 @@ try {
 } finally {
 	wp_set_current_user( $initial_user );
 	// Remove only identities created by this fixture, then the temporary WP users.
-	foreach ( array( $managed, $person ) as $fixture ) {
+	$fixtures = array_merge( array( $managed ), array_map( 'axismundi_actors_get_for_user', $users ) );
+	foreach ( $fixtures as $fixture ) {
 		if ( ! $fixture instanceof Axismundi_Actor ) { continue; }
 		global $wpdb;
 		$id = $fixture->get_identity_id();

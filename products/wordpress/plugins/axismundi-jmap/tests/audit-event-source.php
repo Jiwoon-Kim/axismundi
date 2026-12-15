@@ -5,8 +5,9 @@ if ( 'local' !== wp_get_environment_type() ) { exit( 1 ); }
 require_once ABSPATH . 'wp-admin/includes/user.php';
 
 use Axismundi\Jmap\TodoPoc;
-use function Axismundi\Jmap\Http\{event_source_states, event_source_delta};
+use function Axismundi\Jmap\Http\{event_source_states, event_source_delta, event_source_acquire_slots, event_source_release_slots};
 
+global $wpdb;
 $users = array();
 $actors = array();
 $original = get_current_user_id();
@@ -22,7 +23,7 @@ try {
 		$users[] = $user;
 		$id = axismundi_actors_get_for_user( $user )->get_identity_id();
 		$actors[] = $id;
-		$accounts[] = 'a' . $id;
+		$accounts[] = \Axismundi\Jmap\account_id_for_actor( (int) $id );
 	}
 	[ $admin, $owner, $peer ] = $users;
 	[ , $account, $other ] = $accounts;
@@ -51,6 +52,27 @@ try {
 	$headers = array(
 		'Host' => $host, 'Cookie' => LOGGED_IN_COOKIE . '=' . $cookie, 'X-WP-Nonce' => wp_create_nonce( 'wp_rest' ),
 	);
+	$get = static fn() => wp_remote_get( $origin . $path, array( 'timeout' => 20, 'redirection' => 0, 'headers' => $headers ) );
+	$busy = static fn( $r ) => 503 === wp_remote_retrieve_response_code( $r ) && '5' === wp_remote_retrieve_header( $r, 'retry-after' );
+	$held = event_source_acquire_slots( $owner );
+	try {
+		$check( 2 === count( $held ) && $busy( $get() ), 'second stream for the same user gets 503 and Retry-After' );
+	} finally { event_source_release_slots( $held ); }
+	$held = event_source_acquire_slots( $peer );
+	try {
+		$check( 2 === count( $held ) && 200 === wp_remote_retrieve_response_code( $get() ), 'different users can stream concurrently' );
+		// Occupy the remaining site slots on this DB connection while HTTP uses another.
+		$site_slots = array();
+		try {
+			for ( $i = 1; $i < 4; ++$i ) {
+				$slot = preg_replace( '/[0-9]+$/', (string) $i, $held[1] );
+				$check( '1' === (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $slot ) ), 'site slot ' . $i . ' occupied' );
+				$site_slots[] = $slot;
+			}
+			$check( $busy( $get() ), 'site limit gets 503 and Retry-After' );
+		} finally { event_source_release_slots( $site_slots ); }
+		$check( 200 === wp_remote_retrieve_response_code( $get() ), 'freed site slot and rejected user slot can be acquired again' );
+	} finally { event_source_release_slots( $held ); }
 	$r = wp_remote_get( $origin . $path, array( 'timeout' => 20, 'redirection' => 0, 'headers' => $headers ) );
 	if ( is_wp_error( $r ) ) { throw new RuntimeException( $r->get_error_message() ); }
 	$body = wp_remote_retrieve_body( $r );

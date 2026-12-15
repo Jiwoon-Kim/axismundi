@@ -99,7 +99,7 @@ try {
 	wp_set_current_user( $users[0] );
 	$actor = axismundi_actors_create_local( array( 'actor_type' => 'Person', 'personal_owner_user_id' => $users[0], 'initial_owner_user_id' => $users[0], 'display_name' => 'Blob Person fixture' ) );
 	$assert( $actor instanceof Axismundi_Actor, 'Person Account is available for blob upload' ); $actors[] = $actor;
-	$account = 'a' . $actor->get_identity_id();
+	$account = \Axismundi\Jmap\account_id_for_actor( (int) $actor->get_identity_id() );
 	$GLOBALS['wpdb']->insert( \Axismundi\Jmap\delegates_table(), array( 'account_id' => $actor->get_identity_id(), 'user_id' => $users[1], 'rights' => 'write' ) );
 	$bytes = "JMAP immutable binary fixture\n" . bin2hex( random_bytes( 32 ) );
 	$temp = wp_tempnam( 'blob-audit' ); file_put_contents( $temp, $bytes );
@@ -346,7 +346,7 @@ try {
 	$assert( true === Blobs\remove( $account, $raw_data['blobId'] ), 'Uploader can explicitly delete an unreferenced blob' );
 	$group = axismundi_actors_create_local( array( 'actor_type' => 'Group', 'initial_owner_user_id' => $users[0], 'display_name' => 'Blob Group fixture' ) );
 	$assert( $group instanceof Axismundi_Actor, 'Group Account fixture created' ); $actors[] = $group;
-	$group_account = 'a' . $group->get_identity_id();
+	$group_account = \Axismundi\Jmap\account_id_for_actor( (int) $group->get_identity_id() );
 	$group_grant = array( 'account_id' => $group->get_identity_id(), 'user_id' => $users[0] );
 	$GLOBALS['wpdb']->insert( \Axismundi\Jmap\delegates_table(), $group_grant + array( 'rights' => 'write' ) );
 	$group_upload = $http( 'POST', '/wp-json/axismundi/jmap/v1/upload/' . $group_account, array_merge( $auth, array( 'Content-Type' => 'text/plain' ) ), $bytes );

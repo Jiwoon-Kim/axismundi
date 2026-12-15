@@ -19,7 +19,7 @@ if ( 'create' === $mode ) {
 		if ( is_wp_error( $user ) ) { throw new RuntimeException( 'Fixture user failed.' ); }
 		$actor = axismundi_actors_create_local( array( 'actor_type' => 'Person', 'personal_owner_user_id' => $user, 'initial_owner_user_id' => $user, 'display_name' => $login ) );
 		if ( ! $actor instanceof Axismundi_Actor ) { throw new RuntimeException( 'Fixture Actor failed.' ); }
-		$result['users'][] = array( 'login' => $login, 'password' => $password, 'id' => $user, 'actor' => $actor->get_identity_id(), 'account' => 'a' . $actor->get_identity_id() );
+		$result['users'][] = array( 'login' => $login, 'password' => $password, 'id' => $user, 'actor' => $actor->get_identity_id(), 'account' => \Axismundi\Jmap\account_id_for_actor( (int) $actor->get_identity_id() ) );
 	}
 	wp_set_current_user( $result['users'][0]['id'] );
 	foreach ( $result['users'] as $user ) { if ( true !== enable_account( $user['account'] ) ) { throw new RuntimeException( 'Enable failed.' ); } }
@@ -31,7 +31,7 @@ if ( 'create' === $mode ) {
 		if ( ! str_starts_with( $user->user_login, $prefix . '_' ) ) { continue; }
 		foreach ( axismundi_actors_personal_accounts_for_user( $user->ID ) as $actor ) {
 			$id = $actor->get_identity_id();
-			$wpdb->delete( table( 'accounts' ), array( 'account_id' => 'a' . $id ) );
+			$wpdb->delete( table( 'accounts' ), array( 'account_id' => \Axismundi\Jmap\account_id_for_actor( (int) $id ) ) );
 			$wpdb->delete( table( 'principals' ), array( 'actor_id' => $id ) );
 			foreach ( array( 'managers', 'signing_keys', 'keys', 'endpoints', 'addresses', 'texts', 'fetch_state', 'asset_cache', 'identity_relations' ) as $kind ) {
 				$fn = 'axismundi_actors_' . $kind . '_table';

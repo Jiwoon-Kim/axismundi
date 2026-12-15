@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Axismundi JMAP
  * Description: JMAP development foundation with an authenticated Todo sharing proof of concept.
- * Version: 0.1.1-dev.1
+ * Version: 0.1.1-dev.2
  * Requires at least: 6.7
  * Requires PHP: 8.1
  * Requires Plugins: axismundi-actors

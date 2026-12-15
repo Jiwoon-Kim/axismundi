@@ -49,6 +49,8 @@ const PAGES = 20;
  * Sync is polling plus manual refresh by design: no EventSource or PushSubscription here.
  */
 const POLL_MS = 45_000;
+/** How long a drag rests on a collapsed tree folder before it opens, and the edge band that scrolls a list. */
+const HOVER_OPEN_MS = 700, EDGE_ZONE = 48, EDGE_SPEED = 18;
 
 type Scope = {connectionId: number; accountId: string; readOnly: boolean};
 /** files_changes in src-tauri/src/files.rs. */
@@ -500,6 +502,7 @@ export class FilesPage {
     if (!drag) return;
     const found = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-drop-folder]") ?? null;
     if (found !== this.dropAt) { this.dropAt?.classList.remove("files-drop-over"); this.dropAt = found; }
+    this.hoverOpen(found); this.edgeScroll(x, y, () => { const now = this.dragging(); if (now) this.aim(now.x, now.y, copyKey); });
     const items = `${drag.nodes.length} ${drag.nodes.length === 1 ? "item" : "items"}`;
     const plan = found ? this.planFor(found, copyKey, drag) : null;
     found?.classList.toggle("files-drop-over", plan?.kind === "move" || plan?.kind === "copy");
@@ -507,7 +510,63 @@ export class FilesPage {
       : `${plan.kind === "move" ? "Move" : "Copy"} ${items} to ${found!.dataset["dropName"] || "this folder"}`;
     this.dragging.set({...drag, x, y, label, aim: !plan ? "none" : plan.kind === "none" ? "refused" : "ok"});
   }
-  private planFor(element: HTMLElement, copyKey: boolean, drag: {accountId: string; from: string; nodes: readonly FileNode[]}) {
+  /** A collapsed tree folder the drag rests on opens after a moment, as in Drive and Explorer. */
+  private hoverRow: Element | null = null;
+  private hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  private hoverOpen(target: Element | null): void {
+    const row = target?.closest("mat-tree-node") ?? null;
+    if (row === this.hoverRow) return;
+    clearTimeout(this.hoverTimer);
+    this.hoverRow = row;
+    if (row?.getAttribute("aria-expanded") === "false") {
+      this.hoverTimer = setTimeout(() => { if (this.hoverRow === row) row.querySelector<HTMLElement>("button.toggle")?.click(); }, HOVER_OPEN_MS);
+    }
+  }
+  /** Near the top or bottom edge of a scrolling list or tree, a drag scrolls it, faster the closer it gets. */
+  private edge: {element: Element; step: number; timer: ReturnType<typeof setInterval>; after: () => void} | null = null;
+  private edgeScroll(x: number, y: number, after: () => void): void {
+    let element = document.elementFromPoint(x, y), step = 0;
+    for (; element && element !== document.body; element = element.parentElement) {
+      const style = getComputedStyle(element);
+      if (!/(auto|scroll)/.test(style.overflowY) || element.scrollHeight <= element.clientHeight) continue;
+      const box = element.getBoundingClientRect(), zone = Math.min(EDGE_ZONE, box.height / 4);
+      if (y < box.top + zone) step = -Math.ceil((box.top + zone - y) / zone * EDGE_SPEED);
+      else if (y > box.bottom - zone) step = Math.ceil((y - (box.bottom - zone)) / zone * EDGE_SPEED);
+      break;
+    }
+    if (!element || !step) { this.stopEdge(); return; }
+    if (this.edge?.element === element) { this.edge.step = step; this.edge.after = after; return; }
+    this.stopEdge();
+    const edge = {element, step, after, timer: setInterval(() => { edge.element.scrollTop += edge.step; edge.after(); }, 16)};
+    this.edge = edge;
+  }
+  private stopEdge(): void {
+    if (this.edge) clearInterval(this.edge.timer);
+    this.edge = null;
+  }
+  private endHover(): void {
+    clearTimeout(this.hoverTimer); this.hoverRow = null; this.stopEdge();
+    this.dropAt?.classList.remove("files-drop-over"); this.dropAt = null;
+  }
+  /** The folder an OS file drop is aimed at, when it is one the user can upload into. */
+  private nativeDrop: {scope: Scope; parentId: string | null} | "refused" | null = null;
+  private nativeDrag(event: {kind: "over" | "leave" | "drop"; x?: number; y?: number}): void {
+    if (event.kind === "leave" || event.x === undefined || event.y === undefined) { this.endHover(); return; }
+    const found = document.elementFromPoint(event.x, event.y)?.closest<HTMLElement>("[data-drop-folder]") ?? null;
+    const target = found ? this.dropTarget(found) : null, connectionId = this.scope()?.connectionId;
+    const usable = !!target?.writable && connectionId !== undefined;
+    if (event.kind === "drop") {
+      this.endHover();
+      this.nativeDrop = usable ? {scope: {connectionId: connectionId!, accountId: target!.accountId, readOnly: false},
+        parentId: target!.folderId === ROOT ? null : target!.folderId} : found ? "refused" : null;
+      return;
+    }
+    if (found !== this.dropAt) { this.dropAt?.classList.remove("files-drop-over"); this.dropAt = found; }
+    found?.classList.toggle("files-drop-over", usable);
+    this.hoverOpen(found); this.edgeScroll(event.x, event.y, () => undefined);
+  }
+  /** What a folder element stands for: its Account, id, path in the trees, and whether it takes new items. */
+  private dropTarget(element: HTMLElement) {
     const accountId = element.dataset["dropAccount"]!, folderId = element.dataset["dropFolder"]!;
     const {own, shared, accounts} = this.nav();
     const trail = navTrail([...own, ...shared, ...accounts], accountId, folderId)
@@ -519,7 +578,10 @@ export class FilesPage {
     const known = [...open, ...[...(this.listedBy().get(accountId)?.values() ?? [])].flat()].find(node => node.id === folderId);
     const writable = !!account && !account.isReadOnly && (folderId === ROOT
       ? this.fileCapability(accountId)?.mayCreateTopLevelFileNode !== false : known?.myRights?.["mayAddChildren"] !== false);
-    return dropPlan(drag, {accountId, folderId, trail, writable}, copyKey);
+    return {accountId, folderId, trail, writable};
+  }
+  private planFor(element: HTMLElement, copyKey: boolean, drag: {accountId: string; from: string; nodes: readonly FileNode[]}) {
+    return dropPlan(drag, this.dropTarget(element), copyKey);
   }
   /**
    * Ends the press or the drag. A drop goes where the pointer was released, found again from the pointerup's
@@ -529,8 +591,7 @@ export class FilesPage {
     if (event && this.press && event.pointerId !== this.press.pointerId) return;
     const drag = this.dragging(), pressed = this.press;
     this.press = null;
-    this.dropAt?.classList.remove("files-drop-over");
-    this.dropAt = null;
+    this.endHover();
     if (pressed?.element.hasPointerCapture?.(pressed.pointerId)) pressed.element.releasePointerCapture(pressed.pointerId);
     document.body.classList.remove("files-dragging");
     if (!drag) return;
@@ -858,7 +919,8 @@ export class FilesPage {
     });
     // The window's native drop registers files for upload; this screen takes them into the open folder.
     const unlisten = listen<QueueFile[]>("compose-files-dropped", event => this.add(event.payload));
-    inject(DestroyRef).onDestroy(() => { void unlisten.then(stop => stop()); this.release(this.queue().map(item => item.file.handle)); });
+    const unlistenDrag = listen<{kind: "over" | "leave" | "drop"; x?: number; y?: number}>("native-drag", event => this.nativeDrag(event.payload));
+    inject(DestroyRef).onDestroy(() => { void unlisten.then(stop => stop()); void unlistenDrag.then(stop => stop()); this.endHover(); this.release(this.queue().map(item => item.file.handle)); });
     // Changes made by another client: check on return to the window and on a timer while it is seen.
     const onFocus = () => void this.poll();
     const onVisible = () => { if (!document.hidden) void this.poll(); };
@@ -1080,11 +1142,19 @@ export class FilesPage {
     this.add(await invoke<QueueFile[]>("mail_attachment_pick"));
   }
   private add(files: QueueFile[]): void {
-    if (!files.length || !this.scope() || this.scope()!.readOnly) { this.release(files.map(file => file.handle)); return; }
-    const before = this.queue().length, scope = this.scope()!;
+    // An OS drop on a folder goes there; anywhere else, into the open folder.
+    const aimed = this.nativeDrop, scope = this.scope();
+    this.nativeDrop = null;
+    const into = aimed !== "refused" ? aimed ?? (scope && !scope.readOnly ? {scope, parentId: this.folderId()} : null) : null;
+    if (!files.length || !into) {
+      this.release(files.map(file => file.handle));
+      if (files.length && aimed === "refused") this.snackBar.open("You can't add files to that folder.", "Dismiss", {duration: 4000});
+      return;
+    }
+    const before = this.queue().length;
     this.queue.set(enqueue(this.queue(), files, () => `u${++this.keys}`));
     for (const item of this.queue().slice(before)) {
-      this.queuedTo.set(item.key, {scope, parentId: this.folderId()});
+      this.queuedTo.set(item.key, {...into});
       void this.upload(item.key);
     }
   }

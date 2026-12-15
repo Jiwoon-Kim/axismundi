@@ -78,6 +78,8 @@ export function uploadOutcome(result: UploadResult): {state: QueueState; message
 export function uploadError(error: string): string {
   if (/larger than the server accepts/i.test(error)) return "Too large for this server's upload limit. This is a per-file limit, not your storage space.";
   if (/naming limits/i.test(error)) return "This server does not allow that file name.";
+  // 415: the server's upload policy refuses this kind of file (WordPress, for one, refuses SVG unless allowed).
+  if (/\bHTTP 415\b/.test(error)) return "This server does not accept this type of file.";
   return error;
 }
 

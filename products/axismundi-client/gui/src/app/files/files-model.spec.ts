@@ -47,6 +47,7 @@ test("an upload is done only when the server read it back; a lost answer is not 
 
 test("the per-upload size limit and a full quota read differently", () => {
   assert.match(uploadError("This file is larger than the server accepts."), /per-file limit, not your storage/);
+  assert.equal(uploadError("Attachment upload: HTTP 415."), "This server does not accept this type of file.");
   assert.doesNotMatch(uploadOutcome(fixture.upload.overQuota).message!, /per-file/);
 });
 

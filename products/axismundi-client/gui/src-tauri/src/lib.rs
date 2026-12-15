@@ -26,10 +26,28 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         // and hand the webview handles, never paths.
         .on_window_event(|window, event| {
             use tauri::Emitter;
-            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
-                let views = window.state::<compose_files::ComposeFiles>().register(paths.clone());
-                if !views.is_empty() {
-                    let _ = window.emit("compose-files-dropped", views);
+            if let tauri::WindowEvent::DragDrop(drag) = event {
+                // Where the OS drag is, in CSS pixels, so a screen can aim it at what is under the
+                // pointer. Sent before the files, which arrive in the same order.
+                let scale = window.scale_factor().unwrap_or(1.0);
+                let at = |kind: &str, position: &tauri::PhysicalPosition<f64>| {
+                    serde_json::json!({"kind": kind, "x": position.x / scale, "y": position.y / scale})
+                };
+                match drag {
+                    tauri::DragDropEvent::Over { position } => {
+                        let _ = window.emit("native-drag", at("over", position));
+                    }
+                    tauri::DragDropEvent::Leave => {
+                        let _ = window.emit("native-drag", serde_json::json!({"kind": "leave"}));
+                    }
+                    tauri::DragDropEvent::Drop { paths, position } => {
+                        let _ = window.emit("native-drag", at("drop", position));
+                        let views = window.state::<compose_files::ComposeFiles>().register(paths.clone());
+                        if !views.is_empty() {
+                            let _ = window.emit("compose-files-dropped", views);
+                        }
+                    }
+                    _ => {}
                 }
             }
         })

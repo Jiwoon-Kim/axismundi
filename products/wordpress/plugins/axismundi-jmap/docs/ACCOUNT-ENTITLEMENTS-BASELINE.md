@@ -20,10 +20,18 @@
 기준선의 알려진 차이는 `[BASELINE]`으로 출력한다. 회귀 검사가 실패하면 명령도 실패하며,
 새 접근 부여 API가 들어오면 알려진 차이도 더 이상 허용하지 않는다.
 
-## 구현 전 확인할 결정
+## 이관과 Session 노출 검증
 
 현재 Session은 공유 Account 후보를 수집할 때 구독된 목록만 본다. 메서드 인가는 구독 여부와
 독립이다. 설계의 `G ∨ S`를 미구독 공유에도 적용하면 기존 사용자 Session 바이트가 달라진다.
-이관 시 기존 구독 투영을 유지할지, 이 차이를 의도된 변경으로 인정할지 정해야 한다.
+이관 커밋에서는 기존 투영을 보존한다. 이관 검증 이후 별도 커밋에서 미구독 공유 Account도
+노출하고, A4 Session 단언을 회귀 검사로 옮긴다. 객체 조회 인가와 구독 값은 그대로 둔다.
+
+이관 전후에 같은 로컬 DB와 호스트 설정을 사용한다. 구독자·저자·관리자, Todo가 켜진
+Account와 꺼진 Account, 미구독 공유 수신자를 포함한 픽스처 사용자 ID를
+`AX_JMAP_COMPAT_USER_IDS`에 지정하여 `wp eval-file wp-content/plugins/axismundi-jmap/tests/entitlement-session-fingerprints.php`를
+양쪽 리비전에서 실행한다. Session JSON의 필드 순서와 `state`를 포함한 SHA-256 지문이
+모두 일치해야 한다. 이 도구는 Session 원문이나 자격 증명을 출력하지 않고 DB를 바꾸지 않는다.
+
 역할 고정·상속, Replace, 새 설치와 업그레이드 전후 비교, 실제 업로드 quota는 아직 이 기준선의
 합격 판정 범위가 아니다.

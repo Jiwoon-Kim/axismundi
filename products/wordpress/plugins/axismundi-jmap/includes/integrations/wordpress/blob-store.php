@@ -773,6 +773,29 @@ function usage( string $account ) {
 	$size = $wpdb->get_var( $wpdb->prepare( 'SELECT COALESCE(SUM(u.size),0) FROM %i u WHERE u.account_identity_id=%d AND (u.expires_at>=UTC_TIMESTAMP() OR EXISTS (SELECT 1 FROM %i r WHERE r.blob_id=u.blob_id AND r.account_identity_id=u.account_identity_id))', uploads_table(), $owner->get_identity_id(), refs_table() ) );
 	return $wpdb->last_error ? failure( 'Usage is unavailable.' ) : (int) $size;
 }
+
+/**
+ * Internal Account usage for quota enforcement. Callers authorize the Account
+ * or destination object separately; this must not open an Account read path.
+ */
+function account_quota_bytes( int $actor_id ) : int|\WP_Error {
+	if ( $actor_id <= 0 || SCHEMA_VERSION !== get_option( 'ax_jmap_blob_version' ) ) {
+		return failure( 'Quota usage is unavailable.' );
+	}
+	global $wpdb;
+	$bytes = $wpdb->get_var( $wpdb->prepare(
+		'SELECT COALESCE(SUM(b.size),0) FROM %i b INNER JOIN (
+			SELECT blob_id FROM %i WHERE account_identity_id=%d AND expires_at>=UTC_TIMESTAMP()
+			UNION
+			SELECT blob_id FROM %i WHERE account_identity_id=%d
+		) billed ON billed.blob_id=b.blob_id WHERE b.pending=0',
+		table(), uploads_table(), $actor_id, refs_table(), $actor_id
+	) );
+	$value = filter_var( $bytes, FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 0 ) ) );
+	return $wpdb->last_error || null === $bytes || false === $value
+		? failure( 'Quota usage is unavailable.' ) : $value;
+}
+
 add_action( 'axismundi_jmap_blob_expire', __NAMESPACE__ . '\\expire' );
 add_action( 'init', static function () : void {
 	if ( ! wp_next_scheduled( 'axismundi_jmap_blob_expire' ) ) { wp_schedule_event( time() + HOUR_IN_SECONDS, 'hourly', 'axismundi_jmap_blob_expire' ); }

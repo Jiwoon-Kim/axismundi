@@ -48,6 +48,8 @@ final class Registry {
 			if ( ! $method['account_bound'] ) { continue; }
 			[ $type, $operation ] = explode( '/', $name );
 			$operations = 'set' === $operation ? array( 'Create', 'Update', 'Destroy' ) : array( ucfirst( $operation ) );
+			// Blob/set destroy releases the caller's binding, not shared content.
+			if ( 'Blob/set' === $name ) { $operations = array( 'Create', 'Update', 'ReleaseUpload' ); }
 			if ( 'TodoList/set' === $name ) { $operations[] = 'Share'; }
 			if ( 'FileNode/set' === $name ) { $catalog[ $method['capability'] ][] = 'fileNodeShare'; }
 			foreach ( array( $method['capability'], ...array_keys( $this->method_variants[ $name ] ?? array() ) ) as $uri ) {

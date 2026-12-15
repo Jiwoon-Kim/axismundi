@@ -59,3 +59,11 @@ Todo가 꺼져 있던 224개 Account에는 거부 행을 만들지 않았다. �
 
 역할 고정·상속, Replace, 새 설치와 업그레이드 전후 비교, 실제 업로드 quota는 아직 이 기준선의
 합격 판정 범위가 아니다.
+
+**Quota 사용량 기반:** `Blobs\account_quota_bytes()`는 Account의 유효한 업로드와 참조에
+포함된 blob ID의 합집합을 계산한다. 같은 Account의 중복 업로드·참조는 한 번만 세지만,
+다른 Account는 자기 몫을 센다. 만료된 미참조 업로드와 미완료 데이터는 계산에서 빠진다.
+`audit-blob-quota-accounting.php`는 바이트 저장이나 외부 연결 없이 이 규칙을 검사한다.
+이 내부 집계는 접근 권한을 부여하지 않으며, 아직 JMAP Quota 메서드나 업로드 거부를 켜지 않는다.
+이관 권한 목록에서 `Blob/set destroy`는 `jmapBlobReleaseUpload`이다. 사용자의 업로드
+기록 해제와 서버의 물리 회수를 구분하며, 회수 자체에는 역할에 부여할 메서드 권한이 없다.

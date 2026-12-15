@@ -27,16 +27,16 @@ try {
 	$nonce = wp_create_nonce( 'wp_rest' );
 	$assert( null === \Axismundi\Jmap\runtime_registry()->method( 'Todo/get' ), 'Fresh generic registry excludes Todo' );
 	$body = $wire( array( array( 'Core/echo', (object) array( 'hello' => 'world' ), 'e' ) ) );
-		// The retired alias paths must stop accepting the batch, not merely stop being advertised.
-	foreach ( array( '/axismundi/jmap', '/axismundi/jmap/v1/api', '/axismundi-jmap/v1/api', '/axismundi-jmap/v1/todo' ) as $gone ) {
+	// The retired alias paths must stop accepting the batch, not merely stop being advertised.
+	foreach ( array( '/axismundi/jmap', '/axismundi/jmap/v1/api', '/axismundi-jmap/v1/api', '/axismundi-jmap/v1/todo', '/axismundi/jmap/v1/todo', '/axismundi/jmap/v1/todo/enable' ) as $gone ) {
 		$assert( 404 === $dispatch( $body, $nonce, $gone )->get_status(), 'Retired API path no longer dispatches: ' . $gone );
 	}
-	foreach ( array( '/axismundi/jmap/v1', '/axismundi/jmap/v1/todo' ) as $route ) {
-		$response = $dispatch( $body, $nonce, $route );
-		$data = $response->get_data();
-		$assert( 200 === $response->get_status() && 'world' === $data->methodResponses[0][1]->hello, 'Core/echo dispatch: ' . $route );
-		$assert( 'private, no-store' === ( $response->get_headers()['Cache-Control'] ?? null ), 'Success is not cacheable' );
-	}
+	$context = rest_do_request( new WP_REST_Request( 'GET', '/axismundi/jmap/v1/todo/context' ) );
+	$assert( 404 === $context->get_status(), 'Retired Todo context is not registered' );
+	$response = $dispatch( $body, $nonce );
+	$data = $response->get_data();
+	$assert( 200 === $response->get_status() && 'world' === $data->methodResponses[0][1]->hello, 'Core/echo dispatches at the canonical API' );
+	$assert( 'private, no-store' === ( $response->get_headers()['Cache-Control'] ?? null ), 'Success is not cacheable' );
 	$response = $dispatch( $wire( array( array( 'Missing/get', new stdClass(), 'm' ) ) ), $nonce );
 	$assert( 'unknownMethod' === $response->get_data()->methodResponses[0][1]->type, 'Unknown method is a method error' );
 	foreach ( array( '{' => 'notJSON', $wire( array(), array( 'urn:ietf:params:jmap:core', 'urn:example:missing' ) ) => 'unknownCapability' ) as $body => $type ) {

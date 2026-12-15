@@ -84,7 +84,7 @@ function legacy_session_redirect( \WP_REST_Request $request ) : \WP_REST_Respons
 // WordPress validates JSON parameters before the route callback can reject the envelope.
 add_filter( 'rest_pre_dispatch', function ( $result, $server, $request ) {
 	if ( null !== $result || 'POST' !== $request->get_method()
-		|| ! in_array( $request->get_route(), array( '/' . REST_NAMESPACE, '/' . REST_NAMESPACE . '/todo' ), true ) ) {
+		|| '/' . REST_NAMESPACE !== $request->get_route() ) {
 		return $result;
 	}
 	try { json_decode( $request->get_body(), false, 512, JSON_THROW_ON_ERROR ); }

@@ -53,6 +53,7 @@ or start a daemon. If your site is served over HTTPS, it can serve JMAP.
   Principals (RFC 9670). It exists so that a client author can test sync, sharing and copying
   end to end against a real server. It is deliberately limited to what the specification
   example describes.
+  Todo content belongs in a JMAP client; there is no WordPress admin Todo app.
 * **An extension point.** Other plugins register their own capabilities and methods, and can
   reuse the account, permission and blob services. Axismundi JMAP FileNode is the first one.
 

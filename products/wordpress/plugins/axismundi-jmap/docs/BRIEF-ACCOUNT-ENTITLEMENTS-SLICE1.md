@@ -56,8 +56,8 @@
    capability만, `/get`·`/query`·`/changes`가 공유 범위로 잘림, G 안 생김. **G와 S 동시(A7)** 항목별 판정.
 8. **quota.** `maxDiskBytes`·`maxPendingUploads`(§6) — 업로드 잠금 안에서 경계값(한도=사용량+증가분 허용, +1 거부).
    값 없는 층은 제한 없음.
-9. 지금의 Todo 관리 메뉴 "Enable"(`enable_account`)과 정책 행은 새 저장으로 이관하되, **관리 화면 교체는 다음 슬라이스**.
-   그때까지 Enable은 새 저장에 기록하는 얇은 어댑터로 둬도 된다.
+9. 기존 Todo 정책 행만 새 저장으로 이관한다. wp-admin Todo 화면과 Enable REST 어댑터는 제거하고,
+   대체 어댑터를 두지 않는다. 관리 화면에서는 다음 슬라이스의 Account 역할·권한으로 기능만 관리한다.
 
 **제외(다음 슬라이스 이후)**
 - **C2S 분리**(§4: `can_act_as()` 이동, `ax_actor_managers`·`personal_owner_user_id` 폐기). AP 쪽 principal 범위가 미결(§4

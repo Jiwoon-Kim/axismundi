@@ -13,7 +13,6 @@ POST는 405이고 본문·자격증명을 다른 경로로 재전송하도록 �
 | /wp-json/axismundi/jmap/v1/upload/{accountId} | POST | uploadUrl |
 | /wp-json/axismundi/jmap/v1/download/{accountId}/{blobId}/{name} | GET | downloadUrl |
 | /wp-json/axismundi/jmap/v1/eventsource | GET | eventSourceUrl. 기본 비활성이면 인증 후 204 |
-| /wp-json/axismundi/jmap/v1/todo* | 기존 메서드 | 기존 개발 UI 어댑터 |
 
 JMAP 전송 URL 은 전부 `axismundi/jmap/v1` 한 namespace 아래에 둔다. Stalwart 가
 `/jmap/`(apiUrl) 옆에 `/jmap/session`·upload·download·eventsource 를 두는 모양과 같다.

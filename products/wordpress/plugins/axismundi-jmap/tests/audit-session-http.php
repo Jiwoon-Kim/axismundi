@@ -74,15 +74,14 @@ try {
 		$assert( '' !== $url && $ok, 'Canonical Session URL: ' . $field );
 	}
 	$body = wp_json_encode( array( 'using' => array( 'urn:ietf:params:jmap:core' ), 'methodCalls' => array( array( 'Core/echo', (object) array( 'hello' => 'world' ), 'e' ) ) ) );
-	foreach ( array( '/wp-json/axismundi/jmap', '/wp-json/axismundi/jmap/v1/api', '/wp-json/axismundi-jmap/v1/api', '/wp-json/axismundi-jmap/v1/todo' ) as $gone ) {
+	foreach ( array( '/wp-json/axismundi/jmap', '/wp-json/axismundi/jmap/v1/api', '/wp-json/axismundi-jmap/v1/api', '/wp-json/axismundi-jmap/v1/todo', $base . '/todo', $base . '/todo/enable' ) as $gone ) {
 		$assert( 404 === $request( 'POST', $gone, $auth, $body )[0], 'Retired API path is gone over real HTTP: ' . $gone );
 	}
-	foreach ( array( $base, $base . '/todo' ) as $path ) {
-		$r = $request( 'POST', $path, $auth, $body );
-		$assert( 200 === $r[0] && 'world' === ( $r[1]['methodResponses'][0][1]['hello'] ?? null ) && empty( $r[2]['location'] ), 'API executes without redirect: ' . $path );
-		$assert( $r[1]['sessionState'] === $session[1]['state'], 'API sessionState agrees with Session GET' );
-		$assert( 400 === $request( 'POST', $path, $auth, '{' )[0], 'Malformed JSON remains a request-level error' );
-	}
+	$assert( 404 === $request( 'GET', $base . '/todo/context', $auth )[0], 'Retired Todo context is gone over real HTTP' );
+	$r = $request( 'POST', $base, $auth, $body );
+	$assert( 200 === $r[0] && 'world' === ( $r[1]['methodResponses'][0][1]['hello'] ?? null ) && empty( $r[2]['location'] ), 'Canonical API executes without redirect' );
+	$assert( $r[1]['sessionState'] === $session[1]['state'], 'API sessionState agrees with Session GET' );
+	$assert( 400 === $request( 'POST', $base, $auth, '{' )[0], 'Malformed JSON remains a request-level error' );
 	// Walk the chain a client walks: no hard-coded path after /.well-known/jmap. Each hop uses
 	// the URL the previous response handed out, so a Location or apiUrl that points anywhere
 	// else fails here even when the hard-coded routes above still answer.

@@ -21,24 +21,12 @@ Principal 사용자 행과 Account 행은 서로 다른 관계를 명시적으�
 
 ## 사용
 
-`/wp-admin/admin.php?page=axismundi-jmap-todo`에서 Account를 선택한다.
-사이트 관리자가 **Enable Todo**를 실행한 Account만 기능을 제공한다.
-provider 등록 자체는 기능 할당이 아니다. 활성화는 additive schema 생성,
-Principal 디렉터리 준비, 해당 Account의 Todo·Principal 정책 할당을 수행한다.
-다른 플러그인의 기능 정책이나 Actors 부여를 바꾸지 않는다.
+Todo 내용은 JMAP 클라이언트에서 다룬다. wp-admin Todo 메뉴와 전용 REST 어댑터는
+제거했다. 기존 활성화 데이터와 공유·구독·동기화 메서드는 그대로다. provider 등록 자체는
+Account별 기능 할당이 아니며, 기존 정책이 허용한 Account에서만 Todo를 쓸 수 있다.
 
-관리자 UI와 테스트는 동일한 registry·engine·실시간 Account resolver를 사용한다.
-UI 저장은 PHP 저장 함수 직접 호출이 아니라 nonce 인증 REST 요청의 JMAP 봉투다.
-인증 없는 호출·다른 세션 nonce는 거부하고, 응답은 캐시하지 않는다.
-
-공용 API는 `POST /wp-json/axismundi/jmap/v1`이며 WordPress 통합 계층이 소유한다.
-Todo 외 capability도 같은 registry·engine을 사용한다. 기존 `/todo` POST는 호환 alias로
-공용 dispatcher에 위임한다. `/todo/context`·`/todo/enable`은 Todo 관리자 기능이다.
-공개 Session 은 이후 슬라이스에서 들어왔다 (`docs/HTTP-SESSION.md`). `GET
-/wp-json/axismundi/jmap/v1/users/session` 이 `apiUrl`·`uploadUrl`·`downloadUrl` 을 광고하고,
-`eventSourceUrl` 은 광고하되 501 problem+json 을 돌려준다 — 구현하지 않은 것을 없는 척하지
-않고, 동작하지 않는다고 명시한다. **이 문서가 "Session 은 in-process 조립기뿐" 이라고 하던
-것은 낡은 기록이었다** (2026-11-15 실측·정정).
+클라이언트는 [Session](HTTP-SESSION.md)의 `apiUrl`로 표준 JMAP 요청을 보낸다.
+일반 API와 동일한 인증·Account 인가가 적용되고, 응답은 캐시하지 않는다.
 
 인증된 디렉터리는 활성화 시 준비한 사이트 사용자 이름과 opaque ID를 공유 후보로
 제공한다. 다른 사용자의 이메일은 노출하지 않는다. 이는 시스템 Account의
@@ -149,17 +137,7 @@ wp --skip-plugins --skip-themes eval-file wp-content/plugins/axismundi-jmap/test
 python tools/wp-env/run_audits.py run --audit audit-todo-poc-rights-mutations.php --audit audit-todo-poc-state-mutations.php --audit audit-todo-poc-registration-mutations.php
 ```
 
-브라우저 왕복은 Playwright와 로컬 wp-env가 있는 환경에서 실행한다.
-
-```sh
-node products/wordpress/plugins/axismundi-jmap/tests/todo-browser.cjs
-node --test products/wordpress/plugins/axismundi-jmap/tests/todo-sync.test.cjs
-php products/wordpress/plugins/axismundi-jmap/tests/todo-mutation-harness.php
-```
-
-`AX_TODO_BROWSER_CHANNEL=chrome`으로 설치된 Chrome을 사용할 수 있다.
-`AX_TODO_HTTP_ORIGIN`과 `AX_TODO_CLI_CONTAINER`는 같은 개발 환경을 가리켜야 한다.
-테스트는 임시 로그인으로 UI를 조작하고 종료 시 fixture를 정리한다.
+UI 왕복 검증은 JMAP 클라이언트에서 수행한다. 서버 감사에는 공용 JMAP 프로토콜 계약을 남긴다.
 
 ### PatchObject 왕복
 
@@ -209,7 +187,6 @@ Contacts(RFC 9610)는 Todo 가 궤도에 오른 뒤에 착수한다. 그 판단 
 
 ```txt
 전송        /axismundi/jmap/v1          공용 JMAP 엔드포인트 (Todo 밖에서도 쓴다)
-            /axismundi/jmap/v1/todo     PoC 관리자 화면 전용 프록시
             클라이언트가 using + methodCalls 봉투를 실제로 보낸다
 
 메서드      TodoList/get · set · changes

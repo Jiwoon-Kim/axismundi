@@ -70,7 +70,7 @@ try {
 	$check( 204 === wp_remote_retrieve_response_code( $get( $invalid_path ) ), 'disabled endpoint does not parse stream parameters' );
 	$denied = wp_remote_get( $origin . $path, array( 'timeout' => 30, 'headers' => array( 'Host' => $host ) ) );
 	$check( 401 === wp_remote_retrieve_response_code( $denied ), 'disabled endpoint still requires authentication' );
-	$session_path = wp_parse_url( rest_url( \Axismundi\Jmap\Http\REST_NAMESPACE . '/session' ), PHP_URL_PATH );
+	$session_path = wp_parse_url( rest_url( \Axismundi\Jmap\Http\REST_NAMESPACE . \Axismundi\Jmap\Http\SESSION_ROUTE ), PHP_URL_PATH );
 	$session_response = $get( $session_path );
 	$session = json_decode( wp_remote_retrieve_body( $session_response ), true );
 	$template = $session['eventSourceUrl'] ?? null;

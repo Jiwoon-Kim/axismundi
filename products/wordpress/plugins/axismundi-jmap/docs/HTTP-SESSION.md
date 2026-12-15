@@ -7,22 +7,30 @@ POST는 405이고 본문·자격증명을 다른 경로로 재전송하도록 �
 
 | 경로 | 메서드 | 동작 |
 | --- | --- | --- |
-| /wp-json/axismundi/jmap/v1/session | GET | 인증된 현재 User의 JMAP Session (유일한 Session URL) |
+| /wp-json/axismundi/jmap/v1/users/session | GET, HEAD | 현재 인증 주체의 JMAP Session. 기본과 `context=view`는 같은 표준 JSON |
+| /wp-json/axismundi/jmap/v1/session | GET, HEAD | 새 Session URL로 308, 쿼리 유지 |
 | /wp-json/axismundi/jmap/v1 | POST | apiUrl. 단일 JMAP 메서드 배치.  GET 은 코어 네임스페이스 인덱스 |
 | /wp-json/axismundi/jmap/v1/upload/{accountId} | POST | uploadUrl |
 | /wp-json/axismundi/jmap/v1/download/{accountId}/{blobId}/{name} | GET | downloadUrl |
-| /wp-json/axismundi/jmap/v1/eventsource | GET | eventSourceUrl. 아직 501 |
+| /wp-json/axismundi/jmap/v1/eventsource | GET | eventSourceUrl. 기본 비활성이면 인증 후 204 |
 | /wp-json/axismundi/jmap/v1/todo* | 기존 메서드 | 기존 개발 UI 어댑터 |
 
 JMAP 전송 URL 은 전부 `axismundi/jmap/v1` 한 namespace 아래에 둔다. Stalwart 가
 `/jmap/`(apiUrl) 옆에 `/jmap/session`·upload·download·eventsource 를 두는 모양과 같다.
 namespace 루트에 POST 배치를 얹는 것은 코어 `POST /wp-json/batch/v1` 과 같은 형태다.
-관리·설정(사람 권한, Account 정책)은 이 namespace 밖, 일반 WordPress REST 경로에 둔다.
+2026-12-15 결정: Session의 프로토콜 표현과 향후 CMS 표현을 같은 리소스에 둔다.
+Session은 사용자 프로필이 아니라 현재 자격 증명으로 접근 가능한 기능의 투영이므로
+`/users/session`을 사용한다. 지금은 `context=edit`를 403으로 예약하고,
+다른 사용자에 대한 Session 미리보기와 관리 REST는 후속 작업이다.
 
 2026-12-11 에 `axismundi/v1/users/me/session`(AP Session 옆에 두었던 것)과
 `axismundi/jmap/session`·`axismundi/jmap`(버전 없는 namespace)을 지웠다. 호환 alias 를
 남기지 않는다 — 클라이언트는 `/.well-known/jmap` 을 따라오므로 새 경로로 바로 간다.
 감사(`audit-session-http`·`audit-http-transport`)가 옛 경로의 404 를 단정한다.
+
+이보다 최근의 버전 붙은 `/axismundi/jmap/v1/session`은 예외다. 0.1.1을 대상으로
+저장된 URL도 계속 사용할 수 있도록 GET/HEAD에 한해 새 경로로 308한다.
+`/.well-known/jmap`은 이전 URL을 거치지 않고 새 경로로 직접 302한다.
 
 브라우저는 WP 쿠키 + 정화한 X-WP-Nonce를 사용한다.
 일반 다운로드 링크는 Core 표준 `_wpnonce` 쿼리도 검증한다. 쿼리 nonce만으로
@@ -40,9 +48,8 @@ Vary: Authorization, Cookie를 설정한다.
 ## 부분 구현의 한계
 
 RFC 8620의 Session URL 필드를 모두 낸다. upload/download는
-[blob 저장소](BLOB-STORE.md)에 연결하고 EventSource만 인증 후 501을 낸다.
-완성된 RFC 8620 전송 서버라고 주장하지 않는다. Core Blob/copy는 Account 간
-업로드 바인딩을 만들며 EventSource는 후속이다.
+[blob 저장소](BLOB-STORE.md)에 연결한다. EventSource는 기본 비활성이며 활성화 시
+짧고 제한된 스트림을 제공한다. Core Blob/copy는 Account 간 업로드 바인딩을 만든다.
 RFC 9404의 Blob/upload·get·lookup과 blobext-04의 Blob/set·get·lookup을 제공한다.
 Blob/get의 범위 읽기는 인증 다운로드 URL에서 HTTP Range를 지원한다는 뜻이 아니다.
 HTTP 업로드 상한은 Core maxSizeUpload(기본 10 MiB와 WP 상한 중 작은 값),

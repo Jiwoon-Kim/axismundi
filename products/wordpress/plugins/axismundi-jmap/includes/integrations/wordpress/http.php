@@ -5,11 +5,11 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * Every JMAP transport URL lives under this one namespace: its root is apiUrl, and Session,
- * upload, download and EventSource sit beside it (the shape Stalwart serves under /jmap/).
- * Management and configuration stay outside it, on ordinary WordPress REST routes.
+ * upload, download and EventSource live beneath it. The Session route reserves
+ * the edit context for a future WordPress management representation.
  */
 const REST_NAMESPACE = 'axismundi/jmap/v1';
-const SESSION_ROUTE = '/session';
+const SESSION_ROUTE = '/users/session';
 
 function permission( \WP_REST_Request $request ) {
 	// A request with no authenticated principal is told to authenticate (401), not that it is
@@ -57,11 +57,28 @@ function session_transport() : \stdClass {
 }
 
 function session( \WP_REST_Request $request ) {
+	$context = $request->get_query_params()['context'] ?? 'view';
+	if ( 'edit' === $context ) {
+		return new \WP_Error( 'rest_forbidden_context', 'Edit context is not available.', array( 'status' => 403 ) );
+	}
+	if ( 'view' !== $context ) {
+		return new \WP_Error( 'rest_invalid_param', 'Invalid Session context.', array( 'status' => 400 ) );
+	}
 	try { return new \WP_REST_Response( \Axismundi\Jmap\server()->session( session_transport() ) ); }
 	catch ( \Throwable $error ) {
 		error_log( 'JMAP Session unavailable: ' . get_class( $error ) );
 		return new \WP_Error( 'ax_jmap_session_unavailable', 'Session configuration is unavailable; HTTPS is required outside local development.', array( 'status' => 503 ) );
 	}
+}
+
+function legacy_session_redirect( \WP_REST_Request $request ) : \WP_REST_Response {
+	$query = $request->get_query_params();
+	unset( $query['rest_route'] ); // Keep the canonical route on plain permalink sites.
+	$location = rest_url( REST_NAMESPACE . SESSION_ROUTE );
+	if ( $query ) {
+		$location .= ( str_contains( $location, '?' ) ? '&' : '?' ) . http_build_query( $query, '', '&', PHP_QUERY_RFC3986 );
+	}
+	return new \WP_REST_Response( null, 308, array( 'Location' => $location ) );
 }
 
 // WordPress validates JSON parameters before the route callback can reject the envelope.
@@ -92,6 +109,9 @@ add_filter( 'rest_post_dispatch', function ( $response, $server, $request ) {
 add_action( 'rest_api_init', function () {
 	$session = array( 'methods' => 'GET', 'permission_callback' => __NAMESPACE__ . '\\permission', 'callback' => __NAMESPACE__ . '\\session' );
 	register_rest_route( REST_NAMESPACE, SESSION_ROUTE, $session );
+	register_rest_route( REST_NAMESPACE, '/session', array(
+		'methods' => 'GET,HEAD', 'permission_callback' => '__return_true', 'callback' => __NAMESPACE__ . '\\legacy_session_redirect',
+	) );
 	/*
 	 * The method batch is the namespace path itself, because JMAP advertises a single apiUrl.
 	 * Core has the same shape: /batch/v1 is a namespace root that accepts a POST envelope of

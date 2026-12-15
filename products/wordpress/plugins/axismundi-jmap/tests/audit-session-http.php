@@ -18,7 +18,8 @@ $host .= $port ? ':' . $port : '';
 $request = static function ( string $method, string $path, array $headers = array(), string $body = '' ) use ( $origin, $host ) : array {
 	$r = wp_remote_request( $origin . $path, array( 'method' => $method, 'redirection' => 0, 'timeout' => 30, 'headers' => array_merge( array( 'Host' => $host, 'Content-Type' => 'application/json' ), $headers ), 'body' => $body ) );
 	if ( is_wp_error( $r ) ) { throw new RuntimeException( $r->get_error_message() ); }
-	return array( wp_remote_retrieve_response_code( $r ), json_decode( wp_remote_retrieve_body( $r ), true ), wp_remote_retrieve_headers( $r ) );
+	$raw = wp_remote_retrieve_body( $r );
+	return array( wp_remote_retrieve_response_code( $r ), json_decode( $raw, true ), wp_remote_retrieve_headers( $r ), $raw );
 };
 try {
 	$user = wp_insert_user( array( 'user_login' => 'jmaphttp' . strtolower( wp_generate_password( 10, false, false ) ), 'user_pass' => wp_generate_password(), 'role' => 'subscriber' ) );
@@ -32,9 +33,10 @@ try {
 	$_COOKIE[LOGGED_IN_COOKIE] = $cookie;
 	$auth = array( 'Cookie' => LOGGED_IN_COOKIE . '=' . $cookie, 'X-WP-Nonce' => wp_create_nonce( 'wp_rest' ) );
 	$base = '/wp-json/axismundi/jmap/v1';
-	$session_path = $base . '/session';
+	$session_path = $base . '/users/session';
 	$discovery = $request( 'GET', '/.well-known/jmap' );
-	$assert( 302 === $discovery[0] && rest_url( 'axismundi/jmap/v1/session' ) === (string) $discovery[2]['location'], 'Discovery redirects to the canonical Session' );
+	$canonical = rest_url( 'axismundi/jmap/v1/users/session' );
+	$assert( 302 === $discovery[0] && $canonical === (string) $discovery[2]['location'], 'Discovery redirects directly to the canonical Session' );
 	$assert( 405 === $request( 'POST', '/.well-known/jmap' )[0], 'Discovery does not redirect POST' );
 	foreach ( array( array(), array( 'Cookie' => $auth['Cookie'] ), array_merge( $auth, array( 'X-WP-Nonce' => 'invalid' ) ) ) as $bad ) {
 		$r = $request( 'GET', $session_path, $bad );
@@ -44,7 +46,22 @@ try {
 	$session = $request( 'GET', $session_path, $auth );
 	$assert( 200 === $session[0] && isset( $session[1]['capabilities']['urn:ietf:params:jmap:core'], $session[1]['accounts'], $session[1]['state'] ), 'Authenticated browser gets a complete Session' );
 	$assert( isset( $session[1]['accounts'][\Axismundi\Jmap\account_id_for_actor( (int) $actor->get_identity_id() )] ), 'Session contains the accessible Actor Account' );
-	$assert( str_contains( (string) $session[2]['cache-control'], 'no-store' ), 'Canonical Session is not cacheable' );
+	$vary = array_map( 'trim', explode( ',', strtolower( implode( ',', (array) $session[2]['vary'] ) ) ) );
+	$assert( str_contains( (string) $session[2]['cache-control'], 'private' ) && str_contains( (string) $session[2]['cache-control'], 'no-store' )
+		&& ! array_diff( array( 'authorization', 'cookie' ), $vary ), 'Canonical Session has private no-store and credential Vary headers' );
+	$view = $request( 'GET', $session_path . '?context=view', $auth );
+	$assert( 200 === $view[0] && $session[3] === $view[3], 'Explicit view and default Session are byte-identical' );
+	$edit = $request( 'GET', $session_path . '?context=edit', $auth );
+	$assert( 403 === $edit[0] && 'rest_forbidden_context' === ( $edit[1]['code'] ?? '' ), 'Authenticated edit context is reserved and forbidden' );
+	$assert( 401 === $request( 'GET', $session_path . '?context=edit' )[0], 'Authentication precedes context validation' );
+	$assert( 400 === $request( 'GET', $session_path . '?context=unknown', $auth )[0], 'Unknown context is invalid' );
+	$assert( 404 === $request( 'GET', $base . '/users/' . $user . '/session?context=edit', $auth )[0], 'Other-user Session preview is not registered' );
+	$query = '?context=view&test=a%20b%26c';
+	foreach ( array( 'GET', 'HEAD' ) as $method ) {
+		$old = $request( $method, $base . '/session' . $query );
+		$assert( 308 === $old[0] && $canonical . $query === (string) $old[2]['location'], "Legacy $method preserves query parameters in its redirect" );
+	}
+	$assert( 404 === $request( 'POST', $base . '/session', $auth )[0], 'Legacy Session does not redirect POST' );
 	// The Session has one URL. The two it replaced must stop serving it, not merely stop being advertised.
 	foreach ( array( '/wp-json/axismundi/v1/users/me/session', '/wp-json/axismundi/jmap/session' ) as $gone ) {
 		$assert( 404 === $request( 'GET', $gone, $auth )[0], 'Retired Session path is gone over real HTTP: ' . $gone );

@@ -35,7 +35,7 @@ UI 저장은 PHP 저장 함수 직접 호출이 아니라 nonce 인증 REST 요�
 Todo 외 capability도 같은 registry·engine을 사용한다. 기존 `/todo` POST는 호환 alias로
 공용 dispatcher에 위임한다. `/todo/context`·`/todo/enable`은 Todo 관리자 기능이다.
 공개 Session 은 이후 슬라이스에서 들어왔다 (`docs/HTTP-SESSION.md`). `GET
-/wp-json/axismundi/jmap/v1/session` 이 `apiUrl`·`uploadUrl`·`downloadUrl` 을 광고하고,
+/wp-json/axismundi/jmap/v1/users/session` 이 `apiUrl`·`uploadUrl`·`downloadUrl` 을 광고하고,
 `eventSourceUrl` 은 광고하되 501 problem+json 을 돌려준다 — 구현하지 않은 것을 없는 척하지
 않고, 동작하지 않는다고 명시한다. **이 문서가 "Session 은 in-process 조립기뿐" 이라고 하던
 것은 낡은 기록이었다** (2026-11-15 실측·정정).

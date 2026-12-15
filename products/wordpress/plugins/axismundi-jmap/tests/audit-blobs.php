@@ -311,7 +311,7 @@ try {
 	$deep_http = $http( 'GET', '/wp-json/axismundi/jmap/v1/download/' . $account . '/' . $deep['blobId'] . '/deep.txt', $auth );
 	$assert( 200 === wp_remote_retrieve_response_code( $deep_http ) && $deep_bytes === wp_remote_retrieve_body( $deep_http ), 'A two-level blob still downloads when the active allocation policy returns to one level' );
 	$assert( true === Blobs\remove( $account, $deep['blobId'] ), 'Deletion uses the recorded path rather than the current shard policy' );
-	$session = json_decode( wp_remote_retrieve_body( $http( 'GET', '/wp-json/axismundi/jmap/v1/session', $auth ) ), true );
+	$session = json_decode( wp_remote_retrieve_body( $http( 'GET', '/wp-json/axismundi/jmap/v1/users/session', $auth ) ), true );
 	$assert( false === $session['accounts'][$account]['isReadOnly'], 'A Core blob writer Account is not advertised as read-only' );
 	$assert( Blobs\max_size() === $session['capabilities']['urn:ietf:params:jmap:core']['maxSizeUpload'] && 1 === $session['capabilities']['urn:ietf:params:jmap:core']['maxConcurrentUpload'], 'Session advertises the implemented upload limits' );
 	$reject = $http( 'POST', '/wp-json/axismundi/jmap/v1/upload/' . $account, array_merge( $auth, array( 'Content-Type' => 'text/html' ) ), '<script>alert(1)</script>' );

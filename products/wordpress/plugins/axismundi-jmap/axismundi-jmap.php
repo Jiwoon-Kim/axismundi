@@ -21,6 +21,7 @@ require_once __DIR__ . '/includes/integrations/wordpress/accounts.php';
 require_once __DIR__ . '/includes/integrations/wordpress/account-store.php';
 require_once __DIR__ . '/includes/integrations/wordpress/account-id-migration.php';
 require_once __DIR__ . '/includes/integrations/wordpress/entitlement-migration.php';
+require_once __DIR__ . '/includes/integrations/wordpress/entitlement-store.php';
 require_once __DIR__ . '/includes/integrations/wordpress/runtime.php';
 require_once __DIR__ . '/includes/integrations/wordpress/blob-s3.php';
 require_once __DIR__ . '/includes/integrations/wordpress/blob-store.php';

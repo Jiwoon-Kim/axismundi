@@ -295,14 +295,24 @@ try {
 		$multipart .= '--' . $boundary . "\r\nContent-Disposition: form-data; name=\"$key\"\r\n\r\n$value\r\n";
 	}
 	$multipart .= '--' . $boundary . "\r\nContent-Disposition: form-data; name=\"blob\"; filename=\"admin.txt\"\r\nContent-Type: text/plain\r\n\r\n" . $bytes . "admin\r\n--$boundary--\r\n";
-	$admin_upload = $http( 'POST', '/wp-admin/admin-post.php', array( 'Cookie' => $cookie, 'Content-Type' => 'multipart/form-data; boundary=' . $boundary ), $multipart );
+	$fixture_owner->add_cap( 'manage_options' );
+	try {
+		$admin_upload = $http( 'POST', '/wp-admin/admin-post.php', array( 'Cookie' => $cookie, 'Content-Type' => 'multipart/form-data; boundary=' . $boundary ), $multipart );
+	} finally {
+		$fixture_owner->remove_cap( 'manage_options' );
+	}
 	$all = $GLOBALS['wpdb']->get_col( $GLOBALS['wpdb']->prepare( 'SELECT blob_id FROM %i WHERE account_identity_id=%d AND uploader_user_id=%d', Blobs\uploads_table(), $actor->get_identity_id(), $users[0] ) );
 	$added = array_values( array_diff( $all, $files ) );
 	foreach ( $added as $added_id ) { $files[] = $added_id; }
 	$assert( 302 === wp_remote_retrieve_response_code( $admin_upload ) && 1 === count( $added ), 'Admin multipart POST creates a blob through wp_handle_upload' );
 	$admin_row = Blobs\row( $account, $added[0] );
 	$assert( is_array( $admin_row ) && file_get_contents( Blobs\path( $admin_row ) ) === $bytes . 'admin', 'Admin-uploaded bytes match the original exactly' );
-	$admin_delete = $http( 'POST', '/wp-admin/admin-post.php', array( 'Cookie' => $cookie, 'Content-Type' => 'application/x-www-form-urlencoded' ), http_build_query( array( 'action' => 'ax_jmap_blob_admin', 'command' => 'delete', 'account' => $account, 'blob_id' => $added[0], '_wpnonce' => $nonce ) ) );
+	$fixture_owner->add_cap( 'manage_options' );
+	try {
+		$admin_delete = $http( 'POST', '/wp-admin/admin-post.php', array( 'Cookie' => $cookie, 'Content-Type' => 'application/x-www-form-urlencoded' ), http_build_query( array( 'action' => 'ax_jmap_blob_admin', 'command' => 'delete', 'account' => $account, 'blob_id' => $added[0], '_wpnonce' => $nonce ) ) );
+	} finally {
+		$fixture_owner->remove_cap( 'manage_options' );
+	}
 	$assert( 302 === wp_remote_retrieve_response_code( $admin_delete ) && is_wp_error( Blobs\row( $account, $added[0] ) ), 'Admin deletion uses the same ACL and cleanup service' );
 	$deeper_shards = static fn() => 2;
 	add_filter( 'axismundi_jmap_blob_shard_depth', $deeper_shards );

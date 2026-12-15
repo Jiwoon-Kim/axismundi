@@ -5,7 +5,7 @@ use Axismundi\Jmap\Blobs;
 defined( 'ABSPATH' ) || exit;
 
 add_action( 'admin_menu', static function () : void {
-	$hook = add_management_page( 'JMAP Blobs', 'JMAP Blobs', 'read', 'axismundi-jmap-blobs', __NAMESPACE__ . '\\page' );
+	$hook = add_management_page( 'JMAP Blobs', 'JMAP Blobs', 'manage_options', 'axismundi-jmap-blobs', __NAMESPACE__ . '\\page' );
 	add_action( 'admin_enqueue_scripts', static function ( $screen ) use ( $hook ) : void {
 		if ( $screen === $hook ) {
 			$file = dirname( __DIR__, 3 ) . '/assets/blobs.css';
@@ -154,7 +154,7 @@ function s3_rows( ?array $s3, string $form ) : void {
 }
 
 function page() : void {
-	if ( ! current_user_can( 'read' ) ) { return; }
+	if ( ! current_user_can( 'manage_options' ) ) { return; }
 	$accounts = \Axismundi\Jmap\account_actors( get_current_user_id() );
 	$selected = isset( $_GET['account'] ) && is_string( $_GET['account'] ) ? sanitize_text_field( wp_unslash( $_GET['account'] ) ) : '';
 	$page = isset( $_GET['blob_page'] ) && is_string( $_GET['blob_page'] ) ? max( 1, min( 100000, absint( wp_unslash( $_GET['blob_page'] ) ) ) ) : 1;
@@ -207,7 +207,7 @@ function page() : void {
 
 function action() : void {
 	$input = static fn( $key ) => isset( $_POST[$key] ) && is_string( $_POST[$key] ) ? sanitize_text_field( wp_unslash( $_POST[$key] ) ) : '';
-	if ( ! current_user_can( 'read' ) || ! wp_verify_nonce( $input( '_wpnonce' ), 'ax_jmap_blob_admin' ) ) { wp_die( esc_html__( 'Permission denied.', 'axismundi-jmap' ), '', array( 'response' => 403 ) ); }
+	if ( ! current_user_can( 'manage_options' ) || ! wp_verify_nonce( $input( '_wpnonce' ), 'ax_jmap_blob_admin' ) ) { wp_die( esc_html__( 'Permission denied.', 'axismundi-jmap' ), '', array( 'response' => 403 ) ); }
 	$account = $input( 'account' ); $command = $input( 'command' );
 	$result = Blobs\failure( 'Unknown command.', 400 );
 	if ( 'settings' === $command && current_user_can( 'manage_options' ) ) {

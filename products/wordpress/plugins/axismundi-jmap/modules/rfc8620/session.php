@@ -40,8 +40,11 @@ final class SessionProjector {
 		foreach ( account_actors( $user_id ) as $id => $actor ) {
 			$accounts->{$id} = $this->project_account( $actor, $user_id );
 		}
-		foreach ( $this->shared_actors( $user_id, true ) as $id => $actor ) {
-			if ( ! isset( $accounts->{$id} ) ) { $accounts->{$id} = $this->project_account( $actor, $user_id ); }
+		$shared_types = array();
+		foreach ( $this->shared_actors( $user_id, $shared_types ) as $id => $actor ) {
+			if ( isset( $accounts->{$id} ) ) { continue; }
+			$account = $this->project_account( $actor, $user_id, only: $shared_types[ $id ] );
+			if ( get_object_vars( $account->accountCapabilities ) ) { $accounts->{$id} = $account; }
 		}
 		foreach ( $providers as $uri => $entry ) {
 			$id = primary_account( $user_id, $uri, $accounts );
@@ -53,14 +56,14 @@ final class SessionProjector {
 	/** Engine authorization must re-resolve current access, never reuse a Session snapshot. */
 	public function account( string $account_id, int $user_id ) : ?\stdClass {
 		$this->user( $user_id );
-		$actor = resolve_account_actor( $account_id, $user_id ) ?? ( $this->shared_actors( $user_id, false )[ $account_id ] ?? null );
+		$actor = resolve_account_actor( $account_id, $user_id ) ?? ( $this->shared_actors( $user_id )[ $account_id ] ?? null );
 		return null === $actor ? null : $this->project_account( $actor, $user_id );
 	}
 
 	/** Reused by protocol methods and in-process WordPress consumers. */
 	public function authorize( string $account_id, int $user_id, string $capability, bool $writes ) : \stdClass {
 		$this->user( $user_id );
-		$actor = resolve_account_actor( $account_id, $user_id ) ?? ( $this->shared_actors( $user_id, false )[ $account_id ] ?? null );
+		$actor = resolve_account_actor( $account_id, $user_id ) ?? ( $this->shared_actors( $user_id )[ $account_id ] ?? null );
 		if ( null === $actor ) { throw new MethodError( 'accountNotFound' ); }
 		$grants = array();
 		$account = $this->project_account( $actor, $user_id, $grants );
@@ -70,23 +73,27 @@ final class SessionProjector {
 	}
 
 	/** Resource sharing identifies candidates; each capability still grants independently. */
-	private function shared_actors( int $user_id, bool $subscribed_only ) : array {
+	private function shared_actors( int $user_id, ?array &$shared_types = null ) : array {
 		$result = array();
-		foreach ( $this->registry->account_providers() as $entry ) {
+		foreach ( $this->registry->account_providers() as $uri => $entry ) {
 			if ( null === $entry['shared_accounts'] ) { continue; }
-			foreach ( ( $entry['shared_accounts'] )( $user_id, $subscribed_only ) as $id ) {
+			foreach ( ( $entry['shared_accounts'] )( $user_id, false ) as $id ) {
 				$actor = account_actor( $id );
-				if ( $actor && ! in_array( $actor->get_status(), array( 'disabled', 'tombstone' ), true ) ) { $result[ $id ] = $actor; }
+				if ( $actor && ! in_array( $actor->get_status(), array( 'disabled', 'tombstone' ), true ) ) {
+					$result[ $id ] = $actor;
+					if ( null !== $shared_types ) { $shared_types[ $id ][ $uri ] = true; }
+				}
 			}
 		}
 		return $result;
 	}
 
-	private function project_account( \Axismundi_Actor $actor, int $user_id, ?array &$grants = null ) : \stdClass {
+	private function project_account( \Axismundi_Actor $actor, int $user_id, ?array &$grants = null, ?array $only = null ) : \stdClass {
 		$caps = new \stdClass();
 		$writable = false;
 		$grants = array();
 		foreach ( $this->registry->account_providers() as $uri => $entry ) {
+			if ( null !== $only && ! isset( $only[ $uri ] ) ) { continue; }
 			$policy = ! $entry['requires_policy'] ? (object) array( 'enabled' => true, 'limits' => new \stdClass() )
 				: ( null === $this->policy_resolver ? account_policy( $actor->get_identity_id(), $uri ) : ( $this->policy_resolver )( $actor->get_identity_id(), $uri ) );
 			if ( null === $policy || ! ( $policy->enabled ?? false ) ) { continue; }
@@ -104,11 +111,15 @@ final class SessionProjector {
 		}
 		$account = (object) array(
 			'name' => account_label( $actor ),
-			'isPersonal' => account_is_personal( $actor, $user_id ),
+			'isPersonal' => null === $only && account_is_personal( $actor, $user_id ),
 			'isReadOnly' => ! $writable,
 			'accountCapabilities' => $caps,
 		);
-		return apply_filters( 'axismundi_jmap_account_projection', $account, $actor, $user_id );
+		$account = apply_filters( 'axismundi_jmap_account_projection', $account, $actor, $user_id );
+		if ( null !== $only ) {
+			$account->accountCapabilities = (object) array_intersect_key( get_object_vars( $account->accountCapabilities ), $only );
+		}
+		return $account;
 	}
 
 	/** Only an explicit transport contract can supply the required Session URLs and limits. */

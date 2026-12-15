@@ -181,7 +181,9 @@ try {
 	$shared = $call( 'TodoList/set', array( 'accountId' => $aa, 'update' => (object) array( $list => (object) array( 'shareWith' => $share ) ) ) );
 	$assert( property_exists( $shared->updated, $list ), 'A shares read-only with B' );
 	wp_set_current_user( $b );
-	$assert( ! isset( server()->accounts()->accounts->{$aa} ), 'Unsubscribed share is not in Session accounts' );
+	$unsubscribed_account = server()->accounts()->accounts->{$aa} ?? null;
+	$assert( false === $unsubscribed_account?->isPersonal && true === $unsubscribed_account?->isReadOnly,
+		'Unsubscribed share is discoverable as a read-only shared Account' );
 	$read = $call( 'Todo/get', array( 'accountId' => $aa, 'ids' => array( $todo ) ) );
 	$assert( 'Updated' === ( $read->list[0]->title ?? null ), 'B reads A shared Todo' );
 	$rights = $call( 'TodoList/get', array( 'accountId' => $aa, 'ids' => array( $list ) ) )->list[0];
@@ -218,7 +220,7 @@ try {
 		&& 'Audit list' === ( $subscription_batch[2][1]->list[0]->name ?? null ),
 		'Read-only subscriber can subscribe but cannot rename the same list in the same batch' );
 	$session = server()->accounts();
-	$assert( property_exists( $subscription->updated, $list ) && isset( $session->accounts->{$aa}, $session->accounts->{$ab} ) && $session->accounts->{$aa}->isReadOnly, 'Subscription exposes A alongside own B Account' );
+	$assert( property_exists( $subscription->updated, $list ) && isset( $session->accounts->{$aa}, $session->accounts->{$ab} ) && $session->accounts->{$aa}->isReadOnly, 'Subscription leaves A discoverable alongside own B Account' );
 	$assert( ! axismundi_actors_account_role( $actors[0], $b ), 'Resource sharing adds no Actors manager grant' );
 	if ( function_exists( 'axismundi_act_c2s_session' ) ) {
 		wp_set_current_user( $a );
@@ -245,7 +247,7 @@ try {
 	$wp_list = $call( 'TodoList/get', array( 'accountId' => $aa ) );
 	$assert( $wp_list->state === $list_delta->newState && 'Renamed shared list' === $wp_list->list[0]->name, 'TodoList delta and refetched snapshot agree' );
 	$unsubscribed = $call( 'TodoList/set', array( 'accountId' => $aa, 'update' => (object) array( $list => (object) array( 'isSubscribed' => false ) ) ) );
-	$assert( property_exists( $unsubscribed->updated, $list ) && ! isset( server()->accounts()->accounts->{$aa} ), 'Unsubscribing removes the last subscription from Session discovery' );
+	$assert( property_exists( $unsubscribed->updated, $list ) && isset( server()->accounts()->accounts->{$aa} ), 'Unsubscribing does not remove the shared Account from Session discovery' );
 	$assert( 'cannotCalculateChanges' === ( $call( 'TodoList/changes', array( 'accountId' => $aa, 'sinceState' => $wp_list->state ) )->type ?? null ),
 		'An unsubscribed reader with explicit access must refetch rather than reuse its old list state' );
 	$call( 'TodoList/set', array( 'accountId' => $aa, 'update' => (object) array( $list => (object) array( 'isSubscribed' => true ) ) ) );

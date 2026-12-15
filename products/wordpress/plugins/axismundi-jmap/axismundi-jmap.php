@@ -32,6 +32,7 @@ require_once __DIR__ . '/includes/integrations/wordpress/http.php';
 require_once __DIR__ . '/includes/integrations/wordpress/blob-http.php';
 require_once __DIR__ . '/includes/integrations/wordpress/blob-admin.php';
 require_once __DIR__ . '/includes/integrations/wordpress/account-selection.php';
+require_once __DIR__ . '/modules/rfc9670/principals.php';
 require_once __DIR__ . '/modules/todo-poc/store.php';
 require_once __DIR__ . '/modules/todo-poc/methods.php';
 require_once __DIR__ . '/modules/todo-poc/runtime.php';

@@ -4,6 +4,11 @@ namespace Axismundi\Jmap;
 
 defined( 'ABSPATH' ) || exit;
 
+/** Whether a registered capability's storage is ready; a module whose migration has not run says no. */
+function capability_ready( string $uri ) : bool {
+	return (bool) apply_filters( 'axismundi_jmap_capability_ready', true, $uri );
+}
+
 /** Providers must check Actor feature assignment, backend availability and User rights. */
 final class AccountCapability {
 	public function __construct( public readonly \stdClass $properties, public readonly bool $writable ) {}
@@ -63,6 +68,10 @@ final class SessionProjector {
 	/** Reused by protocol methods and in-process WordPress consumers. */
 	public function authorize( string $account_id, int $user_id, string $capability, bool $writes ) : \stdClass {
 		$this->user( $user_id );
+		// A registered capability whose storage is not ready (a migration has not finished) is temporarily
+		// unavailable for every Account: answering accountNotFound or accountNotSupportedByMethod would read
+		// as lasting, and a user reaching the Account only through a share cannot be resolved until then.
+		if ( ! capability_ready( $capability ) ) { throw new MethodError( 'serverUnavailable' ); }
 		$actor = resolve_account_actor( $account_id, $user_id ) ?? ( $this->shared_actors( $user_id )[ $account_id ] ?? null );
 		if ( null === $actor ) { throw new MethodError( 'accountNotFound' ); }
 		$grants = array();
@@ -94,6 +103,7 @@ final class SessionProjector {
 		$grants = array();
 		foreach ( $this->registry->account_providers() as $uri => $entry ) {
 			if ( null !== $only && ! isset( $only[ $uri ] ) ) { continue; }
+			if ( ! capability_ready( $uri ) ) { continue; }
 			$policy = ! $entry['requires_policy'] ? (object) array( 'enabled' => true, 'limits' => new \stdClass() )
 				: ( null === $this->policy_resolver ? account_policy( $actor->get_identity_id(), $uri ) : ( $this->policy_resolver )( $actor->get_identity_id(), $uri ) );
 			if ( null === $policy || ! ( $policy->enabled ?? false ) ) { continue; }
@@ -129,7 +139,7 @@ final class SessionProjector {
 		$projection = $this->accounts( $user_id );
 		$capabilities = (object) array( CORE => copy_json( $core ) );
 		foreach ( $this->registry->account_providers() as $uri => $entry ) {
-			$capabilities->{$uri} = $entry['server'];
+			if ( capability_ready( $uri ) ) { $capabilities->{$uri} = $entry['server']; }
 		}
 		$session = (object) array(
 			'capabilities' => $capabilities,

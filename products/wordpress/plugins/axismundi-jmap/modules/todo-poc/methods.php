@@ -8,8 +8,8 @@ use Axismundi\Jmap\{Context, MethodError};
 use function Axismundi\Jmap\{copy_json, valid_id};
 
 const CAPABILITY = 'urn:com.example:jmap:todo';
-const PRINCIPALS = 'urn:ietf:params:jmap:principals';
-const PRINCIPAL_OWNER = 'urn:ietf:params:jmap:principals:owner';
+const PRINCIPALS = \Axismundi\Jmap\Principals\CAPABILITY;
+const PRINCIPAL_OWNER = \Axismundi\Jmap\Principals\OWNER;
 
 function state( string $account, string $type, int $user, ?int $revision = null ) : string {
 	$body = ( null === $revision ? read_clock( $account ) : $revision ) . '.' . read_acl_revision( $account );

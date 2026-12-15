@@ -9,6 +9,8 @@ function table( string $suffix ) : string {
 	if ( ! in_array( $suffix, array( 'principals', 'lists', 'todos', 'subscriptions', 'accounts', 'changes' ), true ) ) {
 		throw new \InvalidArgumentException( 'Unknown Todo store table.' );
 	}
+	// Account Principals moved to the shared directory (modules/rfc9670); the name stays for callers.
+	if ( 'principals' === $suffix ) { return \Axismundi\Jmap\Principals\table(); }
 	return $wpdb->prefix . 'ax_jmap_poc_' . $suffix;
 }
 
@@ -31,12 +33,6 @@ function install() : void {
 	$charset = $wpdb->get_charset_collate();
 	$id = 'varchar(64) CHARACTER SET ascii COLLATE ascii_bin';
 	$definitions = array(
-		'principals' => "id {$id} NOT NULL,
-			user_id bigint(20) unsigned DEFAULT NULL,
-			actor_id bigint(20) unsigned DEFAULT NULL,
-			PRIMARY KEY  (id),
-			UNIQUE KEY user_id (user_id),
-			UNIQUE KEY actor_id (actor_id)",
 		'accounts' => "account_id {$id} NOT NULL,
 			actor_id bigint(20) unsigned DEFAULT NULL,
 			revision bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -125,24 +121,13 @@ function operator( string $account, int $user ) : bool {
 	return 'write' === \Axismundi\Jmap\account_access( $actor, $user );
 }
 
+/** The shared directory's Principal for an Account (modules/rfc9670). */
 function principal_for_account( string $account, bool $create = false ) : ?string {
-	global $wpdb;
-	$actor = \Axismundi\Jmap\account_actor( $account );
-	if ( ! $actor || ( $create && ! live_account( $account ) ) ) { return null; }
-	$value = $actor->get_identity_id();
-	$id = $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM %i WHERE actor_id=%d', table( 'principals' ), $value ) );
-	check_db();
-	if ( null !== $id || ! $create ) { return $id; }
-	// A concurrent provisioner may win the unique mapping; preserve its opaque ID.
-	checked_write( $wpdb->query( $wpdb->prepare( 'INSERT INTO %i (id,actor_id) VALUES (%s,%d) ON DUPLICATE KEY UPDATE id=id', table( 'principals' ), 'P' . wp_generate_uuid4(), $value ) ) );
-	return principal_for_account( $account );
+	return \Axismundi\Jmap\Principals\for_account( $account, $create );
 }
 
 function get_principal_row( string $id ) : ?array {
-	global $wpdb;
-	$row = $wpdb->get_row( $wpdb->prepare( 'SELECT id,actor_id FROM %i WHERE id=%s AND actor_id IS NOT NULL', table( 'principals' ), $id ), ARRAY_A );
-	check_db();
-	return $row ?: null;
+	return \Axismundi\Jmap\Principals\row( $id );
 }
 
 /** Explicit provisioning; callers enforce Account capability policy separately. */
@@ -170,6 +155,9 @@ function rights( array $list, int $user ) : \stdClass {
 	$result->mayRead = null !== \Axismundi\Jmap\resolve_account_actor( $account, $user );
 	$shares = json_decode( (string) ( $list['shares_json'] ?? '{}' ), false, 32, JSON_THROW_ON_ERROR );
 	if ( ! $shares instanceof \stdClass || ! get_object_vars( $shares ) ) { return $result; }
+	// Session projection reaches here: until the Principal directory is ready, shared grants are withheld
+	// (fail closed) rather than failing the whole Session.
+	if ( ! \Axismundi\Jmap\Principals\ready() ) { return $result; }
 	foreach ( $shares as $id => $grant ) {
 		if ( ! $grant instanceof \stdClass || true !== ( $grant->mayRead ?? false ) ) { continue; }
 		$principal = get_principal_row( (string) $id );

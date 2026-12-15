@@ -28,11 +28,11 @@ function event_source_states( int $user, ?array $types ) : array {
 	$principals = null;
 	foreach ( get_object_vars( server()->accounts()->accounts ) as $id => $account ) {
 		$caps = $account->accountCapabilities;
-		foreach ( array( 'Todo' => TodoPoc\CAPABILITY, 'TodoList' => TodoPoc\CAPABILITY, 'Principal' => TodoPoc\PRINCIPALS ) as $type => $capability ) {
+		foreach ( array( 'Todo' => TodoPoc\CAPABILITY, 'TodoList' => TodoPoc\CAPABILITY, 'Principal' => \Axismundi\Jmap\Principals\CAPABILITY ) as $type => $capability ) {
 			if ( ! isset( $caps->{$capability} ) || ( null !== $types && ! in_array( $type, $types, true ) ) ) { continue; }
 			if ( 'Principal' === $type ) {
-				$principals ??= TodoPoc\principal_objects( $user );
-				$states[$id][$type] = TodoPoc\principal_state( $id, $user, $principals );
+				$principals ??= \Axismundi\Jmap\Principals\objects( $user );
+				$states[$id][$type] = \Axismundi\Jmap\Principals\state( $id, $user, $principals );
 			} else {
 				$states[$id][$type] = TodoPoc\state( $id, $type, $user );
 			}

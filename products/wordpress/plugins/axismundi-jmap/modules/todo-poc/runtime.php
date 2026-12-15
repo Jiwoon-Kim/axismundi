@@ -51,6 +51,7 @@ function shared_accounts( int $user, bool $subscribed_only ) : array {
 function enable_account( string $account ) {
 	if ( ! current_user_can( 'manage_options' ) || ! live_account( $account ) ) { return new \WP_Error( 'ax_jmap_poc_forbidden', 'Site administration and a live Account are required.' ); }
 	try {
+		if ( ! \Axismundi\Jmap\Principals\ready() ) { \Axismundi\Jmap\Principals\install(); }
 		install();
 		provision_todo_account( $account );
 		$id = account_actor( $account )->get_identity_id();
@@ -79,70 +80,20 @@ function directory_account( int $user ) : ?string {
 	return null;
 }
 
-function decorate_account( \stdClass $object, \Axismundi_Actor $actor, int $user ) : \stdClass {
-	if ( ! isset( $object->accountCapabilities->{CAPABILITY} ) ) { return $object; }
-	$account = \Axismundi\Jmap\account_id_from_uuid( $actor->get_uuid() );
-	$id = principal_for_account( $account );
-	if ( null !== $id ) {
-		$object->accountCapabilities->{PRINCIPAL_OWNER} = (object) array( 'accountIdForPrincipal' => directory_account( $user ) ?? $account, 'principalId' => $id );
-	}
-	return $object;
-}
+// The Principal directory is shared (modules/rfc9670); these names stay for existing callers.
+function current_user_principal( int $user ) : ?string { return \Axismundi\Jmap\Principals\current_user_principal( $user ); }
+function principal_objects( int $user ) : array { return \Axismundi\Jmap\Principals\objects( $user ); }
+function principal_state( string $account, int $user, ?array $objects = null ) : string { return \Axismundi\Jmap\Principals\state( $account, $user, $objects ); }
 
-/** This PoC directory only includes explicitly provisioned, live Accounts. */
-function current_user_principal( int $user ) : ?string {
-	$ids = array();
-	foreach ( account_actors( $user ) as $account => $actor ) {
-		if ( ! \Axismundi\Jmap\account_is_personal( $actor, $user ) || ! live_account( $account ) ) { continue; }
-		$id = principal_for_account( $account );
-		if ( null !== $id ) { $ids[] = $id; }
-	}
-	// Never substitute a managed Account's owner or guess among personal identities.
-	return 1 === count( $ids ) ? $ids[0] : null;
-}
-
-function principal_objects( int $user ) : array {
-	global $wpdb;
-	$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id,actor_id FROM %i WHERE actor_id IS NOT NULL ORDER BY id', table( 'principals' ) ), ARRAY_A );
-	check_db();
-	$result = array();
-	foreach ( $rows as $row ) {
-		$id = \Axismundi\Jmap\account_id_for_actor( (int) $row['actor_id'] );
-		$actor = $id ? account_actor( $id ) : null;
-		if ( ! $actor || ! live_account( $id ) ) { continue; }
-		$accounts = new \stdClass();
-		if ( available( $id, $user ) ) {
-			$accounts->{$id} = ( new \Axismundi\Jmap\SessionProjector( runtime_registry() ) )->authorize( $id, $user, CAPABILITY, false );
-		}
-		$ids = array_keys( get_object_vars( $accounts ) );
-		$result[] = (object) array( 'id' => $row['id'], 'type' => 'other',
-			'name' => \Axismundi\Jmap\account_label( $actor ), 'description' => null, 'email' => null, 'timeZone' => null,
-			'capabilities' => (object) array( CAPABILITY => (object) array( 'accountId' => $ids[0] ?? null, 'mayShareWith' => true ) ),
-			'accounts' => $ids ? $accounts : null );
-	}
-	return $result;
-}
-
-function principal_state( string $account, int $user, ?array $objects = null ) : string {
-	return hash_hmac( 'sha256', $account . ':' . $user . ':' . wp_json_encode( $objects ?? principal_objects( $user ) ), wp_salt( 'auth' ) );
-}
-
-function principal_get( \stdClass $args, Context $context ) : \stdClass {
-	$objects = principal_objects( $context->user_id );
-	$indexed = array();
-	foreach ( $objects as $o ) { $indexed[ $o->id ] = $o; }
-	$ids = $args->ids ?? array_keys( $indexed );
-	if ( ! is_array( $ids ) || ! array_is_list( $ids ) ) { throw new MethodError( 'invalidArguments' ); }
-	$list = $missing = array();
-	foreach ( $ids as $id ) {
-		if ( ! \Axismundi\Jmap\valid_id( $id ) ) { throw new MethodError( 'invalidArguments' ); }
-		if ( isset( $indexed[ $id ] ) ) { $list[] = select_properties( $indexed[ $id ], $args->properties ?? null ); } else { $missing[] = $id; }
-	}
-	return (object) array( 'accountId' => $args->accountId, 'state' => principal_state( $args->accountId, $context->user_id, $objects ), 'list' => $list, 'notFound' => $missing );
+/** Todo's entry in a Principal's capabilities (RFC 9670 section 4.1). */
+function describe_principal( string $account, int $user, bool $available ) : \stdClass {
+	return (object) array( 'accountId' => $available ? $account : null, 'mayShareWith' => true );
 }
 
 function register( Registry $registry ) : void {
-	foreach ( array( CAPABILITY, PRINCIPALS, PRINCIPAL_OWNER ) as $uri ) { $registry->register_capability( $uri ); }
+	$registry->register_capability( CAPABILITY );
+	// Todo shares are keyed by Principal id: until the directory is ready nobody's rights can be decided.
+	add_filter( 'axismundi_jmap_capability_ready', static fn( bool $ready, string $uri ) : bool => $ready && ( CAPABILITY !== $uri || \Axismundi\Jmap\Principals\ready() ), 10, 2 );
 	foreach ( array( 'Todo', 'TodoList' ) as $type ) {
 		$registry->register_type( $type, CAPABILITY, 'https://jmap.io/spec/rfc9670/#section-4.1' );
 		$registry->register_method( $type . '/get', CAPABILITY, static fn( $a, $c ) => read_method( $a, $c, $type ), true );
@@ -152,17 +103,10 @@ function register( Registry $registry ) : void {
 	$registry->register_method( 'Todo/query', CAPABILITY, __NAMESPACE__ . '\\todo_query', true );
 	$registry->register_method( 'Todo/queryChanges', CAPABILITY, __NAMESPACE__ . '\\todo_query_changes', true );
 	$registry->register_method( 'Todo/copy', CAPABILITY, __NAMESPACE__ . '\\todo_copy', true, true );
-	$registry->register_type( 'Principal', PRINCIPALS, 'https://jmap.io/spec/rfc9670/#section-2' );
-	$registry->register_method( 'Principal/get', PRINCIPALS, __NAMESPACE__ . '\\principal_get', true );
-	$registry->register_method( 'Principal/changes', PRINCIPALS, static function ( $a, $c ) {
-		$current = principal_state( $a->accountId, $c->user_id );
-		if ( ! is_string( $a->sinceState ?? null ) ) { throw new MethodError( 'invalidArguments' ); }
-		if ( ! hash_equals( $current, $a->sinceState ) ) { throw new MethodError( 'cannotCalculateChanges' ); }
-		return (object) array( 'accountId' => $a->accountId, 'oldState' => $current, 'newState' => $current, 'hasMoreChanges' => false, 'created' => array(), 'updated' => array(), 'destroyed' => array() );
-	}, true );
 	$registry->register_account_provider( CAPABILITY, new \stdClass(), static fn( $actor, $user ) => grant( \Axismundi\Jmap\account_id_from_uuid( $actor->get_uuid() ), $user ), 'todo_poc', null, __NAMESPACE__ . '\\shared_accounts' );
-	$registry->register_account_provider( PRINCIPALS, new \stdClass(), static fn( $actor, $user ) => available( \Axismundi\Jmap\account_id_from_uuid( $actor->get_uuid() ), $user )
-		? new AccountCapability( (object) array( 'currentUserPrincipalId' => current_user_principal( $user ) ), false ) : null, 'principals_poc' );
+	// Todo data can be shared with Principals: the shared directory lists it (modules/rfc9670).
+	\Axismundi\Jmap\Principals\register_service( CAPABILITY, __NAMESPACE__ . '\\available', __NAMESPACE__ . '\\describe_principal',
+		static fn( int $user ) : array => array_column( array_filter( account_options( $user ), static fn( $o ) => $o['enabled'] ), 'id' ) );
 }
 
 /** Admin transport exercises the same registry, engine and live Account resolver. */
@@ -172,6 +116,8 @@ function execute( string $json ) : \stdClass {
 
 function retire_principal( int $actor, string $status ) : void {
 	if ( 'tombstone' !== $status || '2' !== get_option( 'ax_jmap_todo_poc_version' ) ) { return; }
+	// Never fail an Actor's status change over this cleanup; until the directory is ready it has no rows.
+	if ( ! \Axismundi\Jmap\Principals\ready() ) { error_log( 'JMAP Todo share cleanup skipped: Principal directory not ready.' ); return; }
 	global $wpdb;
 	$id = \Axismundi\Jmap\account_id_for_actor( $actor );
 	$principal = $id ? principal_for_account( $id ) : null;
@@ -195,7 +141,6 @@ function retire_principal( int $actor, string $status ) : void {
 }
 
 add_action( 'axismundi_jmap_register', __NAMESPACE__ . '\\register' );
-add_filter( 'axismundi_jmap_account_projection', __NAMESPACE__ . '\\decorate_account', 10, 3 );
 add_action( 'axismundi_actors_status_changed', __NAMESPACE__ . '\\retire_principal', 10, 2 );
 add_action( 'deleted_user', static function ( int $user ): void {
 	if ( '2' !== get_option( 'ax_jmap_todo_poc_version' ) ) { return; }

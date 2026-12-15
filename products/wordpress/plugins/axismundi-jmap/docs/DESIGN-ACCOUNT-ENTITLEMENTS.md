@@ -162,6 +162,18 @@ JMAP       isPersonal = (이 Account의 Actor의 actor_author == 이 User)   →
   Account(a4)가 `isPersonal:true`로 나온다 — relation 분리 전 현재 구현의 판정이며, 분리 후엔 `delegate`라
   기본값 후보가 아니다.
 
+### 4.1 Principal과 Group Account의 경계 (2026-12-16 결정)
+
+- **Group Account**는 팀 데이터의 소유 단위다. **`group` Account 역할**은 그 Account에 제안하는 기본 권한 상한(A)이다. **JMAP 멤버십**은 사용자에게 명시적으로 부여하는 별도 관계다. `role_slug === 'group'`으로 Account 유형이나 멤버십을 판정하지 않는다.
+- AP Actor의 `Group` 타입, `managers`, 팔로우 또는 기존 JMAP 직접 위임(G)에서 멤버십을 자동으로 부여하지 않는다. 나중에 프로토콜 간 연결이 필요하면 자동 상속이 아닌 명시적 매핑을 검토한다.
+- **팀이 소유한 폴더**는 Group Account 아래에 있고 그 Account의 quota를 사용한다. **팀이 공유받은 폴더**는 원래 소유 Account 아래에 남고 그 Account의 quota를 사용한다. 그룹 멤버에게 열리는 범위는 객체의 `shareWith` 권한을 넘지 않는다. 참고: [Stalwart Group accounts](https://stalw.art/docs/auth/accounts/group/), [Stalwart Sharing](https://stalw.art/docs/collaboration/sharing/).
+
+Principal과 FileNode 공유 작업은 다음 순서로 진행한다.
+
+1. Principal을 JMAP core로 분리한다. 기존 `P` + UUID ID를 유지하고 Todo와 FileNode가 공통 디렉터리를 사용한다. 그룹 ACL은 집행하지 않는다.
+2. FileNode 개인 공유를 구현한다. 공유와 철회, `myRights`, Session 노출, `changes`를 검증한다.
+3. JMAP 멤버십 관계를 확정한 뒤 그룹 공유를 구현한다. 그전에는 그룹을 공유 대상으로 제공하지 않는다.
+
 ## 5. 실효 판정식 — 기능이 아니라 동작 권한(Permissions)을 Account에 할당하고 User에게 나눠 준다
 
 소유자 정리(2026-12-12): Account에는 accountCapabilities와 `myRights`가 다룰 **동작**을 할당하고,

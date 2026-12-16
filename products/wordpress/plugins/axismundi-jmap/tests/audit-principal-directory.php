@@ -92,6 +92,22 @@ try {
 	$check( ! in_array( $pb, $listed( $call( $uc, 'Principal/get', $c, array( 'ids' => null ) ) ), true ), 'C, A\'s delegate, is not related to B whom A shares with' );
 	$wpdb->delete( \Axismundi\Jmap\delegates_table(), array( 'account_id' => (int) $actors[0], 'user_id' => $uc ) );
 
+	// principals:owner (RFC 9670 section 1.5.2) on the Account A shares with B.
+	$session = static fn( int $user ) => wp_set_current_user( $user ) ? ( new \Axismundi\Jmap\SessionProjector( \Axismundi\Jmap\runtime_registry() ) )->accounts( $user )->accounts : null;
+	$shared = $session( $ub )->{$a} ?? null;
+	$owner_cap = $shared->accountCapabilities->{P\OWNER} ?? null;
+	$check( $shared && isset( $shared->accountCapabilities->{$fn} ) && $owner_cap && $pa === $owner_cap->principalId && $b === $owner_cap->accountIdForPrincipal,
+		'B\'s Session: A\'s shared Account names A\'s Principal as owner, to be read in B\'s own Account' );
+	$check( ! isset( $shared->accountCapabilities->{P\CAPABILITY} ) && isset( $session( $ub )->{$b}->accountCapabilities->{P\CAPABILITY} ),
+		'The shared Account carries no principals methods; B\'s own Account does' );
+	$check( 'accountNotSupportedByMethod' === ( $call( $ub, 'Principal/get', $a, array( 'ids' => null ) )->error ?? null ), 'Principal/get on the shared Account is refused' );
+	$read = $call( $ub, 'Principal/get', $owner_cap->accountIdForPrincipal, array( 'ids' => array( $owner_cap->principalId ) ) );
+	$check( $pa === ( $read->list[0]->id ?? null ) && $a_name === $read->list[0]->name, 'B reads the owner\'s Principal with the two ids from the Session' );
+	$mine = $session( $ua )->{$a}->accountCapabilities->{P\OWNER} ?? null;
+	$check( $mine && $pa === $mine->principalId && $a === $mine->accountIdForPrincipal, 'A\'s own Account names A as owner' );
+	$revoke = $call( $ua, 'FileNode/set', $a, array( 'update' => (object) array( $dir->created->d->id => array( 'shareWith' => null ) ) ) );
+	$check( isset( $revoke->updated ) && ! isset( $session( $ub )->{$a} ), 'Revoking the last share drops A\'s Account, and its owner entry, from B\'s Session' );
+
 	// Open: everyone lists and searches the site.
 	update_option( 'ax_jmap_principal_directory_open', '1', false );
 	$all = $listed( $call( $uc, 'Principal/get', $c, array( 'ids' => null ) ) );

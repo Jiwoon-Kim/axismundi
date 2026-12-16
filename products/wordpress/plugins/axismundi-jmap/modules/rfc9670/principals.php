@@ -147,7 +147,7 @@ function row( string $id ) : ?array {
  * - `describe( string $account, int $user, bool $available ) : stdClass` — the service's entry in a
  *   Principal's `capabilities` for the Principal of that Account.
  * - `accounts( int $user ) : string[]` — the Accounts, in order, where the service is available to the
- *   user; the first one answers principals:owner's accountIdForPrincipal.
+ *   user (directly or through an access list).
  * - `related( int $user ) : string[]` — Principal ids the user has a sharing relation with through this
  *   service: owners of Accounts that share data with the user, and Principals the user's Accounts share
  *   data with. A closed directory lists only these (see visible()).
@@ -214,11 +214,29 @@ function current_user_principal( int $user ) : ?string {
 	return 1 === count( $ids ) ? $ids[0] : null;
 }
 
+/**
+ * Whether the user's Session shows the principals capability on this Account: the user reaches the Account
+ * directly (owner or delegate) and some sharing service is available there. An Account only shared with the
+ * user through an access list gets no principals methods: the owner's data is shared, not their directory.
+ */
+function carries_directory( string $account, int $user ) : bool {
+	$actor = account_actor( $account );
+	return ready() && $actor && null !== \Axismundi\Jmap\account_access( $actor, $user ) && available( $account, $user );
+}
+
+/**
+ * principals:owner's accountIdForPrincipal (RFC 9670 section 1.5.2): an Account in the user's Session where
+ * Principal/get answers for the owner's Principal. Get by id answers for any live Principal, so any Account
+ * carrying the directory will do; the user's own personal Account comes first. Null: omit principals:owner.
+ */
 function directory_account( int $user ) : ?string {
-	foreach ( registered() as $service ) {
-		foreach ( ( $service['accounts'] )( $user ) as $account ) { return $account; }
+	$fallback = null;
+	foreach ( account_actors( $user ) as $account => $actor ) {
+		if ( ! carries_directory( (string) $account, $user ) ) { continue; }
+		if ( \Axismundi\Jmap\account_is_personal( $actor, $user ) ) { return (string) $account; }
+		$fallback ??= (string) $account;
 	}
-	return null;
+	return $fallback;
 }
 
 /** principals:owner on every Account that holds a sharing service's data (RFC 9670 section 3). */
@@ -228,8 +246,9 @@ function decorate_account( \stdClass $object, \Axismundi_Actor $actor, int $user
 	if ( ! $shared || ! ready() ) { return $object; }
 	$account = \Axismundi\Jmap\account_id_from_uuid( $actor->get_uuid() );
 	$id = for_account( $account );
-	if ( null !== $id ) {
-		$object->accountCapabilities->{OWNER} = (object) array( 'accountIdForPrincipal' => directory_account( $user ) ?? $account, 'principalId' => $id );
+	$at = null === $id ? null : directory_account( $user );
+	if ( null !== $at ) {
+		$object->accountCapabilities->{OWNER} = (object) array( 'accountIdForPrincipal' => $at, 'principalId' => $id );
 	}
 	return $object;
 }
@@ -421,7 +440,7 @@ function register( Registry $registry ) : void {
 	$registry->register_method( 'Principal/set', CAPABILITY, __NAMESPACE__ . '\\set', true );
 	// No Account policy of its own: the directory is there wherever a sharing service is (available()), since
 	// choosing whom to share with is part of using that service (DESIGN-ACCOUNT-ENTITLEMENTS.md section 5.2c).
-	$registry->register_account_provider( CAPABILITY, new \stdClass(), static fn( $actor, $user ) => ready() && available( \Axismundi\Jmap\account_id_from_uuid( $actor->get_uuid() ), $user )
+	$registry->register_account_provider( CAPABILITY, new \stdClass(), static fn( $actor, $user ) => carries_directory( \Axismundi\Jmap\account_id_from_uuid( $actor->get_uuid() ), $user )
 		? new AccountCapability( (object) array( 'currentUserPrincipalId' => current_user_principal( $user ) ), false ) : null, 'principals', null, null, false );
 }
 
@@ -429,6 +448,7 @@ add_action( 'axismundi_jmap_register', __NAMESPACE__ . '\\register' );
 // Unready: the Session leaves principals out, and calls answer serverUnavailable.
 add_filter( 'axismundi_jmap_capability_ready', static fn( bool $ready, string $uri ) : bool => $ready && ( CAPABILITY !== $uri || ready() ), 10, 2 );
 add_filter( 'axismundi_jmap_account_projection', __NAMESPACE__ . '\\decorate_account', 10, 3 );
+add_filter( 'axismundi_jmap_shared_account_keeps', static fn( array $keep ) : array => $keep + array( OWNER => true ) );
 
 // Settings > General, beside Membership: who may browse the people of this site when sharing.
 add_action( 'admin_init', static function () : void {

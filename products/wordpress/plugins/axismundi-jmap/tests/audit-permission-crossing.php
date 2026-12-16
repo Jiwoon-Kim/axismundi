@@ -264,8 +264,9 @@ try {
 	$read_a4 = $call( 'TodoList/get', array( 'accountId' => $id4, 'ids' => array( $shared->created->s->id, $shared->created->p->id ) ) )->args;
 	$check( false === $a4?->isPersonal && true === $a4?->isReadOnly,
 		'A4: unsubscribed shared Account appears in Session as non-personal and read-only' );
-	$check( array( CAPABILITY ) === array_keys( get_object_vars( $a4->accountCapabilities ?? new stdClass() ) )
-		&& null === \Axismundi\Jmap\resolve_account_actor( $id4, $u1 ), 'A4: only the shared capability is advertised and no direct grant is created' );
+	// principals:owner may name whose data it is (RFC 9670 section 1.5.2); it grants no methods.
+	$check( array( CAPABILITY ) === array_values( array_diff( array_keys( get_object_vars( $a4->accountCapabilities ?? new stdClass() ) ), array( \Axismundi\Jmap\Principals\OWNER ) ) )
+		&& null === \Axismundi\Jmap\resolve_account_actor( $id4, $u1 ), 'A4: only the shared capability (and its owner) is advertised and no direct grant is created' );
 	$check( array( $shared->created->s->id ) === array_column( $read_a4->list ?? array(), 'id' )
 		&& array( $shared->created->p->id ) === ( $read_a4->notFound ?? null ), 'A4: /get reads only the shared list' );
 	wp_set_current_user( $u5 );

@@ -127,7 +127,10 @@ final class SessionProjector {
 		);
 		$account = apply_filters( 'axismundi_jmap_account_projection', $account, $actor, $user_id );
 		if ( null !== $only ) {
-			$account->accountCapabilities = (object) array_intersect_key( get_object_vars( $account->accountCapabilities ), $only );
+			// An Account reached only through a share shows the shared capabilities, plus descriptive entries a
+			// module asks to keep (principals:owner names whose data it is; it grants no methods).
+			$keep = (array) apply_filters( 'axismundi_jmap_shared_account_keeps', $only, $actor, $user_id );
+			$account->accountCapabilities = (object) array_intersect_key( get_object_vars( $account->accountCapabilities ), $keep );
 		}
 		return $account;
 	}

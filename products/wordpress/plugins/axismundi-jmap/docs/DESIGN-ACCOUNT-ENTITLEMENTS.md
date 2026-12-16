@@ -193,7 +193,7 @@ Stalwart의 `allowDirectoryQueries`(기본 꺼짐) 모델을 따른다. 사이�
 - **`type`**은 개인 Account 바인딩(`account_is_personal`)이면 `individual`, 그 밖은 `other`다. AP Actor 타입은 보지 않는다(프로토콜 격리). `group`은 JMAP 멤버십이 생긴 뒤에만 쓴다.
 - **`Principal/set`**은 생성·수정·삭제를 모두 `forbidden`으로 거절한다. Principal은 Account를 따라 생기고 없어지며, Account에서 나온 이름을 여기서 바꾸면 사칭에 쓰일 수 있다(RFC 9670 §6.1).
 - **`principals` capability**는 Account 정책 행 없이(`requires_policy` false) 공유 서비스가 사용 가능한 Account에 붙는다. 공유할 상대를 고르는 것도 그 서비스를 쓰는 일이기 때문이다(§5.2c).
-- **다음 단계:** 공유받은 Account에 `principals:owner`를 붙인다. 받는 사람이 소유자의 Principal을 `get`할 수 있어야 하고(위 범위에 이미 들어 있다), `accountIdForPrincipal`은 받는 사람 자신의 Account를 가리킨다. 그다음 읽기 전용 공유 GUI("선택한 사용자"만, 소유자 표시), 그다음 ShareNotification 순서다. "기존 권한자만"·"누구나" 링크는 링크를 열어 줄 표현 계층(WP 프런트·PWA)이 생긴 뒤로 미룬다.
+- **`principals:owner`**(RFC 9670 §1.5.2)는 Principal이 있는 Account 중 공유 서비스가 붙은 곳에 표시한다. 내 Account든 공유받은 Account든 같다. `accountIdForPrincipal`은 받는 사람의 Session에서 `principals`가 붙은 Account를 고르고, 자기 개인 Account를 우선한다. 그런 Account가 없으면 owner 항목을 생략한다. 공유받은 Account에는 owner 항목만 남긴다(Session의 `axismundi_jmap_shared_account_keeps`). `principals` 메서드는 직접 접근하는 Account에만 붙는다. 다음은 읽기 전용 공유 GUI("선택한 사용자"만, 소유자 표시)이고, 그다음이 ShareNotification이다. "기존 권한자만"·"누구나" 링크는 링크를 열어 줄 표현 계층(WP 프런트·PWA)이 생긴 뒤로 미룬다.
 - **공유 권한과 구독은 별개다.** 첫 공유는 자동 구독으로 시작할 수 있지만, 구독을 꺼도 권한은 남아야 한다. 반대로 공유를 철회하면 구독과 상관없이 접근이 끊긴다(RFC 9670 §1.4).
 
 ## 5. 실효 판정식 — 기능이 아니라 동작 권한(Permissions)을 Account에 할당하고 User에게 나눠 준다

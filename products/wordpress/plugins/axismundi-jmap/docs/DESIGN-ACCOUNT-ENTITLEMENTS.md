@@ -201,6 +201,75 @@ Stalwart의 `allowDirectoryQueries`(기본 꺼짐) 모델을 따른다. 사이�
 소유자 정리(2026-12-12): Account에는 accountCapabilities와 `myRights`가 다룰 **동작**을 할당하고,
 그 동작 중 무엇을 어느 User에게 줄지를 정한다. Stalwart의 Permissions를 본 이유가 이것이다.
 
+### 5.0 세 층은 서로를 따라 바뀌지 않는다 (소유자·Codex 2026-12-17)
+
+한 User의 Session에 Account가 여럿 있으므로, 로그인한 User의 WP 역할 하나로 Account마다 다른 답을 낼 수 없다.
+그래서 판정에 남는 세 층을 나누고, **하나를 바꿔도 나머지가 몰래 따라 바뀌지 않게** 한다.
+
+| 층 | 붙는 곳 | 답하는 질문 | 바꾸는 사람 |
+|---|---|---|---|
+| WP 권한(L3) | User | 이 로그인 사용자가 JMAP 기능을 쓸 수 있나, Account를 만들거나 관리할 수 있나 | WordPress 역할·cap |
+| Account 역할(L1·L2) | Account | 이 Account에서 허용되는 동작의 상한(`jmapBlobUpload`, `jmapFileNodeCreate` …) | 관리자, Account마다 |
+| 저장 한도(§6) | Account | 이 Account가 쓸 수 있는 바이트·개수 | 관리자, Account마다 |
+| 위임 G·공유 S(L4, §5.2a) | User×Account, User×객체 | Account 전체에 접근하나, 특정 폴더만 읽나 | Account 쪽 위임·객체 ACL |
+
+- WP 역할이 바뀌어도 Account 역할·quota는 바뀌지 않는다. Account 역할을 바꿔도 quota는 바뀌지 않는다.
+- Account 역할은 **생성할 때 명시적으로 저장**하고, 런타임에 작성자의 WP 역할에서 다시 계산하지 않는다(§10.2 정정).
+  기존 설치 이관에 WP 역할 대응을 쓰더라도 이관 결과는 Account에 저장된 역할이다.
+- 역할이 허용해도 위임·객체 ACL이 막으면 실행할 수 없다. 공유받은 폴더를 읽을 수 있다는 것이 자기 Account에 업로드할
+  수 있다는 뜻은 아니다. `Group` 역할을 붙여도 그룹 멤버십은 생기지 않는다(멤버십은 G로 명시 부여, AP Group·managers에서 추론하지 않음).
+- Stalwart의 `x:Role`(역할 = 권한 묶음, Account = 역할 지정 + 개별 예외, quota = Account별)을 따른다. 다만 Stalwart는
+  로그인 주체 = Account라 Role 안에 인증 권한(`authenticate`, IMAP 로그인 …)이 있다. 우리는 로그인 주체(WP User) ≠
+  Account(Actor)이므로 **인증 권한은 가져오지 않고 WP 권한 층이 맡는다**. 관리 API·권한 이름 전체를 복제하지 않는다 —
+  실제로 구현한 동작의 이름만 등록한다.
+
+**2026-12-17 실측(wp-env 코드): 이 절 이하 L1~L4와 §6의 집행은 아직 없다.** JMAP 요청 관문은 `current_user_can('read')`와
+nonce뿐이고(`http.php`), 쓰기 판정은 `account_access()`의 "작성자면 write"다. `entitlement-store.php`·
+`entitlement-migration.php`는 코드만 있고 호출하는 곳이 없으며 테이블도 설치되지 않았다. author 역할 새 사용자의
+Account에 정책 행 0개로 filenode·blob·blob2가 열렸다. `account_quota_allows()`·`check_account_limit()`는 호출부가 없다.
+
+### 5.0a 역할은 정체성에 하나, 권한은 프로토콜이 런타임 등록 (소유자 2026-12-17)
+
+JMAP Account와 ActivityPub Actor는 같은 정체성이므로 **역할을 프로토콜마다 따로 두지 않는다**. Stalwart Role 하나에
+IMAP·JMAP·WebDAV 권한이 카테고리로 함께 들어 있는 것과 같다. 앞서 정한 "C2S 발행 권한 ≠ JMAP Account 권한"(§4)은
+**누가** 이 정체성으로 행동·접근하느냐(AP=작성자, JMAP=작성자+위임 G)의 분리이고, 역할은 이 정체성이 **무엇을** 할 수
+있느냐의 상한이라 축이 다르다.
+
+```txt
+Actors          역할·Account 덮어쓰기 저장 + 권한 레지스트리
+  ↑ register    JMAP core   → jmapCore*, jmapBlob*, jmapPrincipal*, jmapQuota* …
+  ↑ register    FileNode    → jmapFileNode* …
+  ↑ register    Activities  → ap* (Create, Like, Follow, Announce …)
+```
+
+- JMAP 코어가 이미 Actors에 의존하고 FileNode가 JMAP 코어의 capability 레지스트리에 런타임 등록하는 구조를 한 층
+  위로 올린 것이다. JMAP `Registry`의 `legacy_permission_catalog`는 Actors 권한 레지스트리로 옮긴다.
+- **옮기는 테이블은 정체성 층만이다**(§5.3 표의 "소유" 열): 역할(`account_roles`), 역할 권한(`account_role_permissions`),
+  정체성 덮어쓰기(`accounts.role_slug`·모드, `account_permissions`)는 Actors. 위임 G(`account_access`·`access_permissions`),
+  quota(`account_quotas`), Session 투영은 JMAP에 남는다.
+- **기본 역할은 `person`, `group` 둘**(Stalwart User·Group에 대응). 이름은 Actor 타입에서 왔지만 **판정은 타입을 보지
+  않고 붙은 역할만 본다** — 법인 사용자의 Organization Actor도 `person`을 받는다. app·org·service 역할은 실제 쓰임새가
+  생길 때 만든다.
+- 추가 Account의 blob 생성 금지(§5 L1)는 세 번째 역할이 아니라 `person` + Account 덮어쓰기 deny다. 관리자가 열 때는
+  덮어쓰기만 지운다. **막는 대상은 권한 이름 목록이 아니라 "대상 Account에 과금되는 blob 바이트를 늘리는 모든 경로"다**:
+  업로드(`uploadUrl`, `Blob/upload`), 다른 Account에서 들여오는 `Blob/copy`, FileNode 교차 Account 복사·`blobId` 지정
+  생성, 그 밖에 대상 Account의 업로드·참조 행을 새로 만드는 모든 메서드. 물리적으로 이미 저장돼 중복 제거된 blob이라도
+  대상 Account에는 새 사용량이므로 같은 제한을 받는다. 구현은 경로마다 권한을 나열하지 않고, 과금 행을 만드는 한 곳
+  (업로드·참조 행 기록)에서 막는다.
+- 런타임 등록 규칙:
+  1. 등록이 사라진 권한(플러그인 비활성)은 판정에서 "없음"이지만 역할·덮어쓰기 행은 지우지 않는다. 다시 켜면 돌아온다.
+  2. 새 권한은 기존 역할에 자동으로 들어가지 않는다(§5.1). 모듈이 등록할 때 기본 역할 포함을 선언하면 처음 한 번만 넣고,
+     관리자가 바꾼 역할은 덮어쓰지 않는다.
+  3. **덮어쓰기 모드(`inherit`/`merge`/`replace`)는 카테고리(등록한 프로토콜)마다 따로 둔다.** JMAP 관리 화면에서 Files
+     권한만 골라 `replace`해도 `ap*` 권한은 그대로다. 한 프로토콜의 관리 화면은 자기 카테고리의 모드·목록만 쓴다.
+     역할 자체(어느 역할을 붙였나)를 바꾸는 것은 모든 카테고리에 영향이 가므로 Actors의 정체성 화면에서만 하고,
+     영향받는 카테고리를 보여 준다(소유자 확정 2026-12-17).
+     - **카테고리는 권한을 등록할 때 서버가 정한다.** 관리 요청이 넘긴 카테고리를 믿지 않고, 권한 이름으로 레지스트리에서
+       찾는다. JMAP 편집 경로는 JMAP 카테고리 권한만 쓸 수 있고 AP 권한을 넘기면 거절한다(다른 프로토콜도 같다).
+     - 모드 행이 없으면 `inherit`이다.
+  4. **판정은 등록한 플러그인이 한다.** Actors는 "이 정체성의 역할·덮어쓰기가 허용하는 권한 이름 집합"만 돌려준다.
+     WP 관문, 위임 G, 객체 ACL, 작성자 판정은 각 프로토콜 몫이다(프로토콜 도메인 격리 유지).
+
 ### 5.1 Stalwart에서 가져오는 것과 다른 것
 
 Stalwart는 계정 = 사용자라서 권한을 계정 하나에 계산한다. 우리는 Account(Actor) ≠ User라서
@@ -276,7 +345,7 @@ myRights(obj)    = 객체 ACL(소유·shareWith)로 정한 권리 ∩ U(user, ac
 Session          accountCapabilities[C] 나옴 ⇔ 이 User가 이 Account에서 C의 메서드를 하나라도 쓸 수 있음(§5.2c, RFC 8620 §2)
                  isReadOnly ⇔ U 에 쓰기 계열 권한이 하나도 없음
 메서드 실행      FileNode/set 의 create·update·destroy 를 각각 jmapFileNodeCreate/Update/Destroy 로 검사
-한도             모듈이 등록한 quota 키(§5.1a): 역할 값 → Account 값(키 단위 대체) → (User 몫은 좁히기만)
+한도             모듈이 등록한 quota 키(§5.1a): Account 값 → (없으면) 사이트 기본값(기본 할당 대상만, §6) — 역할 값 없음(2026-12-17)
 불변식           U ⊆ A ⊆ P_등록,  myRights 의 각 true 는 U 의 해당 권한을 함의
 C2S              outbox·발행 권한은 이 계산에 들어오지 않는다(§4)
 ```
@@ -394,11 +463,15 @@ User 부여 Replace          프리셋을 대체할 뿐, 결과는 여전히 A(a
 ```txt
 ax_jmap_account_roles(slug, label, updated_by, updated_at)
 ax_jmap_account_role_permissions(role_slug, permission, effect enum('allow','deny'))
-ax_jmap_accounts.role_slug, permissions_mode                  Account 하나에 역할 하나(첫 버전)
+소유 Actors (정체성 층, §5.0a — 이름은 옮길 때 Actors 접두사로)
+ax_jmap_accounts.role_slug                                   정체성 하나에 역할 하나(첫 버전)
+ax_jmap_account_permission_modes(account_id, category, mode enum('inherit','merge','replace'))  카테고리별 모드
+ax_jmap_account_permissions(account_id, permission, effect)  Merge/Replace 목록(권한 이름이 카테고리를 정함)
 
-ax_jmap_accounts.permissions_mode enum('inherit','merge','replace')
-ax_jmap_account_permissions(account_id, permission, effect)  Merge/Replace 목록
-ax_jmap_role_quotas(role_slug, quota_key, value) · ax_jmap_account_quotas(account_id, quota_key, value)
+소유 JMAP
+ax_jmap_account_quotas(account_id, quota_key, value)          quota는 Account에만(2026-12-17)
+ax_jmap_role_quotas(…)                                       초안에 있었음 — 역할 분리로 쓰지 않음, 이관 후 제거
+ax_jmap_wp_role_map(…)                                       초안에 있었음 — 런타임 추론 금지(§5.0), 이관·생성 기본값 선택에만
 ax_jmap_account_capabilities(…)                              기존 테이블 — 이관 원본일 뿐(새 판정에 안 씀)
                                                              enabled=1 → 그 capability 권한 allow,
                                                              limits_json 의 각 키 → 같은 이름 quota 키(등록된 키만)
@@ -408,8 +481,7 @@ ax_jmap_access_permissions(account_id, user_id, permission, effect)             
 ```
 
 - 기존 `enabled=1` 행(todo-poc)은 이관 시 그 capability 소속 권한 전부 allow로 옮긴다 → 동작 변화 0.
-- 역할 편집 = 그 역할 Account 전부에 즉시 반영. 대응표 변경 = "WP 역할을 따름" 상태 개인 Account 전부에 반영(§10.2).
-  화면이 두 작업의 영향 범위를 다르게 표시한다.
+- 역할 편집 = 그 역할 Account 전부에 즉시 반영. ~~대응표 변경 = "WP 역할을 따름" Account 전부에 반영~~ — 폐기(§10.2).
 
 ### L0 서버
 
@@ -417,8 +489,8 @@ ax_jmap_access_permissions(account_id, user_id, permission, effect)             
 
 ### L1 Account 역할 — 권한 세트 (Account당 하나)
 
-- 예: `user`(Mail·Contacts·Files 읽기·쓰기, Files 공유, 1 GiB), `group`(Files 읽기·쓰기,
-  공유 끔, 10 GiB), `directory`(Principals 읽기만). 이름과 구성은 관리자가 정한다.
+- 예: `user`(Mail·Contacts·Files 읽기·쓰기, Files 공유), `group`(Files 읽기·쓰기,
+  공유 끔), `directory`(Principals 읽기만). 이름과 구성은 관리자가 정한다. **역할은 용량을 담지 않는다**(§5.0, §6).
 - **기본 역할은 권한을 미리 채워 만든다**(소유자 결정 2026-12-12, Stalwart처럼 설치 직후 동작). 첫 활성화 때
   한 번만 만들고, 이후 관리자가 바꾼 역할은 업그레이드가 덮어쓰지 않는다(부여 기록 옵션, L3와 같은 방식).
   **Todo(`urn:com.example:jmap:todo`)는 기본 역할의 기본 권한에 포함한다** — Todo 권한 전부와 Principal 읽기,
@@ -430,8 +502,13 @@ ax_jmap_access_permissions(account_id, user_id, permission, effect)             
 - **Account 종류(type)를 두지 않는다**(소유자 결정 2026-12-12). 개인·그룹·사이트 Account의 차이는
   **어떤 역할을 붙였는가**로만 드러난다. Stalwart의 User/Group account 구분, AS2 Actor type,
   RFC 9670 `Principal.type`에서 권한을 끌어오지 않는다(READING-RFC9670: 권한을 타입에서 유도하지 않음).
-- **개인 Account의 기본 역할은 WP 역할 → Account 역할 대응표**(§10.2)로 고른다. 역할 칸 기본값은
-  "WP 역할을 따름"이고, 관리자가 직접 고르면 고정된다. 대응이 없으면 역할 없음 = 권한 없음.
+- ~~개인 Account의 기본 역할은 WP 역할 → Account 역할 대응표로 고른다. 기본값 "WP 역할을 따름"~~ —
+  **정정(2026-12-17, §5.0·§10.2)**: 새 Account는 **생성 경로의 기본 역할을 명시 저장**한다. "WP 역할을 따름"
+  상태는 두지 않는다. 역할이 없으면 권한 없음.
+- **추가 Account(2026-12-17).** 기본 저장 공간을 자동으로 받는 Account는 User당 하나 — 가입 때 생긴 Account다(§6).
+  그 User가 나중에 만든 Account(Add Local Actor, Group·Organization)는 관리자가 열기 전까지 **새 blob을 만드는
+  권한(`jmapBlobUpload` 등)과 기본 용량을 받지 않는다**. `quota: 0`으로 모든 쓰기를 막는 대신 생성 권한을 주지 않아,
+  "왜 안 되는가"가 권한 거절로 드러나게 한다. Account를 늘려 용량을 얻는 우회를 막는 장치다.
 - Group Actor 생성 화면·Account 프로필에서 관리자가 다른 역할을 고른다. 사이트 Actor Account도
   다른 Account와 똑같이 역할로 다룬다(특수 종류 없음).
 
@@ -469,7 +546,8 @@ register_account_provider( C, server_props, provider, purpose,
     Calendar·Contacts는 각 모듈이 선언할 때 정한다.
   - 업그레이드 설치는 현재 노출을 보존한다: 지금 FileNode·Blob이 `read` 역할 전부에 노출되므로 기존 설치는 blob 생성
     관문도 `read` 역할에 부여하고, 새 설치만 위 기본값. Todo는 기존 설치에서 opt-in이었으므로 켠 Account만 allow 덮어쓰기.
-  - quota를 사람 등급별로 나누는 것은 새 장치 없이 WP 역할 → Account 역할 대응표(§10.2)와 `role_quotas`로 한다.
+  - ~~quota를 사람 등급별로 나누는 것은 WP 역할 → Account 역할 대응표와 `role_quotas`로 한다~~ — **정정(2026-12-17)**:
+    quota는 역할과 분리해 Account에 둔다(§6). 등급별 기본값이 필요하면 생성 시점에 Account quota로 명시 저장한다.
   - 관문 밖 User(기여자·구독자)에게 일부를 여는 것은 **공유(S)** 로 한다 — 공유 받기는 L3를 거치지 않고, 공유하는
     쪽의 공유 권한·객체 ACL·소유 Account 상한 A가 결정한다(§5.2a 수정 예정, S 구현 슬라이스에서).
 
@@ -491,7 +569,7 @@ FileNode의 저장 용량도 결국 같은 blob 바이트를 센다.
 `jmapBlobDownload`)으로 열고 닫고, 용량은 quota 키로 센다. 어느 쪽도 capability URI로 광고하지 않는다.
 
 ```txt
-quota 키  maxDiskBytes, maxPendingUploads   (JMAP 코어가 등록, 다른 키처럼 역할·Account 값)
+quota 키  maxDiskBytes, maxPendingUploads   (JMAP 코어가 등록, Account 값 — 역할에서 오지 않음)
   기준 사용량 = 그 Account 의 업로드 행 + 참조(refs) 가 가리키는 blob 크기 합
   집행       = blob-store 업로드 경로, 업로드 잠금 안에서 quota 검사(check_account_limit()를 quota 키 기반으로 바꿈)
   게이트     = 권한 jmapBlobUpload ∈ U(user, account)  (Stalwart unlimitedUploads 같은 한도 우회 권한은 두지 않음)
@@ -504,10 +582,38 @@ R2 같은 버킷일 수도 있고, 그 한계는 호스팅 요금제·버킷 정
 
 ```txt
 저장소 전체 용량   (선택) 설정 → 미디어의 JMAP blob storage 옆. 백엔드의 성질이라 백엔드 설정과 같이 둔다.
-                   모든 Account 사용량 합이 이 값을 넘는 업로드를 거부.
-Account별 용량     역할·Account의 quota 키 maxDiskBytes. 관리자가 입력.
+                   domain used(아래 정의)가 이 값을 넘게 되는 쓰기를 거부. Account 사용량의 합이 아니다.
+Account별 용량     Account의 quota 키 maxDiskBytes. 관리자가 입력. 역할에서 오지 않는다(2026-12-17).
+사이트 기본 용량   (선택) 기본 할당 대상 Account — User당 하나, 가입 때 생긴 Account — 에만 쓴다.
+                   추가 Account는 관리자가 열기 전까지 blob 생성 권한도 기본 용량도 없다(§5 L1).
 값이 없을 때       그 층에서는 제한 없음(백엔드 자체 한계만). 지금 스테이징 동작과 같다.
 ```
+
+**기본 할당은 웹 기본 Actor·`primaryAccounts`와 묶지 않는다(2026-12-17).** 사용자가 기본 Actor나 기본 Account를
+바꿔도 용량이 따라 옮겨 가거나 새로 생기지 않는다. 기본 할당 대상은 가입 때 정해 Account에 저장한 사실이다.
+작성자 단위 합산 한도(Stalwart 테넌트 quota에 해당)는 지금 넣지 않는다 — 표준 `scope`에 대응이 없고, 위 규칙으로
+Account를 늘려 얻는 이득이 없어진다.
+
+**사용량 정의 — 집행과 광고가 같은 값을 쓴다(2026-12-17).** blob은 내용 주소(`b`+sha256)로 중복 제거되므로 두 값이 다르다.
+
+```txt
+Account used = 그 Account의 업로드 행 + 참조 행이 가리키는 blob 크기의 합   (논리 사용량, account_quota_bytes())
+domain used  = 사이트에 저장된 고유 JMAP blob의 바이트 합                   (중복 제거한 저장량, 같은 blob 한 번)
+```
+
+- **Account 안에서도 blob은 한 번만 센다.** A의 업로드 행과 FileNode 참조 행이 같은 blob을 가리키면 A에 한 번만 과금한다
+  (`account_quota_bytes()`의 UNION이 이미 그렇다).
+- 예: A와 B가 같은 100MB blob을 참조하면 A 100MB, B 100MB, domain 100MB. B가 그 blob을 처음 참조하면 B의 사용량만
+  늘고 domain은 그대로다.
+- 쓰기 하나의 증가분은 따로 계산한다. 이미 저장된 blob을 다른 Account로 복사하면 대상 Account used는 그 크기만큼
+  늘지만 domain used는 그대로다. 새 내용을 올리면 둘 다 는다. 각 한도는 자기 증가분으로 검사한다.
+- Account Quota 객체의 `used`·`hardLimit`, domain Quota 객체의 `used`·`hardLimit`도 위 두 정의 그대로 낸다.
+- **판정 기준은 하나, 저장 함수는 경로마다.** 업로드와 복사는 트랜잭션 경계가 달라 저장 함수를 합치지 않는다. 각 경로가
+  같은 증가분 판정(Account·domain)을 호출하고, 기존 잠금(`with_account_quota_lock`)을 커밋까지 유지한다.
+
+**실제로 집행하는 한도만 Quota로 광고한다(2026-12-17).** RFC 9425 Quota 객체의 `hardLimit`은 서버가 쓰기에서 실제로
+거절하는 값이어야 한다. 집행 코드(업로드 잠금 안의 검사, `account_quota_allows()`)가 연결되기 전에는
+`urn:ietf:params:jmap:quota`를 노출하지 않는다 — 2026-12-17 실측으로 그 검사에는 호출부가 없다(§5.0).
 
 - 입력 칸 옆에 판단 근거를 보여 준다: fs면 `disk_free_space()`로 읽은 남은 공간(읽을 수 있을 때만),
   S3/R2면 "용량은 제공자 대시보드의 버킷 정책을 확인"이라는 안내와 현재 JMAP 사용량 합. 근거를 못 읽으면
@@ -516,8 +622,8 @@ Account별 용량     역할·Account의 quota 키 maxDiskBytes. 관리자가 �
   - 사용자는 자기 quota를 **표준 JMAP Quotas(RFC 9425, `urn:ietf:params:jmap:quota`)로 읽기만** 한다.
     RFC 9425에는 `Quota/set`이 없다(get·changes·query·queryChanges만). 개인·직접 위임(G) Account에만(§5.2c), 공유(S)로만 보이는 Account에는 없음.
     quota 키 `maxDiskBytes` → Quota 객체(`resourceType` octets, `scope` account, `used`, `hardLimit`).
-  - 바꾸는 곳은 관리 REST뿐이고 `manage_options`만: 역할 기본값 `/account-roles`(role_quotas),
-    Account별 `/accounts/{id}?context=edit`(account_quotas, revision CAS). 본인의 edit 컨텍스트라도 quota 칸은 읽기 전용.
+  - 바꾸는 곳은 관리 REST뿐이고 `manage_options`만: ~~역할 기본값 `/account-roles`(role_quotas)~~(폐기, 2026-12-17),
+    사이트 기본 용량(설정 → 미디어), Account별 `/accounts/{id}?context=edit`(account_quotas, revision CAS). 본인의 edit 컨텍스트라도 quota 칸은 읽기 전용.
     관리자라는 이유로 그 Account의 파일 접근권이 생기지는 않는다.
   - 공유(S)로 소유 Account에 업로드해도 소유 Account 한도가 적용된다. 초과 시 남은 바이트 수를 알려 주지 않고 거절한다.
   - **사이트 전체 용량은 `scope: domain` Quota(소유자 2026-12-15).** RFC 9425 §3.1 domain = "이 도메인을 공유하는 모든
@@ -639,8 +745,13 @@ Session preview  편집 대상 User 기준으로 계산한 Session JSON(관리�
 ```txt
 WP 가입(user_register) → (Actors) 핸들 없는 개인 Person Actor
                        → (JMAP)  Account 행 + personal 연결
-                       → (JMAP)  Account 역할 = "WP 역할을 따름"
+                       → (JMAP)  Account 역할 = 가입 경로 기본 역할을 명시 저장
+                                 + 기본 할당 대상 표시(사이트 기본 용량을 받는 User당 하나의 Account)
 ```
+
+2026-12-17 실측: 위 첫 두 줄(Person Actor, Account 행, 두 Session의 `isPersonal: true`)은 wp-env에서 동작한다.
+WP.com Atomic에서 사이트에 추가된 사용자와 플러그인 설치 전 기존 사용자는 `user_register`를 거치지 않아 Actor가 없다
+(스테이징 사용자 5명 중 4명). 이들의 소급 생성은 §11-6에 남은 결정이다.
 
 ### 10.1 세 권한 어휘는 WP 역할과 같지 않다
 
@@ -673,12 +784,16 @@ contributor      user-lite
 subscriber       (없음)      ← Account·Actor는 만들지만 JMAP 권한 0
 ```
 
-- §5 L1의 "새 Account 기본 역할 하나"를 이 대응표로 바꾼다. 대응이 없는 WP 역할 = 역할 없음.
-- Account 역할 칸은 **"WP 역할을 따름"(inherit)** 이 기본값이다(Stalwart Inherited와 같은 모양).
-  - inherit면 WP 역할이 바뀔 때(`set_user_role`) 대응표대로 따라간다 — 구독자를 저자로 올리면 Account도 열린다.
-  - 관리자가 Account 프로필에서 역할을 직접 고르면 그때부터 고정, WP 역할 변경을 따라가지 않는다.
-  - 개인 Account에만 적용. Group·사이트 Account는 따라갈 WP User가 없으므로 항상 직접 지정.
-- 대응표를 바꾸면 inherit 상태인 개인 Account 전부가 바뀐다 — 화면에 영향 수를 보여 준다.
+- **정정(2026-12-17, §5.0).** 이 대응표는 **Account를 만드는 순간 기본 역할을 고르는 데에만** 쓴다(기존 설치 이관
+  포함). 고른 역할은 Account에 저장되고, 이후 WP 역할 변경(`set_user_role`)이나 대응표 변경을 따라가지 않는다.
+  아래 "WP 역할을 따름(inherit)" 안은 폐기한다 — 한 User의 여러 Account를 그 User의 WP 역할 하나로 다시 계산하게 되고,
+  WP 역할을 바꾸는 일이 Account 권한을 몰래 바꾸기 때문이다.
+  - ~~Account 역할 칸 기본값 "WP 역할을 따름", `set_user_role` 때 대응표대로 따라감, 대응표 변경 시 inherit Account 전부 변경~~
+  - 구독자를 저자로 올렸을 때 Account도 열려야 한다면, 관리자가 Account 역할을 바꾼다(또는 WP 관문 L3가 막고 있던 것이
+    풀린다 — 관문은 User 층이라 이건 정상적으로 따라간다).
+  - 대응이 없는 WP 역할 = 생성 시 역할 없음.
+  - 추가로 만든 Account(Add Local Actor, Group·Organization)는 이 대응표가 아니라 "추가 Account 기본 역할"(blob 생성 권한
+    없음)을 받는다(§5 L1).
 - §5 L3 WP capability 게이트와는 다른 층이다. 게이트는 User 단위 상한(U를 자르는 칼), 대응표는 Account
   역할을 고르는 기본값이다.
 
@@ -699,7 +814,7 @@ subscriber       (없음)      ← Account·Actor는 만들지만 JMAP 권한 0
 1. ~~Account 종류 집합~~ — **종류를 두지 않고 역할로만 구분**(2026-12-12). Account당 역할 하나.
    개인 Account 기본 역할은 WP 역할 대응표(§10.2). 첫 활성화 때 역할은 **미리 채워** 만든다(2026-12-12, §5 L1) —
    Todo는 기본 권한에 포함.
-2. ~~한도 덮어쓰기 방식~~ — **quota 키 단위 대체로 정리**(§5.1a·§5.3). 키마다 역할 값 → Account 값.
+2. ~~한도 덮어쓰기 방식~~ — **quota 키 단위로 정리**(§5.1a·§5.3). ~~키마다 역할 값 → Account 값~~ → Account 값, 없으면 사이트 기본값(기본 할당 대상만, 2026-12-17 §6).
 3. **역할 게이트 세분도** — capability당 노출 cap 하나(제안) vs 읽기·쓰기 cap 둘.
 4. ~~quota 값 없는 Account의 업로드~~ — **정리**(§6): 용량은 관리자가 입력, 플러그인 기본값 없음, 값이 없으면 그 층은 제한 없음.
    저장소 전체 용량(선택)은 설정 → 미디어의 백엔드 설정 옆에.
@@ -710,6 +825,16 @@ subscriber       (없음)      ← Account·Actor는 만들지만 JMAP 권한 0
 8. ~~JMAP 접근 rights~~ — **정리(2026-12-12)**: 권한 목록 + 프리셋(§5.2). 위임 관리는 첫 버전 **사이트 관리자만**,
    공유는 **Account 상한 ∧ User 권한 ∧ 객체 ACL 셋 다 통과**(§5.2a).
 9. ~~분리 시 이관~~ — **자동 복사 안 함으로 정리**(§4). 배포 전 사라지는 managed 접근 목록 보고.
+10. ~~WP 역할과 Account 역할~~ — **분리로 정리(2026-12-17, §5.0)**: 셋 다 판정에 남되 서로를 따라 바뀌지 않음.
+    Account 역할은 생성 시 명시 저장, "WP 역할을 따름" 폐기(§10.2). quota는 역할에서 떼어 Account에(§6).
+    기본 용량은 User당 하나(가입 Account), 추가 Account는 관리자가 열기 전까지 blob 생성 권한·용량 없음(§5 L1).
+    웹 기본 Actor·`primaryAccounts`와 묶지 않음. 작성자 합산 한도는 넣지 않음. Stalwart `x:Role` 구조를 따르되 인증 권한은 WP.
+    **남은 것**:
+    - 기존 설치 전환 규칙 — 지금 FileNode·Blob이 `read` 역할 전부와 모든 작성 Account에 열려 있다. 전환이 접근을 갑자기
+      줄이지 않게, 기존 Account 각각에 지금 동작과 같은 역할을 명시 저장하는 이관을 먼저 검증한다(dry-run 목록).
+    - 어떤 기존 Account가 "기본 할당 대상"인지 — User당 여러 작성 Account가 이미 있는 설치(wp-env admin, 스테이징
+      kimjiwoon96)에서 고르는 규칙.
+    - 포함 역할(`roleIds`, Stalwart Extends)은 첫 버전에 없음 — 그대로 둘지.
 
 ## 12. 감사 계획
 

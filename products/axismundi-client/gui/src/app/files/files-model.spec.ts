@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { ROOT, shortWhen, accessLabel, batchReport, mayPreview, previewNote, type Preview, fileKind, folderTrail, moveBlocked, usageError, usageSummary, type Usage, endsFolder, folderSort, folderTree, holdsAllFolders, formatBytes, quotaLines, setFailure, uploadError, uploadOutcome, type Listing, type Quotas, type UploadResult } from "./files-model.ts";
-import { copyBlocked, saveUploaded, type CopyResult, type FileNode, confirmedShares, sharedTrail } from "./files-model.ts";
+import { copyBlocked, saveUploaded, type CopyResult, type FileNode, confirmedShares, sharedTrail, sharedCount, sharedLabel } from "./files-model.ts";
 import { clearFinished, enqueue, settle, summary } from "../shell/upload-queue.ts";
 
 const fixture: {listing: Listing; copy: Record<string, CopyResult>; upload: Record<string, UploadResult>; quota: Record<string, Quotas>; usage: Usage; preview: Record<string, Preview>} =
@@ -85,6 +85,17 @@ test("folder access reads as words, and a missing myRights says nothing", () => 
   assert.equal(accessLabel({mayRead: true, mayAddChildren: true}), "View, Add items");
   assert.equal(accessLabel({}), "No access");
   assert.equal(accessLabel(undefined), null);
+});
+
+test("a folder is marked shared only by its own grants that give something", () => {
+  const dir = (shareWith?: Record<string, Record<string, boolean>> | null) => ({"@type": "Directory", id: "d", parentId: null, name: "d", shareWith});
+  assert.equal(sharedCount(dir()), 0);
+  assert.equal(sharedCount(dir(null)), 0);
+  assert.equal(sharedCount(dir({})), 0);
+  assert.equal(sharedCount(dir({P1: {mayRead: false}})), 0);
+  assert.equal(sharedCount(dir({P1: {mayRead: true}, P2: {mayRead: true, mayShare: false}})), 2);
+  assert.equal(sharedLabel(1), "Shared with 1 person");
+  assert.equal(sharedLabel(2), "Shared with 2 people");
 });
 
 test("the folder tree shows only folders, unlisted ones as unknown, and stops at a cycle", () => {

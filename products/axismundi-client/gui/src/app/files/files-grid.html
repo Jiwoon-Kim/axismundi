@@ -9,6 +9,10 @@
         (change)="toggle.emit(node)" />
     </span>
     <span class="tile-name" [title]="node.name">{{ node.name }}</span>
+    @let shared = sharedCount(node);
+    @if (shared) {
+      <mat-icon class="tile-shared" role="img" [attr.aria-label]="sharedLabel(shared)" [matTooltip]="sharedLabel(shared)">group</mat-icon>
+    }
     <button matIconButton type="button" class="tile-menu" [matMenuTriggerFor]="menu()" [matMenuTriggerData]="{node}"
       [attr.aria-label]="'Actions for ' + node.name"><mat-icon>more_vert</mat-icon></button>
   </div>
@@ -21,7 +25,7 @@
       @for (node of folders(); track tileKey(node)) {
         <li class="tile folder" [attr.data-drop-folder]="node.id" [attr.data-drop-account]="dropAccount()" [attr.data-drop-name]="node.name"
           [class.selected]="node.id === selectedId()" [class.checked]="checked().has(node.id)" [class.cut]="cut().has(node.id)">
-          <button type="button" class="tile-main" [attr.aria-label]="node.name + ', folder'"
+          <button type="button" class="tile-main" [attr.aria-label]="node.name + ', folder' + (sharedCount(node) ? ', ' + sharedLabel(sharedCount(node)).toLowerCase() : '')"
             [attr.data-node]="node.id" [attr.aria-pressed]="checked().has(node.id)" (click)="select.emit({node, event: $event})" (dblclick)="open.emit(node)" (keydown.enter)="$event.preventDefault(); open.emit(node)"></button>
           <ng-container *ngTemplateOutlet="tileHead; context: {$implicit: node}" />
         </li>

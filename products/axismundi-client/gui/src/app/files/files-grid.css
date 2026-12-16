@@ -39,6 +39,7 @@
 @media (hover: none) { .tile-check { visibility: visible; } .tile-kind { visibility: hidden; } }
 .tile-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--mat-sys-title-small); }
 .tile-menu { flex: none; }
+.tile-shared { flex: none; pointer-events: auto; color: var(--mat-sys-on-surface-variant); }
 
 /* File card: the picture fills the card's width at 4:3 and crops; the whole image is one step away in the viewer. */
 .tile-thumb { display: grid; place-items: center; aspect-ratio: 4 / 3; margin-inline: 8px; overflow: hidden;

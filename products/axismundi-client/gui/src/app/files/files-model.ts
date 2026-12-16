@@ -11,6 +11,8 @@ export interface FileNode {
   blobId?: string; size?: number; mediaType?: string; modified?: string; role?: string | null;
   created?: string; accessed?: string; executable?: boolean;
   myRights?: Record<string, boolean>;
+  /** RFC 9670 access list, Principal id to rights; on Directories only, and null when the user may not see it. */
+  shareWith?: Record<string, Record<string, boolean>> | null;
 }
 /** `limit` is the page size the page was actually read with (the server may lower it, RFC 8620 §5.5). */
 export interface Listing { nodes: FileNode[]; position: number; queryState: string; total: number | null; limit: number }
@@ -213,6 +215,19 @@ export function accessLabel(myRights: Record<string, boolean> | undefined): stri
   if (granted.length === rights.length) return "Full access";
   if (granted.length === 1 && myRights["mayRead"]) return "View only";
   return granted.length ? granted.join(", ") : "No access";
+}
+
+/**
+ * How many Principals the folder's own access list grants anything to; 0 when it grants nothing or the
+ * user may not see it. Inherited grants from a parent are not counted: the icon marks where a share is set.
+ */
+export function sharedCount(node: FileNode): number {
+  return Object.values(node.shareWith ?? {}).filter(granted => Object.values(granted ?? {}).some(Boolean)).length;
+}
+
+/** The share mark's words, for its tooltip and its accessible name. */
+export function sharedLabel(count: number): string {
+  return count === 1 ? "Shared with 1 person" : `Shared with ${count} people`;
 }
 
 // --- folder tree -------------------------------------------------------------------------------------

@@ -4,8 +4,9 @@ import { MatIconButton } from "@angular/material/button";
 import { MatCheckbox } from "@angular/material/checkbox";
 import { MatIcon } from "@angular/material/icon";
 import { MatMenu, MatMenuTrigger } from "@angular/material/menu";
+import { MatTooltip } from "@angular/material/tooltip";
 import { InViewDirective } from "./in-view.directive";
-import { type FileNode, type Preview, fileKind, formatBytes, isFolder, kindLabel, shortWhen } from "./files-model";
+import { type FileNode, type Preview, fileKind, formatBytes, isFolder, kindLabel, sharedCount, sharedLabel, shortWhen } from "./files-model";
 
 /**
  * The open folder as tiles. Presentational: the page owns selection, the thumbnails and the queue that
@@ -13,7 +14,7 @@ import { type FileNode, type Preview, fileKind, formatBytes, isFolder, kindLabel
  */
 @Component({
   selector: "app-files-grid",
-  imports: [InViewDirective, NgTemplateOutlet, MatCheckbox, MatIcon, MatIconButton, MatMenuTrigger],
+  imports: [InViewDirective, NgTemplateOutlet, MatCheckbox, MatIcon, MatIconButton, MatMenuTrigger, MatTooltip],
   templateUrl: "./files-grid.html",
   styleUrl: "./files-grid.css",
 })
@@ -47,6 +48,8 @@ export class FilesGridComponent {
   protected readonly isFolder = isFolder;
   protected readonly fileKind = fileKind;
   protected readonly kindLabel = kindLabel;
+  protected readonly sharedCount = sharedCount;
+  protected readonly sharedLabel = sharedLabel;
   /** Tracked by node and blobId, so new content is a new card that asks for its own thumbnail. */
   protected readonly tileKey = (node: FileNode) => `${node.id} ${node.blobId ?? ""}`;
   protected thumbOf(node: FileNode): Extract<Preview, {kind: "ready"}> | null {

@@ -107,6 +107,43 @@ function removal_error( array $tree, array $rows, bool $recursive ) : ?array {
 	return count( $rows ) > 1 && ! $recursive ? item_error( 'nodeHasChildren' ) : null;
 }
 
+/**
+ * A Directory's new access list from a create or update: the whole `shareWith`, or `shareWith/{principalId}`
+ * patches over the current one. Returns the list, or an item error. Policy (section 3.1.2 lets a server
+ * refuse any shareWith change with "forbidden"): this server grants mayRead only, and only to the Principal
+ * of a personal Account, until writable shares and group membership are defined.
+ */
+function requested_shares( string $account, array $current, array $input ) : array {
+	$owner = \Axismundi\Jmap\Principals\for_account( $account );
+	$list = array_key_exists( 'shareWith', $input ) ? array() : $current;
+	$entries = array();
+	if ( array_key_exists( 'shareWith', $input ) ) {
+		if ( null !== $input['shareWith'] && ! is_object( $input['shareWith'] ) && ! is_array( $input['shareWith'] ) ) { return item_error( 'invalidProperties', array( 'properties' => array( 'shareWith' ) ) ); }
+		foreach ( (array) ( $input['shareWith'] ?? array() ) as $principal => $rights ) { $entries[ (string) $principal ] = array( 'shareWith', $rights ); }
+	}
+	foreach ( $input as $key => $rights ) {
+		if ( str_starts_with( (string) $key, 'shareWith/' ) ) { $entries[ substr( (string) $key, 10 ) ] = array( (string) $key, $rights ); }
+	}
+	foreach ( $entries as $principal => [ $property, $rights ] ) {
+		if ( '' === $principal || str_contains( $principal, '/' ) || ! \Axismundi\Jmap\valid_id( $principal ) ) { return item_error( 'invalidProperties', array( 'properties' => array( $property ) ) ); }
+		if ( null === $rights ) { unset( $list[$principal] ); continue; }
+		if ( ! is_object( $rights ) && ! is_array( $rights ) ) { return item_error( 'invalidProperties', array( 'properties' => array( $property ) ) ); }
+		$normal = View::all( false );
+		foreach ( (array) $rights as $name => $value ) {
+			if ( ! in_array( $name, RIGHTS, true ) || ! is_bool( $value ) ) { return item_error( 'invalidProperties', array( 'properties' => array( $property ) ) ); }
+			$normal[$name] = $value;
+		}
+		// The Principal that owns the Account MUST NOT be in the set.
+		if ( $principal === $owner ) { return item_error( 'invalidProperties', array( 'properties' => array( $property ), 'description' => 'The Account owner cannot be in shareWith.' ) ); }
+		if ( ! in_array( true, $normal, true ) ) { unset( $list[$principal] ); continue; }
+		if ( null === shareable_principal( $principal ) ) { return item_error( 'forbidden', array( 'description' => 'Shares go to the Principal of a personal Account.' ) ); }
+		if ( array_diff_key( array_filter( $normal ), array( 'mayRead' => true ) ) ) { return item_error( 'forbidden', array( 'description' => 'This server shares read access only.' ) ); }
+		$list[$principal] = $normal;
+	}
+	ksort( $list, SORT_STRING );
+	return array( 'shares' => $list );
+}
+
 function save_item( string $account, string $id, array $input, Context $context, array $options, callable $hold, array &$destroyed, ?string $source = null, array $times = array(), array $protected = array() ) : array {
 	$tree = nodes( $account );
 	$old = $tree[$id] ?? null;
@@ -114,9 +151,18 @@ function save_item( string $account, string $id, array $input, Context $context,
 	$allowed = array_merge( array( '@type', 'name', 'parentId' ), match ( $type ) {
 		'File' => array( 'blobId', 'mediaType', 'executable' ),
 		'SymLink' => array( 'target' ),
+		'Directory' => array( 'shareWith' ),
 		default => array(),
 	} );
-	$bad = array_diff( array_keys( $input ), $allowed );
+	$share_with = null;
+	$sharing = array_filter( array_keys( $input ), static fn( $key ) : bool => 'shareWith' === $key || str_starts_with( (string) $key, 'shareWith/' ) );
+	$bad = array_diff( array_keys( $input ), $allowed, 'Directory' === $type ? $sharing : array() );
+	if ( $sharing && 'Directory' === $type ) {
+		$requested = requested_shares( $account, $old ? ( shares_of( $account )[$id] ?? array() ) : array(), $input );
+		if ( isset( $requested['type'] ) ) { return $requested; }
+		$share_with = $requested['shares'];
+	}
+	$input = array_diff_key( $input, array_flip( $sharing ) );
 	if ( ! in_array( $type, TYPES, true ) || ( array_key_exists( '@type', $input ) && $input['@type'] !== $type )
 		|| ( $old && $type !== $old['node_type'] ) ) { $bad[] = '@type'; }
 	$name = $input['name'] ?? ( array_key_exists( 'name', $input ) ? null : ( $old['name'] ?? null ) );
@@ -193,11 +239,11 @@ function save_item( string $account, string $id, array $input, Context $context,
 	}
 	if ( $blob && $blob !== ( $old['blob_id'] ?? null ) ) { binding( $account, $blob, $id, true, $hold, $source ); }
 	if ( null !== $replacement ) { remove_branch( $account, $tree, $replacement, $recursive, $hold, $destroyed ); }
-	write_node_locked( $account, $id, $input + $times );
+	write_node_locked( $account, $id, $input + $times, $share_with );
 	if ( ! empty( $old['blob_id'] ) && $blob !== $old['blob_id'] ) { binding( $account, $old['blob_id'], $id, false, $hold ); }
-	$row = nodes( $account )[$id];
+	$after = nodes( $account );
 	$fields = $old ? array( 'name', 'modified', 'changed', 'size' ) : array( 'name', 'created', 'modified', 'changed', 'size', 'mediaType', 'executable' );
-	return (array) wire_node( $row, true, $fields );
+	return (array) wire_node( $after[$id], View::owner( $after, shares_of( $account ) ), $fields );
 }
 
 function writable( string $account, Context $context ) : void {
@@ -354,16 +400,19 @@ function copy_nodes( object $args, Context $context ) : object {
 
 function lookup_nodes( string $account, string $blob, int $user ) : array {
 	global $wpdb;
-	$actor = account_actor( $account );
-	if ( ! $actor || ! account_access( $actor, $user ) ) { return array(); }
-	return checked( $wpdb->get_col( $wpdb->prepare( 'SELECT id FROM %i WHERE account_id=%s AND blob_id=%s ORDER BY id', table( 'nodes' ), $account, $blob ) ) );
+	if ( ! account_actor( $account ) ) { return array(); }
+	$view = View::of( $account, $user );
+	if ( 'none' === $view->mode ) { return array(); }
+	$ids = checked( $wpdb->get_col( $wpdb->prepare( 'SELECT id FROM %i WHERE account_id=%s AND blob_id=%s ORDER BY id', table( 'nodes' ), $account, $blob ) ) );
+	return array_values( array_filter( $ids, static fn( $id ) : bool => $view->may_read( (string) $id ) ) );
 }
 
 function readable_reference( bool $allowed, array $ref, string $account, int $user ) : bool {
 	if ( $allowed || 'FileNode' !== $ref['owner_kind'] || ! preview_ready() ) { return $allowed; }
 	global $wpdb;
-	$actor = account_actor( $account );
-	return $actor && account_access( $actor, $user ) && (bool) $wpdb->get_var( $wpdb->prepare(
+	if ( ! account_actor( $account ) || ! $wpdb->get_var( $wpdb->prepare(
 		'SELECT 1 FROM %i WHERE account_id=%s AND id=%s AND blob_id IS NOT NULL', table( 'nodes' ), $account, $ref['owner_ref']
-	) );
+	) ) ) { return false; }
+	// A share recipient reads a File's bytes through mayRead on it (its parent's rights).
+	return View::of( $account, $user )->may_read( (string) $ref['owner_ref'] );
 }

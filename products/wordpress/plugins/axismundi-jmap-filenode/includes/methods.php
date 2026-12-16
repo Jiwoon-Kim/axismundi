@@ -15,22 +15,27 @@ function ancestors( array $row, array $tree ) : array {
 	return $parents;
 }
 
-function wire_node( array $row, bool $write, ?array $properties ) : object {
-	$data = array( 'id' => $row['id'], '@type' => $row['node_type'], 'name' => $row['name'], 'parentId' => $row['parent_id'] ?: null );
-	foreach ( array( 'created', 'modified', 'accessed', 'changed' ) as $key ) { $data[$key] = $row[$key]; }
+/**
+ * The wire form of a node for this user. Without mayRead, a discoverable node keeps only id, @type, name, parentId,
+ * myRights, isSubscribed and shareWith; every other property of its type is null (section 6).
+ */
+function wire_node( array $row, View $view, ?array $properties ) : object {
+	$id = (string) $row['id'];
+	$read = $view->may_read( $id );
+	$data = array( 'id' => $id, '@type' => $row['node_type'], 'name' => $row['name'], 'parentId' => $row['parent_id'] ?: null );
+	foreach ( array( 'created', 'modified', 'accessed', 'changed' ) as $key ) { $data[$key] = $read ? $row[$key] : null; }
 	switch ( $row['node_type'] ) {
 		case 'File':
-			$data += array( 'blobId' => $row['blob_id'], 'size' => (int) $row['size'],
-				'mediaType' => $row['media_type'] ?? 'application/octet-stream', 'executable' => (bool) $row['executable'] );
+			$data += $read ? array( 'blobId' => $row['blob_id'], 'size' => (int) $row['size'],
+				'mediaType' => $row['media_type'] ?? 'application/octet-stream', 'executable' => (bool) $row['executable'] )
+				: array( 'blobId' => null, 'size' => null, 'mediaType' => null, 'executable' => null );
 			break;
 		case 'SymLink':
-			$data['target'] = json_decode( (string) $row['target'] );
+			$data['target'] = $read ? json_decode( (string) $row['target'] ) : null;
 			break;
 		case 'Directory':
-			$data += array( 'role' => $row['role'], 'isSubscribed' => true, 'shareWith' => null, 'myRights' => (object) array(
-				'mayRead' => true, 'mayAddChildren' => $write, 'mayRename' => $write, 'mayDelete' => $write,
-				'mayModifyContent' => $write, 'mayShare' => $write,
-			) );
+			$data += array( 'role' => $read ? $row['role'] : null, 'isSubscribed' => true, 'shareWith' => $view->share_with( $id ),
+				'myRights' => (object) $view->rights( $id ) );
 			break;
 	}
 	return (object) ( null === $properties ? $data : array_intersect_key( $data, array_flip( array_merge( $properties, array( 'id', '@type' ) ) ) ) );
@@ -43,46 +48,88 @@ function get_nodes( object $args, Context $context ) : object {
 	if ( ( null !== $ids && ! is_array( $ids ) ) || ( null !== $properties && ( ! is_array( $properties ) || array_filter( $properties, static fn( $p ) => ! is_string( $p ) ) ) )
 		|| ! is_bool( $fetch ) ) { throw new MethodError( 'invalidArguments' ); }
 	$account = $args->accountId;
-	$actor = \Axismundi\Jmap\account_actor( $account );
-	$write = $actor && 'write' === \Axismundi\Jmap\account_access( $actor, $context->user_id );
-	return snapshot( static function () use ( $account, $context, $ids, $properties, $fetch, $write ) {
-		$tree = nodes( $account );
+	return snapshot( static function () use ( $account, $context, $ids, $properties, $fetch ) {
+		$view = View::of( $account, $context->user_id );
+		$tree = $view->tree;
 		$found = $missing = $parents = array();
 		foreach ( $ids ?? array_keys( $tree ) as $input ) {
-			if ( ! is_string( $input ) ) { throw new MethodError( 'invalidArguments' ); }
-			$id = $context->resolve_id( $input );
-			if ( ! isset( $tree[$id] ) ) { $missing[] = $id ?? $input; continue; }
+			if ( ! is_string( $input ) && ! is_int( $input ) ) { throw new MethodError( 'invalidArguments' ); }
+			$id = $context->resolve_id( (string) $input );
+			if ( null === $id || ! $view->discoverable( $id ) ) {
+				if ( null !== $ids ) { $missing[] = $id ?? (string) $input; }
+				continue;
+			}
 			$found[$id] = $tree[$id];
+			// Every ancestor of a discoverable node is discoverable: it is on the path to it.
 			if ( $fetch ) { $parents += ancestors( $tree[$id], $tree ); }
 		}
 		$list = array();
-		foreach ( $found + $parents as $row ) { $list[] = wire_node( $row, $write, $properties ); }
+		foreach ( $found + $parents as $row ) { $list[] = wire_node( $row, $view, $properties ); }
 		return (object) array( 'accountId' => $account, 'state' => 's' . clock( $account ), 'list' => $list, 'notFound' => array_values( array_unique( $missing ) ) );
 	} );
 }
 
-function changes( object $args ) : object {
+function changes( object $args, Context $context ) : object {
 	$account = $args->accountId;
 	$since = $args->sinceState ?? null;
 	$max = $args->maxChanges ?? HISTORY;
 	if ( ! is_string( $since ) || ! is_int( $max ) || $max < 1 ) { throw new MethodError( 'invalidArguments' ); }
-	return snapshot( static function () use ( $account, $since, $max ) {
+	return snapshot( static function () use ( $account, $since, $max, $context ) {
 		global $wpdb;
 		$current = clock( $account );
 		if ( ! preg_match( '/\As(0|[1-9][0-9]{0,17})\z/D', $since, $m )
 			|| (int) $m[1] > $current || (int) $m[1] < $current - HISTORY ) { throw new MethodError( 'cannotCalculateChanges' ); }
 		$start = (int) $m[1];
+		$view = View::of( $account, $context->user_id );
+		$everything = $view->sees_everything();
 		$rows = checked( $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE account_id=%s AND modseq>%d ORDER BY modseq LIMIT %d',
-			table( 'changes' ), $account, $start, min( $max, HISTORY ) ), ARRAY_A ) );
+			table( 'changes' ), $account, $start, $everything ? min( $max, HISTORY ) : HISTORY ), ARRAY_A ) );
 		$latest = $start;
-		$ops = array();
-		foreach ( $rows as $row ) {
-			$id = $row['node_id'];
-			$op = $row['operation'];
-			$latest = (int) $row['modseq'];
-			if ( 'created' === ( $ops[$id] ?? '' ) ) {
-				if ( 'destroyed' === $op ) { unset( $ops[$id] ); }
-			} else { $ops[$id] = $op; }
+		if ( $everything ) {
+			$ops = array();
+			foreach ( $rows as $row ) {
+				$id = (string) $row['node_id'];
+				if ( 'created' === ( $ops[$id] ?? '' ) ) {
+					if ( 'destroyed' === $row['operation'] ) { unset( $ops[$id] ); }
+				} else { $ops[$id] = $row['operation']; }
+				$latest = (int) $row['modseq'];
+			}
+		} else {
+			$floor = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT share_floor FROM %i WHERE account_id=%s', table( 'state' ), $account ) );
+			if ( $start < $floor ) { throw new MethodError( 'cannotCalculateChanges' ); }
+			// A share recipient: each row says how its nodes looked to each Principal just before and after it.
+			// The user sees the union of their Principals, so a node's state for them is the bitwise OR.
+			$mine = array_fill_keys( $view->principals(), true );
+			$first = $last = array();
+			foreach ( $rows as $row ) {
+				$node = (string) $row['node_id'];
+				$seen = array();
+				foreach ( array_intersect_key( (array) json_decode( (string) $row['audience'], true ), $mine ) as $nodes ) {
+					foreach ( (array) $nodes as $id => $pair ) {
+						$seen[$id] = array( ( $seen[$id][0] ?? 0 ) | (int) $pair[0], ( $seen[$id][1] ?? 0 ) | (int) $pair[1] );
+					}
+				}
+				// Report the node itself when they can see it, and any other node whose visibility or rights changed.
+				$seen = array_filter( $seen, static fn( array $pair, $id ) : bool => (string) $id === $node || $pair[0] !== $pair[1], ARRAY_FILTER_USE_BOTH );
+				$from = $first;
+				$to = $last;
+				foreach ( $seen as $id => $pair ) {
+					$from[$id] ??= $pair[0];
+					$to[$id] = $pair[1];
+				}
+				if ( count( $to ) > $max ) {
+					if ( $latest > $start ) { break; }
+					throw new MethodError( 'cannotCalculateChanges' );
+				}
+				$first = $from;
+				$last = $to;
+				$latest = (int) $row['modseq'];
+			}
+			$ops = array();
+			foreach ( $last as $id => $now ) {
+				$then = $first[$id];
+				if ( $then || $now ) { $ops[$id] = ! $then ? 'created' : ( ! $now ? 'destroyed' : 'updated' ); }
+			}
 		}
 		$result = (object) array( 'accountId' => $account, 'oldState' => $since, 'newState' => 's' . $latest,
 			'hasMoreChanges' => $latest < $current, 'created' => array(), 'updated' => array(), 'destroyed' => array() );
@@ -120,9 +167,16 @@ function filter_match( ?object $filter, array $row, array $tree ) : bool {
 	return $ok;
 }
 
-/** Filter and sort an Account-local bounded snapshot. */
-function query_ids( object $args ) : array {
-	$tree = nodes( $args->accountId );
+/** Filter and sort an Account-local bounded snapshot of the nodes this user can discover. */
+function query_ids( object $args, Context $context ) : array {
+	$view = View::of( $args->accountId, $context->user_id );
+	$tree = array();
+	foreach ( $view->tree as $id => $row ) {
+		if ( ! $view->discoverable( (string) $id ) ) { continue; }
+		// Filter and sort on what FileNode/get would show: a node seen only as a path has these null.
+		if ( ! $view->may_read( (string) $id ) ) { $row = array_merge( $row, array( 'role' => null, 'size' => null ) ); }
+		$tree[$id] = $row;
+	}
 	$filter = $args->filter ?? null;
 	$depth = $args->depth ?? MAX_DEPTH;
 	$sort = $args->sort ?? array( (object) array( 'property' => 'id' ) );
@@ -136,7 +190,7 @@ function query_ids( object $args ) : array {
 	}
 	$keys = $selected = array();
 	foreach ( $tree as $id => $row ) {
-		$parents = ancestors( $row, $tree );
+		$parents = ancestors( $row, $view->tree );
 		if ( count( $parents ) > $depth || ! filter_match( $filter, $row, $tree ) ) { continue; }
 		$selected[] = $row;
 		$keys[$id] = array_reverse( array_values( $parents ) );
@@ -184,7 +238,7 @@ function remember( string $scope, array $ids ) : string {
 }
 
 function query( object $args, Context $context ) : object {
-	$ids = snapshot( static fn() => query_ids( $args ) );
+	$ids = snapshot( static fn() => query_ids( $args, $context ) );
 	$total = count( $ids );
 	$position = $args->position ?? 0;
 	$limit = $args->limit ?? $total;
@@ -212,7 +266,7 @@ function query_changes( object $args, Context $context ) : object {
 	if ( ! is_string( $since ) || ( null !== $max && ( ! is_int( $max ) || $max < 1 ) ) || ! is_bool( $calculate ) ) { throw new MethodError( 'invalidArguments' ); }
 	$previous = ( (array) get_transient( 'axjfn_' . $scope ) )[$since] ?? null;
 	if ( ! is_array( $previous ) ) { throw new MethodError( 'cannotCalculateChanges' ); }
-	$ids = snapshot( static fn() => query_ids( $args ) );
+	$ids = snapshot( static fn() => query_ids( $args, $context ) );
 	$old_positions = array_flip( $previous );
 	$new_positions = array_flip( $ids );
 	$stable = array();

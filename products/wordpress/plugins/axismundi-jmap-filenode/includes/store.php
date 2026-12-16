@@ -8,6 +8,8 @@ const MAX_DEPTH = 32;
 const MAX_NAME = 255;
 const MAX_SCAN = 5000;
 const HISTORY = 2048;
+const SCHEMA = '4';
+const RIGHTS = array( 'mayRead', 'mayAddChildren', 'mayRename', 'mayDelete', 'mayModifyContent', 'mayShare' );
 
 function table( string $name ) : string {
 	global $wpdb;
@@ -15,7 +17,7 @@ function table( string $name ) : string {
 }
 
 function maybe_install() : void {
-	if ( ! dependencies_ready() || '2' === get_option( 'ax_jmap_filenode_schema' ) ) { return; }
+	if ( ! dependencies_ready() || SCHEMA === get_option( 'ax_jmap_filenode_schema' ) ) { return; }
 	global $wpdb;
 	require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 	$nodes = table( 'nodes' ); $state = table( 'state' ); $changes = table( 'changes' ); $shares = table( 'shares' );
@@ -42,6 +44,7 @@ function maybe_install() : void {
 	CREATE TABLE {$state} (
 		account_id varchar(65) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
 		modseq bigint unsigned NOT NULL DEFAULT 0,
+		share_floor bigint unsigned NOT NULL DEFAULT 0,
 		PRIMARY KEY  (account_id)
 	) ENGINE=InnoDB {$charset};
 	CREATE TABLE {$changes} (
@@ -49,6 +52,7 @@ function maybe_install() : void {
 		modseq bigint unsigned NOT NULL,
 		node_id varchar(65) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
 		operation varchar(12) NOT NULL,
+		audience mediumtext DEFAULT NULL,
 		PRIMARY KEY  (account_id,modseq)
 	) ENGINE=InnoDB {$charset};
 	CREATE TABLE {$shares} (
@@ -61,8 +65,14 @@ function maybe_install() : void {
 	foreach ( array( $nodes, $state, $changes, $shares ) as $table ) {
 		if ( $table !== $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) { return; }
 	}
-	$operation = $wpdb->get_row( $wpdb->prepare( "SHOW COLUMNS FROM %i WHERE Field='operation'", $changes ), ARRAY_A );
-	if ( 'varchar(12)' === ( $operation['Type'] ?? null ) ) { update_option( 'ax_jmap_filenode_schema', '2', false ); }
+	$columns = array_column( (array) $wpdb->get_results( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $changes ), ARRAY_A ), 'Type', 'Field' );
+	$state_columns = array_column( (array) $wpdb->get_results( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $state ), ARRAY_A ), 'Type', 'Field' );
+	if ( 'varchar(12)' === ( $columns['operation'] ?? null ) && 'mediumtext' === ( $columns['audience'] ?? null ) && isset( $state_columns['share_floor'] ) ) {
+		// Change rows written before this schema do not record what share recipients could see, so a
+		// recipient cannot calculate changes across them: their state must start at or after this point.
+		if ( false === $wpdb->query( $wpdb->prepare( 'UPDATE %i SET share_floor=modseq', $state ) ) ) { return; }
+		update_option( 'ax_jmap_filenode_schema', SCHEMA, false );
+	}
 }
 
 function checked( $result ) {
@@ -90,31 +100,128 @@ function nodes( string $account ) : array {
 	return array_column( $rows, null, 'id' );
 }
 
-/** Caller owns the transaction and keeps content locks through commit. */
-function write_node_locked( string $account, string $id, ?array $input ) : void {
+/** Directory id => Principal id => rights (each of RIGHTS as a bool), for one Account. */
+function shares_of( string $account ) : array {
+	global $wpdb;
+	$result = array();
+	foreach ( checked( $wpdb->get_results( $wpdb->prepare( 'SELECT directory_id,principal_id,rights_json FROM %i WHERE account_id=%s', table( 'shares' ), $account ), ARRAY_A ) ) as $row ) {
+		$stored = json_decode( (string) $row['rights_json'], true );
+		$rights = array();
+		foreach ( RIGHTS as $name ) { $rights[$name] = is_array( $stored ) && true === ( $stored[$name] ?? false ); }
+		$result[ (string) $row['directory_id'] ][ (string) $row['principal_id'] ] = $rights;
+	}
+	return $result;
+}
+
+/** The node and its ancestors, nearest first; an id no longer in the tree contributes nothing. */
+function lineage( ?string $id, array $tree ) : array {
+	$ids = array();
+	for ( $cursor = $id; null !== $cursor && '' !== $cursor && isset( $tree[$cursor] ) && count( $ids ) <= MAX_DEPTH; $cursor = (string) $tree[$cursor]['parent_id'] ) {
+		$ids[] = $cursor;
+	}
+	return $ids;
+}
+
+/** The node and everything beneath it. */
+function subtree( string $id, array $tree ) : array {
+	$children = array();
+	foreach ( $tree as $row ) { $children[ (string) $row['parent_id'] ][] = (string) $row['id']; }
+	$ids = array();
+	for ( $queue = array( $id ); $queue; ) {
+		$key = array_shift( $queue );
+		if ( isset( $ids[$key] ) || ! isset( $tree[$key] ) ) { continue; }
+		$ids[$key] = true;
+		foreach ( $children[$key] ?? array() as $child ) { $queue[] = $child; }
+	}
+	return array_keys( $ids );
+}
+
+/**
+ * Caller owns the transaction and keeps content locks through commit. `$share_with`, for a Directory, is its
+ * complete new access list (Principal id => rights); null leaves the list as it is.
+ *
+ * Each change row records, for every Principal that can discover any node it touches, how each of those
+ * nodes looked to that Principal just before and just after the change: 0 when not discoverable, otherwise
+ * VISIBLE plus the bits of its rights (see visibility()). The touched nodes are the node, its subtree and
+ * its paths before and after. A share recipient's FileNode/changes reads only these records, never the
+ * current tree, so it can tell what they could see at any state in the window and never names a node
+ * they never saw (draft-ietf-jmap-filenode-22 section 6).
+ */
+/** A node not discoverable is 0; otherwise this bit is set, with bit i for RIGHTS[i]. */
+const VISIBLE = 64;
+
+function visibility( View $view, string $id ) : int {
+	if ( ! $view->discoverable( $id ) ) { return 0; }
+	$bits = VISIBLE;
+	foreach ( RIGHTS as $i => $name ) { if ( $view->rights( $id )[$name] ) { $bits |= 1 << $i; } }
+	return $bits;
+}
+
+/**
+ * Principal => [node id => [before, after]] for every node of the change whose visibility to that Principal
+ * is not 0 on at least one side. `$later` and `$after` are the access lists and tree once the change is made.
+ */
+function audience( string $id, array $tree, array $shares, array $after, array $later ) : array {
+	$nodes = array_unique( array_merge( lineage( $id, $tree ), lineage( $id, $after ), subtree( $id, $tree ) ) );
+	$principals = array();
+	foreach ( array( $shares, $later ) as $lists ) {
+		foreach ( $lists as $entries ) {
+			foreach ( $entries as $principal => $rights ) { if ( in_array( true, $rights, true ) ) { $principals[ (string) $principal ] = true; } }
+		}
+	}
+	$result = array();
+	foreach ( array_keys( $principals ) as $principal ) {
+		$then = View::through( $tree, $shares, array( (string) $principal ) );
+		$now = View::through( $after, $later, array( (string) $principal ) );
+		foreach ( $nodes as $node ) {
+			$pair = array( visibility( $then, $node ), visibility( $now, $node ) );
+			if ( $pair[0] || $pair[1] ) { $result[ (string) $principal ][$node] = $pair; }
+		}
+	}
+	ksort( $result, SORT_STRING );
+	return $result;
+}
+
+function write_node_locked( string $account, string $id, ?array $input, ?array $share_with = null ) : void {
 	global $wpdb;
 	if ( ! \Axismundi\Jmap\valid_id( $id ) || ! \Axismundi\Jmap\account_actor( $account ) ) { throw new \InvalidArgumentException( 'Invalid node identity.' ); }
 	checked( $wpdb->query( $wpdb->prepare( 'INSERT IGNORE INTO %i (account_id,modseq) VALUES (%s,0)', table( 'state' ), $account ) ) );
 	$seq = (int) checked( $wpdb->get_var( $wpdb->prepare( 'SELECT modseq FROM %i WHERE account_id=%s FOR UPDATE', table( 'state' ), $account ) ) ) + 1;
 	$tree = nodes( $account );
+	$shares = shares_of( $account );
 	$old = $tree[$id] ?? null;
 	$where = array( 'account_id' => $account, 'id' => $id );
+	$old_parent = $old ? (string) $old['parent_id'] : null;
+	$new_parent = null === $input ? $old_parent : ( array_key_exists( 'parentId', $input ) ? (string) ( $input['parentId'] ?? '' ) : ( $old_parent ?? '' ) );
+	$before = $shares[$id] ?? array();
+	$edited = array();
+	if ( null !== $share_with ) {
+		foreach ( array_unique( array_merge( array_keys( $before ), array_keys( $share_with ) ) ) as $principal ) {
+			if ( ( $before[$principal] ?? null ) !== ( $share_with[$principal] ?? null ) ) { $edited[] = (string) $principal; }
+		}
+	}
+	$later = $shares;
+	if ( null === $input ) { unset( $later[$id] ); } elseif ( null !== $share_with ) { $later[$id] = $share_with; }
 	if ( null === $input ) {
 		if ( ! $old || in_array( $id, array_column( $tree, 'parent_id' ), true ) ) { throw new \InvalidArgumentException( 'Not an existing leaf.' ); }
+		$audience = audience( $id, $tree, $shares, array_diff_key( $tree, array( $id => true ) ), $later );
 		checked( $wpdb->delete( table( 'nodes' ), $where ) );
+		if ( $before ) { checked( $wpdb->delete( table( 'shares' ), array( 'account_id' => $account, 'directory_id' => $id ) ) ); }
 	} else {
 		$type = $input['@type'] ?? $old['node_type'] ?? null;
 		$name = $input['name'] ?? $old['name'] ?? null;
-		$parent = array_key_exists( 'parentId', $input ) ? ( $input['parentId'] ?? '' ) : ( $old['parent_id'] ?? '' );
+		$parent = $new_parent;
 		if ( ! in_array( $type, TYPES, true ) || ( $old && $old['node_type'] !== $type ) || ! is_string( $name )
 			|| '' === $name || strlen( $name ) > MAX_NAME || in_array( $name, array( '.', '..' ), true )
 			|| preg_match( '~[/\x00]~', $name ) || ! \Normalizer::isNormalized( $name, \Normalizer::FORM_C ) ) { throw new \InvalidArgumentException( 'Invalid node name or type.' ); }
+		if ( $edited && 'Directory' !== $type ) { throw new \InvalidArgumentException( 'Only a Directory has an access list.' ); }
 		$depth = 0;
 		for ( $cursor = $parent; '' !== $cursor; $cursor = $tree[$cursor]['parent_id'] ) {
 			if ( $id === $cursor || 'Directory' !== ( $tree[$cursor]['node_type'] ?? null ) || ++$depth > MAX_DEPTH ) {
 				throw new \InvalidArgumentException( 'Invalid parent or excessive depth.' );
 			}
 		}
+		$audience = audience( $id, $tree, $shares, array( $id => array( 'id' => $id, 'parent_id' => $parent, 'node_type' => $type ) + ( $old ?? array() ) ) + $tree, $later );
 		$now = gmdate( 'Y-m-d\TH:i:s\Z' );
 		$row = array( 'parent_id' => $parent, 'node_type' => $type, 'name' => $name, 'changed' => $now,
 			'created' => $input['created'] ?? $old['created'] ?? $now, 'modified' => $input['modified'] ?? $now,
@@ -123,9 +230,16 @@ function write_node_locked( string $account, string $id, ?array $input ) : void 
 			if ( array_key_exists( $field, $input ) ) { $row[$column] = $input[$field]; }
 		}
 		checked( $old ? $wpdb->update( table( 'nodes' ), $row, $where ) : $wpdb->insert( table( 'nodes' ), $where + $row ) );
+		if ( $edited ) {
+			checked( $wpdb->delete( table( 'shares' ), array( 'account_id' => $account, 'directory_id' => $id ) ) );
+			foreach ( $share_with as $principal => $rights ) {
+				checked( $wpdb->insert( table( 'shares' ), array( 'account_id' => $account, 'directory_id' => $id, 'principal_id' => (string) $principal, 'rights_json' => wp_json_encode( $rights ) ) ) );
+			}
+		}
 	}
 	checked( $wpdb->update( table( 'state' ), array( 'modseq' => $seq ), array( 'account_id' => $account ) ) );
-	checked( $wpdb->insert( table( 'changes' ), array( 'account_id' => $account, 'modseq' => $seq, 'node_id' => $id, 'operation' => null === $input ? 'destroyed' : ( $old ? 'updated' : 'created' ) ) ) );
+	checked( $wpdb->insert( table( 'changes' ), array( 'account_id' => $account, 'modseq' => $seq, 'node_id' => $id,
+		'operation' => null === $input ? 'destroyed' : ( $old ? 'updated' : 'created' ), 'audience' => $audience ? wp_json_encode( $audience ) : null ) ) );
 	checked( $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE account_id=%s AND modseq<=%d', table( 'changes' ), $account, max( 0, $seq - HISTORY ) ) ) );
 }
 

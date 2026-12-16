@@ -3,9 +3,13 @@
 namespace Axismundi\Jmap;
 defined( 'ABSPATH' ) || exit;
 
-/** Inspect the edited user's account projection without provisioning or changing selection. */
+/**
+ * Inspect the signed-in user's own account projection without provisioning or changing selection.
+ * A Session is projected only for the authenticated user, so the panel is hidden when an administrator
+ * edits someone else's profile rather than asking the projector for another user (which it refuses).
+ */
 function render_account_session_panel( int $user_id ) : void {
-	if ( ! current_user_can( 'edit_user', $user_id ) ) { return; }
+	if ( $user_id <= 0 || get_current_user_id() !== $user_id || ! current_user_can( 'edit_user', $user_id ) ) { return; }
 	$projection = ( new SessionProjector( runtime_registry() ) )->accounts( $user_id );
 	$principal = Principals\current_user_principal( $user_id );
 	echo '<h3>JMAP</h3><p>' . esc_html__( 'Principal:', 'axismundi-jmap' ) . ' <code>' . esc_html( $principal ?? __( 'Not provisioned', 'axismundi-jmap' ) ) . '</code></p>';

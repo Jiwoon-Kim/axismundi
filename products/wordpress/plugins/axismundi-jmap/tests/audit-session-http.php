@@ -56,14 +56,8 @@ try {
 	$assert( 401 === $request( 'GET', $session_path . '?context=edit' )[0], 'Authentication precedes context validation' );
 	$assert( 400 === $request( 'GET', $session_path . '?context=unknown', $auth )[0], 'Unknown context is invalid' );
 	$assert( 404 === $request( 'GET', $base . '/users/' . $user . '/session?context=edit', $auth )[0], 'Other-user Session preview is not registered' );
-	$query = '?context=view&test=a%20b%26c';
-	foreach ( array( 'GET', 'HEAD' ) as $method ) {
-		$old = $request( $method, $base . '/session' . $query );
-		$assert( 308 === $old[0] && $canonical . $query === (string) $old[2]['location'], "Legacy $method preserves query parameters in its redirect" );
-	}
-	$assert( 404 === $request( 'POST', $base . '/session', $auth )[0], 'Legacy Session does not redirect POST' );
-	// The Session has one URL. The two it replaced must stop serving it, not merely stop being advertised.
-	foreach ( array( '/wp-json/axismundi/v1/users/me/session', '/wp-json/axismundi/jmap/session' ) as $gone ) {
+	// The Session has one URL. The ones it replaced must stop serving it, not merely stop being advertised.
+	foreach ( array( '/wp-json/axismundi/v1/users/me/session', '/wp-json/axismundi/jmap/session', $base . '/session' ) as $gone ) {
 		$assert( 404 === $request( 'GET', $gone, $auth )[0], 'Retired Session path is gone over real HTTP: ' . $gone );
 	}
 	foreach ( array( 'apiUrl', 'downloadUrl', 'uploadUrl', 'eventSourceUrl' ) as $field ) {

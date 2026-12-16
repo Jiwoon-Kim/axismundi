@@ -8,7 +8,6 @@ POST는 405이고 본문·자격증명을 다른 경로로 재전송하도록 �
 | 경로 | 메서드 | 동작 |
 | --- | --- | --- |
 | /wp-json/axismundi/jmap/v1/users/session | GET, HEAD | 현재 인증 주체의 JMAP Session. 기본과 `context=view`는 같은 표준 JSON |
-| /wp-json/axismundi/jmap/v1/session | GET, HEAD | 새 Session URL로 308, 쿼리 유지 |
 | /wp-json/axismundi/jmap/v1 | POST | apiUrl. 단일 JMAP 메서드 배치.  GET 은 코어 네임스페이스 인덱스 |
 | /wp-json/axismundi/jmap/v1/upload/{accountId} | POST | uploadUrl |
 | /wp-json/axismundi/jmap/v1/download/{accountId}/{blobId}?name={name}&type={type} | GET | downloadUrl (파일 확장자가 경로 끝에 오지 않음) |
@@ -28,9 +27,9 @@ Session은 사용자 프로필이 아니라 현재 자격 증명으로 접근 �
 남기지 않는다 — 클라이언트는 `/.well-known/jmap` 을 따라오므로 새 경로로 바로 간다.
 감사(`audit-session-http`·`audit-http-transport`)가 옛 경로의 404 를 단정한다.
 
-이보다 최근의 버전 붙은 `/axismundi/jmap/v1/session`은 예외다. 0.1.1을 대상으로
-저장된 URL도 계속 사용할 수 있도록 GET/HEAD에 한해 새 경로로 308한다.
-`/.well-known/jmap`은 이전 URL을 거치지 않고 새 경로로 직접 302한다.
+0.1.1의 `/axismundi/jmap/v1/session`도 2026-12-17 에 지웠다(그동안 두었던 임시 308 포함).
+같은 이유다: 클라이언트는 `/.well-known/jmap`(새 경로로 직접 302)으로 다시 찾는다. 우리 클라이언트의
+저장된 WordPress 연결은 Session URL을 저장하지 않는 것을 확인했다.
 
 브라우저는 WP 쿠키 + 정화한 X-WP-Nonce를 사용한다.
 일반 다운로드 링크는 Core 표준 `_wpnonce` 쿼리도 검증한다. 쿼리 nonce만으로

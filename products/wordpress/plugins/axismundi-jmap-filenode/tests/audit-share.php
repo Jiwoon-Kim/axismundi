@@ -39,6 +39,19 @@ $same = static function ( array $a, array $b ) : bool { sort( $a ); sort( $b ); 
 $folder = static fn( string $name, ?string $parent = null ) => array( '@type' => 'Directory', 'name' => $name, 'parentId' => $parent );
 $file = static fn( string $name, string $blob, ?string $parent = null ) => array( '@type' => 'File', 'name' => $name, 'blobId' => $blob, 'parentId' => $parent );
 $read = array( 'mayRead' => true, 'mayAddChildren' => false, 'mayRename' => false, 'mayDelete' => false, 'mayModifyContent' => false, 'mayShare' => false );
+// The real download route, as a signed-in user (the route permission needs a REST nonce or app password).
+$download = static function ( int $user, string $account, string $blob ) : int {
+	wp_set_current_user( $user );
+	$request = new WP_REST_Request( 'GET', '/' . \Axismundi\Jmap\Http\REST_NAMESPACE . '/download/' . $account . '/' . $blob );
+	$request->set_query_params( array( 'name' => 'f.txt', 'type' => 'text/plain', '_wpnonce' => wp_create_nonce( 'wp_rest' ) ) );
+	$response = rest_do_request( $request );
+	$streams = $GLOBALS['ax_jmap_blob_streams'] ?? null;
+	if ( $streams instanceof WeakMap && isset( $streams[$response] ) ) {
+		if ( $streams[$response]['temporary'] && is_file( $streams[$response]['file'] ) ) { wp_delete_file( $streams[$response]['file'] ); }
+		unset( $streams[$response] );
+	}
+	return $response->get_status();
+};
 $session = static function ( int $user ) {
 	wp_set_current_user( $user );
 	return ( new \Axismundi\Jmap\SessionProjector( \Axismundi\Jmap\runtime_registry() ) )->accounts( $user )->accounts;
@@ -119,6 +132,7 @@ try {
 		&& ! FileNode\readable_reference( false, array( 'owner_kind' => 'FileNode', 'owner_ref' => $n['p'] ), $a, $ub )
 		&& ! FileNode\readable_reference( false, array( 'owner_kind' => 'FileNode', 'owner_ref' => $n['s'] ), $a, $uc ),
 		'Blob bytes: B reads s.txt, not p.txt; C reads neither' );
+	$check( 200 === $download( $ub, $a, $blob ) && 404 === $download( $uc, $a, $blob ), 'The download route serves the shared file to B, not to C' );
 	$check( 'accountReadOnly' === ( $as( $ub, 'FileNode/set', $a, array( 'create' => (object) array( 'x' => $folder( 'X', $n['shared'] ) ) ) )->error ?? null )
 		|| 'forbidden' === ( $as( $ub, 'FileNode/set', $a, array( 'create' => (object) array( 'x' => $folder( 'X', $n['shared'] ) ) ) )->error ?? null ), 'B cannot write' );
 
@@ -162,6 +176,7 @@ try {
 	$check( ! isset( $session( $ub )->{$a} ), 'After the last revoke B\'s Session no longer lists A\'s Account' );
 	$check( isset( $as( $ub, 'FileNode/get', $a, array( 'ids' => null ) )->error ), 'After the revoke B cannot use the Account' );
 	$check( ! FileNode\readable_reference( false, array( 'owner_kind' => 'FileNode', 'owner_ref' => $n['s'] ), $a, $ub ), 'After the revoke B cannot read the bytes' );
+	$check( 404 === $download( $ub, $a, $blob ) && 200 === $download( $ua, $a, $blob ), 'After the revoke the download route refuses B; A still downloads' );
 
 	// Destroying a shared Directory: share Private, then remove it with everything in it.
 	// Other is shared again so the Account stays in B's Session after Private is gone.

@@ -546,10 +546,13 @@ function store_staged_locked( string $account, int $owner, int $user, array $pla
 }
 
 function row( string $account, string $id ) {
-	$owner = actor( $account );
-	if ( is_wp_error( $owner ) || ! valid_blob_id( $id ) ) { return failure( 'Blob not found.', 404 ); }
+	$owner = \Axismundi\Jmap\account_actor( $account );
+	if ( ! $owner || ! valid_blob_id( $id ) ) { return failure( 'Blob not found.', 404 ); }
+	// A user without access to the Account itself (a share recipient) can reach only referenced content,
+	// and only where the referencing backend grants it below; their own pending uploads need direct access.
+	$direct = ! is_wp_error( actor( $account ) );
 	global $wpdb;
-	$row = $wpdb->get_row( $wpdb->prepare( 'SELECT b.*,u.account_identity_id AS access_account_id,u.uploader_user_id,u.expires_at,u.content_type FROM %i b INNER JOIN %i u ON u.blob_id=b.blob_id WHERE b.blob_id=%s AND u.account_identity_id=%d AND u.uploader_user_id=%d', table(), uploads_table(), $id, $owner->get_identity_id(), get_current_user_id() ), ARRAY_A );
+	$row = $direct ? $wpdb->get_row( $wpdb->prepare( 'SELECT b.*,u.account_identity_id AS access_account_id,u.uploader_user_id,u.expires_at,u.content_type FROM %i b INNER JOIN %i u ON u.blob_id=b.blob_id WHERE b.blob_id=%s AND u.account_identity_id=%d AND u.uploader_user_id=%d', table(), uploads_table(), $id, $owner->get_identity_id(), get_current_user_id() ), ARRAY_A ) : null;
 	// Referenced content may be readable without a personal upload, but never without an Account binding.
 	if ( ! $row && ! $wpdb->last_error ) {
 		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT b.*,r.account_identity_id AS access_account_id FROM %i b INNER JOIN %i r ON r.blob_id=b.blob_id WHERE b.blob_id=%s AND r.account_identity_id=%d LIMIT 1', table(), refs_table(), $id, $owner->get_identity_id() ), ARRAY_A );

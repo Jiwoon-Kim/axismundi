@@ -409,10 +409,12 @@ function lookup_nodes( string $account, string $blob, int $user ) : array {
 
 function readable_reference( bool $allowed, array $ref, string $account, int $user ) : bool {
 	if ( $allowed || 'FileNode' !== $ref['owner_kind'] || ! preview_ready() ) { return $allowed; }
-	global $wpdb;
-	if ( ! account_actor( $account ) || ! $wpdb->get_var( $wpdb->prepare(
-		'SELECT 1 FROM %i WHERE account_id=%s AND id=%s AND blob_id IS NOT NULL', table( 'nodes' ), $account, $ref['owner_ref']
-	) ) ) { return false; }
+	if ( ! is_string( $ref['blob_id'] ?? null ) || ! account_actor( $account ) ) { return false; }
+	// The node must still hold the requested content, judged with the rights of the same moment: otherwise a
+	// share made after a content change could open the bytes the node held before it.
+	[ $tree, $shares ] = tree_and_shares( $account );
+	$id = (string) $ref['owner_ref'];
+	if ( ! isset( $tree[$id] ) || $ref['blob_id'] !== $tree[$id]['blob_id'] ) { return false; }
 	// A share recipient reads a File's bytes through mayRead on it (its parent's rights).
-	return View::of( $account, $user )->may_read( (string) $ref['owner_ref'] );
+	return View::of( $account, $user, $tree, $shares )->may_read( $id );
 }

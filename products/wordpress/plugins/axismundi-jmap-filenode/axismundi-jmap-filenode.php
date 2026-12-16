@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Axismundi JMAP FileNode
  * Description: JMAP FileNode (draft-ietf-jmap-filenode-22) for Axismundi JMAP: folders and files over the JMAP blob store.
- * Version: 0.1.0-dev.3
+ * Version: 0.1.0-dev.4
  * Requires at least: 6.7
  * Requires PHP: 8.1
  * Requires Plugins: axismundi-jmap

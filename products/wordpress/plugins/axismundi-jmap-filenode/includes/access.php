@@ -62,12 +62,12 @@ final class View {
 	private array $rights = array();
 	private array $path = array();
 
-	public static function of( string $account, int $user, ?array $tree = null ) : self {
+	public static function of( string $account, int $user, ?array $tree = null, ?array $shares = null ) : self {
 		$view = new self();
 		$actor = account_actor( $account );
 		$direct = $actor ? account_access( $actor, $user ) : null;
 		$view->tree = $tree ?? nodes( $account );
-		$view->shares = shares_of( $account );
+		$view->shares = $shares ?? shares_of( $account );
 		if ( null !== $direct ) {
 			$view->mine = array();
 			$view->mode = $direct;

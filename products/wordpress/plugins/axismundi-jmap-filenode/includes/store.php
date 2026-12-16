@@ -105,12 +105,36 @@ function shares_of( string $account ) : array {
 	global $wpdb;
 	$result = array();
 	foreach ( checked( $wpdb->get_results( $wpdb->prepare( 'SELECT directory_id,principal_id,rights_json FROM %i WHERE account_id=%s', table( 'shares' ), $account ), ARRAY_A ) ) as $row ) {
-		$stored = json_decode( (string) $row['rights_json'], true );
-		$rights = array();
-		foreach ( RIGHTS as $name ) { $rights[$name] = is_array( $stored ) && true === ( $stored[$name] ?? false ); }
-		$result[ (string) $row['directory_id'] ][ (string) $row['principal_id'] ] = $rights;
+		$result[ (string) $row['directory_id'] ][ (string) $row['principal_id'] ] = stored_rights( (string) $row['rights_json'] );
 	}
 	return $result;
+}
+
+function stored_rights( string $json ) : array {
+	$stored = json_decode( $json, true );
+	$rights = array();
+	foreach ( RIGHTS as $name ) { $rights[$name] = is_array( $stored ) && true === ( $stored[$name] ?? false ); }
+	return $rights;
+}
+
+/**
+ * The tree (id, parent_id, node_type, blob_id) and the access lists read by one statement, so both come
+ * from the same moment without opening a transaction: callers may already be inside one.
+ */
+function tree_and_shares( string $account ) : array {
+	global $wpdb;
+	$rows = checked( $wpdb->get_results( $wpdb->prepare(
+		'SELECT %s AS k,id AS a,parent_id AS b,node_type AS c,blob_id AS d FROM %i WHERE account_id=%s
+		UNION ALL SELECT %s,directory_id,principal_id,rights_json,NULL FROM %i WHERE account_id=%s',
+		'n', table( 'nodes' ), $account, 's', table( 'shares' ), $account ), ARRAY_A ) );
+	$tree = $shares = array();
+	foreach ( $rows as $row ) {
+		if ( 'n' === $row['k'] ) {
+			$tree[ (string) $row['a'] ] = array( 'id' => (string) $row['a'], 'parent_id' => (string) $row['b'], 'node_type' => (string) $row['c'], 'blob_id' => $row['d'] );
+		} else { $shares[ (string) $row['a'] ][ (string) $row['b'] ] = stored_rights( (string) $row['c'] ); }
+	}
+	if ( count( $tree ) > MAX_SCAN ) { throw new \Axismundi\Jmap\MethodError( 'requestTooLarge' ); }
+	return array( $tree, $shares );
 }
 
 /** The node and its ancestors, nearest first; an id no longer in the tree contributes nothing. */

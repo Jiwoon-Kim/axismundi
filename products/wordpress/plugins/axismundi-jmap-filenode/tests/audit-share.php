@@ -128,11 +128,21 @@ try {
 	$query = $as( $ub, 'FileNode/query', $a, array( 'filter' => array( 'parentId' => $n['home'] ) ) );
 	$check( array( $n['shared'] ) === $query->ids, 'Querying Home\'s children returns only the discoverable child' );
 	$check( $same( $as( $ub, 'FileNode/query', $a )->ids, $visible ), 'An unfiltered query returns the same set as get' );
-	$check( FileNode\readable_reference( false, array( 'owner_kind' => 'FileNode', 'owner_ref' => $n['s'] ), $a, $ub )
-		&& ! FileNode\readable_reference( false, array( 'owner_kind' => 'FileNode', 'owner_ref' => $n['p'] ), $a, $ub )
-		&& ! FileNode\readable_reference( false, array( 'owner_kind' => 'FileNode', 'owner_ref' => $n['s'] ), $a, $uc ),
+	$check( FileNode\readable_reference( false, array( 'owner_kind' => 'FileNode', 'owner_ref' => $n['s'], 'blob_id' => $blob ), $a, $ub )
+		&& ! FileNode\readable_reference( false, array( 'owner_kind' => 'FileNode', 'owner_ref' => $n['p'], 'blob_id' => $blob ), $a, $ub )
+		&& ! FileNode\readable_reference( false, array( 'owner_kind' => 'FileNode', 'owner_ref' => $n['s'], 'blob_id' => $blob ), $a, $uc ),
 		'Blob bytes: B reads s.txt, not p.txt; C reads neither' );
 	$check( 200 === $download( $ub, $a, $blob ) && 404 === $download( $uc, $a, $blob ), 'The download route serves the shared file to B, not to C' );
+	// The reference check asks whether the node still holds the requested content, not only whether it has one.
+	$other_bytes = $as( $ua, 'Blob/upload', $a, array( 'create' => (object) array( 'b' => array( 'data' => array( array( 'data:asText' => 'replacement ' . wp_generate_uuid4() ) ) ) ) ) )->created->b->id;
+	$blobs[] = $other_bytes;
+	$ref = static fn( string $id, string $content ) => array( 'owner_kind' => 'FileNode', 'owner_ref' => $id, 'blob_id' => $content );
+	$check( ! FileNode\readable_reference( false, $ref( $n['s'], $other_bytes ), $a, $ub ) && ! FileNode\readable_reference( false, array( 'owner_kind' => 'FileNode', 'owner_ref' => $n['s'] ), $a, $ub ),
+		'A readable node does not open content it does not hold, nor a check without a blob id' );
+	$check( isset( $as( $ua, 'FileNode/set', $a, $edit( $n['s'], array( 'blobId' => $other_bytes ) ) )->updated->{$n['s']} ), 'A replaces the content of s.txt' );
+	$check( ! FileNode\readable_reference( false, $ref( $n['s'], $blob ), $a, $ub ) && FileNode\readable_reference( false, $ref( $n['s'], $other_bytes ), $a, $ub ),
+		'After the replacement the node opens the new content only' );
+	$as( $ua, 'FileNode/set', $a, $edit( $n['s'], array( 'blobId' => $blob ) ) );
 	$check( 'accountReadOnly' === ( $as( $ub, 'FileNode/set', $a, array( 'create' => (object) array( 'x' => $folder( 'X', $n['shared'] ) ) ) )->error ?? null )
 		|| 'forbidden' === ( $as( $ub, 'FileNode/set', $a, array( 'create' => (object) array( 'x' => $folder( 'X', $n['shared'] ) ) ) )->error ?? null ), 'B cannot write' );
 
@@ -175,7 +185,7 @@ try {
 	$as( $ua, 'FileNode/set', $a, $edit( $other, array( 'shareWith/' . $pb => null ) ) );
 	$check( ! isset( $session( $ub )->{$a} ), 'After the last revoke B\'s Session no longer lists A\'s Account' );
 	$check( isset( $as( $ub, 'FileNode/get', $a, array( 'ids' => null ) )->error ), 'After the revoke B cannot use the Account' );
-	$check( ! FileNode\readable_reference( false, array( 'owner_kind' => 'FileNode', 'owner_ref' => $n['s'] ), $a, $ub ), 'After the revoke B cannot read the bytes' );
+	$check( ! FileNode\readable_reference( false, array( 'owner_kind' => 'FileNode', 'owner_ref' => $n['s'], 'blob_id' => $blob ), $a, $ub ), 'After the revoke B cannot read the bytes' );
 	$check( 404 === $download( $ub, $a, $blob ) && 200 === $download( $ua, $a, $blob ), 'After the revoke the download route refuses B; A still downloads' );
 
 	// Destroying a shared Directory: share Private, then remove it with everything in it.

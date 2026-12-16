@@ -565,7 +565,8 @@ function row( string $account, string $id ) {
 	} else {
 		// A referencing backend must explicitly grant object read access. Account membership is insufficient.
 		$allowed = false;
-		foreach ( $refs as $ref ) { $allowed = $allowed || true === apply_filters( 'axismundi_jmap_blob_reference_readable', false, $ref, $account, get_current_user_id() ); }
+		// The backend gets the requested blob id too: it must check that its object still holds this content.
+		foreach ( $refs as $ref ) { $allowed = $allowed || true === apply_filters( 'axismundi_jmap_blob_reference_readable', false, $ref + array( 'blob_id' => $id ), $account, get_current_user_id() ); }
 		if ( ! $allowed ) { return failure( 'Blob not found.', 404 ); }
 	}
 	return $row;

@@ -56,7 +56,9 @@ try {
 		throw new RuntimeException( 'Organization fixture failed.' );
 	}
 	$fixtures[] = $organization->get_identity_id();
-	$assert( ! axismundi_actors_account_is_personal( $organization, $users[0] ), 'Organization owner role is not personal ownership' );
+	// The creator is the author, as with post_author, so the Organization is theirs; its type does not change that.
+	$assert( $users[0] === $organization->get_actor_author() && axismundi_actors_account_is_personal( $organization, $users[0] )
+		&& ! axismundi_actors_account_is_personal( $organization, $users[1] ), 'The creating user authors an Organization, and only they hold it personally' );
 	$assert( 3 === count( axismundi_actors_workspace_options( $users[0] ) ), 'Personal and organization Accounts share one access model' );
 	$added = axismundi_actors_write_manager_row( $second->get_identity_id(), $users[1], 'editor' );
 	$assert( ! is_wp_error( $added ) && null !== axismundi_actors_resolve_workspace( $second->get_identity_id(), $users[1] ), 'Explicit personal delegation is readable by common kernel' );
@@ -88,7 +90,9 @@ try {
 	$assert( $legacy_uri === $after->get_uri() && $legacy_uuid === $after->get_uuid() && $legacy_id === $after->get_identity_id(), 'Identity, UUID and URI preserved' );
 	$assert( 'owner' === axismundi_actors_account_role( $legacy_id, $users[0] ), 'Legacy ownership backfilled' );
 	$assert( axismundi_actors_migrate_account_access() && 3 === count( axismundi_actors_workspace_options( $users[0] ) ), 'Repeated migration is stable' );
-	$assert( null === $organization->get_actor_author(), 'Managed roles are never inferred as personal ownership' );
+	$assert( $users[0] === axismundi_actors_get_by_identity( $organization->get_identity_id() )->get_actor_author()
+		&& $users[0] === axismundi_actors_get_by_identity( $second->get_identity_id() )->get_actor_author(),
+		'Migration keeps the creating author and never infers one from a managed role' );
 	$wpdb->update( axismundi_actors_managers_table(), array( 'role' => 'editor' ), array( 'identity_id' => $legacy_id, 'user_id' => $users[0] ) );
 	delete_option( 'ax_actors_account_access_version' );
 	$assert( ! axismundi_actors_migrate_account_access(), 'Conflicting personal-owner role blocks completion' );

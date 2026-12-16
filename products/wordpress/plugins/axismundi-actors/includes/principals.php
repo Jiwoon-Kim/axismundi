@@ -13,11 +13,18 @@ function axismundi_actors_principal_role_rank( string $role ) : int {
 	return (int) ( axismundi_actors_principal_roles()[ $role ] ?? 0 );
 }
 
-/** Creation boundary: a new Account must start with a live direct WP User anchor. */
+/**
+ * Creation boundary: a new Account must start with a live direct WP User anchor.
+ *
+ * The creating user is the Actor's author, whatever its type, the way `post_author` records who
+ * wrote a post. The author is whose Account it is (`isPersonal` in the AP and JMAP Sessions); a
+ * Group or Organization a user creates is theirs in that sense too.
+ */
 function axismundi_actors_create_principal_account( array $args, string $owner_kind, int $owner_id ) {
 	if ( 'wp_user' !== $owner_kind || ! axismundi_actors_resolve_principal( $owner_kind, $owner_id ) ) {
 		return new WP_Error( 'ax_actors_account_owner', 'A new Account requires a live direct WordPress User owner.' );
 	}
+	$args['actor_author'] = $owner_id;
 	$args['initial_owner_user_id'] = $owner_id;
 	return axismundi_actors_create_local( $args );
 }
@@ -127,7 +134,7 @@ function axismundi_actors_set_principal_role( int $account_id, string $kind, int
 			}
 		}
 		if ( ! $system_target && 'wp_user' === $kind && 'owner' !== $role ) {
-			if ( $id === $account->get_legacy_personal_owner() ) {
+			if ( $id === $account->get_actor_author() ) {
 				return new WP_Error( 'ax_actors_personal_owner', 'Transfer personal ownership before changing its owner access.' );
 			}
 			$existing = $wpdb->get_var( $wpdb->prepare( 'SELECT role FROM %i WHERE identity_id = %d AND principal_kind = %s AND principal_id = %d', axismundi_actors_managers_table(), $account_id, $kind, $id ) );

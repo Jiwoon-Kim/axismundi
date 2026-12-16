@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { ROOT, shortWhen, accessLabel, batchReport, mayPreview, previewNote, type Preview, fileKind, folderTrail, moveBlocked, usageError, usageSummary, type Usage, endsFolder, folderSort, folderTree, holdsAllFolders, formatBytes, quotaLines, setFailure, uploadError, uploadOutcome, type Listing, type Quotas, type UploadResult } from "./files-model.ts";
-import { copyBlocked, saveUploaded, type CopyResult, type FileNode, confirmedShares, sharedTrail, sharedCount, sharedLabel } from "./files-model.ts";
+import { copyBlocked, saveUploaded, type CopyResult, type FileNode, confirmedShares, sharedTrail, sharedCount, sharedLabel, ownerName, sharePlan, readers, type Owner, type People } from "./files-model.ts";
 import { clearFinished, enqueue, settle, summary } from "../shell/upload-queue.ts";
 
-const fixture: {listing: Listing; copy: Record<string, CopyResult>; upload: Record<string, UploadResult>; quota: Record<string, Quotas>; usage: Usage; preview: Record<string, Preview>} =
+const fixture: {listing: Listing; copy: Record<string, CopyResult>; upload: Record<string, UploadResult>; quota: Record<string, Quotas>; usage: Usage; preview: Record<string, Preview>; owners: Owner[]; people: Record<string, People>} =
   JSON.parse(readFileSync(new URL("files.fixture.json", import.meta.url), "utf8"));
 
 test("the Rust fixture reads as the GUI types it", () => {
@@ -96,6 +96,18 @@ test("a folder is marked shared only by its own grants that give something", () 
   assert.equal(sharedCount(dir({P1: {mayRead: true}, P2: {mayRead: true, mayShare: false}})), 2);
   assert.equal(sharedLabel(1), "Shared with 1 person");
   assert.equal(sharedLabel(2), "Shared with 2 people");
+});
+
+test("share shapes from the IPC fixture read as owners, people and a plan", () => {
+  assert.equal(ownerName(fixture.owners, "b", "Account b"), "admin@example.org");
+  assert.equal(ownerName(fixture.owners, "c", "Account c"), "Account c");
+  assert.equal(ownerName(fixture.owners, "x", "Account x"), "Account x");
+  const found = fixture.people["found"];
+  assert.deepEqual(found.kind === "found" ? found.people.map(p => p.name) : null, ["me@example.org", "bob@example.org"]);
+  assert.equal(fixture.people["refused"].kind, "refused");
+  assert.equal(fixture.people["noDirectory"].kind, "noDirectory");
+  assert.deepEqual(sharePlan(["P1", "P2"], ["P2", "P3"]), {add: ["P3"], remove: ["P1"]});
+  assert.deepEqual(readers({"@type": "Directory", id: "d", parentId: null, name: "d", shareWith: {P1: {mayRead: true}, P2: {mayRead: false}}}), ["P1"]);
 });
 
 test("the folder tree shows only folders, unlisted ones as unknown, and stops at a cycle", () => {

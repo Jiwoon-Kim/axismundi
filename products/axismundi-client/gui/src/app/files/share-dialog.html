@@ -1,0 +1,78 @@
+<h2 mat-dialog-title>Share “{{ data.node.name }}”</h2>
+<mat-dialog-content>
+  <p class="note">People you add can view this folder and everything in it.</p>
+
+  <form class="search" (submit)="search($event)">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Find a person</mat-label>
+      <input matInput [formField]="fields.text" autocomplete="off" />
+    </mat-form-field>
+    <button matButton="tonal" type="submit" [disabled]="searching() || !fields.text().value().trim()">Search</button>
+  </form>
+  @if (searching()) { <mat-progress-bar mode="indeterminate" aria-label="Searching" /> }
+
+  @let result = found();
+  @if (result) {
+    @switch (result.kind) {
+      @case ("refused") { <p class="status" role="status">This server does not let you search its people.</p> }
+      @case ("noDirectory") { <p class="status" role="status">This server has no people directory to share with.</p> }
+      @case ("found") {
+        @if (result.people.length) {
+          <ul class="people" aria-label="Search results">
+            @for (person of result.people; track person.id) {
+              <li>
+                <mat-icon aria-hidden="true">person</mat-icon>
+                <span class="who">{{ person.name }}</span>
+                @if (person.id === owner()?.principalId) {
+                  <span class="state">Owner</span>
+                } @else if (wanted().includes(person.id)) {
+                  <span class="state">Added</span>
+                } @else {
+                  <button matButton type="button" (click)="add(person)" [attr.aria-label]="'Add ' + person.name">Add</button>
+                }
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="status" role="status">No one found. Someone you have not shared with yet may need their whole name or acct (user&#64;host).</p>
+        }
+      }
+    }
+  }
+
+  <h3 class="heading" id="share-access">People with access</h3>
+  @let owned = owner();
+  @if (owned || wanted().length) {
+    <ul class="people" aria-labelledby="share-access">
+      @if (owned) {
+        <li>
+          <mat-icon aria-hidden="true">person</mat-icon>
+          <span class="who">{{ name(owned.principalId) }}</span>
+          <span class="state">Owner</span>
+        </li>
+      }
+      @for (id of wanted(); track id) {
+        <li>
+          <mat-icon aria-hidden="true">person</mat-icon>
+          <span class="who">{{ name(id) }}</span>
+          <span class="state">Can view</span>
+          <button matIconButton type="button" (click)="remove(id)" [attr.aria-label]="'Remove ' + name(id)" matTooltip="Remove access">
+            <mat-icon>close</mat-icon>
+          </button>
+        </li>
+      }
+    </ul>
+  } @else {
+    <p class="status">No one else can see this folder.</p>
+  }
+
+  @if (problems().length) {
+    <ul class="problems" role="alert">
+      @for (problem of problems(); track $index) { <li>{{ problem }}</li> }
+    </ul>
+  }
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button matButton type="button" (click)="cancel()">Cancel</button>
+  <button matButton="filled" type="button" [disabled]="!changed() || saving()" (click)="save()">Save</button>
+</mat-dialog-actions>

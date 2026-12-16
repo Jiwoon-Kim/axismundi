@@ -491,6 +491,9 @@
     }
     <button mat-menu-item type="button" (click)="details(node)"><mat-icon>info</mat-icon><span>Details</span></button>
     <button mat-menu-item type="button" (click)="rename(node)"><mat-icon>edit</mat-icon><span>Rename</span></button>
+    @if (canShare(node)) {
+      <button mat-menu-item type="button" (click)="share(node)"><mat-icon>person_add</mat-icon><span>Share…</span></button>
+    }
     <mat-divider />
     <button mat-menu-item type="button" (click)="toClipboard('cut', [node])"><mat-icon>content_cut</mat-icon><span>Cut</span></button>
     <button mat-menu-item type="button" (click)="toClipboard('copy', [node])"><mat-icon>file_copy</mat-icon><span>Copy</span></button>

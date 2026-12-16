@@ -23,6 +23,12 @@
     "failed": {"kind":"failed","error":"Could not load quotas"}
   },
   "usage": {"blobId":"stored","types":["FileNode","Email"],"references":{"FileNode":["file"]}},
+  "owners": [{"accountId":"b","principalId":"Pa","name":"admin@example.org"},{"accountId":"c","principalId":"Pc","name":null}],
+  "people": {
+    "found": {"kind":"found","people":[{"id":"Pme","name":"me@example.org","type":"individual"},{"id":"Pb","name":"bob@example.org","type":"individual"}]},
+    "refused": {"kind":"refused"},
+    "noDirectory": {"kind":"noDirectory"}
+  },
   "preview": {
     "ready": {"kind":"ready","ref":"axismundi-preview://localhost/example","width":256,"height":128,"variant":"thumbnail"},
     "unsupported": {"kind":"unsupported","mediaType":"image/svg+xml"},

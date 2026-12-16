@@ -1,7 +1,7 @@
 //! Native commands for the JMAP FileNode account, independent of Mail and Contacts.
 use std::sync::Arc;
 
-use axismundi_client_core::jmap::{Session, blob, filenode};
+use axismundi_client_core::jmap::{Session, blob, filenode, principals};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::Manager;
@@ -46,6 +46,19 @@ mod tests {
                 },
                 "usage": Usage {blob_id: "stored".into(), types: vec!["FileNode".into(),"Email".into()],
                     references: [("FileNode".into(), vec!["file".into()])].into()},
+                "owners": [
+                    Owner {account_id: "b".into(), principal_id: "Pa".into(), name: Some("admin@example.org".into())},
+                    Owner {account_id: "c".into(), principal_id: "Pc".into(), name: None},
+                ],
+                "people": {
+                    "found": people(principals::Search::Found {people: vec![
+                        principals::Person {id: "Pme".into(), name: "me@example.org".into(), kind: "individual".into()},
+                        principals::Person {id: "Pb".into(), name: "bob@example.org".into(), kind: "individual".into()},
+                        principals::Person {id: "Pt".into(), name: "team@example.org".into(), kind: "other".into()},
+                    ]}),
+                    "refused": people(principals::Search::Refused),
+                    "noDirectory": People::NoDirectory,
+                },
             })
         );
     }
@@ -243,6 +256,13 @@ pub(crate) enum Mutation {
         node_id: String,
         remove_children: bool,
     },
+    /// Grants or withdraws read access for one Principal: a patch of `shareWith/{id}` (RFC 8620 §5.3),
+    /// so other entries on the access list stay as they are.
+    Share {
+        node_id: String,
+        principal_id: String,
+        read: bool,
+    },
 }
 
 #[tauri::command]
@@ -264,6 +284,10 @@ pub(crate) async fn files_mutate(
             node_id,
             remove_children,
         } => json!({"destroy":[node_id],"onDestroyRemoveChildren":remove_children}),
+        Mutation::Share { node_id, principal_id, read } => {
+            let rights = if read { json!({"mayRead": true}) } else { Value::Null };
+            json!({"update":{(node_id):{(format!("shareWith/{principal_id}")): rights}}})
+        }
     };
     run(
         &state,
@@ -271,6 +295,89 @@ pub(crate) async fn files_mutate(
         account_id.as_deref(),
         move |a, s, id| filenode::set(&a.client, s, id, arguments).map_err(error),
     )
+    .await
+}
+
+/// Whose data an Account holds, from its principals:owner (RFC 9670 §1.5.2). `name` is null when the
+/// owner's Principal could not be read; the screen then falls back to the Account's name.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Owner {
+    account_id: String,
+    principal_id: String,
+    name: Option<String>,
+}
+
+fn owners(client: &axismundi_client_core::http::Client, session: &Session) -> Vec<Owner> {
+    let mut by_directory: std::collections::BTreeMap<String, Vec<(String, String)>> = Default::default();
+    for account in session.accounts_with(filenode::CAPABILITY) {
+        if let Some((principal, at)) = principals::owner(session, account) {
+            by_directory.entry(at).or_default().push((account.into(), principal));
+        }
+    }
+    let mut result = Vec::new();
+    for (at, list) in by_directory {
+        let ids: Vec<&str> = list.iter().map(|(_, principal)| principal.as_str()).collect();
+        let found = principals::get(client, session, &at, &ids).unwrap_or_default();
+        for (account_id, principal_id) in list {
+            let name = found.iter().find(|p| p.id == principal_id).map(|p| p.name.clone());
+            result.push(Owner { account_id, principal_id, name });
+        }
+    }
+    result
+}
+
+#[tauri::command]
+pub(crate) async fn files_owners(state: tauri::State<'_, Connection>, connection_id: u32) -> Result<Vec<Owner>, String> {
+    run(&state, connection_id, None, move |a, s, _| Ok(owners(&a.client, s))).await
+}
+
+/// People a folder can be shared with, for a search in the share dialog.
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum People {
+    /// No Account in the Session carries the Principal directory.
+    NoDirectory,
+    /// The server does not let this user search its directory.
+    Refused,
+    /// Individuals only: shares go to people's personal Accounts.
+    Found { people: Vec<principals::Person> },
+}
+
+fn people(search: principals::Search) -> People {
+    match search {
+        principals::Search::Refused => People::Refused,
+        principals::Search::Found { people } => {
+            People::Found { people: people.into_iter().filter(|p| p.kind == "individual").collect() }
+        }
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn files_people(
+    state: tauri::State<'_, Connection>,
+    connection_id: u32,
+    text: String,
+) -> Result<People, String> {
+    run(&state, connection_id, None, move |a, s, _| {
+        let Some(at) = principals::directory_account(s) else { return Ok(People::NoDirectory) };
+        Ok(people(principals::search(&a.client, s, at, text.trim(), 20).map_err(error)?))
+    })
+    .await
+}
+
+/// Names for Principal ids already on an access list; ids the directory does not return are left out.
+#[tauri::command]
+pub(crate) async fn files_principals(
+    state: tauri::State<'_, Connection>,
+    connection_id: u32,
+    ids: Vec<String>,
+) -> Result<Vec<principals::Person>, String> {
+    run(&state, connection_id, None, move |a, s, _| {
+        let Some(at) = principals::directory_account(s) else { return Ok(Vec::new()) };
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        principals::get(&a.client, s, at, &ids).map_err(error)
+    })
     .await
 }
 

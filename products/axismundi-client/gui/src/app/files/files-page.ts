@@ -26,13 +26,14 @@ import { MatToolbar } from "@angular/material/toolbar";
 import { MatTooltip } from "@angular/material/tooltip";
 import { ConnectionService } from "../connection.service";
 import { FilesGridComponent } from "./files-grid";
+import { ShareDialogComponent, type ShareDialogInput } from "./share-dialog";
 import { type Selection, everything, pick, step } from "./selection";
 import { ThumbnailQueue } from "./thumbnail-queue";
 import { EXPANDED } from "../shell/scaffold";
 import { UploadQueueComponent } from "../shell/upload-queue.component";
 import { type QueueFile, type QueueItem, clearFinished, enqueue, settle } from "../shell/upload-queue";
 import { FILENODE, FILENODE_REVISION, type FileNode, type FolderNode, type Listing, type Quotas, type UploadResult, ROOT, accessLabel, batchReport, endsFolder, folderTrail, moveBlocked, folderSort, fileKind, folderTree, formatBytes, type Usage, usageError, usageSummary, type Preview, mayPreview, previewNote, holdsAllFolders,
-  isFolder, kindLabel, quotaLines, dropPlan, startsDrag, saveUploaded, setFailure, uploadError, uploadOutcome, type UploadedFile, copyBlocked, type CopyResult, folderBranch, confirmedShares, sharedTrail } from "./files-model";
+  isFolder, kindLabel, quotaLines, dropPlan, startsDrag, saveUploaded, setFailure, uploadError, uploadOutcome, type UploadedFile, copyBlocked, type CopyResult, folderBranch, confirmedShares, sharedTrail, type Owner, ownerName } from "./files-model";
 
 const PAGE = 200;
 /** Thumbnail requests in flight at once; the rest wait, and leave the queue when their tile leaves the view. */
@@ -142,6 +143,8 @@ export class FilesPage {
   /** The open Account, for the drop targets in the list, the grid and the crumbs. */
   protected readonly scopeAccount = computed(() => this.scope()?.accountId ?? null);
   protected readonly accountName = (id: string | undefined) => this.fileAccounts().find(item => item.id === id)?.name || id || "";
+  /** Whose data each shared Account holds (principals:owner); empty until read, and the Account name stands in. */
+  private readonly owners = signal<readonly Owner[]>([]);
   /** The confirmed shared folders' ids in the open Account (files-model confirmedShares). */
   private readonly scopeShares = computed(() => {
     const found = this.shares().get(this.scope()?.accountId ?? "");
@@ -168,7 +171,7 @@ export class FilesPage {
   /** Every confirmed shared folder, for the "Shared with me" section and page, by name. */
   protected readonly sharedFolders = computed(() => this.others().flatMap(account => {
     const found = this.shares().get(account.id);
-    return Array.isArray(found) ? found.map(node => ({node, accountId: account.id, owner: this.accountName(account.id)})) : [];
+    return Array.isArray(found) ? found.map(node => ({node, accountId: account.id, owner: ownerName(this.owners(), account.id, this.accountName(account.id))})) : [];
   }).sort((a, b) => a.node.name.localeCompare(b.node.name)));
   protected readonly sharedLoading = computed(() => [...this.shares().values()].some(found => found === "loading"));
   /** The sort this server can do; empty means its own order, which the table says. */
@@ -890,7 +893,10 @@ export class FilesPage {
         this.listedBy.set(new Map()); this.partialBy.set(new Map()); this.subfoldersBy.set(new Map());
         this.listing.clear(); this.opened.clear(); this.clipboard.set(null);
         this.shares.set(new Map(accounts.map(account => [account.id, "loading" as const])));
+        this.owners.set([]);
         if (connectionId === undefined) return;
+        if (accounts.length) void invoke<Owner[]>("files_owners", {connectionId}).then(
+          owners => { if (connectionId === this.connection.connected()?.id) this.owners.set(owners); }, () => undefined);
         for (const account of this.own()) void this.listFolders(ROOT, {connectionId, accountId: account.id, readOnly: account.isReadOnly});
         for (const account of accounts) void this.loadShares(connectionId, account.id);
       });
@@ -1207,6 +1213,19 @@ export class FilesPage {
     await this.mutate({kind: "createFolder", parentId: this.folderId(), name}, "notCreated", "folder", "Folder created");
     const accountId = this.scope()?.accountId;
     if (accountId) void this.askSubfolders(accountId, [this.folderId() ?? ROOT], true);
+  }
+  /** Sharing is offered on the user's own writable folders whose rights do not deny it. */
+  protected readonly canShare = (node: FileNode) => isFolder(node) && !this.scope()?.readOnly
+    && this.own().some(account => account.id === this.scope()?.accountId) && node.myRights?.["mayShare"] !== false;
+  protected async share(node: FileNode): Promise<void> {
+    const scope = this.scope();
+    if (!scope || !this.canShare(node)) return;
+    const data: ShareDialogInput = {connectionId: scope.connectionId, accountId: scope.accountId, node};
+    const ref = this.dialog.open<ShareDialogComponent, ShareDialogInput, boolean>(ShareDialogComponent, {data, width: "480px"});
+    if (await ref.afterClosed().toPromise()) {
+      this.snackBar.open("Sharing updated", undefined, {duration: 2500});
+      this.refresh();
+    }
   }
   protected async rename(node: FileNode): Promise<void> {
     const name = await this.askName(`Rename ${isFolder(node) ? "folder" : "file"}`, "Rename", node.name);

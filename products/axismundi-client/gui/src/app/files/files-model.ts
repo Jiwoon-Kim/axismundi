@@ -230,6 +230,28 @@ export function sharedLabel(count: number): string {
   return count === 1 ? "Shared with 1 person" : `Shared with ${count} people`;
 }
 
+/** A Principal as the share dialog shows it (files_people, files_principals in src-tauri/src/files.rs). */
+export interface Person { id: string; name: string; type: string }
+/** files_people: who a search found, or why nobody can be searched for. */
+export type People = {kind: "found"; people: Person[]} | {kind: "refused"} | {kind: "noDirectory"};
+/** files_owners: whose data a shared Account holds; `name` is null when the owner could not be read. */
+export interface Owner { accountId: string; principalId: string; name: string | null }
+
+/** The owner's name for a shared Account, else the Account's own name. */
+export function ownerName(owners: readonly Owner[], accountId: string, fallback: string): string {
+  return owners.find(owner => owner.accountId === accountId)?.name || fallback;
+}
+
+/** The requests that turn the folder's readers into the wanted ones: one grant or withdrawal each. */
+export function sharePlan(current: readonly string[], wanted: readonly string[]): {add: string[]; remove: string[]} {
+  return {add: wanted.filter(id => !current.includes(id)), remove: current.filter(id => !wanted.includes(id))};
+}
+
+/** Principals the folder's own access list lets read, in the list's order. */
+export function readers(node: FileNode): string[] {
+  return Object.entries(node.shareWith ?? {}).filter(([, rights]) => rights?.["mayRead"]).map(([id]) => id);
+}
+
 // --- folder tree -------------------------------------------------------------------------------------
 /** The tree's key for the Account's top level, whose parentId is null. */
 export const ROOT = "";

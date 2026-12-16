@@ -52,9 +52,11 @@ function register( \Axismundi\Jmap\Registry $registry ) : void {
 	// Access lists name Principals (RFC 9670): the directory lists whom to share with. The draft defines no
 	// FileNode properties on a Principal, so its entry under this capability is empty.
 	\Axismundi\Jmap\Principals\register_service( CAPABILITY,
-		static fn( string $account, int $user ) : bool => ( $actor = \Axismundi\Jmap\account_actor( $account ) ) && null !== \Axismundi\Jmap\account_access( $actor, $user ),
+		static fn( string $account, int $user ) : bool => ( ( $actor = \Axismundi\Jmap\account_actor( $account ) ) && null !== \Axismundi\Jmap\account_access( $actor, $user ) )
+			|| in_array( $account, shared_accounts( $user ), true ),
 		static fn( string $account, int $user, bool $available ) : \stdClass => new \stdClass(),
-		static fn( int $user ) : array => array_map( 'strval', array_keys( \Axismundi\Jmap\account_actors( $user ) ) ) );
+		static fn( int $user ) : array => array_map( 'strval', array_keys( \Axismundi\Jmap\account_actors( $user ) ) ),
+		__NAMESPACE__ . '\\related_principals' );
 	// Access lists are keyed by Principal id: until the directory is ready no recipient can be resolved.
 	add_filter( 'axismundi_jmap_capability_ready', static fn( bool $ready, string $uri ) : bool => $ready && ( CAPABILITY !== $uri || \Axismundi\Jmap\Principals\ready() ), 10, 2 );
 }

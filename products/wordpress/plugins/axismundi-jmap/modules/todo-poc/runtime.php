@@ -106,7 +106,28 @@ function register( Registry $registry ) : void {
 	$registry->register_account_provider( CAPABILITY, new \stdClass(), static fn( $actor, $user ) => grant( \Axismundi\Jmap\account_id_from_uuid( $actor->get_uuid() ), $user ), 'todo_poc', null, __NAMESPACE__ . '\\shared_accounts' );
 	// Todo data can be shared with Principals: the shared directory lists it (modules/rfc9670).
 	\Axismundi\Jmap\Principals\register_service( CAPABILITY, __NAMESPACE__ . '\\available', __NAMESPACE__ . '\\describe_principal',
-		static fn( int $user ) : array => array_column( array_filter( account_options( $user ), static fn( $o ) => $o['enabled'] ), 'id' ) );
+		static fn( int $user ) : array => array_column( array_filter( account_options( $user ), static fn( $o ) => $o['enabled'] ), 'id' ),
+		__NAMESPACE__ . '\\related_principals' );
+}
+
+/** Owners of Accounts whose lists are shared with the user, and Principals the user's Accounts share lists with. */
+function related_principals( int $user ) : array {
+	if ( '2' !== get_option( 'ax_jmap_todo_poc_version' ) ) { return array(); }
+	$ids = array();
+	foreach ( shared_accounts( $user, false ) as $account ) {
+		$id = \Axismundi\Jmap\Principals\for_account( (string) $account );
+		if ( null !== $id ) { $ids[] = $id; }
+	}
+	global $wpdb;
+	// Outgoing: only the user's own personal Account (see FileNode related_principals()).
+	foreach ( account_actors( $user ) as $account => $actor ) {
+		if ( ! \Axismundi\Jmap\account_is_personal( $actor, $user ) ) { continue; }
+		foreach ( (array) $wpdb->get_col( $wpdb->prepare( 'SELECT shares_json FROM %i WHERE account_id=%s', table( 'lists' ), (string) $account ) ) as $json ) {
+			$shares = json_decode( (string) $json, true );
+			if ( is_array( $shares ) ) { $ids = array_merge( $ids, array_map( 'strval', array_keys( array_filter( $shares, static fn( $r ) => is_array( $r ) && in_array( true, $r, true ) ) ) ) ); }
+		}
+	}
+	return $ids;
 }
 
 /** Admin transport exercises the same registry, engine and live Account resolver. */

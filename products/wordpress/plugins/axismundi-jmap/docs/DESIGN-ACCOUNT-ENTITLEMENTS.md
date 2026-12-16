@@ -174,6 +174,28 @@ Principal과 FileNode 공유 작업은 다음 순서로 진행한다.
 2. FileNode 개인 공유를 구현한다. 공유와 철회, `myRights`, Session 노출, `changes`를 검증한다.
 3. JMAP 멤버십 관계를 확정한 뒤 그룹 공유를 구현한다. 그전에는 그룹을 공유 대상으로 제공하지 않는다.
 
+1·2는 완료했다(`b89413c`, `54ee7dd`, `dfbea3d`, `8d84324`).
+
+### 4.2 Principal 디렉터리 공개 범위 (소유자 2026-12-16)
+
+Stalwart의 `allowDirectoryQueries`(기본 꺼짐) 모델을 따른다. 사이트 전체 목록을 보는 것과, 이름을 아는 상대를 찾는 것은 다른 문제로 본다. Google Drive도 이메일을 정확히 알아야 상대를 지정할 수 있고, 받는 사람에게 계정이 있어야 한다. 우리 쪽에서는 Account 이름이 그 역할을 하고, 받는 사람은 이 서버의 Account여야 한다.
+
+| 호출 | 닫힘(기본) | 열림(Settings > General "Sharing directory") |
+|---|---|---|
+| `Principal/get` `ids: null`, state | 내가 직접 쓰는 Account의 Principal과 공유 관계가 있는 상대 | 전체 |
+| `Principal/get`에 id 지정 | 살아 있는 Principal이면 누구나 | 전체 |
+| `Principal/query` | 위 범위(부분 문자열 검색) + `name`이 통째로 같은 개인 Principal(대소문자 무시) | 전체(부분 문자열 검색) |
+
+- **공유 관계**는 각 서비스가 `register_service(..., related)`로 알린다. 두 방향을 모두 포함한다. 들어오는 쪽은 나에게 공유한 Account의 주인이고, 나가는 쪽은 내 Account가 공유한 Principal이다.
+- **id를 안다고 권한이 생기지 않는다.** `accounts`와 서비스 항목(`capabilities`)에는 호출자가 접근할 수 있는 것만 나온다. `P`+UUID는 추측할 수 없으므로, id를 안다는 것은 이름으로 찾았거나 이미 관계가 있다는 뜻이다. 이 규칙 덕분에 `query`로 찾은 id를 `get`이 서버 상태 없이 읽을 수 있다.
+- **`name`**은 Account 이름이다(acct가 있으면 `user@host`, 앞에 `@`를 붙이지 않는다. 없으면 표시 이름). 표시 이름은 유일하지 않으므로, 동명이인은 클라이언트가 구분해서 보여 줘야 한다. 검색 결과를 자동으로 공유 대상으로 확정하지 않는다. GUI에서 고르고, 권한을 정하고, 저장해야 반영된다.
+- **`email`**은 항상 null이다. WP 로그인 이메일을 노출하지 않는다. acct가 addr-spec 모양이어도 메일 주소가 아니므로 넣지 않는다.
+- **`type`**은 개인 Account 바인딩(`account_is_personal`)이면 `individual`, 그 밖은 `other`다. AP Actor 타입은 보지 않는다(프로토콜 격리). `group`은 JMAP 멤버십이 생긴 뒤에만 쓴다.
+- **`Principal/set`**은 생성·수정·삭제를 모두 `forbidden`으로 거절한다. Principal은 Account를 따라 생기고 없어지며, Account에서 나온 이름을 여기서 바꾸면 사칭에 쓰일 수 있다(RFC 9670 §6.1).
+- **`principals` capability**는 Account 정책 행 없이(`requires_policy` false) 공유 서비스가 사용 가능한 Account에 붙는다. 공유할 상대를 고르는 것도 그 서비스를 쓰는 일이기 때문이다(§5.2c).
+- **다음 단계:** 공유받은 Account에 `principals:owner`를 붙인다. 받는 사람이 소유자의 Principal을 `get`할 수 있어야 하고(위 범위에 이미 들어 있다), `accountIdForPrincipal`은 받는 사람 자신의 Account를 가리킨다. 그다음 읽기 전용 공유 GUI("선택한 사용자"만, 소유자 표시), 그다음 ShareNotification 순서다. "기존 권한자만"·"누구나" 링크는 링크를 열어 줄 표현 계층(WP 프런트·PWA)이 생긴 뒤로 미룬다.
+- **공유 권한과 구독은 별개다.** 첫 공유는 자동 구독으로 시작할 수 있지만, 구독을 꺼도 권한은 남아야 한다. 반대로 공유를 철회하면 구독과 상관없이 접근이 끊긴다(RFC 9670 §1.4).
+
 ## 5. 실효 판정식 — 기능이 아니라 동작 권한(Permissions)을 Account에 할당하고 User에게 나눠 준다
 
 소유자 정리(2026-12-12): Account에는 accountCapabilities와 `myRights`가 다룰 **동작**을 할당하고,

@@ -148,9 +148,41 @@ function row( string $id ) : ?array {
  *   Principal's `capabilities` for the Principal of that Account.
  * - `accounts( int $user ) : string[]` — the Accounts, in order, where the service is available to the
  *   user; the first one answers principals:owner's accountIdForPrincipal.
+ * - `related( int $user ) : string[]` — Principal ids the user has a sharing relation with through this
+ *   service: owners of Accounts that share data with the user, and Principals the user's Accounts share
+ *   data with. A closed directory lists only these (see visible()).
  */
-function register_service( string $capability, callable $available, callable $describe, callable $accounts ) : void {
-	services()[ $capability ] = array( 'available' => $available, 'describe' => $describe, 'accounts' => $accounts );
+function register_service( string $capability, callable $available, callable $describe, callable $accounts, ?callable $related = null ) : void {
+	services()[ $capability ] = array( 'available' => $available, 'describe' => $describe, 'accounts' => $accounts, 'related' => $related );
+}
+
+/** Settings > General: whether every signed-in user may list and search the whole directory. Off by default. */
+function directory_open() : bool {
+	return '1' === (string) get_option( 'ax_jmap_principal_directory_open', '0' );
+}
+
+/**
+ * Principal ids a closed directory lists for the user: those of the Accounts they use directly, and those
+ * they have a sharing relation with. Anyone else is found only by asking for them by id, or by a query
+ * whose name or text equals that Principal's whole name (query()). Knowing an id grants nothing: an
+ * object's `accounts` and service entries still show only what the user can reach.
+ */
+function related( int $user ) : array {
+	$ids = array();
+	foreach ( array_keys( account_actors( $user ) ) as $account ) {
+		$id = for_account( (string) $account );
+		if ( null !== $id ) { $ids[ $id ] = true; }
+	}
+	foreach ( registered() as $service ) {
+		if ( null === $service['related'] ) { continue; }
+		foreach ( ( $service['related'] )( $user ) as $id ) { $ids[ (string) $id ] = true; }
+	}
+	return $ids;
+}
+
+/** The Principals the user sees without naming them: everyone when the directory is open. */
+function visible( int $user ) : array {
+	return directory_open() ? objects( $user ) : objects( $user, array_keys( related( $user ) ) );
 }
 
 function &services() : array {
@@ -202,11 +234,19 @@ function decorate_account( \stdClass $object, \Axismundi_Actor $actor, int $user
 	return $object;
 }
 
-/** The directory: every live Account's Principal, with what each service shares from it with the user. */
-function objects( int $user ) : array {
+/**
+ * Live Accounts' Principals (all, or only `$ids`), each with what each service shares from it with the user.
+ * A personal Account's Principal is `individual` (a JMAP fact: the Account belongs to one user), any other
+ * `other`; the ActivityPub actor type is not consulted. `name` is the Account's label (acct, else the
+ * display name); `email` stays null: the WordPress login address is never exposed.
+ */
+function objects( int $user, ?array $ids = null ) : array {
 	global $wpdb;
 	require_ready();
-	$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id,actor_id FROM %i ORDER BY id', table() ), ARRAY_A );
+	if ( array() === $ids ) { return array(); }
+	$rows = null === $ids
+		? $wpdb->get_results( $wpdb->prepare( 'SELECT id,actor_id FROM %i ORDER BY id', table() ), ARRAY_A )
+		: $wpdb->get_results( $wpdb->prepare( 'SELECT id,actor_id FROM %i WHERE id IN (' . implode( ',', array_fill( 0, count( $ids ), '%s' ) ) . ') ORDER BY id', table(), ...array_values( $ids ) ), ARRAY_A );
 	check_db();
 	$result = array();
 	foreach ( $rows as $row ) {
@@ -222,15 +262,17 @@ function objects( int $user ) : array {
 			}
 			$capabilities->{$capability} = ( $service['describe'] )( $id, $user, $open );
 		}
-		$result[] = (object) array( 'id' => $row['id'], 'type' => 'other',
+		$personal = \Axismundi\Jmap\account_is_personal( $actor, (int) $actor->get_actor_author() );
+		$result[] = (object) array( 'id' => $row['id'], 'type' => $personal ? 'individual' : 'other',
 			'name' => \Axismundi\Jmap\account_label( $actor ), 'description' => null, 'email' => null, 'timeZone' => null,
 			'capabilities' => $capabilities, 'accounts' => get_object_vars( $accounts ) ? $accounts : null );
 	}
 	return $result;
 }
 
+/** A digest of what the user sees without naming anyone (visible()). */
 function state( string $account, int $user, ?array $objects = null ) : string {
-	return hash_hmac( 'sha256', $account . ':' . $user . ':' . wp_json_encode( $objects ?? objects( $user ) ), wp_salt( 'auth' ) );
+	return hash_hmac( 'sha256', $account . ':' . $user . ':' . wp_json_encode( $objects ?? visible( $user ) ), wp_salt( 'auth' ) );
 }
 
 function select_properties( \stdClass $object, mixed $properties ) : \stdClass {
@@ -244,18 +286,122 @@ function select_properties( \stdClass $object, mixed $properties ) : \stdClass {
 	return $result;
 }
 
+/** `ids: null` lists what the user sees (visible()); named ids answer for any live Principal. */
 function get( \stdClass $args, Context $context ) : \stdClass {
-	$objects = objects( $context->user_id );
+	$visible = visible( $context->user_id );
+	$ids = $args->ids ?? null;
+	if ( null !== $ids && ( ! is_array( $ids ) || ! array_is_list( $ids ) ) ) { throw new MethodError( 'invalidArguments' ); }
+	foreach ( (array) $ids as $id ) { if ( ! \Axismundi\Jmap\valid_id( $id ) ) { throw new MethodError( 'invalidArguments' ); } }
+	$found = null === $ids ? $visible : objects( $context->user_id, array_values( array_unique( $ids ) ) );
 	$indexed = array();
-	foreach ( $objects as $o ) { $indexed[ $o->id ] = $o; }
-	$ids = $args->ids ?? array_keys( $indexed );
-	if ( ! is_array( $ids ) || ! array_is_list( $ids ) ) { throw new MethodError( 'invalidArguments' ); }
+	foreach ( $found as $o ) { $indexed[ $o->id ] = $o; }
 	$list = $missing = array();
-	foreach ( $ids as $id ) {
-		if ( ! \Axismundi\Jmap\valid_id( $id ) ) { throw new MethodError( 'invalidArguments' ); }
+	foreach ( $ids ?? array_keys( $indexed ) as $id ) {
 		if ( isset( $indexed[ $id ] ) ) { $list[] = select_properties( $indexed[ $id ], $args->properties ?? null ); } else { $missing[] = $id; }
 	}
-	return (object) array( 'accountId' => $args->accountId, 'state' => state( $args->accountId, $context->user_id, $objects ), 'list' => $list, 'notFound' => $missing );
+	return (object) array( 'accountId' => $args->accountId, 'state' => state( $args->accountId, $context->user_id, $visible ), 'list' => $list, 'notFound' => array_values( array_unique( $missing ) ) );
+}
+
+/** FilterCondition (RFC 9670 section 2.4): every given property must match; "contains" is a substring. */
+function filter_match( \stdClass $o, $filter ) : bool {
+	if ( null === $filter ) { return true; }
+	if ( ! $filter instanceof \stdClass ) { throw new MethodError( 'invalidArguments' ); }
+	if ( isset( $filter->operator ) ) {
+		if ( ! in_array( $filter->operator, array( 'AND', 'OR', 'NOT' ), true ) || ! is_array( $filter->conditions ?? null ) ) { throw new MethodError( 'unsupportedFilter' ); }
+		$results = array_map( static fn( $c ) => filter_match( $o, $c ), $filter->conditions );
+		return match ( $filter->operator ) { 'AND' => ! in_array( false, $results, true ), 'OR' => in_array( true, $results, true ), 'NOT' => ! in_array( true, $results, true ) };
+	}
+	$contains = static fn( ?string $value, string $needle ) : bool => null !== $value && false !== mb_stripos( $value, $needle );
+	foreach ( get_object_vars( $filter ) as $key => $value ) {
+		$ok = match ( $key ) {
+			'accountIds' => is_array( $value ) ? (bool) array_intersect( array_map( 'strval', $value ), array_keys( (array) ( $o->accounts ?? array() ) ) ) : throw new MethodError( 'invalidArguments' ),
+			'email' => is_string( $value ) ? $contains( $o->email, $value ) : throw new MethodError( 'invalidArguments' ),
+			'name' => is_string( $value ) ? $contains( $o->name, $value ) : throw new MethodError( 'invalidArguments' ),
+			'text' => is_string( $value ) ? $contains( $o->name, $value ) || $contains( $o->email, $value ) || $contains( $o->description, $value ) : throw new MethodError( 'invalidArguments' ),
+			'type', 'timeZone' => is_string( $value ) ? $o->{$key} === $value : throw new MethodError( 'invalidArguments' ),
+			default => throw new MethodError( 'unsupportedFilter' ),
+		};
+		if ( ! $ok ) { return false; }
+	}
+	return true;
+}
+
+/** The `name` and `text` values anywhere in a filter, lowercased: the whole names a closed query may reach. */
+function named_in( $filter ) : array {
+	if ( ! $filter instanceof \stdClass ) { return array(); }
+	$names = array();
+	foreach ( (array) ( $filter->conditions ?? array() ) as $condition ) { $names = array_merge( $names, named_in( $condition ) ); }
+	foreach ( array( 'name', 'text' ) as $key ) { if ( is_string( $filter->{$key} ?? null ) && '' !== $filter->{$key} ) { $names[] = mb_strtolower( $filter->{$key} ); } }
+	return $names;
+}
+
+/**
+ * Principal/query (RFC 9670 section 2.4). An open directory searches everyone. A closed one searches what
+ * the user sees (visible()) plus any personal Account's Principal whose whole name (case-insensitively)
+ * is a `name` or `text` value of the filter: someone who knows the name can find that person, and nobody
+ * can list the site. Finding someone is not sharing with them: that is a separate /set by the client.
+ */
+function query( \stdClass $args, Context $context ) : \stdClass {
+	$filter = $args->filter ?? null;
+	$sort = $args->sort ?? array();
+	$position = $args->position ?? 0;
+	$limit = $args->limit ?? null;
+	if ( ! is_array( $sort ) || ! is_int( $position ) || ! is_int( $args->anchorOffset ?? 0 ) || ( null !== $limit && ( ! is_int( $limit ) || $limit < 0 ) ) || ! is_bool( $args->calculateTotal ?? false ) ) { throw new MethodError( 'invalidArguments' ); }
+	foreach ( $sort as $by ) {
+		if ( ! $by instanceof \stdClass || ! in_array( $by->property ?? null, array( 'name', 'type' ), true ) || ! is_bool( $by->isAscending ?? true ) ) { throw new MethodError( 'unsupportedSort' ); }
+	}
+	$visible = visible( $context->user_id );
+	$pool = array();
+	foreach ( $visible as $o ) { $pool[ $o->id ] = $o; }
+	$names = named_in( $filter );
+	if ( $names && ! directory_open() ) {
+		foreach ( objects( $context->user_id ) as $o ) {
+			if ( 'individual' === $o->type && in_array( mb_strtolower( $o->name ), $names, true ) ) { $pool[ $o->id ] ??= $o; }
+		}
+	}
+	$matched = array_values( array_filter( $pool, static fn( $o ) => filter_match( $o, $filter ) ) );
+	usort( $matched, static function ( $a, $b ) use ( $sort ) : int {
+		foreach ( $sort as $by ) {
+			$order = strcasecmp( (string) $a->{$by->property}, (string) $b->{$by->property} );
+			if ( $order ) { return ( $by->isAscending ?? true ) ? $order : -$order; }
+		}
+		return strcmp( $a->id, $b->id );
+	} );
+	$ids = array_column( $matched, 'id' );
+	$total = count( $ids );
+	if ( isset( $args->anchor ) ) {
+		$at = array_search( $args->anchor, $ids, true );
+		if ( false === $at ) { throw new MethodError( 'anchorNotFound' ); }
+		$position = max( 0, $at + ( $args->anchorOffset ?? 0 ) );
+	} elseif ( $position < 0 ) { $position = max( 0, $total + $position ); }
+	$page = array_slice( $ids, $position, $limit );
+	$result = (object) array( 'accountId' => $args->accountId, // The result, not only the scope: a whole-name match outside the scope can come and go (a rename).
+		'queryState' => hash( 'sha256', state( $args->accountId, $context->user_id, $visible ) . wp_json_encode( array_map( static fn( $o ) => array( $o->id, $o->name, $o->type ), $matched ) ) ),
+		'canCalculateChanges' => false, 'position' => min( $position, $total ), 'ids' => $page );
+	if ( $args->calculateTotal ?? false ) { $result->total = $total; }
+	if ( null !== $limit && count( $page ) < count( array_slice( $ids, $position ) ) ) { $result->limit = $limit; }
+	return $result;
+}
+
+/**
+ * Principal/set (RFC 9670 section 2.3): Principals follow their Accounts, and a name taken from the Account
+ * is not edited here (section 6.1: renames enable spoofing). Every change is refused with "forbidden".
+ */
+function set( \stdClass $args, Context $context ) : \stdClass {
+	$state = state( $args->accountId, $context->user_id );
+	if ( isset( $args->ifInState ) && ( ! is_string( $args->ifInState ) || ! hash_equals( $state, $args->ifInState ) ) ) { throw new MethodError( 'stateMismatch' ); }
+	$refuse = static function ( $keys ) : ?\stdClass {
+		$out = new \stdClass();
+		foreach ( $keys as $key ) { $out->{$key} = (object) array( 'type' => 'forbidden', 'description' => 'Principals follow their Accounts and are not changed through JMAP here.' ); }
+		return get_object_vars( $out ) ? $out : null;
+	};
+	foreach ( array( 'create', 'update' ) as $key ) { if ( isset( $args->{$key} ) && ! $args->{$key} instanceof \stdClass ) { throw new MethodError( 'invalidArguments' ); } }
+	if ( isset( $args->destroy ) && ! is_array( $args->destroy ) ) { throw new MethodError( 'invalidArguments' ); }
+	return (object) array( 'accountId' => $args->accountId, 'oldState' => $state, 'newState' => $state,
+		'created' => null, 'updated' => null, 'destroyed' => null,
+		'notCreated' => $refuse( array_keys( get_object_vars( $args->create ?? new \stdClass() ) ) ),
+		'notUpdated' => $refuse( array_keys( get_object_vars( $args->update ?? new \stdClass() ) ) ),
+		'notDestroyed' => $refuse( array_map( 'strval', $args->destroy ?? array() ) ) );
 }
 
 /** The directory's state is a digest, so any change answers cannotCalculateChanges (RFC 8620 section 5.2). */
@@ -271,11 +417,28 @@ function register( Registry $registry ) : void {
 	$registry->register_type( 'Principal', CAPABILITY, 'https://jmap.io/spec/rfc9670/#section-2' );
 	$registry->register_method( 'Principal/get', CAPABILITY, __NAMESPACE__ . '\\get', true );
 	$registry->register_method( 'Principal/changes', CAPABILITY, __NAMESPACE__ . '\\changes', true );
+	$registry->register_method( 'Principal/query', CAPABILITY, __NAMESPACE__ . '\\query', true );
+	$registry->register_method( 'Principal/set', CAPABILITY, __NAMESPACE__ . '\\set', true );
+	// No Account policy of its own: the directory is there wherever a sharing service is (available()), since
+	// choosing whom to share with is part of using that service (DESIGN-ACCOUNT-ENTITLEMENTS.md section 5.2c).
 	$registry->register_account_provider( CAPABILITY, new \stdClass(), static fn( $actor, $user ) => ready() && available( \Axismundi\Jmap\account_id_from_uuid( $actor->get_uuid() ), $user )
-		? new AccountCapability( (object) array( 'currentUserPrincipalId' => current_user_principal( $user ) ), false ) : null, 'principals' );
+		? new AccountCapability( (object) array( 'currentUserPrincipalId' => current_user_principal( $user ) ), false ) : null, 'principals', null, null, false );
 }
 
 add_action( 'axismundi_jmap_register', __NAMESPACE__ . '\\register' );
 // Unready: the Session leaves principals out, and calls answer serverUnavailable.
 add_filter( 'axismundi_jmap_capability_ready', static fn( bool $ready, string $uri ) : bool => $ready && ( CAPABILITY !== $uri || ready() ), 10, 2 );
 add_filter( 'axismundi_jmap_account_projection', __NAMESPACE__ . '\\decorate_account', 10, 3 );
+
+// Settings > General, beside Membership: who may browse the people of this site when sharing.
+add_action( 'admin_init', static function () : void {
+	register_setting( 'general', 'ax_jmap_principal_directory_open', array(
+		'type' => 'boolean', 'default' => false, 'show_in_rest' => false,
+		'sanitize_callback' => static fn( $value ) : string => empty( $value ) ? '0' : '1',
+	) );
+	add_settings_field( 'ax_jmap_principal_directory_open', __( 'Sharing directory', 'axismundi-jmap' ), static function () : void {
+		echo '<label><input type="checkbox" name="ax_jmap_principal_directory_open" value="1"' . checked( directory_open(), true, false ) . '> '
+			. esc_html__( 'Let signed-in users list and search everyone on this site when sharing', 'axismundi-jmap' ) . '</label>';
+		echo '<p class="description">' . esc_html__( 'When off, people see only those they already share with, and find anyone else by typing their whole name or acct (user@host). Email addresses are never shown.', 'axismundi-jmap' ) . '</p>';
+	}, 'general' );
+} );

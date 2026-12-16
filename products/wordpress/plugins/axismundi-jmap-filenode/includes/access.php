@@ -51,6 +51,24 @@ function shared_accounts( int $user, bool $subscribed_only = false ) : array {
 	return $result;
 }
 
+/** Owners of Accounts that share folders with the user, and Principals the user's Accounts share folders with. */
+function related_principals( int $user ) : array {
+	if ( ! preview_ready() ) { return array(); }
+	$ids = array();
+	foreach ( shared_accounts( $user ) as $account ) {
+		$id = \Axismundi\Jmap\Principals\for_account( (string) $account );
+		if ( null !== $id ) { $ids[] = $id; }
+	}
+	global $wpdb;
+	// Outgoing: only the user's own personal Account. A delegate of someone else's Account does not get
+	// related to whoever that owner shares with (the ids are still on the nodes' shareWith, and get by id works).
+	foreach ( \Axismundi\Jmap\account_actors( $user ) as $account => $actor ) {
+		if ( ! \Axismundi\Jmap\account_is_personal( $actor, $user ) ) { continue; }
+		$ids = array_merge( $ids, (array) $wpdb->get_col( $wpdb->prepare( 'SELECT DISTINCT principal_id FROM %i WHERE account_id=%s', table( 'shares' ), (string) $account ) ) );
+	}
+	return array_map( 'strval', $ids );
+}
+
 final class View {
 	/** 'write' or 'read' (direct Account access), 'shared' (through access lists), or 'none'. */
 	public string $mode;

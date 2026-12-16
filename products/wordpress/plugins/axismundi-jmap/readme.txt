@@ -3,7 +3,7 @@ Contributors: kimjiwoon
 Requires at least: 6.7
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 0.1.1
+Stable tag: 0.1.2
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 Tags: jmap, sync, api, blob storage, rfc 8620
@@ -191,7 +191,7 @@ The plugin does not contact jmap.io, the plugin author, or any analytics service
 
 == Changelog ==
 
-= 0.1.1 =
+= 0.1.2 =
 
 * First public release: RFC 8620 session and request engine, Actor-backed accounts with
   administrator-assigned capabilities and quotas, private blob storage on a local directory or

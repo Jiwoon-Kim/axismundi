@@ -27,8 +27,7 @@ between what was measured and what was claimed.
 
 ## What products may and may not do
 
-Products are thin consumers of `core/` and `bindings/`. They register block
-styles, enqueue assets, and provide WordPress integration code.
-
-They do **not** define ontology entities or binding rules. Those live in
-`core/` and `bindings/`, and the dependency only runs one way.
+Products register block styles, enqueue assets, and provide WordPress
+integration code. Their vocabulary comes from external standards, not from a
+repository ontology. The early ontology and binding research lives in
+`archive/ontology/` as history; no product reads it.

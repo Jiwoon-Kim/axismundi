@@ -74,7 +74,7 @@ products/wordpress/       shipped theme and plugins        source of record
 products/styleguide/      published design-system docs     source of record
 axismundi-lab/            local implementation workbench   evidence, not product
 assets/ and core/design-systems/material3/  protected source inputs
-corpus/ atlas/ bindings/ core/ (except material3)  research and provenance
+archive/ontology/                research and provenance (moved 2026-12-18)
 ```
 
 Within the protected Material 3 directory, the useful distinction is:
@@ -91,19 +91,20 @@ token_ontology.jsonld            provenance, not a published vocabulary
 
 For anything about how WordPress or Gutenberg actually behaves, read the
 Gutenberg repository, WordPress core, or the official documentation. Do not
-answer from `corpus/`, and do not try to keep a copy of upstream current here —
+answer from `archive/ontology/corpus/`, and do not try to keep a copy of upstream current here —
 that is not a maintainable goal and the attempt is what produced the stale
 snapshot.
 
 ### Frozen research
 
-`corpus/`, `atlas/`, `bindings/`, and `core/` outside
-`core/design-systems/material3/` are the investigation that built this
+`archive/ontology/` holds `corpus/`, `atlas/`, `bindings/`, the ontology parts
+of `core/`, and the `builders/` and `refine/` tools; they moved there from the
+repository root on 2026-12-18. They are the investigation that built this
 project's understanding in early 2026. Keep them, cite them for history, and
 do not use them to decide a current implementation. Two verified examples of
 how they mislead:
 
-- `bindings/wordpress-material3/binding_map.json` specifies Button Filled as
+- `archive/ontology/bindings/wordpress-material3/binding_map.json` specifies Button Filled as
   `is-style-filled` and Outlined as `is-style-outlined`. What ships is an
   unclassed Filled default, core's `is-style-outline`, and `is-style-outlined`
   only as a legacy compatibility shim.
@@ -152,8 +153,7 @@ is generated.
 - Do not rename a public CSS class, block name, or token without asking. Saved
   content carries them.
 - Do not change what a published URL serves without asking.
-- Do not delete or rewrite `corpus/`, `atlas/`, `bindings/`, or research parts
-  of `core/`. Frozen is not disposable.
+- Do not delete or rewrite `archive/ontology/`. Frozen is not disposable.
 - Commit or push only when asked. Never force-push, never skip hooks.
 - Ontology, category, and layer-boundary decisions belong to the project owner.
 - **External posts are source-bound.** Before submitting an issue, PR comment,

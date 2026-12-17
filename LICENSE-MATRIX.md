@@ -18,8 +18,8 @@
 |---|---|---|
 | Theme / runtime code | CSS, JS, Python tools, generated theme/runtime code, HTML templates intended as executable/rendered theme assets | GPL-3.0-or-later |
 | Documentation | README files, audit docs, framework docs, CHANGELOG, ROADMAP, governance docs | CC BY-SA 4.0 |
-| Ontology / data | `core/`, `bindings/`, status matrices, binding maps, schema/data projections | CC BY-SA 4.0 |
-| WordPress-derived corpus | `corpus/refined/dev-handbook-clean/` and related WordPress documentation derivatives | Original WordPress documentation terms apply; see section 2 |
+| Ontology / data | `archive/ontology/core/`, `archive/ontology/bindings/`, status matrices, binding maps, schema/data projections | CC BY-SA 4.0 |
+| WordPress-derived corpus | `archive/ontology/corpus/refined/dev-handbook-clean/` and related WordPress documentation derivatives | Original WordPress documentation terms apply; see section 2 |
 | Third-party assets | Fonts, icons, upstream material preserved in asset folders | Original upstream license preserved |
 | Project media placeholders | `assets/media/` image/audio/video placeholders | Per-file license in `assets/LICENSES.md` |
 | Brand identity assets | `assets/brand/` project symbol variants | Project-owned brand assets; see `assets/LICENSES.md` |
@@ -46,7 +46,7 @@ unless a file-level notice says otherwise.
 
 | Field | Value |
 |---|---|
-| Path | `corpus/refined/dev-handbook-clean/` |
+| Path | `archive/ontology/corpus/refined/dev-handbook-clean/` |
 | Source | WordPress Developer Documentation |
 | Content license | Original source terms apply; CC0 where applicable |
 | Code snippets | GPL-2.0-or-later where inherited from WordPress examples |
@@ -69,7 +69,7 @@ unless a file-level notice says otherwise.
 
 | Field | Value |
 |---|---|
-| Path | `core/`, `bindings/`, status matrices, binding maps |
+| Path | `archive/ontology/core/`, `archive/ontology/bindings/`, status matrices, binding maps |
 | License | CC BY-SA 4.0 |
 | License file | `LICENSE-CC-BY-SA-4.0.md` |
 | Rationale | Knowledge/data structures are not ordinary executable code; share-alike preserves reciprocal improvements |

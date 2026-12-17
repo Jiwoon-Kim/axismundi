@@ -108,7 +108,7 @@ WordPress is licensed under GPL-2.0-or-later.
 
 Source: https://wordpress.org/about/license/
 
-The refined WordPress developer documentation in `corpus/` is derived from
+The refined WordPress developer documentation in `archive/ontology/corpus/` is derived from
 WordPress documentation. Original source licensing terms apply; see the license
 matrix for the repository's treatment of corpus refinements and code snippets.
 

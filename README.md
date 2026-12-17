@@ -88,7 +88,8 @@ Nothing here is on WordPress.org yet.
 products/wordpress/                 the shipped products; this is the source of record
 products/styleguide/                the published design-system documentation
 products/reference-implementations/ hand-coded reference for local verification
-core/  bindings/  tools/            the internal ground the products stand on
+tools/                              generators and validators for the products
+archive/ontology/                   the early-2026 ontology research (frozen)
 ```
 
 `products/wordpress/` is authoritative for anything that ships.
@@ -100,23 +101,16 @@ transcription of it.
 measured workbench — component implementations verified by hand before they
 become theme or plugin code. It is not published.
 
-### Repository layers
+### The archived ontology layers
 
-The six layers below are the repository's own ontology, and the direction of
-dependency only ever runs down this table.
-
-| Layer | Directory | Role |
-|---|---|---|
-| A. Corpus | `corpus/` | Raw and refined source documents |
-| B. Atlas | `atlas/` | Rule-based knowledge and audits |
-| C. Core | `core/` | Formal platform and design-system ontologies |
-| D. Bindings | `bindings/` | Cross-ontology translation |
-| E. Products | `products/` | Themes, plugins, and published documentation |
-| F. Tools | `tools/` | Builders, generators, and validators |
-
-Products are thin consumers. They register block styles, enqueue assets, and
-provide WordPress integration code; they do not define ontology entities or
-binding rules, which live in `core/` and `bindings/`.
+The project began as a six-layer knowledge base: corpus, atlas, core ontology,
+bindings, products, and tools. The four research layers were never read by
+anything that ships, so on 2026-12-18 they moved to
+[`archive/ontology/`](archive/ontology/) together with the tools that built
+them. They record how the project's understanding was built; they are not a
+contract for the products. The shipped code follows external standards
+(ActivityStreams, JMAP, JSCalendar, JSContact) rather than a vocabulary of its
+own.
 
 ### Where the assets live
 
@@ -124,7 +118,6 @@ binding rules, which live in `core/` and `bindings/`.
 |---|---|
 | `core/design-systems/material3/assets/` | Upstream Material fonts and icons, before any product subsets them |
 | `products/wordpress/themes/axismundi/assets/` | The theme's own subset fonts, token CSS, and component CSS |
-| `bindings/wordpress-material3/` | The WordPress ↔ Material 3 binding data the theme consumes |
 
 ## Development
 

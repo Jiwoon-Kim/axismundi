@@ -3,8 +3,6 @@
 ```txt
 generators/   write committed files from a declared source
 validators/   check that a committed file still agrees with something else
-builders/     regenerate core/ output from corpus/ and atlas/ (frozen inputs)
-refine/       corpus transformation (frozen)
 ```
 
 ## Generators
@@ -36,9 +34,9 @@ Every validator must:
 
 ## builders/ and refine/
 
-These read `corpus/` and `atlas/`, which are frozen research. Running them
-reproduces a past result; it does not produce current truth. Do not use their
-output to decide a current implementation — see the root `AGENTS.md`.
+These moved to `archive/ontology/tools/` on 2026-12-18 with the research they
+operate on. Their relative paths still assume the old layout; they are kept as
+a record, not as runnable tools.
 
 ## Writing Python here
 

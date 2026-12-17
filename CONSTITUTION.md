@@ -4,7 +4,9 @@
 
 **Author**: KIM Ji-woon. See [AUTHORSHIP.md](AUTHORSHIP.md) for decision territory and the relationship between this Constitution and tools (GPT, Claude) used during its drafting. The articles below are the author's design judgments codified into governing structure; LLMs assisted drafting and challenge-testing but did not author them.
 
-**Constitution version**: v3.4.0 (13 articles; Article 13 added — federation object types are chosen by our own ontology)
+**Constitution version**: v3.5.0 (13 articles; Article 13 revised 2026-12-18 — federation object types come from the standards, custom terms go through a FEP)
+
+> **2026-12-18 note.** Layers A–D (`corpus/`, `atlas/`, the ontology parts of `core/`, `bindings/`) and `tools/builders/`, `tools/refine/` moved to `archive/ontology/`. No shipped product read them. The articles that govern those layers now describe history, not current practice. `core/design-systems/material3/` stays in place as protected source input. Article 13 was revised to standard-first on the same day.
 
 ---
 
@@ -229,13 +231,19 @@ This rule prevents the worst failure mode of a monorepo: edits made directly to 
 
 ---
 
-## Article 13 — Federation object types are ours to choose; a peer's wire format is not our ontology
+## Article 13 — Federation object types come from the standards; anything custom goes through a FEP
 
-Interoperating with an implementation does not mean adopting its type choices. ActivityStreams offers no forum-post type, so every forum implementation picked one: Lemmy sends `Page`, NodeBB sends `Note`, Discourse lets the operator choose, Mobilizon sends `Article`. Those are four answers to the same gap, which is proof that none of them is *the* answer — each one is a local decision, and so is ours.
+Our federation vocabulary is the published one: ActivityStreams 2.0 and its vocabulary, the W3C/OWL vocabularies it builds on, and accepted FEPs. We do not keep a private object ontology for federation. (Until 2026-12-18 this article said the opposite: object types were "decided by our own object ontology". That ontology moved to `archive/ontology/` with no shipped reader, and the rule went with it.)
 
-Ours is decided by our own object ontology, in the same way that `core/wordpress/` never bends to a design system (Article 3). The test is not "what does the peer emit?" but "what does this type mean in the rest of our system?"
+Interoperating with an implementation still does not mean adopting its type choices. ActivityStreams offers no forum-post type, so every forum implementation picked one: Lemmy sends `Page`, NodeBB sends `Note`, Discourse lets the operator choose, Mobilizon sends `Article`. Popularity is not the test. The test is what the type means in the standard's own hierarchy, and what else in our system already uses that branch.
 
-**Locked decisions** (detail: `docs/AXISMUNDI-FORUM-ARCHITECTURE.md`):
+The order of choice is:
+
+1. **A standard type or property that fits.** Pick by its definition in the vocabulary, not by what a peer emits.
+2. **A standard type with a narrower meaning expressed by standard properties** (`inReplyTo`, `context`, `audience`, `tag`, …) when no single type fits.
+3. **Only when the standards have no answer: a custom term, proposed as a FEP.** Until it is accepted it is marked `NON-STANDARD` in code and docs with the reason, under its own namespace in `@context`, and never replaces a standard term a peer expects.
+
+**Worked example** (the Forum plugin was removed on 2026-12-14; the reasoning stays as an example; detail: `docs/AXISMUNDI-FORUM-ARCHITECTURE.md`):
 
 - **A forum root post is an `Article`.** `Page` is rejected: it is a subtype of `Document`, and `Document` is already how Media Library publishes every non-image/audio/video attachment. Using `Page` for discussion would put a PDF and a forum thread in one branch of our own ontology, and the resulting `Document` collection would answer two unrelated questions at once.
 - **A reply is a `Note` with `inReplyTo`.** Replies are messages, not documents. Titles are not repeated onto them.
@@ -243,4 +251,4 @@ Ours is decided by our own object ontology, in the same way that `core/wordpress
 - **Thread context is a per-topic resolvable URI**, not the Group URI. FEP-7888 explicitly permits a forum, channel, or group as `context`, so `context = Group` is a valid reading of that FEP and was not a defect. The reason to move is FEP-11dd: inheritance gives a reply its parent's context, and if that context is the Group then every reply in the Forum inherits the same value and no thread can be named. A per-topic context is what the inheritance rule needs something to be *about*.
 - **Lenient on receive.** A peer's choice is accepted as-is: an inbound root post may be `Article` or `Page`, and a `context` naming the Group is honoured as a compatibility input. Strictness applies to what we emit.
 
-The general rule this article states: **when a protocol leaves a gap, fill it from our own type system and translate at the edge.** Reaching for a peer's type because the peer is popular imports their ontology into ours, and their ontology was never designed around our other objects.
+The general rule this article states: **when a protocol leaves a gap, fill it from the standard vocabulary first, and propose anything new as a FEP.** Reaching for a peer's type because the peer is popular imports their local decision; inventing our own type without a FEP imports ours onto everyone else.

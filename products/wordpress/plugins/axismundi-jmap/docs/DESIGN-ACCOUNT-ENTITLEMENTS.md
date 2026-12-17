@@ -228,47 +228,31 @@ nonce뿐이고(`http.php`), 쓰기 판정은 `account_access()`의 "작성자면
 `entitlement-migration.php`는 코드만 있고 호출하는 곳이 없으며 테이블도 설치되지 않았다. author 역할 새 사용자의
 Account에 정책 행 0개로 filenode·blob·blob2가 열렸다. `account_quota_allows()`·`check_account_limit()`는 호출부가 없다.
 
-### 5.0a 역할은 정체성에 하나, 권한은 프로토콜이 런타임 등록 (소유자 2026-12-17)
+### 5.0a JMAP 역할은 JMAP 코어가 소유한다 (소유자 2026-12-18, 12-17 안 번복)
 
-JMAP Account와 ActivityPub Actor는 같은 정체성이므로 **역할을 프로토콜마다 따로 두지 않는다**. Stalwart Role 하나에
-IMAP·JMAP·WebDAV 권한이 카테고리로 함께 들어 있는 것과 같다. 앞서 정한 "C2S 발행 권한 ≠ JMAP Account 권한"(§4)은
-**누가** 이 정체성으로 행동·접근하느냐(AP=작성자, JMAP=작성자+위임 G)의 분리이고, 역할은 이 정체성이 **무엇을** 할 수
-있느냐의 상한이라 축이 다르다.
+12-17에 "역할은 정체성에 하나, Actors에 저장, AP와 공유, 권한은 프로토콜이 Actors 레지스트리에 등록"으로 적었으나
+**번복한다.** JMAP이 Actors에서 정체성 값만 받고 판정하지 않는다는 프로토콜 도메인 격리(2026-12-13)와 어긋난다.
 
-```txt
-Actors          역할·Account 덮어쓰기 저장 + 권한 레지스트리
-  ↑ register    JMAP core   → jmapCore*, jmapBlob*, jmapPrincipal*, jmapQuota* …
-  ↑ register    FileNode    → jmapFileNode* …
-  ↑ register    Activities  → ap* (Create, Like, Follow, Announce …)
-```
-
-- JMAP 코어가 이미 Actors에 의존하고 FileNode가 JMAP 코어의 capability 레지스트리에 런타임 등록하는 구조를 한 층
-  위로 올린 것이다. JMAP `Registry`의 `legacy_permission_catalog`는 Actors 권한 레지스트리로 옮긴다.
-- **옮기는 테이블은 정체성 층만이다**(§5.3 표의 "소유" 열): 역할(`account_roles`), 역할 권한(`account_role_permissions`),
-  정체성 덮어쓰기(`accounts.role_slug`·모드, `account_permissions`)는 Actors. 위임 G(`account_access`·`access_permissions`),
-  quota(`account_quotas`), Session 투영은 JMAP에 남는다.
-- **기본 역할은 `person`, `group` 둘**(Stalwart User·Group에 대응). 이름은 Actor 타입에서 왔지만 **판정은 타입을 보지
-  않고 붙은 역할만 본다** — 법인 사용자의 Organization Actor도 `person`을 받는다. app·org·service 역할은 실제 쓰임새가
-  생길 때 만든다.
-- 추가 Account의 blob 생성 금지(§5 L1)는 세 번째 역할이 아니라 `person` + Account 덮어쓰기 deny다. 관리자가 열 때는
-  덮어쓰기만 지운다. **막는 대상은 권한 이름 목록이 아니라 "대상 Account에 과금되는 blob 바이트를 늘리는 모든 경로"다**:
-  업로드(`uploadUrl`, `Blob/upload`), 다른 Account에서 들여오는 `Blob/copy`, FileNode 교차 Account 복사·`blobId` 지정
-  생성, 그 밖에 대상 Account의 업로드·참조 행을 새로 만드는 모든 메서드. 물리적으로 이미 저장돼 중복 제거된 blob이라도
-  대상 Account에는 새 사용량이므로 같은 제한을 받는다. 구현은 경로마다 권한을 나열하지 않고, 과금 행을 만드는 한 곳
-  (업로드·참조 행 기록)에서 막는다.
-- 런타임 등록 규칙:
-  1. 등록이 사라진 권한(플러그인 비활성)은 판정에서 "없음"이지만 역할·덮어쓰기 행은 지우지 않는다. 다시 켜면 돌아온다.
-  2. 새 권한은 기존 역할에 자동으로 들어가지 않는다(§5.1). 모듈이 등록할 때 기본 역할 포함을 선언하면 처음 한 번만 넣고,
-     관리자가 바꾼 역할은 덮어쓰지 않는다.
-  3. **덮어쓰기 모드(`inherit`/`merge`/`replace`)는 카테고리(등록한 프로토콜)마다 따로 둔다.** JMAP 관리 화면에서 Files
-     권한만 골라 `replace`해도 `ap*` 권한은 그대로다. 한 프로토콜의 관리 화면은 자기 카테고리의 모드·목록만 쓴다.
-     역할 자체(어느 역할을 붙였나)를 바꾸는 것은 모든 카테고리에 영향이 가므로 Actors의 정체성 화면에서만 하고,
-     영향받는 카테고리를 보여 준다(소유자 확정 2026-12-17).
-     - **카테고리는 권한을 등록할 때 서버가 정한다.** 관리 요청이 넘긴 카테고리를 믿지 않고, 권한 이름으로 레지스트리에서
-       찾는다. JMAP 편집 경로는 JMAP 카테고리 권한만 쓸 수 있고 AP 권한을 넘기면 거절한다(다른 프로토콜도 같다).
-     - 모드 행이 없으면 `inherit`이다.
-  4. **판정은 등록한 플러그인이 한다.** Actors는 "이 정체성의 역할·덮어쓰기가 허용하는 권한 이름 집합"만 돌려준다.
-     WP 관문, 위임 G, 객체 ACL, 작성자 판정은 각 프로토콜 몫이다(프로토콜 도메인 격리 유지).
+- **JMAP Account 역할은 JMAP 코어가 소유한다.** 역할·역할 권한·Account 덮어쓰기·위임 G·quota 모두 JMAP 코어 DB에 두고,
+  Actors·Activities와 **테이블을 공유하지 않는다**. 권한은 `jmap*`만 담는다.
+- 권한 등록은 지금 capability 레지스트리와 같은 방식이다: JMAP 코어가 `jmapCore*`·`jmapBlob*`·`jmapPrincipal*`…을,
+  FileNode가 `jmapFileNode*`을 JMAP 코어 레지스트리에 런타임 등록한다(`legacy_permission_catalog`의 후속).
+- 덮어쓰기 모드는 Account당 하나(`ax_jmap_accounts.permissions_mode`)로 충분하다. 카테고리별 모드(12-17)는 AP 권한과
+  한 표에 섞일 때만 필요했다.
+- **Stalwart 권한 목록을 그대로 가져오지 않는 이유.** Stalwart 권한에는 로그인, IMAP·POP3·WebDAV, 앱 비밀번호,
+  서버 관리(`sys*`)가 데이터 동작과 섞여 있다. 그쪽은 한 계정이 로그인 주체이면서 데이터 소유자라서다. 우리는 로그인·관문은
+  WP User(L3), 데이터 소유는 JMAP Account라서 Account 역할에는 `jmap*` 데이터 동작만 둔다. 역할을 편집할 수 있는
+  관리자라고 그 Account의 데이터를 읽을 수 있는 것도 아니다(위임 G가 따로).
+- **관리 API는 Stalwart `x:Role`·`x:Account`에 개념을 맞춘 WordPress REST 리소스**다(§13, 소유자 2026-12-18):
+  `/axismundi/jmap/v1/admin/roles`, `/admin/roles/{id}`. Stalwart 관리 API는 `/jmap/`의 RPC라서 웹 UI 주소
+  (`/admin/Management/x:Role`)는 참고할 경로가 아니다. 응답은 `id`, `description`, `enabledPermissions`,
+  `disabledPermissions`부터. `roleIds`(포함 역할)는 구현할 때까지 **내지 않는다** — 개념 대응이지 API 호환 약속이 아니다.
+- **ActivityPub 쪽은 따로, 나중에(§11-11).** `axismundi/activitypub/v1`에서는 Actor가 역할을 갖고 Activities가 권한을
+  갖는 구조가 될 수 있다. JMAP 역할과 같은 정체성에 붙더라도 저장·판정은 공유하지 않는다.
+- 12-17에서 유지되는 것: 추가 Account의 blob 생성 금지는 세 번째 역할이 아니라 역할 + Account 덮어쓰기 deny이고,
+  막는 대상은 "대상 Account에 과금되는 blob 바이트를 늘리는 모든 경로"다(업로드, 들여오는 `Blob/copy`, FileNode 교차
+  Account 복사·`blobId` 지정 생성 등). 이미 중복 제거돼 저장된 blob도 대상 Account에는 새 사용량이다. 구현은 과금 행을
+  기록하는 한 곳에서 막는다. 관리자가 열 때는 덮어쓰기만 지운다. 기본 역할 이름은 §11-11.
 
 ### 5.1 Stalwart에서 가져오는 것과 다른 것
 
@@ -463,12 +447,10 @@ User 부여 Replace          프리셋을 대체할 뿐, 결과는 여전히 A(a
 ```txt
 ax_jmap_account_roles(slug, label, updated_by, updated_at)
 ax_jmap_account_role_permissions(role_slug, permission, effect enum('allow','deny'))
-소유 Actors (정체성 층, §5.0a — 이름은 옮길 때 Actors 접두사로)
-ax_jmap_accounts.role_slug                                   정체성 하나에 역할 하나(첫 버전)
-ax_jmap_account_permission_modes(account_id, category, mode enum('inherit','merge','replace'))  카테고리별 모드
+모두 JMAP 코어 소유(§5.0a, 2026-12-18) — Actors·Activities와 테이블 공유 없음
+ax_jmap_accounts.role_slug, permissions_mode enum('inherit','merge','replace')   Account 하나에 역할 하나(첫 버전)
 ax_jmap_account_permissions(account_id, permission, effect)  Merge/Replace 목록(권한 이름이 카테고리를 정함)
 
-소유 JMAP
 ax_jmap_account_quotas(account_id, quota_key, value)          quota는 Account에만(2026-12-17)
 ax_jmap_role_quotas(…)                                       초안에 있었음 — 역할 분리로 쓰지 않음, 이관 후 제거
 ax_jmap_wp_role_map(…)                                       초안에 있었음 — 런타임 추론 금지(§5.0), 이관·생성 기본값 선택에만
@@ -835,6 +817,10 @@ subscriber       (없음)      ← Account·Actor는 만들지만 JMAP 권한 0
     - 어떤 기존 Account가 "기본 할당 대상"인지 — User당 여러 작성 Account가 이미 있는 설치(wp-env admin, 스테이징
       kimjiwoon96)에서 고르는 규칙.
     - 포함 역할(`roleIds`, Stalwart Extends)은 첫 버전에 없음 — 그대로 둘지.
+11. **JMAP 역할 관리 API와 이름(2026-12-18 열림)** — 소유는 JMAP 코어로 정리(§5.0a). 남은 것:
+    - ~~경로~~ → `/admin/roles`·`/admin/roles/{id}`로 확정(2026-12-18, §5.0a·§13).
+    - 기본 역할 이름: `user`·`group`(Stalwart) vs `person`·`group`. 시스템 Actor용 `service` 역할을 둘지.
+    - AP 쪽(Actor 역할 + Activities 권한)은 별개 설계 — 나중에.
 
 ## 12. 감사 계획
 
@@ -898,10 +884,10 @@ Stalwart에는 JMAP 말고 관리 표면이 없어서 자연스러운 선택이�
 **제안: WordPress REST.** 같은 네임스페이스 아래 관리 경로를 둔다.
 
 ```txt
-GET/POST/PATCH /wp-json/axismundi/jmap/v1/admin/account-roles      (역할·세트, WP 역할 대응표)
+GET/POST/PATCH /wp-json/axismundi/jmap/v1/admin/roles[/{id}]      (Account 역할 ≈ x:Role: id·description·enabled/disabledPermissions)
 GET        /wp-json/axismundi/jmap/v1/admin/accounts            (WP 목록 관례: page·per_page·search, X-WP-Total)
 GET/PATCH  /wp-json/axismundi/jmap/v1/admin/accounts/{accountId}  (Account 프로필: 역할·덮어쓰기, revision 으로 CAS)
-GET        /wp-json/axismundi/jmap/v1/admin/roles               (capability별 WP cap·역할, 부여/회수는 PATCH)
+GET        /wp-json/axismundi/jmap/v1/admin/capabilities        (L3 관문: capability별 WP cap·역할, 부여/회수는 PATCH)
 GET/PATCH  /wp-json/axismundi/jmap/v1/admin/users/{userId}       (Account 연결·User별 좁힘·기본 Account)
 GET        /wp-json/axismundi/jmap/v1/admin/users/{userId}/session  (그 User 기준 Session preview, 읽기 전용)
 ```

@@ -133,6 +133,14 @@ try {
 		&& ! FileNode\readable_reference( false, array( 'owner_kind' => 'FileNode', 'owner_ref' => $n['s'], 'blob_id' => $blob ), $a, $uc ),
 		'Blob bytes: B reads s.txt, not p.txt; C reads neither' );
 	$check( 200 === $download( $ub, $a, $blob ) && 404 === $download( $uc, $a, $blob ), 'The download route serves the shared file to B, not to C' );
+	// The fixture's files share one blob, so the refusal above is per user. Content held only by a file in
+	// Private must also be refused to B over HTTP, even though B reaches the same Account through Shared.
+	$secret = $as( $ua, 'Blob/upload', $a, array( 'create' => (object) array( 'b' => array( 'data' => array( array( 'data:asText' => 'private only ' . wp_generate_uuid4() ) ) ) ) ) )->created->b->id;
+	$blobs[] = $secret;
+	$hidden = $as( $ua, 'FileNode/set', $a, array( 'create' => (object) array( 'h' => $file( 'hidden.txt', $secret, $n['private'] ) ) ) )->created->h->id ?? null;
+	$check( is_string( $hidden ) && 404 === $download( $ub, $a, $secret ) && 200 === $download( $ua, $a, $secret ),
+		'The download route refuses B a blob held only in Private; A still downloads it' );
+	$as( $ua, 'FileNode/set', $a, array( 'destroy' => array( $hidden ) ) );
 	// The reference check asks whether the node still holds the requested content, not only whether it has one.
 	$other_bytes = $as( $ua, 'Blob/upload', $a, array( 'create' => (object) array( 'b' => array( 'data' => array( array( 'data:asText' => 'replacement ' . wp_generate_uuid4() ) ) ) ) ) )->created->b->id;
 	$blobs[] = $other_bytes;

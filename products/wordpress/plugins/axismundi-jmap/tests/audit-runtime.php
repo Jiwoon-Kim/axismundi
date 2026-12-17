@@ -70,7 +70,8 @@ try {
 	$assert( \Axismundi\Jmap\migrate_account_ids() && $account === \Axismundi\Jmap\account_id_for_actor( $id ), 'Completed Account ID migration is replay-safe' );
 	$assert( $id === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT actor_id FROM %i WHERE actor_id=%d', accounts_table(), $id ) ), 'Account configuration uses the Actor ID immediately after creation' );
 	$columns = $wpdb->get_col( 'SHOW COLUMNS FROM ' . accounts_table() );
-	$assert( array( 'actor_id','revision','updated_at' ) === $columns, 'No independent Account UUID, status or identity is stored' );
+	// permissions_mode (entitlement store) is Account configuration, not identity.
+	$assert( array( 'actor_id','revision','updated_at' ) === array_values( array_diff( $columns, array( 'permissions_mode' ) ) ), 'No independent Account UUID, status or identity is stored' );
 	$registry = runtime_registry();
 	$assert( $registry === runtime_registry() && $registry->supports( CORE ), 'One registered Core runtime is reused' );
 	wp_set_current_user( $owner );

@@ -509,8 +509,8 @@ User 부여 Replace          프리셋을 대체할 뿐, 결과는 여전히 A(a
 우회할 수 없다. 역할·모드·명시적 허용/거부는 저장하고 실효 권한은 계산한다.
 
 ```txt
-ax_jmap_account_roles(slug, label, updated_by, updated_at)
-ax_jmap_account_role_permissions(role_slug, permission, effect enum('allow','deny'))
+ax_jmap_roles(slug, label, builtin, updated_by, updated_at)      역할 정의(이름 충돌 피해 2026-12-18 정함)
+ax_jmap_role_permissions(role_slug, permission, effect enum('allow','deny'))
 모두 JMAP 코어 소유(§5.0a, 2026-12-18) — Actors·Activities와 테이블 공유 없음
 ax_jmap_accounts.permissions_mode enum('inherit','merge','replace')
 ax_jmap_account_roles(account_id, role_slug)                 Account에 역할 여럿(§5.0b)

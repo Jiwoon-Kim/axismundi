@@ -75,7 +75,11 @@ function install_account_store() : bool {
 		if ( null === $fk && false === $wpdb->query( "ALTER TABLE {$table} ADD FOREIGN KEY ({$column}) REFERENCES {$parent}({$key}) ON DELETE CASCADE" ) ) { return false; }
 	}
 	// Activation/recovery writes configuration, never new Actors or access grants.
+	$missing = $wpdb->get_col( "SELECT a.id FROM {$actors} a LEFT JOIN {$accounts} j ON j.actor_id=a.id WHERE a.origin='local' AND j.actor_id IS NULL" );
+	if ( $wpdb->last_error ) { return false; }
 	if ( false === $wpdb->query( "INSERT INTO {$accounts} (actor_id,revision,updated_at) SELECT id,1,UTC_TIMESTAMP() FROM {$actors} WHERE origin='local' ON DUPLICATE KEY UPDATE actor_id=VALUES(actor_id)" ) ) { return false; }
+	// Recovered Accounts are new Accounts: they get their default role like any other (§5.0b).
+	if ( $missing && ! assign_default_roles( array_map( 'intval', $missing ) ) ) { return false; }
 	if ( '2' === $version ) { return true; }
 	update_option( 'ax_jmap_db_version', '1', false );
 	return migrate_account_ids();
@@ -89,7 +93,11 @@ add_action( 'plugins_loaded', __NAMESPACE__ . '\\maybe_install_account_store', 2
 function provision_account( \Axismundi_Actor $actor ) : bool {
 	if ( ! $actor->is_local() || '2' !== get_option( 'ax_jmap_db_version' ) ) { return false; }
 	global $wpdb;
-	return false !== $wpdb->query( $wpdb->prepare( 'INSERT INTO %i (actor_id,revision,updated_at) VALUES (%d,1,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE actor_id=VALUES(actor_id)', accounts_table(), $actor->get_identity_id() ) );
+	$inserted = $wpdb->query( $wpdb->prepare( 'INSERT IGNORE INTO %i (actor_id,revision,updated_at) VALUES (%d,1,UTC_TIMESTAMP())', accounts_table(), $actor->get_identity_id() ) );
+	if ( false === $inserted ) { return false; }
+	// Only a newly created Account receives the default role. Re-provisioning an existing Account must
+	// not restore roles an administrator removed on purpose (§5.0b).
+	return 1 !== $inserted || assign_default_roles( array( $actor->get_identity_id() ) );
 }
 add_action( 'axismundi_actors_local_actor_created', __NAMESPACE__ . '\\provision_account' );
 

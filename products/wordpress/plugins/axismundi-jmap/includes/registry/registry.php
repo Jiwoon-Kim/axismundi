@@ -59,6 +59,38 @@ final class Registry {
 		return array_map( static fn( $items ) => array_values( array_unique( $items ) ), $catalog );
 	}
 
+	/**
+	 * Every registered Account permission with the capabilities that carry it and whether it writes.
+	 * Modules register methods at runtime, so this is the permission registry: a permission exists
+	 * because a method exists. Used for role seeding and the legacy/new parity audit.
+	 */
+	public function permission_catalog() : array {
+		// "writes" is what dispatch requires of the Account (the method's registered flag), not a guess from
+		// the verb: Principal/set is registered without it, and its handler decides what may change.
+		$writes = array( 'jmapBlobUpload' => true, 'jmapBlobDownload' => false, 'fileNodeShare' => true );
+		foreach ( $this->methods as $name => $method ) {
+			if ( ! $method['account_bound'] ) { continue; }
+			[ $type, $operation ] = explode( '/', $name );
+			$operations = 'set' === $operation ? array( 'Create', 'Update', 'Destroy' ) : array( ucfirst( $operation ) );
+			if ( 'Blob/set' === $name ) { $operations = array( 'Create', 'Update', 'ReleaseUpload' ); }
+			if ( 'TodoList/set' === $name ) { $operations[] = 'Share'; }
+			foreach ( $operations as $verb ) { $writes[ 'jmap' . $type . $verb ] = $method['writes']; }
+		}
+		$result = array();
+		foreach ( $this->legacy_permission_catalog() as $uri => $permissions ) {
+			foreach ( $permissions as $permission ) {
+				$result[ $permission ]['capabilities'][] = $uri;
+				$result[ $permission ]['writes'] = $writes[ $permission ];
+			}
+		}
+		return $result;
+	}
+
+	/** Capabilities an Account receives only when a policy enables them (opt-in modules). */
+	public function policy_capabilities() : array {
+		return array_keys( array_filter( $this->account_providers, static fn( $entry ) => $entry['requires_policy'] ) );
+	}
+
 	public function register_capability_conflict( string $left, string $right ) : void {
 		if ( $this->frozen || $left === $right || ! $this->supports( $left ) || ! $this->supports( $right )
 			|| isset( $this->capability_conflicts[$left][$right], $this->capability_conflicts[$right][$left] ) ) {

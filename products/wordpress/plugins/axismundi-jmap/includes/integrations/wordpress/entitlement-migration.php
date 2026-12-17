@@ -1,31 +1,42 @@
 <?php
-/** Prepare the entitlement store without switching the live Session projector. */
+/**
+ * Install the Account role store and carry existing Accounts into it without changing what they allow.
+ *
+ * Each Account receives the built-in role of its Actor type. Wherever the legacy capability policy
+ * allowed more or less than that role, the difference is written as an explicit Account override,
+ * so an administrator can see it and remove it. The rule that extra Accounts get no default storage
+ * is a separate, visible step; this migration does not slip it in (DESIGN-ACCOUNT-ENTITLEMENTS.md §10).
+ *
+ * Delegation (who may act on an Account) stays in the legacy delegates table for now.
+ */
 namespace Axismundi\Jmap;
 
 defined( 'ABSPATH' ) || exit;
 
-/**
- * Read legacy configuration into the new store. Call during a coordinated
- * cutover with writers stopped. Until then the legacy store stays authoritative.
- */
+/** Permissions the legacy policy allows on one Account: Core, every non-policy capability, enabled policies. */
+function legacy_allowed_permissions( int $actor_id, Registry $registry ) : array {
+	$catalog = $registry->legacy_permission_catalog();
+	$opt_in = array_fill_keys( $registry->policy_capabilities(), true );
+	$allowed = array_fill_keys( $catalog[ CORE ] ?? array(), true );
+	foreach ( $registry->account_providers() as $uri => $_ ) {
+		if ( isset( $opt_in[ $uri ] ) ) {
+			$policy = account_policy( $actor_id, $uri );
+			if ( ! $policy || ! $policy->enabled ) { continue; }
+		}
+		foreach ( $catalog[ $uri ] ?? array() as $permission ) { $allowed[ $permission ] = true; }
+	}
+	return $allowed;
+}
+
+/** Call explicitly (WP-CLI or a coordinated cutover), never on a read path. */
 function migrate_entitlement_store() : array {
 	global $wpdb;
 	if ( ! access_ready() ) { throw new \RuntimeException( 'Legacy Account storage is not ready.' ); }
-	$prefix = $wpdb->prefix . 'ax_jmap_';
-	$roles = $prefix . 'account_roles';
-	$role_permissions = $prefix . 'account_role_permissions';
-	$permissions = $prefix . 'account_permissions';
-	$role_quotas = $prefix . 'role_quotas';
-	$account_quotas = $prefix . 'account_quotas';
-	$access = $prefix . 'account_access';
-	$access_permissions = $prefix . 'access_permissions';
-	$role_map = $prefix . 'wp_role_map';
 	$version_key = 'ax_jmap_entitlement_store_version';
-	$lock = 'ax-jmap-entitlements:' . substr( hash( 'sha256', DB_NAME . ':' . $prefix ), 0, 32 );
+	$lock = 'ax-jmap-entitlements:' . substr( hash( 'sha256', DB_NAME . ':' . $wpdb->prefix ), 0, 32 );
 	if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) ) {
 		throw new \RuntimeException( 'The entitlement migration is already running.' );
 	}
-
 	$write = static function ( $result ) : int {
 		if ( false === $result ) { throw new \RuntimeException( 'Entitlement migration write failed.' ); }
 		return (int) $result;
@@ -34,141 +45,107 @@ function migrate_entitlement_store() : array {
 	try {
 		$version = $wpdb->get_var( $wpdb->prepare( 'SELECT option_value FROM %i WHERE option_name=%s', $wpdb->options, $version_key ) );
 		if ( $wpdb->last_error ) { throw new \RuntimeException( 'Cannot read the entitlement store version.' ); }
-		if ( '1' === $version ) { return array( 'already_migrated' => true ); }
+		if ( ENTITLEMENT_VERSION === $version ) { return array( 'already_migrated' => true ); }
 		if ( null !== $version ) { throw new \RuntimeException( 'Unknown entitlement store version.' ); }
 
 		$accounts = accounts_table();
+		$roles = roles_table();
+		$role_permissions = role_permissions_table();
+		$account_roles = account_roles_table();
+		$overrides_table = account_permissions_table();
+		$quotas_table = account_quotas_table();
+		// DDL commits implicitly in MySQL, so tables are created before the data transaction.
 		$write( $wpdb->query( $wpdb->prepare( 'CREATE TABLE IF NOT EXISTS %i (
-			slug varchar(191) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
-			label varchar(191) CHARACTER SET utf8mb4 NOT NULL, updated_by bigint unsigned NULL, updated_at datetime NOT NULL
+			slug varchar(191) PRIMARY KEY, label varchar(191) CHARACTER SET utf8mb4 NOT NULL, builtin tinyint(1) NOT NULL DEFAULT 0,
+			updated_by bigint unsigned NULL, updated_at datetime NOT NULL
 		) ENGINE=InnoDB DEFAULT CHARACTER SET ascii COLLATE ascii_bin', $roles ) ) );
 		$write( $wpdb->query( $wpdb->prepare( "CREATE TABLE IF NOT EXISTS %i (
 			role_slug varchar(191) NOT NULL, permission varchar(191) NOT NULL, effect enum('allow','deny') NOT NULL,
 			PRIMARY KEY (role_slug,permission), FOREIGN KEY (role_slug) REFERENCES %i(slug) ON DELETE CASCADE
 		) ENGINE=InnoDB DEFAULT CHARACTER SET ascii COLLATE ascii_bin", $role_permissions, $roles ) ) );
+		$write( $wpdb->query( $wpdb->prepare( 'CREATE TABLE IF NOT EXISTS %i (
+			account_id bigint unsigned NOT NULL, role_slug varchar(191) NOT NULL, PRIMARY KEY (account_id,role_slug),
+			FOREIGN KEY (account_id) REFERENCES %i(actor_id) ON DELETE CASCADE, FOREIGN KEY (role_slug) REFERENCES %i(slug) ON DELETE CASCADE
+		) ENGINE=InnoDB DEFAULT CHARACTER SET ascii COLLATE ascii_bin', $account_roles, $accounts, $roles ) ) );
 		$write( $wpdb->query( $wpdb->prepare( "CREATE TABLE IF NOT EXISTS %i (
 			account_id bigint unsigned NOT NULL, permission varchar(191) NOT NULL, effect enum('allow','deny') NOT NULL,
 			PRIMARY KEY (account_id,permission), FOREIGN KEY (account_id) REFERENCES %i(actor_id) ON DELETE CASCADE
-		) ENGINE=InnoDB DEFAULT CHARACTER SET ascii COLLATE ascii_bin", $permissions, $accounts ) ) );
-		$write( $wpdb->query( $wpdb->prepare( 'CREATE TABLE IF NOT EXISTS %i (
-			role_slug varchar(191) NOT NULL, quota_key varchar(191) NOT NULL, value bigint unsigned NOT NULL,
-			PRIMARY KEY (role_slug,quota_key), FOREIGN KEY (role_slug) REFERENCES %i(slug) ON DELETE CASCADE
-		) ENGINE=InnoDB DEFAULT CHARACTER SET ascii COLLATE ascii_bin', $role_quotas, $roles ) ) );
+		) ENGINE=InnoDB DEFAULT CHARACTER SET ascii COLLATE ascii_bin", $overrides_table, $accounts ) ) );
 		$write( $wpdb->query( $wpdb->prepare( 'CREATE TABLE IF NOT EXISTS %i (
 			account_id bigint unsigned NOT NULL, quota_key varchar(191) NOT NULL, value bigint unsigned NOT NULL,
 			PRIMARY KEY (account_id,quota_key), FOREIGN KEY (account_id) REFERENCES %i(actor_id) ON DELETE CASCADE
-		) ENGINE=InnoDB DEFAULT CHARACTER SET ascii COLLATE ascii_bin', $account_quotas, $accounts ) ) );
-		$write( $wpdb->query( $wpdb->prepare( "CREATE TABLE IF NOT EXISTS %i (
-			account_id bigint unsigned NOT NULL, user_id bigint unsigned NOT NULL, relation enum('personal','delegate') NOT NULL,
-			preset enum('read','write','admin') NOT NULL, permissions_mode enum('inherit','merge','replace') NOT NULL DEFAULT 'inherit',
-			granted_by bigint unsigned NULL, PRIMARY KEY (account_id,user_id), KEY user_accounts (user_id,account_id),
-			FOREIGN KEY (account_id) REFERENCES %i(actor_id) ON DELETE CASCADE
-		) ENGINE=InnoDB DEFAULT CHARACTER SET ascii COLLATE ascii_bin", $access, $accounts ) ) );
-		$write( $wpdb->query( $wpdb->prepare( "CREATE TABLE IF NOT EXISTS %i (
-			account_id bigint unsigned NOT NULL, user_id bigint unsigned NOT NULL, permission varchar(191) NOT NULL,
-			effect enum('allow','deny') NOT NULL, PRIMARY KEY (account_id,user_id,permission),
-			FOREIGN KEY (account_id,user_id) REFERENCES %i(account_id,user_id) ON DELETE CASCADE
-		) ENGINE=InnoDB DEFAULT CHARACTER SET ascii COLLATE ascii_bin", $access_permissions, $access ) ) );
-		$write( $wpdb->query( $wpdb->prepare( 'CREATE TABLE IF NOT EXISTS %i (
-			wp_role varchar(191) PRIMARY KEY, role_slug varchar(191) NOT NULL,
-			FOREIGN KEY (role_slug) REFERENCES %i(slug) ON DELETE CASCADE
-		) ENGINE=InnoDB DEFAULT CHARACTER SET ascii COLLATE ascii_bin', $role_map, $roles ) ) );
-		foreach ( array( $roles, $role_permissions, $permissions, $role_quotas, $account_quotas, $access, $access_permissions, $role_map, $accounts, $wpdb->options ) as $table ) {
+		) ENGINE=InnoDB DEFAULT CHARACTER SET ascii COLLATE ascii_bin', $quotas_table, $accounts ) ) );
+		foreach ( array( $roles, $role_permissions, $account_roles, $overrides_table, $quotas_table, $accounts, $wpdb->options ) as $table ) {
 			if ( 'InnoDB' !== $wpdb->get_var( $wpdb->prepare( 'SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s', $table ) ) ) {
 				throw new \RuntimeException( 'Entitlement migration requires transactional tables.' );
 			}
 		}
 		$columns = $wpdb->get_col( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $accounts ) );
 		if ( $wpdb->last_error ) { throw new \RuntimeException( 'Cannot inspect the Account schema.' ); }
-		if ( ! in_array( 'role_slug', $columns, true ) ) {
-			$write( $wpdb->query( $wpdb->prepare( 'ALTER TABLE %i ADD COLUMN role_slug varchar(191) CHARACTER SET ascii COLLATE ascii_bin NULL', $accounts ) ) );
-		}
 		if ( ! in_array( 'permissions_mode', $columns, true ) ) {
 			$write( $wpdb->query( $wpdb->prepare( "ALTER TABLE %i ADD COLUMN permissions_mode enum('inherit','merge','replace') NOT NULL DEFAULT 'inherit'", $accounts ) ) );
 		}
 
 		$registry = runtime_registry();
-		$catalog = $registry->legacy_permission_catalog();
-		$providers = $registry->account_providers();
-		$base = array();
-		foreach ( $catalog as $uri => $items ) {
-			// Todo and its Principal directory were opt-in on existing sites.
-			if ( in_array( $uri, array( TodoPoc\CAPABILITY, TodoPoc\PRINCIPALS ), true ) ) { continue; }
-			foreach ( $items as $permission ) {
-				if ( ! str_ends_with( strtolower( $permission ), 'share' ) ) { $base[ $permission ] = true; }
-			}
-		}
+		$opt_in = array_fill_keys( $registry->policy_capabilities(), true );
 		$write( $wpdb->query( 'START TRANSACTION' ) );
 		$transaction = true;
-		$write( $wpdb->insert( $roles, array( 'slug' => 'user', 'label' => 'User', 'updated_at' => gmdate( 'Y-m-d H:i:s' ) ) ) );
-		foreach ( $base as $permission => $_ ) {
-			$write( $wpdb->insert( $role_permissions, array( 'role_slug' => 'user', 'permission' => $permission, 'effect' => 'allow' ) ) );
-		}
-		$role_count = 0;
-		foreach ( wp_roles()->roles as $slug => $role ) {
-			if ( empty( $role['capabilities']['read'] ) ) { continue; }
-			$role_count += $write( $wpdb->insert( $role_map, array( 'wp_role' => $slug, 'role_slug' => 'user' ) ) );
-		}
-		// Non-personal Accounts do not have a WordPress role to inherit.
-		$write( $wpdb->query( $wpdb->prepare(
-			'UPDATE %i j JOIN %i a ON a.id=j.actor_id SET j.role_slug=%s WHERE COALESCE(a.actor_author,0)=0 OR a.id=%d',
-			$accounts, axismundi_actors_actors_table(), 'user', (int) get_option( 'ax_actors_system_actor_id' )
-		) ) );
-
-		$legacy = $wpdb->get_results( $wpdb->prepare( 'SELECT account_id,capability_uri,enabled,limits_json FROM %i ORDER BY account_id,capability_uri', policies_table() ), ARRAY_A );
-		if ( $wpdb->last_error ) { throw new \RuntimeException( 'Cannot read legacy capability policy.' ); }
-		$by_account = array();
-		foreach ( $legacy as $row ) {
-			$uri = $row['capability_uri'];
-			if ( ! isset( $providers[ $uri ], $catalog[ $uri ] ) ) {
-				throw new \RuntimeException( 'A legacy policy has no registered capability provider or operation.' );
+		$seeded = array();
+		foreach ( BUILTIN_ROLES as $slug ) {
+			$write( $wpdb->insert( $roles, array( 'slug' => $slug, 'label' => ucfirst( $slug ), 'builtin' => 1, 'updated_at' => gmdate( 'Y-m-d H:i:s' ) ) ) );
+			$seeded[ $slug ] = array_fill_keys( builtin_role_permissions( $slug, $registry ), true );
+			foreach ( $seeded[ $slug ] as $permission => $_ ) {
+				$write( $wpdb->insert( $role_permissions, array( 'role_slug' => $slug, 'permission' => $permission, 'effect' => 'allow' ) ) );
 			}
-			$by_account[ $row['account_id'] ][ $uri ] = $row;
 		}
-		$actors = $wpdb->get_col( $wpdb->prepare( 'SELECT actor_id FROM %i ORDER BY actor_id', $accounts ) );
+
+		$rows = $wpdb->get_results( $wpdb->prepare(
+			'SELECT j.actor_id,a.actor_type FROM %i j JOIN %i a ON a.id=j.actor_id ORDER BY j.actor_id', $accounts, axismundi_actors_actors_table()
+		), ARRAY_A );
 		if ( $wpdb->last_error ) { throw new \RuntimeException( 'Cannot read legacy Accounts.' ); }
-		$overrides = $quotas = 0;
-		foreach ( $actors as $actor_id ) {
-			$allowed = array_fill_keys( $catalog[ CORE ], true );
+		$counts = array( 'accounts' => count( $rows ), 'roles' => array(), 'overrides_allow' => 0, 'overrides_deny' => 0, 'merge_accounts' => 0, 'quotas' => 0 );
+		foreach ( $rows as $row ) {
+			$actor_id = (int) $row['actor_id'];
+			$slug = default_role_for_actor_type( (string) $row['actor_type'] );
+			$role = array();
+			if ( null !== $slug ) {
+				$write( $wpdb->insert( $account_roles, array( 'account_id' => $actor_id, 'role_slug' => $slug ) ) );
+				$role = $seeded[ $slug ];
+				$counts['roles'][ $slug ] = ( $counts['roles'][ $slug ] ?? 0 ) + 1;
+			}
+			$legacy = legacy_allowed_permissions( $actor_id, $registry );
+			$delta = array_fill_keys( array_keys( array_diff_key( $legacy, $role ) ), 'allow' )
+				+ array_fill_keys( array_keys( array_diff_key( $role, $legacy ) ), 'deny' );
+			foreach ( $delta as $permission => $effect ) {
+				$write( $wpdb->insert( $overrides_table, array( 'account_id' => $actor_id, 'permission' => $permission, 'effect' => $effect ) ) );
+				++$counts[ 'overrides_' . $effect ];
+			}
+			if ( $delta ) {
+				$write( $wpdb->update( $accounts, array( 'permissions_mode' => 'merge' ), array( 'actor_id' => $actor_id ) ) );
+				++$counts['merge_accounts'];
+			}
 			$limits = array();
-			foreach ( $providers as $uri => $provider ) {
-				$row = $by_account[ $actor_id ][ $uri ] ?? null;
-				if ( $provider['requires_policy'] && 1 !== (int) ( $row['enabled'] ?? 0 ) ) { continue; }
-				foreach ( $catalog[ $uri ] as $permission ) {
-					if ( 'fileNodeShare' !== $permission ) { $allowed[ $permission ] = true; }
-				}
-				if ( ! $provider['requires_policy'] ) { continue; }
-				$decoded = json_decode( $row['limits_json'], false, 32, JSON_THROW_ON_ERROR );
-				if ( ! $decoded instanceof \stdClass ) { throw new \RuntimeException( 'Invalid legacy quota object.' ); }
-				foreach ( $decoded as $key => $value ) {
+			foreach ( array_keys( $opt_in ) as $uri ) {
+				$policy = account_policy( $actor_id, $uri );
+				if ( ! $policy || ! $policy->enabled ) { continue; }
+				foreach ( $policy->limits as $key => $value ) {
+					if ( null === $value ) { continue; }
 					if ( ! is_int( $value ) || $value < 0 || ( isset( $limits[ $key ] ) && $limits[ $key ] !== $value ) ) {
 						throw new \RuntimeException( 'A legacy quota cannot be mapped without changing its meaning.' );
 					}
 					$limits[ $key ] = $value;
 				}
 			}
-			$delta = array_fill_keys( array_keys( array_diff_key( $base, $allowed ) ), 'deny' )
-				+ array_fill_keys( array_keys( array_diff_key( $allowed, $base ) ), 'allow' );
-			foreach ( $delta as $permission => $effect ) {
-				$overrides += $write( $wpdb->insert( $permissions, array( 'account_id' => $actor_id, 'permission' => $permission, 'effect' => $effect ) ) );
-			}
-			if ( $delta ) {
-				$write( $wpdb->update( $accounts, array( 'permissions_mode' => 'merge' ), array( 'actor_id' => $actor_id ) ) );
-			}
 			foreach ( $limits as $key => $value ) {
-				$quotas += $write( $wpdb->insert( $account_quotas, array( 'account_id' => $actor_id, 'quota_key' => $key, 'value' => $value ) ) );
+				$counts['quotas'] += $write( $wpdb->insert( $quotas_table, array( 'account_id' => $actor_id, 'quota_key' => $key, 'value' => $value ) ) );
 			}
 		}
-		$delegates = $write( $wpdb->query( $wpdb->prepare(
-			"INSERT INTO %i (account_id,user_id,relation,preset) SELECT account_id,user_id,'delegate',rights FROM %i",
-			$access, delegates_table()
-		) ) );
-		$write( $wpdb->insert( $wpdb->options, array( 'option_name' => $version_key, 'option_value' => '1', 'autoload' => 'no' ) ) );
+		$write( $wpdb->insert( $wpdb->options, array( 'option_name' => $version_key, 'option_value' => ENTITLEMENT_VERSION, 'autoload' => 'no' ) ) );
 		$write( $wpdb->query( 'COMMIT' ) );
 		$transaction = false;
 		wp_cache_delete( $version_key, 'options' );
 		wp_cache_delete( 'notoptions', 'options' );
-		return array( 'accounts' => count( $actors ), 'roles_mapped' => $role_count, 'overrides' => $overrides, 'quotas' => $quotas, 'delegates' => $delegates );
+		return $counts;
 	} finally {
 		if ( $transaction ) { $wpdb->query( 'ROLLBACK' ); }
 		$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );

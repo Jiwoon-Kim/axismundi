@@ -254,6 +254,70 @@ Account에 정책 행 0개로 filenode·blob·blob2가 열렸다. `account_quota
   Account 복사·`blobId` 지정 생성 등). 이미 중복 제거돼 저장된 blob도 대상 Account에는 새 사용량이다. 구현은 과금 행을
   기록하는 한 곳에서 막는다. 관리자가 열 때는 덮어쓰기만 지운다. 기본 역할 이름은 §11-11.
 
+### 5.0b 종류는 고정, 역할은 여럿·변경 가능 (소유자 2026-12-18)
+
+Stalwart 실측(로컬, 2026-12-18): User account를 Group account로 바꾸면 "Cannot change the type of an existing
+account."로 거부된다. 대신 같은 User account에 Custom role로 `Group`·`User`를 **여럿** 붙일 수 있다.
+`admin@example.org`도 type은 User account, 역할은 Administrator. alice에 `Group` 역할만 남기자 `/jmap/session`이
+403(인증은 통과, 권한 없음) — Stalwart에서는 역할이 로그인 주체의 권한이라 서버 사용 자체가 바뀐다. 우리는 로그인이
+WP User(L3)라 Account 역할을 바꿔도 그 Account에서 허용되는 JMAP 동작만 바뀐다.
+
+- **Account 종류는 Actor 타입에서 정해지고 바뀌지 않는다**(Actor 타입이 영구인 것과 같은 이유). 종류는 정체성의 사실일
+  뿐 권한 판정에 쓰지 않는다.
+- **역할은 Account에 여럿**(Stalwart·WordPress 모두 복수 역할). 판정은 붙은 역할들의 합집합, disabled가 언제나 이김
+  (§5.1), 그 위에 Account 덮어쓰기.
+- **기본 역할 = Actor 타입별 역할 + 관리자 역할 2개.**
+
+  | 기본 역할 | 생성 때 붙는 Account | 첫 권한 |
+  |---|---|---|
+  | `person` | Person | 개인 데이터 동작(카탈로그 − Todo, dry-run 기준 18~22개) |
+  | `group` | Group | 공유 데이터 동작(그룹 설계 때 확정) |
+  | `organization` | Organization | **비움** — 관리자가 열 때까지 아무것도 못 함(의도) |
+  | `application` | Application(시스템 Actor 포함) | 비움 — 서버 내부 생성 데이터는 역할 판정을 거치지 않음 |
+  | `service` | Service | **비움**(의도) |
+
+- **관리자 역할은 Account 역할에 두지 않는다**(2026-12-18, Stalwart 차집합 분석). 관리자의 Account도 Person 종류 +
+  `person` 역할이고, 관리 권한은 WP capability(L3)다. 근거 — Stalwart 기본 역할의 차집합
+  (`crates/common/src/auth/permissions.rs` main + docs/ref/permissions, 2026-12-18 읽음; 개수는 손으로 셈):
+
+  | 차집합 | 내용 | 우리 층 |
+  |---|---|---|
+  | User − Group (23) | `authenticate`, 앱 비밀번호·API 키·패스키·OAuth 승인·계정 비밀번호 | 전부 로그인 수단 → WP User. Group의 `jmap*`은 User와 같다 |
+  | Tenant Admin − User (49) | `sysAccount*`·`sysRole*` | 관리 작업 → WP capability(`/admin/accounts`·`/admin/roles`) |
+  | | 도메인·DNS·DKIM·ACME·메일링 리스트·발송 큐·OAuth client | 메일 서버 기반 시설 → 해당 없음(호스팅) |
+  | System Admin − Tenant Admin (~460) | `impersonate`, `fetchAnyBlob` | **거부** — 관리 권한은 데이터 접근이 아님 |
+  | | `unlimitedRequests`·`unlimitedUploads` | Account quota(비우면 무제한)·Session `maxSize*` — 역할 아님 |
+  | | `action*`·`task*`·서버 설정 `sys*`·`sysTenant` | WP-Cron·WP-CLI·WP 설정(`manage_options`)·네트워크(`manage_network`) |
+
+  Stalwart가 이것을 역할에 넣는 것은 계정이 곧 로그인 주체라서다. tenant-admin은 우리에게서 멀티사이트 사이트 관리자,
+  system-admin은 네트워크 관리자에 대응하고 단일 사이트에서는 같은 사람이다. `group` 역할을 `person`과 다르게 둘 근거는
+  Stalwart에 없다(Group의 데이터 권한도 멤버에게 넘어가지 않음 — 멤버는 ACL, 우리는 위임 G) → 그룹 설계에서 정한다.
+- 12-12의 "Account 종류를 두지 않는다"(§5.3 아래)와 "역할 하나"를 이것으로 대체한다.
+
+### 5.0c Actor 만들기 권한 — Account 만들기 권한은 따로 없다 (소유자 2026-12-18)
+
+로컬 Actor와 JMAP Account는 수명이 같다. JMAP은 Actors에서 정체성을 받을 뿐 Account를 스스로 만들지 않으므로
+**정할 권한은 "Actor 만들기" 하나**이고, 소유는 Actors다(여기 적는 것은 Account가 따라 생기기 때문).
+
+Stalwart 실측(로컬, 2026-12-18): 일반 User(alice)가 `x:Account/set`으로 Group을 만들면 `forbidden`. Session에
+`urn:stalwart:jmap` 자체가 안 보인다. `sysAccountCreate`는 Tenant/System Admin에만 있다 — Group 생성은 관리자만.
+
+지금(2026-12-18): Add Local Actor가 `edit_posts`만 본다(`axismundi-actors/includes/admin-navigation.php:20`,
+`admin.php:1325`) — 기여자 이상이 Organization·Group·Service를 만들고 Account가 따라 생긴다. 추가 Account 우회
+(§6)가 열려 있는 실제 경로다.
+
+| Actor 타입 | 누가 만드나(기본) | 비고 |
+|---|---|---|
+| Person | 서버: 가입(`user_register`), 관리자의 사용자 목록 일괄 작업 | capability와 무관한 정해진 경로 |
+| Group | **편집자 이상**(`editor`·`administrator`) | 만든 사람이 `actor_author` |
+| Organization | **관리자만**. 관리자가 만들고 **확인된 사용자를 `actor_author`로 지정**한다 | 법인 확인은 사이트 운영 판단 |
+| Application·Service | **관리자만**(아직은) | 역할 권한 비움 |
+
+- 전용 WP capability로 둔다(이름 미정, 정하기 전 전역 grep). 관리자가 역할 편집 플러그인으로 다른 WP 역할에 줄 수 있다.
+- `actor_author`는 "만든 사람, 또는 관리자가 지정한 사람"이다(Organization). 지정된 사람에게 `isPersonal` true.
+- 권한이 있어도 남용 여지는 기본값이 줄인다: 추가 Account는 기본 할당 없음·blob 생성 deny(§5.0a·§6), `organization`·
+  `service` 역할은 비움.
+
 ### 5.1 Stalwart에서 가져오는 것과 다른 것
 
 Stalwart는 계정 = 사용자라서 권한을 계정 하나에 계산한다. 우리는 Account(Actor) ≠ User라서
@@ -448,7 +512,8 @@ User 부여 Replace          프리셋을 대체할 뿐, 결과는 여전히 A(a
 ax_jmap_account_roles(slug, label, updated_by, updated_at)
 ax_jmap_account_role_permissions(role_slug, permission, effect enum('allow','deny'))
 모두 JMAP 코어 소유(§5.0a, 2026-12-18) — Actors·Activities와 테이블 공유 없음
-ax_jmap_accounts.role_slug, permissions_mode enum('inherit','merge','replace')   Account 하나에 역할 하나(첫 버전)
+ax_jmap_accounts.permissions_mode enum('inherit','merge','replace')
+ax_jmap_account_roles(account_id, role_slug)                 Account에 역할 여럿(§5.0b)
 ax_jmap_account_permissions(account_id, permission, effect)  Merge/Replace 목록(권한 이름이 카테고리를 정함)
 
 ax_jmap_account_quotas(account_id, quota_key, value)          quota는 Account에만(2026-12-17)
@@ -481,8 +546,9 @@ ax_jmap_access_permissions(account_id, user_id, permission, effect)             
   지금의 Todo 관리 메뉴 "Enable" 버튼(`enable_account`)과 정책 행은 이 슬라이스에서 이 두 화면으로 대체·이관한다.
 - 여러 역할 합치기는 첫 버전에 없다 — 한 역할의 allow와 다른 역할의 deny, 서로 다른 한도 중 무엇이
   이기는지를 먼저 정해야 하기 때문이다. 예외는 Account 덮어쓰기로 처리한다.
-- **Account 종류(type)를 두지 않는다**(소유자 결정 2026-12-12). 개인·그룹·사이트 Account의 차이는
-  **어떤 역할을 붙였는가**로만 드러난다. Stalwart의 User/Group account 구분, AS2 Actor type,
+- ~~**Account 종류(type)를 두지 않는다**(소유자 결정 2026-12-12)~~ — **정정(2026-12-18, §5.0b)**: 종류는 Actor
+  타입에서 정해지고 고정, 판정은 역할로만. 아래 "타입에서 권한을 끌어오지 않는다"는 그대로 유효하다. 개인·그룹·사이트 Account의
+  권한 차이는 **어떤 역할을 붙였는가**로만 드러난다. Stalwart의 User/Group account 구분, AS2 Actor type,
   RFC 9670 `Principal.type`에서 권한을 끌어오지 않는다(READING-RFC9670: 권한을 타입에서 유도하지 않음).
 - ~~개인 Account의 기본 역할은 WP 역할 → Account 역할 대응표로 고른다. 기본값 "WP 역할을 따름"~~ —
   **정정(2026-12-17, §5.0·§10.2)**: 새 Account는 **생성 경로의 기본 역할을 명시 저장**한다. "WP 역할을 따름"
@@ -819,7 +885,9 @@ subscriber       (없음)      ← Account·Actor는 만들지만 JMAP 권한 0
     - 포함 역할(`roleIds`, Stalwart Extends)은 첫 버전에 없음 — 그대로 둘지.
 11. **JMAP 역할 관리 API와 이름(2026-12-18 열림)** — 소유는 JMAP 코어로 정리(§5.0a). 남은 것:
     - ~~경로~~ → `/admin/roles`·`/admin/roles/{id}`로 확정(2026-12-18, §5.0a·§13).
-    - 기본 역할 이름: `user`·`group`(Stalwart) vs `person`·`group`. 시스템 Actor용 `service` 역할을 둘지.
+    - ~~기본 역할 이름~~ → Actor 타입별 역할(§5.0b, 2026-12-18). 관리자 역할은 Account 역할에 두지 않음 → WP
+      capability(§5.0b 차집합 표).
+    - 남은 것: 관리 capability와 Actor 만들기 capability의 이름(§5.0c), `group` 역할의 첫 권한.
     - AP 쪽(Actor 역할 + Activities 권한)은 별개 설계 — 나중에.
 
 ## 12. 감사 계획
@@ -886,12 +954,17 @@ Stalwart에는 JMAP 말고 관리 표면이 없어서 자연스러운 선택이�
 ```txt
 GET/POST/PATCH /wp-json/axismundi/jmap/v1/admin/roles[/{id}]      (Account 역할 ≈ x:Role: id·description·enabled/disabledPermissions)
 GET        /wp-json/axismundi/jmap/v1/admin/accounts            (WP 목록 관례: page·per_page·search, X-WP-Total)
-GET/PATCH  /wp-json/axismundi/jmap/v1/admin/accounts/{accountId}  (Account 프로필: 역할·덮어쓰기, revision 으로 CAS)
+GET/PATCH  /wp-json/axismundi/jmap/v1/admin/accounts/{accountId}  (쓰기: 역할[]·덮어쓰기·quota, revision 으로 CAS;
+                                                                 읽기 전용: 사용량(논리 바이트)·createdAt=Actor 생성 시각)
 GET        /wp-json/axismundi/jmap/v1/admin/capabilities        (L3 관문: capability별 WP cap·역할, 부여/회수는 PATCH)
 GET/PATCH  /wp-json/axismundi/jmap/v1/admin/users/{userId}       (Account 연결·User별 좁힘·기본 Account)
 GET        /wp-json/axismundi/jmap/v1/admin/users/{userId}/session  (그 User 기준 Session preview, 읽기 전용)
 ```
 
+- Account 리소스가 얇은 이유(2026-12-18): Stalwart Account 화면의 locale·timezone·앱 비밀번호·API 키·패스키는
+  **사람의 것**이라 WP User 쪽(`get_user_locale`, timezone은 user meta 신설, WP 앱 비밀번호)이다. Account에는
+  데이터 묶음의 것(역할·덮어쓰기·quota·사용량)만 둔다. Group Account처럼 주인이 한 사람이 아닌 Account가 기준을 정한다.
+  서버가 만드는 데이터(Group 캘린더 등)에 Account 기본 시간대가 필요해지면 그때 Account에 따로 둔다.
 - 모두 `manage_options`. 앱 비밀번호·쿠키+nonce 인증은 기존 JMAP HTTP와 같다.
 - JMAP 엔드포인트(`apiUrl`·Session·upload·download)는 표준과 등록된 데이터 capability만 낸다.
 - 공유(RFC 9670 Principal·ShareNotification)는 **표준이므로 JMAP**으로 간다 — 관리 API가 아니다.

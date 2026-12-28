@@ -149,6 +149,8 @@ pub(crate) struct Active {
     pub(crate) files_session: Option<axismundi_client_core::jmap::Session>,
     /// The JMAP Session, when an Account offers the RFC example Todo capability.
     pub(crate) todo_session: Option<axismundi_client_core::jmap::Session>,
+    /// The JMAP Session, when an Account offers Stalwart's management extension.
+    pub(crate) stalwart_session: Option<axismundi_client_core::jmap::Session>,
     pub(crate) wordpress_me: Option<Url>,
     pub(crate) wordpress_types: Arc<Mutex<Option<Arc<Vec<axismundi_client_core::wordpress::WpType>>>>>,
     pub(crate) wordpress_taxonomies: Arc<Mutex<std::collections::BTreeMap<String, Arc<Value>>>>,
@@ -292,6 +294,7 @@ fn summarize_jmap(summary: &mut Connected, session: &axismundi_client_core::jmap
         capabilities: account.account_capabilities.keys().cloned().collect(),
     }).collect());
     summary.jmap_primary_accounts = Some(session.primary_accounts.clone());
+    summary.stalwart_account = axismundi_client_core::jmap::stalwart::management_account(session).map(str::to_owned);
     summary.jmap_document = Some(document);
 }
 
@@ -315,6 +318,7 @@ pub async fn jmap_session_refresh<R: tauri::Runtime>(
         summarize_jmap(&mut next.summary, &session, document);
         next.files_session = (!session.accounts_with(filenode::CAPABILITY).is_empty()).then(|| session.clone());
         next.todo_session = (!session.accounts_with(todo::CAPABILITY).is_empty()).then(|| session.clone());
+        next.stalwart_session = axismundi_client_core::jmap::stalwart::management_account(&session).is_some().then(|| session.clone());
         next.contacts = if session.accounts_with(contacts::CAPABILITY).is_empty() {
             None
         } else if let Some(mut existing) = next.contacts.filter(|c| c.session.api_url == session.api_url) {
@@ -364,6 +368,8 @@ pub struct Connected {
     /// Session.primaryAccounts: capability URI → the Account the server suggests for it.
     jmap_primary_accounts: Option<std::collections::BTreeMap<String, String>>,
     jmap_document: Option<Value>,
+    /// The Account Stalwart management goes through (`stalwart::management_account`); null hides the route.
+    stalwart_account: Option<String>,
     activitypub: Option<Vec<ActingActor>>,
     activitypub_document: Option<Value>,
     errors: Vec<String>,
@@ -1590,6 +1596,7 @@ fn connect(
     let mut contacts = None;
     let mut files_session = None;
     let mut todo_session = None;
+    let mut stalwart_session = None;
     let mut connected = Connected {
         username: username.clone(),
         server,
@@ -1645,6 +1652,9 @@ fn connect(
                 }
                 if !session.accounts_with(axismundi_client_core::jmap::todo::CAPABILITY).is_empty() {
                     todo_session = Some(session.clone());
+                }
+                if axismundi_client_core::jmap::stalwart::management_account(&session).is_some() {
+                    stalwart_session = Some(session.clone());
                 }
                 if session.capabilities.contains_key(axismundi_client_core::jmap::contacts::CAPABILITY) {
                     match data_dir.as_deref() {
@@ -1705,6 +1715,7 @@ fn connect(
             contacts,
             files_session,
             todo_session,
+            stalwart_session,
             wordpress_me,
             wordpress_types: Default::default(),
             wordpress_taxonomies: Default::default(),
@@ -1975,6 +1986,7 @@ mod tests {
             contacts: None,
             files_session: None,
             todo_session: None,
+            stalwart_session: None,
             wordpress_me: None,
             wordpress_types: Default::default(),
             wordpress_taxonomies: Default::default(),
@@ -2212,6 +2224,7 @@ Connection: close
             contacts: None,
             files_session: None,
             todo_session: None,
+            stalwart_session: None,
             wordpress_me: None,
             wordpress_types: Default::default(),
             wordpress_taxonomies: Default::default(),

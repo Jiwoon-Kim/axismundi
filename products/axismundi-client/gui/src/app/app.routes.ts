@@ -53,6 +53,12 @@ export const routes: Routes = [
     canActivate: [offered(connection => connection.supports(TODO))],
     loadComponent: () => import("./todo/todo-page").then(m => m.TodoPage),
   },
+  // Stalwart's server over its JMAP extension only; its own HTTP API is a separate protocol and not used here.
+  {
+    path: "stalwart",
+    canActivate: [offered(connection => !!connection.connected()?.stalwart_account)],
+    loadComponent: () => import("./stalwart/stalwart-page").then(m => m.StalwartPage),
+  },
   // WordPress REST: the source names the route (/wordpress/…), so its media never mixes with JMAP /files.
   // Inside it, post types by the site's own slugs (docs/BRIEF-WP-REST-POSTS.md "타입"); no connection id in the URL.
   {

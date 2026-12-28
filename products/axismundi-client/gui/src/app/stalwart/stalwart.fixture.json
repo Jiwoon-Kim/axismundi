@@ -1,0 +1,124 @@
+{
+  "admin": {
+    "accountId": "b",
+    "accounts": {
+      "items": [
+        {
+          "aliases": [
+            "alice.work"
+          ],
+          "createdAt": "2026-11-19T09:48:08Z",
+          "description": "Axismundi local mail interop Alice",
+          "emailAddress": "alice@example.org",
+          "id": "c",
+          "kind": "User",
+          "locale": "en-US",
+          "memberGroupIds": [
+            "d"
+          ],
+          "name": "alice",
+          "permissions": {
+            "disabled": [],
+            "enabled": [],
+            "mode": "Inherit"
+          },
+          "quotas": {},
+          "roleIds": [
+            "b",
+            "c"
+          ],
+          "roleKind": "Custom",
+          "usedDiskQuota": 28208703
+        },
+        {
+          "aliases": [],
+          "createdAt": null,
+          "description": null,
+          "emailAddress": "team@example.org",
+          "id": "d",
+          "kind": "Group",
+          "locale": null,
+          "memberGroupIds": [],
+          "name": "team",
+          "permissions": {
+            "disabled": [
+              "emailReceive"
+            ],
+            "enabled": [
+              "emailSend"
+            ],
+            "mode": "Merge"
+          },
+          "quotas": {
+            "maxDiskQuota": 1073741824
+          },
+          "roleIds": [],
+          "roleKind": "Default",
+          "usedDiskQuota": 861
+        }
+      ],
+      "kind": "allowed",
+      "more": true,
+      "position": 0,
+      "total": 3
+    },
+    "roles": {
+      "items": [
+        {
+          "description": "User",
+          "disabledPermissions": [],
+          "enabledPermissions": [
+            "authenticate",
+            "emailSend"
+          ],
+          "id": "b",
+          "roleIds": []
+        }
+      ],
+      "kind": "allowed",
+      "more": true,
+      "position": 0,
+      "total": 4
+    },
+    "settings": {
+      "description": "System administrator",
+      "encryptionAtRest": "Disabled",
+      "kind": "allowed",
+      "locale": "ko-KR",
+      "timeZone": null
+    }
+  },
+  "alice": {
+    "accountId": "c",
+    "accounts": {
+      "kind": "forbidden"
+    },
+    "roles": {
+      "kind": "forbidden"
+    },
+    "settings": {
+      "description": null,
+      "encryptionAtRest": "Disabled",
+      "kind": "allowed",
+      "locale": "en-US",
+      "timeZone": null
+    }
+  },
+  "rolePage": {
+    "items": [
+      {
+        "description": "Group",
+        "disabledPermissions": [],
+        "enabledPermissions": [],
+        "id": "c",
+        "roleIds": [
+          "b"
+        ]
+      }
+    ],
+    "kind": "allowed",
+    "more": true,
+    "position": 1,
+    "total": 4
+  }
+}

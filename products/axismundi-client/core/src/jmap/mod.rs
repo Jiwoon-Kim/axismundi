@@ -18,6 +18,7 @@ pub mod contacts;
 pub mod filenode;
 pub mod mail;
 pub mod principals;
+pub mod stalwart;
 pub mod todo;
 pub mod websocket;
 

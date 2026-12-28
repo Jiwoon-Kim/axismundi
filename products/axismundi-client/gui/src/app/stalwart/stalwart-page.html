@@ -1,0 +1,184 @@
+<ng-template #appBarLeading>
+  @if (!expanded()) {
+    <button matIconButton type="button" aria-label="Stalwart pages" [attr.aria-expanded]="drawer()" (click)="drawer.set(!drawer())">
+      <mat-icon>menu</mat-icon>
+    </button>
+  }
+</ng-template>
+<mat-sidenav-container class="stalwart">
+  <mat-sidenav [mode]="expanded() ? 'side' : 'over'" [opened]="expanded() || drawer()"
+    (openedChange)="!expanded() && drawer.set($event)">
+    <nav class="side" aria-label="Stalwart pages">
+      <div class="side-head">
+        <span class="title">{{ areaLabel[area()] }}</span>
+        <button matIconButton type="button" aria-label="Refresh" matTooltip="Refresh" (click)="refresh()"><mat-icon>refresh</mat-icon></button>
+      </div>
+      @for (entry of entries(); track entry.view) {
+        <button type="button" class="nav-row" [class.active]="view() === entry.view" [attr.aria-current]="view() === entry.view ? 'page' : null"
+          (click)="open(entry.view)">
+          <mat-icon>{{ entry.icon }}</mat-icon><span>{{ entry.label }}</span>
+        </button>
+      }
+      @if (areas().length > 1) {
+        <mat-button-toggle-group class="areas" hideSingleSelectionIndicator aria-label="Area" [value]="area()" (change)="switchArea($event.value)">
+          @for (item of areas(); track item) {
+            <mat-button-toggle [value]="item" [attr.aria-label]="areaLabel[item]" [matTooltip]="areaLabel[item]">
+              <mat-icon>{{ areaIcon[item] }}</mat-icon>
+            </mat-button-toggle>
+          }
+        </mat-button-toggle-group>
+      }
+    </nav>
+  </mat-sidenav>
+
+  <mat-sidenav-content>
+    <main class="page">
+      @switch (load().kind) {
+        @case ("loading") { <p class="state" role="status">Loading…</p> }
+        @case ("failed") { <p class="state error" role="alert">Could not read Stalwart: {{ $any(load()).error }}</p> }
+      }
+      @if (overview(); as overview) {
+        @switch (view()) {
+          @case ("settings") {
+            <header class="head"><div><h1>Account</h1><p>Your own preferences on this server.</p></div></header>
+            @switch (overview.settings.kind) {
+              @case ("forbidden") { <p class="state">You do not have permission to read your account settings.</p> }
+              @case ("failed") { <p class="state error" role="alert">{{ $any(overview.settings).error }}</p> }
+              @case ("allowed") {
+                @let settings = $any(overview.settings);
+                <section class="card" aria-labelledby="settings-title">
+                  <h2 id="settings-title">Account settings</h2>
+                  <dl>
+                    <div><dt>Description</dt><dd>{{ settings.description || "—" }}</dd></div>
+                    <div><dt>Locale</dt><dd>{{ settings.locale || "—" }}</dd></div>
+                    <div><dt>Time zone</dt><dd>{{ settings.timeZone || "Not set" }}</dd></div>
+                  </dl>
+                </section>
+                <section class="card" aria-labelledby="security-title">
+                  <h2 id="security-title">Security</h2>
+                  <dl><div><dt>Encryption at rest</dt><dd>{{ settings.encryptionAtRest || "—" }}</dd></div></dl>
+                </section>
+              }
+            }
+          }
+
+          @case ("accounts") {
+            @if (account(); as account) {
+              <header class="head">
+                <button matIconButton type="button" aria-label="Back to accounts" (click)="selected.set(null)"><mat-icon>arrow_back</mat-icon></button>
+                <div><h1>{{ account.name }}</h1><p>{{ account.emailAddress || account.kind }}</p></div>
+              </header>
+              <section class="card" aria-labelledby="account-title">
+                <h2 id="account-title">Account</h2>
+                <dl>
+                  <div><dt>Type</dt><dd>{{ account.kind || "—" }}</dd></div>
+                  <div><dt>Description</dt><dd>{{ account.description || "—" }}</dd></div>
+                  <div><dt>Aliases</dt><dd>{{ account.aliases.join(", ") || "None" }}</dd></div>
+                  <div><dt>Member of</dt><dd>{{ account.memberGroupIds.length ? account.memberGroupIds.map(accountName).join(", ") : "None" }}</dd></div>
+                  <div><dt>Locale</dt><dd>{{ account.locale || "—" }}</dd></div>
+                  <div><dt>Created</dt><dd>{{ account.createdAt || "—" }}</dd></div>
+                </dl>
+              </section>
+              <section class="card" aria-labelledby="access-title">
+                <h2 id="access-title">Roles and permissions</h2>
+                <dl>
+                  <div><dt>Roles</dt><dd>{{ rolesLabel(account) }}@if (account.roleKind === "Custom") { <span class="meta"> (Custom)</span> }</dd></div>
+                  <div><dt>Permissions</dt><dd>{{ account.permissions.mode || "—" }}</dd></div>
+                  @if (account.permissions.enabled.length) {
+                    <div><dt>Enabled</dt><dd class="chips">@for (p of account.permissions.enabled; track p) { <code>{{ p }}</code> }</dd></div>
+                  }
+                  @if (account.permissions.disabled.length) {
+                    <div><dt>Disabled</dt><dd class="chips">@for (p of account.permissions.disabled; track p) { <code>{{ p }}</code> }</dd></div>
+                  }
+                </dl>
+              </section>
+              <section class="card" aria-labelledby="quota-title">
+                <h2 id="quota-title">Storage</h2>
+                <dl>
+                  <div><dt>Used</dt><dd>{{ bytes(account.usedDiskQuota) }}</dd></div>
+                  @for (quota of quotaEntries(account); track quota[0]) {
+                    <div><dt><code>{{ quota[0] }}</code></dt><dd>{{ quota[0].toLowerCase().includes("disk") ? bytes(quota[1]) : quota[1] }}</dd></div>
+                  } @empty {
+                    <div><dt>Quotas</dt><dd>None set</dd></div>
+                  }
+                </dl>
+              </section>
+            } @else {
+              <header class="head"><div><h1>Accounts</h1><p>Users and groups on this server.</p></div></header>
+              @switch (overview.accounts.kind) {
+                @case ("forbidden") { <p class="state">You do not have permission to list accounts.</p> }
+                @case ("failed") { <p class="state error" role="alert">{{ $any(overview.accounts).error }}</p> }
+                @case ("allowed") {
+                  @let accounts = $any(overview.accounts);
+                  <section class="card list" aria-label="Accounts">
+                    <div class="row header" aria-hidden="true"><span>Name</span><span>Type</span><span>Roles</span><span class="num">Used</span></div>
+                    @for (item of accounts.items; track item.id) {
+                      <button type="button" class="row" (click)="selected.set(item.id)">
+                        <span class="name"><strong>{{ item.name }}</strong><small>{{ item.emailAddress }}</small></span>
+                        <span>{{ item.kind }}</span><span>{{ rolesLabel(item) }}</span><span class="num">{{ bytes(item.usedDiskQuota) }}</span>
+                      </button>
+                    } @empty { <p class="state">{{ accounts.position ? "No more accounts." : "No accounts." }}</p> }
+                  </section>
+<nav class="pager" aria-label="Account pages">
+                    <span class="meta" role="status">{{ range(accounts) }}</span>
+                    <button matIconButton type="button" aria-label="Previous page" matTooltip="Previous page"
+                      [disabled]="!accounts.position || turning() !== null" (click)="turn('accounts', -1)"><mat-icon>chevron_left</mat-icon></button>
+                    <button matIconButton type="button" aria-label="Next page" matTooltip="Next page"
+                      [disabled]="!accounts.more || turning() !== null" (click)="turn('accounts', 1)"><mat-icon>chevron_right</mat-icon></button>
+                  </nav>
+                  @if (pageError(); as error) { <p class="state error" role="alert">{{ error }}</p> }
+                }
+              }
+            }
+          }
+
+          @case ("roles") {
+            @if (role(); as role) {
+              <header class="head">
+                <button matIconButton type="button" aria-label="Back to roles" (click)="selected.set(null)"><mat-icon>arrow_back</mat-icon></button>
+                <div><h1>{{ role.description || role.id }}</h1><p>Role</p></div>
+              </header>
+              <section class="card" aria-labelledby="role-title">
+                <h2 id="role-title">Permissions</h2>
+                <dl>
+                  <div><dt>Inherits</dt><dd>{{ role.roleIds.length ? role.roleIds.map(roleName).join(", ") : "None" }}</dd></div>
+                  <div><dt>Enabled ({{ role.enabledPermissions.length }})</dt>
+                    <dd class="chips">@for (p of role.enabledPermissions; track p) { <code>{{ p }}</code> } @empty { None }</dd></div>
+                  <div><dt>Disabled ({{ role.disabledPermissions.length }})</dt>
+                    <dd class="chips">@for (p of role.disabledPermissions; track p) { <code>{{ p }}</code> } @empty { None }</dd></div>
+                </dl>
+              </section>
+            } @else {
+              <header class="head"><div><h1>Roles</h1><p>Permission sets accounts take their access from.</p></div></header>
+              @switch (overview.roles.kind) {
+                @case ("forbidden") { <p class="state">You do not have permission to list roles.</p> }
+                @case ("failed") { <p class="state error" role="alert">{{ $any(overview.roles).error }}</p> }
+                @case ("allowed") {
+                  @let roles = $any(overview.roles);
+                  <section class="card list" aria-label="Roles">
+                    <div class="row header roles" aria-hidden="true"><span>Name</span><span>Inherits</span><span class="num">Permissions</span></div>
+                    @for (item of roles.items; track item.id) {
+                      <button type="button" class="row roles" (click)="selected.set(item.id)">
+                        <span class="name"><strong>{{ item.description || item.id }}</strong></span>
+                        <span>{{ item.roleIds.length ? item.roleIds.map(roleName).join(", ") : "—" }}</span>
+                        <span class="num">{{ item.enabledPermissions.length }}</span>
+                      </button>
+                    } @empty { <p class="state">{{ roles.position ? "No more roles." : "No roles." }}</p> }
+                  </section>
+<nav class="pager" aria-label="Role pages">
+                    <span class="meta" role="status">{{ range(roles) }}</span>
+                    <button matIconButton type="button" aria-label="Previous page" matTooltip="Previous page"
+                      [disabled]="!roles.position || turning() !== null" (click)="turn('roles', -1)"><mat-icon>chevron_left</mat-icon></button>
+                    <button matIconButton type="button" aria-label="Next page" matTooltip="Next page"
+                      [disabled]="!roles.more || turning() !== null" (click)="turn('roles', 1)"><mat-icon>chevron_right</mat-icon></button>
+                  </nav>
+                  @if (pageError(); as error) { <p class="state error" role="alert">{{ error }}</p> }
+                }
+              }
+            }
+          }
+        }
+      }
+    </main>
+  </mat-sidenav-content>
+</mat-sidenav-container>

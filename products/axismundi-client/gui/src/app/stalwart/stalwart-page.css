@@ -1,0 +1,47 @@
+:host { display: block; height: 100%; overflow: hidden; }
+.stalwart { height: 100%; background: var(--mat-sys-surface); }
+/* Layout after Stalwart's own web interface (2026-12-28): a navigation panel with the area
+   switcher at its foot, and each object as label/description rows in rounded cards. */
+mat-sidenav { width: min(280px, 90vw); border-inline-end: 0; background: var(--mat-sys-surface-container-low); }
+.side { display: flex; flex-direction: column; gap: 2px; height: 100%; box-sizing: border-box; padding: 12px; }
+.side-head { display: flex; align-items: center; justify-content: space-between; padding: 0 0 8px 12px; }
+.side-head .title { font: var(--mat-sys-title-medium); color: var(--mat-sys-on-surface); }
+.nav-row { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px; border: 0; border-radius: 100px;
+  background: transparent; color: var(--mat-sys-on-surface-variant); font: var(--mat-sys-label-large); cursor: pointer; text-align: start; }
+.nav-row:hover { background: color-mix(in srgb, var(--mat-sys-on-surface) 8%, transparent); }
+.nav-row.active { background: var(--mat-sys-secondary-container); color: var(--mat-sys-on-secondary-container); }
+.areas { margin-top: auto; align-self: stretch; }
+.areas mat-button-toggle { flex: 1; }
+
+.page { box-sizing: border-box; max-width: 960px; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 16px;
+  height: 100%; overflow: auto; }
+.head { display: flex; align-items: flex-start; gap: 12px; }
+.head h1 { margin: 0; font: var(--mat-sys-headline-small); color: var(--mat-sys-on-surface); }
+.head p { margin: 4px 0 0; font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); }
+.card { border-radius: 24px; background: var(--mat-sys-surface-container); padding: 16px 24px; }
+.card h2 { margin: 4px 0 8px; font: var(--mat-sys-title-medium); color: var(--mat-sys-on-surface); }
+dl { margin: 0; }
+dl > div { display: grid; grid-template-columns: minmax(140px, 1fr) 2fr; gap: 16px; padding: 12px 0;
+  border-top: 1px solid var(--mat-sys-outline-variant); }
+dl > div:first-child { border-top: 0; }
+dt { font: var(--mat-sys-label-large); color: var(--mat-sys-on-surface); }
+dd { margin: 0; font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface); overflow-wrap: anywhere; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+code { font: var(--mat-sys-body-small); font-family: ui-monospace, monospace; padding: 2px 6px; border-radius: 6px;
+  background: var(--mat-sys-surface-container-highest); color: var(--mat-sys-on-surface-variant); }
+
+.list { padding: 8px; }
+.row { display: grid; grid-template-columns: 2fr 1fr 2fr 1fr; gap: 12px; align-items: center; min-height: 56px; padding: 0 16px;
+  border: 0; border-radius: 16px; background: transparent; color: var(--mat-sys-on-surface); font: var(--mat-sys-body-medium);
+  text-align: start; width: 100%; box-sizing: border-box; }
+.row.roles { grid-template-columns: 2fr 2fr 1fr; }
+button.row { cursor: pointer; }
+button.row:hover { background: color-mix(in srgb, var(--mat-sys-on-surface) 8%, transparent); }
+.row.header { min-height: 40px; font: var(--mat-sys-label-medium); color: var(--mat-sys-on-surface-variant); }
+.name { display: flex; flex-direction: column; min-width: 0; }
+.name small { color: var(--mat-sys-on-surface-variant); overflow: hidden; text-overflow: ellipsis; }
+.num { text-align: end; }
+.state { font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); margin: 8px 0; }
+.meta { font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); margin: 0 8px; }
+.error { color: var(--mat-sys-error); }
+.pager { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }

@@ -53,6 +53,8 @@ export interface Connected {
   /** Capability URI → the Account the server suggests for it. */
   jmap_primary_accounts: Record<string, string> | null;
   jmap_document: object | null;
+  /** The Account Stalwart management goes through, chosen in core; null when there is none. */
+  stalwart_account: string | null;
   activitypub: Actor[] | null;
   activitypub_document: object | null;
   errors: string[];

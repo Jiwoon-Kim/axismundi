@@ -46,6 +46,8 @@ export class AppComponent {
     ...(this.connection.supports(CONTACTS) ? [{path: "/contacts", label: "Contacts", icon: "contacts"}] : []),
     ...(this.connection.supports(FILENODE) ? [{path: "/files", label: "Files", icon: "folder"}] : []),
     ...(this.connection.supports(TODO) ? [{path: "/todo", label: "Todo", icon: "checklist"}] : []),
+    // Every Stalwart user gets it: their own settings live there too; the server decides the rest.
+    ...(this.connection.connected()?.stalwart_account ? [{path: "/stalwart", label: "Stalwart", icon: "dns"}] : []),
     // One destination for the site; its sections (Media now, Posts later) live inside it.
     ...(this.connection.connected()?.wordpress ? [{path: "/wordpress", label: "WordPress", icon: "language", svgIcon: "wordpress"}] : []),
   ]);

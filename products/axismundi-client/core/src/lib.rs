@@ -9,6 +9,7 @@ pub mod discovery;
 pub mod http;
 pub mod jmap;
 pub mod mastodon;
+pub mod mastodon_admin;
 pub mod oauth;
 pub mod wordpress;
 

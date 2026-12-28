@@ -1,10 +1,12 @@
 import { Component, computed, effect, inject, signal, untracked } from "@angular/core";
+import { DatePipe } from "@angular/common";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router } from "@angular/router";
 import { invoke } from "@tauri-apps/api/core";
 import { MatButton } from "@angular/material/button";
 import { MatButtonToggle, MatButtonToggleGroup } from "@angular/material/button-toggle";
 import { MatCard, MatCardContent } from "@angular/material/card";
+import { MatCheckbox } from "@angular/material/checkbox";
 import { MatChip, MatChipSet } from "@angular/material/chips";
 import { MatFormField, MatLabel } from "@angular/material/form-field";
 import { MatIcon } from "@angular/material/icon";
@@ -13,7 +15,8 @@ import { MatOption, MatSelect } from "@angular/material/select";
 import { MatTab, MatTabGroup } from "@angular/material/tabs";
 import { ConnectionService } from "../connection.service";
 import { ContactAvatar } from "../contacts/contact-avatar";
-import { type MastodonCatalogue, type RouteShow, belowMinimum, catalogueNote, isAdminRoute, management, roleLabel, routeRows }
+import { areaAccess } from "../mastodon/admin/admin-model";
+import { type MastodonCatalogue, type RouteShow, belowMinimum, catalogueNote, normalizeScopes, scopeSections, isAdminRoute, management, roleLabel, routeRows }
   from "../mastodon/mastodon-model";
 
 const tabs = ["overview", "user", "access", "routes", "json"] as const;
@@ -26,7 +29,7 @@ type Documents = {kind: "loading"} | {kind: "error"; message: string} | {kind: "
  * Opening it does not change the connection shown in the app.
  */
 @Component({
-  imports: [ContactAvatar, MatButton, MatButtonToggle, MatButtonToggleGroup, MatCard, MatCardContent, MatChip, MatChipSet,
+  imports: [ContactAvatar, DatePipe, MatButton, MatCheckbox, MatButtonToggle, MatButtonToggleGroup, MatCard, MatCardContent, MatChip, MatChipSet,
     MatFormField, MatLabel, MatIcon, MatInput, MatOption, MatSelect, MatTab, MatTabGroup],
   templateUrl: "./mastodon-connection-page.html",
   styleUrl: "./connection-detail.css",
@@ -44,7 +47,14 @@ export class MastodonConnectionPage {
   protected readonly roleLabel = roleLabel;
   protected readonly isAdminRoute = isAdminRoute;
   protected readonly belowMinimum = belowMinimum;
+  /** Scopes picked in Change access; null follows the token's. */
+  private readonly picked = signal<string[] | null>(null);
+  private readonly granted = computed(() => this.summary()?.me.grantedScopes ?? []);
+  protected readonly asking = computed(() => normalizeScopes(this.picked() ?? this.granted()));
+  protected readonly changed = computed(() => this.asking().join(" ") !== normalizeScopes(this.granted()).join(" "));
+  protected readonly scopeSections = computed(() => scopeSections(this.catalogue()?.scopes ?? []));
   protected readonly management = computed(() => { const summary = this.summary(); return summary ? management(summary) : "none"; });
+  protected readonly areaAccess = computed(() => { const summary = this.summary(); return summary ? areaAccess(summary) : []; });
   protected readonly accessError = signal<string | null>(null);
 
   protected readonly catalogue = signal<MastodonCatalogue | null>(null);
@@ -101,11 +111,27 @@ export class MastodonConnectionPage {
     if (id !== null) this.load(id);
   }
 
-  protected async addManagementAccess(): Promise<void> {
+  protected toggleScope(name: string, on: boolean): void {
+    const now = this.asking();
+    this.picked.set(on ? [...now, name] : now.filter(scope => scope !== name));
+  }
+
+  protected resetScopes(): void {
+    this.picked.set(null);
+  }
+
+  protected addManagementAccess(): Promise<void> {
+    return this.changeAccess(normalizeScopes([...this.granted(), "admin:read"]));
+  }
+
+  protected async changeAccess(scopes: string[]): Promise<void> {
     const id = this.mastodonId();
     if (id === null) return;
     this.accessError.set(null);
-    this.accessError.set(await this.connection.addManagementAccess(id));
+    const error = await this.connection.changeAccess(id, scopes);
+    this.accessError.set(error);
+    // Approved: the token's scopes are what the picks were measured against now.
+    if (!error) this.picked.set(null);
     // The grant changed: what JSON showed is the old token's.
     this.requested = null;
     if (tabs[this.tabIndex()] === "json") this.reload();

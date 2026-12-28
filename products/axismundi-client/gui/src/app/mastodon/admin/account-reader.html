@@ -1,0 +1,55 @@
+<div class="bar">
+  @if (single()) {
+    <a matIconButton routerLink="/mastodon/admin/accounts" [queryParams]="listQuery()" aria-label="Back to the list">
+      <mat-icon>arrow_back</mat-icon>
+    </a>
+  }
+  <span class="spacer"></span>
+  <button matButton="tonal" type="button" [disabled]="!account()?.url" (click)="open(account()?.url ?? null)">
+    <mat-icon>open_in_new</mat-icon> Open profile
+  </button>
+</div>
+@if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading" /> }
+<article class="body">
+  @if (error()) {
+    <p class="state" role="alert">{{ error() }}</p>
+  } @else if (account(); as item) {
+    <header class="profile">
+      <app-contact-avatar class="profile-avatar" [name]="accountName(item.account)" [source]="item.account.avatar" />
+      <div>
+        <h2 dir="auto">{{ accountName(item.account) }}</h2>
+        <p class="meta"><span>{{ handle(item) }}</span><span>{{ accountState(item) }}</span><span>#{{ item.id }}</span></p>
+      </div>
+    </header>
+    @if (item.note) { <p class="description" dir="auto">{{ item.note }}</p> }
+    <section aria-labelledby="account-moderation">
+      <h3 id="account-moderation">Moderation</h3>
+      <dl class="facts">
+        <dt>State</dt><dd>{{ accountState(item) }}</dd>
+        <dt>Role</dt><dd>{{ item.role ?? "No role" }}</dd>
+        <dt>Confirmed email</dt><dd>{{ item.confirmed ? "Yes" : "No" }}</dd>
+        <dt>Approved</dt><dd>{{ item.approved ? "Yes" : "No" }}</dd>
+        <dt>Limited</dt><dd>{{ item.silenced ? "Yes" : "No" }}</dd>
+        <dt>Media marked sensitive</dt><dd>{{ item.sensitized ? "Yes" : "No" }}</dd>
+        <dt>Disabled</dt><dd>{{ item.disabled ? "Yes" : "No" }}</dd>
+        <dt>Suspended</dt><dd>{{ item.suspended ? "Yes" : "No" }}</dd>
+      </dl>
+    </section>
+    <section aria-labelledby="account-details">
+      <h3 id="account-details">Account</h3>
+      <dl class="facts">
+        <dt>Origin</dt><dd>{{ item.domain ?? "This server" }}</dd>
+        @if (item.email) { <dt>Email</dt><dd>{{ item.email }}</dd> }
+        @if (item.ip) { <dt>Last IP</dt><dd>{{ item.ip }}</dd> }
+        @if (item.locale) { <dt>Language</dt><dd>{{ item.locale }}</dd> }
+        <dt>Joined</dt><dd>{{ dateLabel(item.createdAt) }}</dd>
+        <dt>Posts</dt><dd>{{ item.statusesCount }}</dd>
+        <dt>Followers</dt><dd>{{ item.followersCount }}</dd>
+        <dt>Following</dt><dd>{{ item.followingCount }}</dd>
+        @if (item.inviteRequest) { <dt>Reason to join</dt><dd dir="auto">{{ item.inviteRequest }}</dd> }
+      </dl>
+    </section>
+    @if (linkFailed()) { <p class="state" role="alert">The link could not be opened.</p> }
+    <p class="muted note">Read only. Acting on an account is done on the server's own web interface for now.</p>
+  }
+</article>

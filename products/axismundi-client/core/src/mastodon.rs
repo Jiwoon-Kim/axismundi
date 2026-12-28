@@ -24,17 +24,19 @@ pub const VERIFIED_AGAINST: &str = "5.0.4";
 /// is a compatible client target here, not the reference ActivityPub behaviour.
 pub const MINIMUM_SUPPORTED: &str = "5.0.4";
 
-/// Scopes the app registers for. A sign-in may ask for any subset, so adding management later
-/// re-authorizes the same client instead of registering again.
-pub const REGISTERED_SCOPES: &str = "read admin:read";
+/// Scopes the app registers for: the most any sign-in of this app may ask, not what it is granted.
+/// These are what Axismundi uses or has decided to: reading, writing (posting comes next), push,
+/// and administration reads. Doorkeeper refuses a sign-in that asks for a scope the app did not
+/// register, word for word (`ScopeChecker`: `read` registered does not let `read:statuses` be
+/// asked), so the finer scopes cannot be asked; Connections › Access shows them for reference. A
+/// client registered with another list is registered again once (see the Tauri side's
+/// `client_for`), so change this list only in a release that needs it.
+pub const REGISTERED_SCOPES: &str = "read write push admin:read";
 
-/// What a new connection asks for: reading only.
-pub const DEFAULT_SCOPES: &str = "read";
-
-/// What "add management access" asks for later. A server grants `admin:read` to any account and
-/// refuses admin reads (403) to one whose role lacks the permission, so the role and the server's
-/// answers decide what management shows, not this scope alone.
-pub const ADMIN_SCOPES: &str = "read admin:read";
+/// What a new connection asks for, as Mastodon's own client guide does. `admin:read` is not asked
+/// here: Connections › Access adds it when the account manages the server. A server grants it to any
+/// account and refuses admin reads (403) to a role without the permission.
+pub const DEFAULT_SCOPES: &str = "read write push";
 
 /// The client name the server shows on its consent page and in Authorized applications.
 pub const CLIENT_NAME: &str = "Axismundi";
@@ -190,6 +192,29 @@ fn refuses_client(error: &Error) -> bool {
 /// `scripts/mastodon-routes.ps1` (which also checks it). One version only, the latest verified one.
 const CATALOGUE: &str = include_str!("../data/mastodon-routes.json");
 
+/// The `max_id` of a `Link` header's `rel="next"` target (RFC 8288), as Mastodon pages lists.
+fn next_max_id(link: &str) -> Option<String> {
+    link.split(',').find(|part| part.split(';').skip(1).any(|param| param.trim().trim_start_matches("rel=").trim_matches('"') == "next"))
+        .and_then(|part| part.trim().split(';').next())
+        .and_then(|target| Url::parse(target.trim().trim_start_matches('<').trim_end_matches('>')).ok())
+        .and_then(|url| url.query_pairs().find(|(key, _)| key == "max_id").map(|(_, value)| value.into_owned()))
+        .filter(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+/// The scope string to ask for when the person picked `chosen` in Connections › Access: only
+/// registered scopes, `read` always (the connection reads the account and its own grant with it),
+/// in the registered order, and a finer scope left out when the broader one that covers it is asked
+/// (`read` covers `read:*`, `admin:read` covers `admin:read:*`).
+pub fn scope_request(chosen: &[String]) -> Result<String, Error> {
+    let registered: Vec<&str> = REGISTERED_SCOPES.split_whitespace().collect();
+    if let Some(unknown) = chosen.iter().find(|scope| !registered.contains(&scope.as_str())) {
+        return Err(Error::Shape(format!("{unknown} is not a scope this app can ask for")));
+    }
+    let wanted = |scope: &str| scope == "read" || chosen.iter().any(|picked| picked == scope);
+    let covered = |scope: &str| ["read", "admin:read"].iter().any(|parent| scope.starts_with(&format!("{parent}:")) && wanted(parent));
+    Ok(registered.into_iter().filter(|scope| wanted(scope) && !covered(scope)).collect::<Vec<_>>().join(" "))
+}
+
 /// The routes this app calls, spelled as in the catalogue. A test keeps every one of them in it.
 pub const USED_ROUTES: &[(&str, &str)] = &[
     ("GET", "/.well-known/oauth-authorization-server"),
@@ -200,6 +225,11 @@ pub const USED_ROUTES: &[(&str, &str)] = &[
     ("POST", "/oauth/revoke"),
     ("GET", "/oauth/token/info"),
     ("GET", "/api/v1/accounts/verify_credentials"),
+    // Administration, read only (crate::mastodon_admin).
+    ("GET", "/api/v2/admin/accounts"),
+    ("GET", "/api/v1/admin/accounts/:id"),
+    ("GET", "/api/v1/admin/reports"),
+    ("GET", "/api/v1/admin/reports/:id"),
 ];
 
 /// The catalogue, each route marked with whether this app calls it.
@@ -209,6 +239,17 @@ pub struct Catalogue {
     pub software: String,
     pub version: String,
     pub routes: Vec<CatalogueRoute>,
+    pub scopes: Vec<CatalogueScope>,
+}
+
+/// A scope the server knows, with the description its authorization page shows.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogueScope {
+    pub name: String,
+    pub description: String,
+    /// Registered by this app, so a sign-in can ask for it.
+    pub requestable: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -230,7 +271,12 @@ pub fn catalogue() -> Catalogue {
         let in_app = USED_ROUTES.iter().any(|(m, p)| *p == path && method.split('|').any(|one| one == *m));
         CatalogueRoute { method, path, action: text(route, "action"), in_app }
     }).collect();
-    Catalogue { software: text(&document, "software"), version: text(&document, "version"), routes }
+    let registered: Vec<&str> = REGISTERED_SCOPES.split_whitespace().collect();
+    let scopes = document.get("scopes").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default().iter().map(|scope| {
+        let name = text(scope, "name");
+        CatalogueScope { requestable: registered.contains(&name.as_str()), description: text(scope, "description"), name }
+    }).collect();
+    Catalogue { software: text(&document, "software"), version: text(&document, "version"), routes, scopes }
 }
 
 /// Exchanges the code for a token on the instance's token endpoint.
@@ -285,6 +331,29 @@ pub struct Me {
     pub role: Option<Role>,
     /// The scopes this token was granted, read back from the server rather than assumed.
     pub granted_scopes: Vec<String>,
+    pub created_at: Option<String>,
+    /// The profile's bio, as text (Mastodon sends HTML).
+    pub note: String,
+    /// Follow requests are approved by hand.
+    pub locked: bool,
+    pub bot: bool,
+    pub statuses_count: u64,
+    pub followers_count: u64,
+    pub following_count: u64,
+    pub fields: Vec<ProfileField>,
+    /// The account's own posting defaults (`source`, only in verify_credentials).
+    pub privacy: Option<String>,
+    pub sensitive: bool,
+    pub language: Option<String>,
+}
+
+/// One profile metadata row; `value` as text. `verified_at` is set when the linked page links back.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileField {
+    pub name: String,
+    pub value: String,
+    pub verified_at: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -294,6 +363,50 @@ pub struct Role {
     pub name: String,
     pub permissions: String,
     pub permission_names: Vec<String>,
+}
+
+/// The signed-in account as `verify_credentials` returns it, with the token's granted scopes.
+pub fn me_from(account: &Value, granted_scopes: Vec<String>, domain: &str) -> Result<Me, Error> {
+    let text = |key: &str| account.get(key).and_then(Value::as_str).map(str::to_owned);
+    let count = |key: &str| account.get(key).and_then(Value::as_u64).unwrap_or(0);
+    let flag = |value: Option<&Value>| value.and_then(Value::as_bool).unwrap_or(false);
+    let source = account.get("source");
+    let acct = text("acct").ok_or_else(|| Error::Shape("verify_credentials has no acct".into()))?;
+    let handle = if acct.contains('@') || domain.is_empty() { format!("@{acct}") } else { format!("@{acct}@{domain}") };
+    let role = account.get("role").filter(|role| role.is_object()).map(|role| {
+        let permissions = role.get("permissions").and_then(Value::as_str).unwrap_or("0").to_owned();
+        Role {
+            id: role.get("id").and_then(Value::as_str).unwrap_or_default().into(),
+            name: role.get("name").and_then(Value::as_str).unwrap_or_default().into(),
+            permission_names: permission_names(&permissions),
+            permissions,
+        }
+    });
+    Ok(Me {
+        id: text("id").ok_or_else(|| Error::Shape("verify_credentials has no id".into()))?,
+        display_name: text("display_name").unwrap_or_default(),
+        url: text("url"),
+        avatar: text("avatar"),
+        acct,
+        handle,
+        role,
+        granted_scopes,
+        created_at: text("created_at"),
+        note: crate::mastodon_admin::plain_text(account.get("note").and_then(Value::as_str).unwrap_or_default()),
+        locked: flag(account.get("locked")),
+        bot: flag(account.get("bot")),
+        statuses_count: count("statuses_count"),
+        followers_count: count("followers_count"),
+        following_count: count("following_count"),
+        fields: account.get("fields").and_then(Value::as_array).map(|fields| fields.iter().map(|field| ProfileField {
+            name: field.get("name").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            value: crate::mastodon_admin::plain_text(field.get("value").and_then(Value::as_str).unwrap_or_default()),
+            verified_at: field.get("verified_at").and_then(Value::as_str).map(str::to_owned),
+        }).collect()).unwrap_or_default(),
+        privacy: source.and_then(|source| source.get("privacy")).and_then(Value::as_str).map(str::to_owned),
+        sensitive: flag(source.and_then(|source| source.get("sensitive"))),
+        language: source.and_then(|source| source.get("language")).and_then(Value::as_str).map(str::to_owned),
+    })
 }
 
 impl Client {
@@ -321,7 +434,24 @@ impl Client {
         get_json(&self.agent, &format!("{}{path}", self.secret.base), Some(&self.secret.token.access_token))
     }
 
-    /// The signed-in account with its role, and the scopes the server says this token carries.
+    /// A list endpoint at `path` with `query`, and the `max_id` its `Link: rel="next"` points to.
+    /// Only the cursor is taken from the link: the next page is asked for on the same path, so a
+    /// link to another place is never followed.
+    pub(crate) fn get_list(&self, path: &str, query: &[(&str, String)]) -> Result<(Value, Option<String>), Error> {
+        if !path.starts_with('/') || path.starts_with("//") {
+            return Err(Error::Shape("Mastodon paths are absolute on the instance".into()));
+        }
+        let mut url = Url::parse(&format!("{}{path}", self.secret.base)).map_err(|error| Error::Shape(error.to_string()))?;
+        url.query_pairs_mut().extend_pairs(query.iter().map(|(key, value)| (*key, value.as_str())));
+        let response = self.agent.get(url.as_str()).header("Accept", "application/json")
+            .header("Authorization", &format!("Bearer {}", self.secret.token.access_token))
+            .call().map_err(|error| Error::Transport(error.to_string()))?;
+        let next = response.headers().get("link").and_then(|value| value.to_str().ok()).and_then(next_max_id);
+        let body = crate::http::Client::read(response)?;
+        let value = serde_json::from_str(&body).map_err(|error| Error::Shape(error.to_string()))?;
+        Ok((value, next))
+    }
+
     /// The documents the connection page shows as they came: the instance, the account and the
     /// token's grant. Fixed paths only; this is not a general authenticated fetch.
     pub fn documents(&self) -> Result<Value, Error> {
@@ -332,36 +462,16 @@ impl Client {
         }))
     }
 
+    /// The signed-in account with its role, and the scopes the server says this token carries.
     pub fn me(&self) -> Result<(Me, Value), Error> {
         let account = self.get("/api/v1/accounts/verify_credentials")?;
         let info = self.get("/oauth/token/info")?;
         let granted_scopes = info.get("scope").and_then(Value::as_array).map(|scopes| {
             scopes.iter().filter_map(Value::as_str).map(str::to_owned).collect()
         }).unwrap_or_else(|| self.secret.token.scopes.clone());
-        let text = |key: &str| account.get(key).and_then(Value::as_str).map(str::to_owned);
-        let acct = text("acct").ok_or_else(|| Error::Shape("verify_credentials has no acct".into()))?;
-        let domain = &self.instance.domain;
-        let handle = if acct.contains('@') || domain.is_empty() { format!("@{acct}") } else { format!("@{acct}@{domain}") };
-        let role = account.get("role").filter(|role| role.is_object()).map(|role| {
-            let permissions = role.get("permissions").and_then(Value::as_str).unwrap_or("0").to_owned();
-            Role {
-                id: role.get("id").and_then(Value::as_str).unwrap_or_default().into(),
-                name: role.get("name").and_then(Value::as_str).unwrap_or_default().into(),
-                permission_names: permission_names(&permissions),
-                permissions,
-            }
-        });
-        Ok((Me {
-            id: text("id").ok_or_else(|| Error::Shape("verify_credentials has no id".into()))?,
-            display_name: text("display_name").unwrap_or_default(),
-            url: text("url"),
-            avatar: text("avatar"),
-            acct,
-            handle,
-            role,
-            granted_scopes,
-        }, account))
+        Ok((me_from(&account, granted_scopes, &self.instance.domain)?, account))
     }
+
 
     /// Revokes the token (RFC 7009) so signing out also ends the server's grant. Best effort.
     pub fn revoke(&self) -> Result<(), Error> {
@@ -403,6 +513,35 @@ mod tests {
                 "{method} {path} is not in the catalogue");
         }
         assert_eq!(catalogue.routes.iter().filter(|route| route.in_app).count(), USED_ROUTES.len());
+    }
+
+    #[test]
+    fn every_registered_scope_is_one_the_server_knows() {
+        let catalogue = catalogue();
+        for scope in REGISTERED_SCOPES.split_whitespace() {
+            assert!(catalogue.scopes.iter().any(|known| known.name == scope && known.requestable), "{scope}");
+        }
+        assert!(!catalogue.scopes.iter().any(|scope| scope.name.starts_with("admin:write") && scope.requestable), "no administration writes");
+        assert!(DEFAULT_SCOPES.split_whitespace().all(|one| REGISTERED_SCOPES.split_whitespace().any(|known| known == one)));
+        assert!(!DEFAULT_SCOPES.contains("admin"), "a new connection does not ask for administration");
+    }
+
+    #[test]
+    fn a_scope_request_keeps_read_and_drops_what_a_parent_covers() {
+        let ask = |chosen: &[&str]| scope_request(&chosen.iter().map(|scope| scope.to_string()).collect::<Vec<_>>());
+        assert_eq!(ask(&[]).unwrap(), "read");
+        assert_eq!(ask(&["admin:read", "write"]).unwrap(), "read write admin:read", "in registered order");
+        assert!(ask(&["read:statuses"]).is_err(), "a finer scope was not registered");
+        assert!(ask(&["admin:read:reports"]).is_err());
+        assert!(ask(&["read read:statuses"]).is_err(), "one scope per entry");
+    }
+
+    #[test]
+    fn the_next_cursor_comes_from_rel_next_only() {
+        let link = r#"<https://m.test/api/v2/admin/accounts?limit=2&max_id=117864380422270054>; rel="next", <https://m.test/api/v2/admin/accounts?limit=2&min_id=1179>; rel="prev""#;
+        assert_eq!(next_max_id(link).as_deref(), Some("117864380422270054"));
+        assert_eq!(next_max_id(r#"<https://m.test/x?min_id=5>; rel="prev""#), None);
+        assert_eq!(next_max_id(r#"<https://m.test/x?max_id=../a>; rel="next""#), None, "a cursor is digits");
     }
 
     #[test]

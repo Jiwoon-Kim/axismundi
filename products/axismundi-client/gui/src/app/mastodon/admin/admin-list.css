@@ -1,0 +1,13 @@
+/* Mastodon administration lists reuse the Posts list (posts-page.css); an account gets a round avatar. */
+.row { grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; }
+.row-avatar { --avatar-size: 40px; }
+/* The trailing label: a quiet outlined tag (M3 assist-chip colours), as the WordPress Users role. */
+.tag { max-inline-size: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 8px;
+  border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--mat-sys-corner-small);
+  font: var(--mat-sys-label-medium); color: var(--mat-sys-on-surface-variant); }
+.tag.warn { border-color: var(--mat-sys-error); color: var(--mat-sys-error); }
+.row.selected .tag { border-color: var(--mat-sys-outline); color: inherit; }
+.divider { justify-self: center; inline-size: 1px; background: var(--mat-sys-outline-variant); }
+.more { display: flex; justify-content: center; padding: 8px 16px 16px; }
+.reader { display: flex; flex-direction: column; min-block-size: 0; }
+.empty-reader { margin: auto; }

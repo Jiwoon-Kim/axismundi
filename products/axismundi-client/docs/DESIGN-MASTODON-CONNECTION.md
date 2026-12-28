@@ -25,8 +25,21 @@
 
 ## 3. scope — 승인 시점에 정하고, 늘릴 때는 재승인
 
-- 앱 등록은 `read admin:read`, 새 연결은 `read`만 요청. 관리 권한은 나중에 Connections → Access의
-  "관리 권한 추가"로 **재승인 후 토큰 교환**(같은 계정인지 확인). (미구현)
+- 세 층을 나눈다(2026-12-29 결정).
+  - **서버가 아는 scope**: 카탈로그의 47개 전부. Access 탭에 조회용으로 보인다.
+  - **앱 등록 = 요청할 수 있는 상한**: `read write push admin:read`. 쓰는 기능이나 붙이기로 정한 기능만 넣는다
+    (글쓰기는 붙일 예정, `admin:write`·`follow`·`profile`은 넣지 않음). 등록만으로 권한이 생기지 않는다.
+    Doorkeeper `ScopeChecker`는 등록된 문자열과 정확히 같은 scope만 받으므로, `read:statuses` 같은 세부
+    scope는 요청할 수 없다. Access 탭에서 고를 수 있는 것은 `write`·`push`·`admin:read`뿐이다.
+    등록 범위가 바뀌면 다음 로그인에서 앱을 한 번 다시 등록하므로(`client_for`), 범위는 그게 필요한 릴리스에서만 바꾼다.
+  - **토큰에 부여된 scope**: 실제 승인 결과. 체크박스는 다음 승인 요청일 뿐이고, 현재 권한은 브라우저
+    재승인이 끝나고 같은 계정임을 확인한 뒤에만 바뀐다.
+- 새 연결은 `read write push`를 요청한다(Mastodon 클라이언트 문서 예시와 같음). `admin:read`는 첫 승인
+  화면에 넣지 않고, 필요할 때 Access에서 추가로 승인받는다.
+- 재로그인 범위: 저장 목록(`saved.rs`의 `scopes`, 키체인 아님 — §4 한도)에 마지막으로 부여된 scope를
+  복원·승인 때마다 기록하고, 저장된 연결을 브라우저로 다시 로그인할 때는 그 scope(지금 등록 범위에 있는 것만)를
+  요청한다. 기록이 없는 저장 연결(기록 도입 전 저장분)은 무엇을 받았는지 모르므로 `read`만 요청한다.
+  기본 `read write push`는 새 연결에만 쓴다(`scopes_to_ask`).
 - `admin:read`는 역할을 주지 않는다. 관리 화면 노출 = 역할 권한(`role.permissions` 비트) × 토큰 scope,
   최종 판정은 서버 응답(403). Moderator의 `server_checks`는 403이 아니라 빈 배열이라 "문제 없음"으로 그리면 안 된다.
 

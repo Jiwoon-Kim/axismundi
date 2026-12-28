@@ -1617,5 +1617,195 @@
       "path": "/oauth/userinfo",
       "action": "oauth/userinfo#show"
     }
+  ],
+  "scopes": [
+    {
+      "name": "read",
+      "description": "read all your account's data"
+    },
+    {
+      "name": "profile",
+      "description": "read only your account's profile information"
+    },
+    {
+      "name": "write",
+      "description": "modify all your account's data"
+    },
+    {
+      "name": "write:accounts",
+      "description": "modify your profile"
+    },
+    {
+      "name": "write:blocks",
+      "description": "block accounts and domains"
+    },
+    {
+      "name": "write:bookmarks",
+      "description": "bookmark posts"
+    },
+    {
+      "name": "write:collections",
+      "description": ""
+    },
+    {
+      "name": "write:conversations",
+      "description": "mute and delete conversations"
+    },
+    {
+      "name": "write:favourites",
+      "description": "favorite posts"
+    },
+    {
+      "name": "write:filters",
+      "description": "create filters"
+    },
+    {
+      "name": "write:follows",
+      "description": "follow people"
+    },
+    {
+      "name": "write:lists",
+      "description": "create lists"
+    },
+    {
+      "name": "write:media",
+      "description": "upload media files"
+    },
+    {
+      "name": "write:mutes",
+      "description": "mute people and conversations"
+    },
+    {
+      "name": "write:notifications",
+      "description": "clear your notifications"
+    },
+    {
+      "name": "write:reports",
+      "description": "report other people"
+    },
+    {
+      "name": "write:statuses",
+      "description": "publish posts"
+    },
+    {
+      "name": "read:accounts",
+      "description": "see accounts information"
+    },
+    {
+      "name": "read:blocks",
+      "description": "see your blocks"
+    },
+    {
+      "name": "read:bookmarks",
+      "description": "see your bookmarks"
+    },
+    {
+      "name": "read:collections",
+      "description": ""
+    },
+    {
+      "name": "read:favourites",
+      "description": "see your favorites"
+    },
+    {
+      "name": "read:filters",
+      "description": "see your filters"
+    },
+    {
+      "name": "read:follows",
+      "description": "see your follows"
+    },
+    {
+      "name": "read:lists",
+      "description": "see your lists"
+    },
+    {
+      "name": "read:mutes",
+      "description": "see your mutes"
+    },
+    {
+      "name": "read:notifications",
+      "description": "see your notifications"
+    },
+    {
+      "name": "read:search",
+      "description": "search on your behalf"
+    },
+    {
+      "name": "read:statuses",
+      "description": "see all posts"
+    },
+    {
+      "name": "follow",
+      "description": "modify account relationships"
+    },
+    {
+      "name": "push",
+      "description": "receive your push notifications"
+    },
+    {
+      "name": "admin:read",
+      "description": "read all data on the server"
+    },
+    {
+      "name": "admin:read:accounts",
+      "description": "read sensitive information of all accounts"
+    },
+    {
+      "name": "admin:read:reports",
+      "description": "read sensitive information of all reports and reported accounts"
+    },
+    {
+      "name": "admin:read:domain_allows",
+      "description": "read sensitive information of all domain allows"
+    },
+    {
+      "name": "admin:read:domain_blocks",
+      "description": "read sensitive information of all domain blocks"
+    },
+    {
+      "name": "admin:read:ip_blocks",
+      "description": "read sensitive information of all IP blocks"
+    },
+    {
+      "name": "admin:read:email_domain_blocks",
+      "description": "read sensitive information of all email domain blocks"
+    },
+    {
+      "name": "admin:read:canonical_email_blocks",
+      "description": "read sensitive information of all canonical email blocks"
+    },
+    {
+      "name": "admin:write",
+      "description": "modify all data on the server"
+    },
+    {
+      "name": "admin:write:accounts",
+      "description": "perform moderation actions on accounts"
+    },
+    {
+      "name": "admin:write:reports",
+      "description": "perform moderation actions on reports"
+    },
+    {
+      "name": "admin:write:domain_allows",
+      "description": "perform moderation actions on domain allows"
+    },
+    {
+      "name": "admin:write:domain_blocks",
+      "description": "perform moderation actions on domain blocks"
+    },
+    {
+      "name": "admin:write:ip_blocks",
+      "description": "perform moderation actions on IP blocks"
+    },
+    {
+      "name": "admin:write:email_domain_blocks",
+      "description": "perform moderation actions on email domain blocks"
+    },
+    {
+      "name": "admin:write:canonical_email_blocks",
+      "description": "perform moderation actions on canonical email blocks"
+    }
   ]
 }

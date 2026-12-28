@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { belowMinimum, catalogueNote, isAdminRoute, management, type MastodonCatalogue, type MastodonSummary, roleLabel, routeRows, versionLabel }
+import { belowMinimum, catalogueNote, normalizeScopes, scopeSections, isAdminRoute, management, type MastodonCatalogue, type MastodonSummary, roleLabel, routeRows, versionLabel }
   from "./mastodon-model.ts";
 
 const fixture: Record<"moderator" | "alice", {username: string; server: string; mastodon: MastodonSummary; mastodon_document: object}> =
@@ -54,6 +54,30 @@ test("a release below the supported minimum is told apart", () => {
   assert.equal(at("5.0.3"), true);
   assert.equal(at("4.3.0"), true);
   assert.equal(at("not a version"), false);
+});
+
+test("scopes: laid out as the server's application form, asked for without repeats", () => {
+  assert.equal(catalogue.scopes.length, 8);
+  const requestable = catalogue.scopes.filter(scope => scope.requestable).map(scope => scope.name).sort();
+  assert.deepEqual(requestable, ["admin:read", "push", "read", "write"], "what the app registers");
+  const names = scopeSections(catalogue.scopes).map(section => section.map(column => column.map(scope => scope.name)));
+  assert.deepEqual(names, [
+    [["read"], ["read:statuses"]],
+    [["profile"]],
+    [["write"], ["write:statuses"]],
+    [["push"]],
+    [["admin:read", "admin:read:reports"]],
+  ], "read and write each use two columns, with profile between them");
+  assert.deepEqual(normalizeScopes(["write", "admin:read", "write"]), ["admin:read", "read", "write"]);
+  assert.deepEqual(normalizeScopes([]), ["read"]);
+});
+
+test("the current user carries verify_credentials' profile, counts and posting defaults", () => {
+  const me = fixture.moderator.mastodon.me;
+  assert.equal(me.note, "Test #axismundi", "the bio as text");
+  assert.deepEqual(me.fields, [{name: "Site", value: "example.org", verifiedAt: null}]);
+  assert.equal(me.followingCount, 2);
+  assert.equal(me.privacy, "public");
 });
 
 test("the catalogue says when it is only a reference", () => {

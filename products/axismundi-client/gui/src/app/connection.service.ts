@@ -109,6 +109,22 @@ export class ConnectionService {
   readonly activeId = signal<number | null>(null);
   /** The connection the app shows. */
   readonly connected = computed(() => this.connections().find(item => item.id === this.activeId()) ?? null);
+  /** Its id: changes only when another connection is shown, not when the same one's data is replaced. */
+  readonly connectedId = computed(() => this.connected()?.id ?? null);
+  /**
+   * Why the shown connection last changed: chosen (a switch, a new sign-in, a removal) or restored
+   * (saved sign-ins arriving one by one after a start). The shell moves to a domain only for a choice.
+   */
+  readonly shownBy = signal<"chosen" | "restored">("restored");
+  /** Every saved sign-in has been tried once since start (signed in or not). */
+  private readonly restoreDone = signal(false);
+  /**
+   * The start's connection is settled: the one shown before is shown again, or it cannot be (none was
+   * remembered, every restore was tried), or one was chosen meanwhile. The shell reopens the start
+   * page only then: before, the route's guard would judge it against whichever connection came first.
+   */
+  readonly startSettled = computed(() => this.restoreDone() || this.shownBy() === "chosen" || this.remembered === null
+    || (this.activeId() !== null && findShown(this.connections(), this.remembered)?.id === this.activeId()));
   /** Saved sign-ins that are not connected: restoring, waiting for a password, or failed. */
   readonly saved = signal<SavedEntry[]>([]);
   /** False where no OS credential store is available yet; sign-ins then last only this run. */
@@ -121,7 +137,8 @@ export class ConnectionService {
   private chosenThisRun = false;
 
   constructor() {
-    if (this.native) void this.restoreSaved();
+    if (this.native) void this.restoreSaved().finally(() => this.restoreDone.set(true));
+    else this.restoreDone.set(true);
   }
 
   async refreshJmapSession(id: number): Promise<Connected> {
@@ -170,17 +187,17 @@ export class ConnectionService {
   }
 
   /**
-   * Adds management access to a live Mastodon API connection: approve `read admin:read` in the
-   * browser as the same account, and its token is replaced. Cancelled or failed, the old token stays.
-   * Returns the error to show, or null.
+   * Changes what a live Mastodon API connection may do: approve `scopes` in the browser as the same
+   * account, and its token is replaced. Cancelled or failed, the old token stays. Returns the error
+   * to show, or null.
    */
-  async addManagementAccess(connectionId: number): Promise<string | null> {
+  async changeAccess(connectionId: number, scopes: string[]): Promise<string | null> {
     const key = this.connections().find(item => item.id === connectionId)?.saved_key;
     if (!key) return "This connection is not saved on this device. Sign in again with “Remember this sign-in”.";
     if (this.busy()) return null;
     this.busy.set("browser");
     try {
-      const added = await invoke<Connected>("mastodon_sign_in", {rememberSignIn: true, savedKey: key, management: true});
+      const added = await invoke<Connected>("mastodon_sign_in", {rememberSignIn: true, savedKey: key, scopes});
       this.connections.update(list => list.map(item => item.id === added.id ? added : item));
       return null;
     } catch (error) {
@@ -200,7 +217,7 @@ export class ConnectionService {
     // The entry keeps its buttons while the browser is open, so Cancel stays reachable.
     this.busy.set("browser");
     try {
-      const added = await invoke<Connected>("mastodon_sign_in", {rememberSignIn: true, savedKey: key, management: false});
+      const added = await invoke<Connected>("mastodon_sign_in", {rememberSignIn: true, savedKey: key, scopes: null});
       this.connections.update(list => [...list.filter(item => item.id !== added.id), added]);
       if (this.activeId() === null) this.activeId.set(added.id);
       this.saved.update(list => list.filter(item => item.key !== key));
@@ -294,7 +311,7 @@ export class ConnectionService {
     this.error.set("");
     this.busy.set("browser");
     try {
-      const added = await invoke<Connected>("mastodon_sign_in", {rememberSignIn, savedKey: null, management: false});
+      const added = await invoke<Connected>("mastodon_sign_in", {rememberSignIn, savedKey: null, scopes: null});
       const unsaved = added.errors.find(message => message.startsWith("Not saved on this device"));
       if (unsaved) this.notice.set(unsaved);
       this.connections.update(list => [...list.filter(item => item.id !== added.id), added]);
@@ -320,6 +337,7 @@ export class ConnectionService {
   /** Shows a connection the user chose, and remembers it for the next reload or restart. */
   private show(connection: Connected): void {
     this.chosenThisRun = true;
+    this.shownBy.set("chosen");
     this.activeId.set(connection.id);
     writeStorage(SHOWN_KEY, JSON.stringify(shownFor(connection)));
   }
@@ -341,7 +359,7 @@ export class ConnectionService {
       const left = this.connections().filter(item => item.id !== connectionId);
       this.connections.set(left);
       if (this.activeId() === connectionId) {
-        if (left[0]) this.show(left[0]); else this.activeId.set(null);
+        if (left[0]) this.show(left[0]); else { this.shownBy.set("chosen"); this.activeId.set(null); }
       }
       this.busy.set(null);
     }

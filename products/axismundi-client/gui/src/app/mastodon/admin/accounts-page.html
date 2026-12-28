@@ -1,0 +1,72 @@
+<div class="panes" [class.single]="!server.twoPanes()">
+  <section class="list" [hidden]="!server.twoPanes() && openId() !== null" aria-label="Accounts">
+    <div class="list-head">
+      @if (!server.large()) {
+        <button matIconButton type="button" aria-label="Mastodon sections" [attr.aria-expanded]="server.navOpen()"
+          (click)="server.navOpen.set(true)"><mat-icon>menu</mat-icon></button>
+      }
+      <h1>Accounts</h1>
+      <span class="spacer"></span>
+      <button matIconButton type="button" aria-label="Refresh" matTooltip="Refresh" (click)="refresh()"><mat-icon>refresh</mat-icon></button>
+    </div>
+    <div class="filters">
+      <div class="search-bar" role="search">
+        <mat-icon aria-hidden="true">search</mat-icon>
+        <input type="search" placeholder="Username" aria-label="Search by username" [value]="searchDraft()"
+          (input)="searchDraft.set($any($event.target).value)" (keydown.enter)="set('username', searchDraft().trim())">
+        @if (searchDraft()) {
+          <button matIconButton type="button" aria-label="Clear search" matTooltip="Clear search" (click)="set('username', '')"><mat-icon>close</mat-icon></button>
+        }
+      </div>
+      <mat-chip-listbox aria-label="Origin" hideSingleSelectionIndicator [value]="view().origin" (change)="set('origin', $event.value ?? '')">
+        <mat-chip-option value="" [selected]="!view().origin" [selectable]="!!view().origin">All</mat-chip-option>
+        @for (origin of origins; track origin) {
+          <mat-chip-option [value]="origin" [selected]="view().origin === origin" [selectable]="view().origin !== origin">
+            {{ origin === "local" ? "Local" : "Remote" }}</mat-chip-option>
+        }
+      </mat-chip-listbox>
+      <mat-chip-listbox aria-label="State" hideSingleSelectionIndicator [value]="view().status" (change)="set('status', $event.value ?? '')">
+        <mat-chip-option value="" [selected]="!view().status" [selectable]="!!view().status">Any state</mat-chip-option>
+        @for (status of statuses; track status) {
+          <mat-chip-option [value]="status" [selected]="view().status === status" [selectable]="view().status !== status">
+            {{ statusLabels[status] }}</mat-chip-option>
+        }
+      </mat-chip-listbox>
+    </div>
+    @if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading accounts" /> }
+    <div class="rows">
+      @if (error()) {
+        <p class="state" role="alert">{{ error() }} <button matButton type="button" (click)="refresh()">Retry</button></p>
+      } @else if (loaded() && !items().length) {
+        <p class="state">Nothing matches.</p>
+      }
+      <ul aria-label="Accounts">
+        @for (account of items(); track account.id) {
+          <li>
+            <a class="row" [class.selected]="account.id === openId()" [routerLink]="['/mastodon/admin/accounts', account.id]"
+              [queryParamsHandling]="'preserve'" [attr.aria-current]="account.id === openId() ? 'page' : null">
+              <app-contact-avatar class="row-avatar" [name]="accountName(account.account)" [source]="account.account.avatar" />
+              <span class="text">
+                <span class="title" dir="auto">{{ accountName(account.account) }}</span>
+                <span class="meta">
+                  <span>{{ handle(account) }}</span>
+                  @if (account.email) { <span>{{ account.email }}</span> }
+                </span>
+              </span>
+              <span class="tag" [class.warn]="tagFor(account).warn">{{ tagFor(account).text }}</span>
+            </a>
+          </li>
+        }
+      </ul>
+      @if (next()) {
+        <div class="more"><button matButton="outlined" type="button" [disabled]="loading()" (click)="more()">More</button></div>
+      }
+    </div>
+  </section>
+  @if (server.twoPanes()) { <div class="divider" aria-hidden="true"></div> }
+  @if (server.twoPanes() || openId() !== null) {
+    <section class="reader">
+      @if (openId() !== null) { <router-outlet /> } @else { <p class="state empty-reader">Select an account to see it.</p> }
+    </section>
+  }
+</div>

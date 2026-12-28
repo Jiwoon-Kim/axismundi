@@ -28,12 +28,27 @@
       "me": {
         "acct": "alice",
         "avatar": null,
+        "bot": false,
+        "createdAt": "2026-12-27T00:00:00.000Z",
         "displayName": "",
+        "fields": [
+          {
+            "name": "Site",
+            "value": "example.org",
+            "verifiedAt": null
+          }
+        ],
+        "followersCount": 0,
+        "followingCount": 2,
         "grantedScopes": [
           "read"
         ],
         "handle": "@alice@localhost:18891",
         "id": "1",
+        "language": "en",
+        "locked": false,
+        "note": "Test #axismundi",
+        "privacy": "public",
         "role": {
           "id": "-99",
           "name": "",
@@ -42,6 +57,8 @@
           ],
           "permissions": "65536"
         },
+        "sensitive": false,
+        "statusesCount": 1,
         "url": "https://localhost:18891/@alice"
       },
       "minimumSupported": "5.0.4",
@@ -87,12 +104,27 @@
       "me": {
         "acct": "moderator",
         "avatar": null,
+        "bot": false,
+        "createdAt": "2026-12-27T00:00:00.000Z",
         "displayName": "",
+        "fields": [
+          {
+            "name": "Site",
+            "value": "example.org",
+            "verifiedAt": null
+          }
+        ],
+        "followersCount": 0,
+        "followingCount": 2,
         "grantedScopes": [
           "read"
         ],
         "handle": "@moderator@localhost:18891",
         "id": "1",
+        "language": "en",
+        "locked": false,
+        "note": "Test #axismundi",
+        "privacy": "public",
         "role": {
           "id": "1",
           "name": "Moderator",
@@ -107,6 +139,8 @@
           ],
           "permissions": "1115420"
         },
+        "sensitive": false,
+        "statusesCount": 1,
         "url": "https://localhost:18891/@moderator"
       },
       "minimumSupported": "5.0.4",

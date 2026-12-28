@@ -124,3 +124,20 @@ pre { margin-block-start: 12px; padding: 16px; max-height: 70vh; overflow: auto;
 @media (width < 600px) { .fields { grid-template-columns: minmax(0, 1fr); gap: 2px 0; } .fields dd { margin-block-end: 8px; } }
 .error { color: var(--mat-sys-error); }
 .browser-sign-in { display: flex; align-items: center; gap: 12px; margin-block: 12px; }
+/* Scope groups use two columns where needed and stack when narrow. */
+.scope-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 32px; margin-block: 8px 24px; }
+.scope-section-paired { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (width < 760px) {
+  .scope-section-paired { grid-template-columns: minmax(0, 1fr); }
+}
+.scopes { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; align-content: start; min-width: 0; }
+.scopes mat-checkbox { --mat-checkbox-label-text-line-height: 20px; }
+.scope-name, .scope-description { display: block; overflow-wrap: anywhere; }
+/* A scope is a short identifier: label-large (M3 typescale), in monospace as Mastodon's form shows it. */
+.scope-name { font: var(--mat-sys-label-large); font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.scope-description { font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); }
+/* Lined up with a checkbox's label text (measured: 44px in, top edge level with the checkbox row's). */
+.scope-reference { padding-inline-start: 44px; }
+/* M3: a selection control's adjacent label is on-surface whatever the state; reference rows match it. */
+.scope-reference .scope-name { color: var(--mat-sys-on-surface); }
+.asking { margin-block: 16px 8px; }

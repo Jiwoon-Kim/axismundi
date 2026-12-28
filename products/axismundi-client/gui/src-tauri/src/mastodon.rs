@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axismundi_client_core::mastodon::{self, Instance, Me, Secret};
+use axismundi_client_core::mastodon_admin as admin_api;
 use axismundi_client_core::oauth::{self, Redirect};
 use serde::Serialize;
 use url::Url;
@@ -145,11 +146,23 @@ fn app_key(origin: &str) -> String {
     format!("mastodon-app:{origin}")
 }
 
-/// The client registered on this instance earlier, if the server still knows it; otherwise a new
-/// registration, kept for next time. Kept in the credential store: it holds the client secret.
+/// A registration as kept: the client, and the scopes it was registered for. One kept before they
+/// were recorded does not read as this, and is registered again.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct StoredApp {
+    client: oauth::ClientId,
+    scopes: String,
+}
+
+/// The client registered on this instance earlier, if it was registered for this app's current
+/// scopes and the server still knows it; otherwise a new registration, kept for next time. Kept in
+/// the credential store: it holds the client secret. A connection made with an older registration
+/// keeps working: its token stays valid under the client that issued it.
 fn client_for(vault: &dyn crate::saved::Secrets, instance: &Instance) -> Result<oauth::ClientId, String> {
     let key = app_key(&instance.base);
-    if let Some(client) = vault.get(&key).ok().flatten().and_then(|stored| serde_json::from_str::<oauth::ClientId>(&stored).ok()) {
+    let stored = vault.get(&key).ok().flatten().and_then(|stored| serde_json::from_str::<StoredApp>(&stored).ok())
+        .filter(|app| app.scopes == mastodon::REGISTERED_SCOPES);
+    if let Some(StoredApp { client, .. }) = stored {
         match mastodon::client_known(instance, &client) {
             Ok(true) => return Ok(client),
             Ok(false) => {}
@@ -158,24 +171,25 @@ fn client_for(vault: &dyn crate::saved::Secrets, instance: &Instance) -> Result<
     }
     let client = mastodon::register(instance).map_err(|error| crate::connection::failure("Mastodon app registration", &error))?;
     // Not kept is not fatal: the next sign-in registers again.
-    let _ = serde_json::to_string(&client).map(|stored| vault.put(&key, &stored));
+    let app = StoredApp { client, scopes: mastodon::REGISTERED_SCOPES.to_owned() };
+    let _ = serde_json::to_string(&app).map(|stored| vault.put(&key, &stored));
+    let client = app.client;
     Ok(client)
 }
 
 /// Starts the browser sign-in and waits for it to finish. Without `saved_key` it signs in to the
 /// discovered Mastodon API as a new connection. With it, it signs the saved connection in again:
-/// the approved account must be that connection's, and its token is replaced. `management` asks
-/// for `admin:read` as well (Connections › Access); otherwise only `read`. Scope is fixed when the
-/// grant is approved, so adding it is a new approval, not a refresh.
+/// the approved account must be that connection's, and its token is replaced. `scopes` are what the
+/// person picked in Connections › Access (checked by `mastodon::scope_request`); without them only
+/// `read`. Scope is fixed when the grant is approved, so changing it is a new approval, not a refresh.
 #[tauri::command]
 pub async fn mastodon_sign_in<R: tauri::Runtime>(
     remember_sign_in: Option<bool>,
     saved_key: Option<String>,
-    management: Option<bool>,
+    scopes: Option<Vec<String>>,
     app: tauri::AppHandle<R>,
     state: tauri::State<'_, Connection>,
 ) -> Result<Connected, String> {
-    let scopes = if management.unwrap_or(false) { mastodon::ADMIN_SCOPES } else { mastodon::DEFAULT_SCOPES };
     let data_dir = crate::connection::data_dir(&app);
     let saved = match &saved_key {
         Some(key) => {
@@ -188,6 +202,8 @@ pub async fn mastodon_sign_in<R: tauri::Runtime>(
         }
         None => None,
     };
+    let scopes = scopes_to_ask(scopes.as_deref(), saved.as_ref().map(|entry| entry.scopes.as_deref()))
+        .map_err(|error| crate::connection::failure("Mastodon", &error))?;
     let cancel = Arc::new(AtomicBool::new(false));
     let (base, epoch, previous_secret) = {
         let mut guard = state.lock()?;
@@ -217,7 +233,7 @@ pub async fn mastodon_sign_in<R: tauri::Runtime>(
         let base = Url::parse(&base).map_err(|error| error.to_string())?;
         let instance = mastodon::probe(&base).map_err(|error| crate::connection::failure("Mastodon", &error))?;
         let client = client_for(&crate::saved::Vault::platform(), &instance)?;
-        let token = authorize(&instance, &client, scopes, |url| {
+        let token = authorize(&instance, &client, &scopes, |url| {
             use tauri_plugin_opener::OpenerExt as _;
             opener.opener().open_url(url, None::<&str>).map_err(|error| format!("Could not open the browser: {error}"))
         }, &waiting)?;
@@ -256,6 +272,7 @@ pub async fn mastodon_sign_in<R: tauri::Runtime>(
                     auth: crate::saved::MASTODON_OAUTH.into(),
                     plan: LoginPlan { mastodon: Some(secret.base.clone()), ..LoginPlan::default() },
                     forget_failed: false,
+                    scopes: None,
                 },
                 secret: stored,
             }), None),
@@ -293,7 +310,38 @@ pub async fn mastodon_sign_in<R: tauri::Runtime>(
     if let Some(previous) = previous_secret.filter(|previous| previous.token.access_token != secret.token.access_token) {
         std::thread::spawn(move || revoke_secret(previous));
     }
+    if let Some(dir) = &data_dir { record_scopes(dir, &mut connected); }
     Ok(connected)
+}
+
+/// What a browser sign-in asks for: the scopes picked in Connections › Access; else, signing a saved
+/// connection in again (`saved` is `Some`), the scopes it was granted last (those this app still
+/// registers), so a re-approval neither drops management nor asks again for what was taken away —
+/// and only `read` for one saved before its scopes were recorded, whose grant is not known; else a
+/// new connection's defaults.
+fn scopes_to_ask(chosen: Option<&[String]>, saved: Option<Option<&str>>) -> Result<String, axismundi_client_core::Error> {
+    if let Some(chosen) = chosen {
+        return mastodon::scope_request(chosen);
+    }
+    match saved {
+        Some(None) => Ok("read".to_owned()),
+        Some(Some(stored)) => {
+            let registered: Vec<&str> = mastodon::REGISTERED_SCOPES.split_whitespace().collect();
+            let kept: Vec<String> = stored.split_whitespace().filter(|scope| registered.contains(scope)).map(str::to_owned).collect();
+            mastodon::scope_request(&kept)
+        }
+        None => Ok(mastodon::DEFAULT_SCOPES.to_owned()),
+    }
+}
+
+/// Keeps a saved connection's granted scopes in its entry, for signing it in again later. Not kept
+/// is said on the connection: the next browser sign-in would ask for the defaults.
+fn record_scopes(dir: &std::path::Path, connected: &mut Connected) {
+    let (Some(key), Some(summary)) = (connected.saved_key.clone(), connected.mastodon.as_ref()) else { return };
+    let scopes = summary.me.granted_scopes.join(" ");
+    if let Err(reason) = crate::saved::set_scopes(dir, &key, &scopes) {
+        connected.errors.push(format!("The granted scopes were not recorded on this device: {reason}."));
+    }
 }
 
 /// The Mastodon API route catalogue (one verified release), each route marked when this app calls it.
@@ -313,6 +361,76 @@ pub async fn mastodon_documents(connection_id: u32, state: tauri::State<'_, Conn
     tauri::async_runtime::spawn_blocking(move || client.documents())
         .await.map_err(|_| "The request did not complete".to_string())?
         .map_err(|error| crate::connection::failure("Mastodon", &error))
+}
+
+/// A failed administration request: the HTTP status when the server answered, so the page can
+/// close only the area a 403 refuses. The body is never sent on.
+#[derive(Debug, Serialize)]
+pub struct AdminError {
+    pub status: Option<u16>,
+    pub message: String,
+}
+
+impl From<String> for AdminError {
+    fn from(message: String) -> Self {
+        AdminError { status: None, message }
+    }
+}
+
+async fn run_admin<T: Send + 'static>(
+    state: &Connection,
+    connection_id: u32,
+    call: impl FnOnce(&mastodon::Client) -> Result<T, axismundi_client_core::Error> + Send + 'static,
+) -> Result<T, AdminError> {
+    let client = {
+        let guard = state.lock().map_err(AdminError::from)?;
+        guard.connections.get(&connection_id).and_then(|active| active.mastodon.clone())
+            .ok_or_else(|| AdminError::from("This connection has no Mastodon API sign-in".to_string()))?
+    };
+    tauri::async_runtime::spawn_blocking(move || call(&client))
+        .await.map_err(|_| AdminError::from("The request did not complete".to_string()))?
+        .map_err(|error| AdminError {
+            status: match &error {
+                axismundi_client_core::Error::Status { status, .. } | axismundi_client_core::Error::Problem { status, .. } => Some(*status),
+                _ => None,
+            },
+            message: crate::connection::failure("Mastodon", &error),
+        })
+}
+
+/// Accounts, as moderators see them (`GET /api/v2/admin/accounts`).
+#[tauri::command]
+pub async fn mastodon_admin_accounts(
+    connection_id: u32,
+    origin: Option<String>,
+    status: Option<String>,
+    username: Option<String>,
+    max_id: Option<String>,
+    state: tauri::State<'_, Connection>,
+) -> Result<admin_api::Page<admin_api::AdminAccount>, AdminError> {
+    let query = admin_api::AccountQuery { origin, status, username, max_id };
+    run_admin(&state, connection_id, move |client| admin_api::accounts(client, &query)).await
+}
+
+#[tauri::command]
+pub async fn mastodon_admin_account(connection_id: u32, id: String, state: tauri::State<'_, Connection>) -> Result<admin_api::AdminAccount, AdminError> {
+    run_admin(&state, connection_id, move |client| admin_api::account(client, &id)).await
+}
+
+/// Reports, unresolved or resolved (`GET /api/v1/admin/reports`).
+#[tauri::command]
+pub async fn mastodon_admin_reports(
+    connection_id: u32,
+    resolved: bool,
+    max_id: Option<String>,
+    state: tauri::State<'_, Connection>,
+) -> Result<admin_api::Page<admin_api::AdminReport>, AdminError> {
+    run_admin(&state, connection_id, move |client| admin_api::reports(client, resolved, max_id.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn mastodon_admin_report(connection_id: u32, id: String, state: tauri::State<'_, Connection>) -> Result<admin_api::AdminReport, AdminError> {
+    run_admin(&state, connection_id, move |client| admin_api::report(client, &id)).await
 }
 
 /// Stops the browser sign-in that is waiting, if any.
@@ -371,12 +489,25 @@ pub(crate) async fn restore(state: &Connection, saved: crate::saved::Saved, dir:
     if connected.username != saved.username {
         return Err("The stored token belongs to another account. Sign in again.".into());
     }
-    crate::connection::finish_sign_in(state, epoch, active, connected, None, Some((dir, saved.key)), &vault)
+    let mut connected = crate::connection::finish_sign_in(state, epoch, active, connected, None, Some((dir.clone(), saved.key)), &vault)?;
+    record_scopes(&dir, &mut connected);
+    Ok(connected)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_connection_is_signed_in_again_with_the_scopes_it_had() {
+        let picked = vec!["write".to_owned()];
+        assert_eq!(scopes_to_ask(Some(&picked), Some(Some("read admin:read"))).unwrap(), "read write", "a pick wins");
+        assert_eq!(scopes_to_ask(None, Some(Some("read admin:read"))).unwrap(), "read admin:read", "management is kept");
+        assert_eq!(scopes_to_ask(None, Some(Some("read"))).unwrap(), "read", "write taken away is not asked again");
+        assert_eq!(scopes_to_ask(None, Some(Some("read admin:read:reports"))).unwrap(), "read", "a scope no longer registered is dropped");
+        assert_eq!(scopes_to_ask(None, Some(None)).unwrap(), "read", "saved before scopes were recorded: nothing more than read");
+        assert_eq!(scopes_to_ask(None, None).unwrap(), mastodon::DEFAULT_SCOPES, "a new connection");
+    }
 
     #[test]
     fn only_the_callback_path_is_read() {
@@ -435,7 +566,38 @@ mod tests {
     }
 
     /// The IPC shape of a Mastodon API connection, read by `mastodon-model.spec.ts`.
-    /// `mastodon_routes` as the GUI reads it: the shape and both marks, on a slice of the catalogue
+/// The administration commands as the GUI reads them, from responses shaped as local Mastodon
+    /// 5.0.4 sent them (an account list page, a report, and the 403 a role without access gets).
+    #[test]
+    fn mastodon_admin_fixture_matches_the_ipc_contract() {
+        let account: serde_json::Value = serde_json::from_str(r#"{"id":"117864380924659930","username":"alice","domain":null,
+            "created_at":"2026-12-28T14:22:06.560Z","email":"alice@example.org","ip":null,"confirmed":true,"suspended":false,
+            "silenced":false,"sensitized":false,"disabled":false,"approved":true,"locale":null,"invite_request":null,"ips":[],
+            "account":{"id":"117864380924659930","username":"alice","acct":"alice","display_name":"","note":"",
+              "url":"https://localhost:18891/@alice","avatar":"https://localhost:18891/avatars/original/missing.png",
+              "followers_count":0,"following_count":0,"statuses_count":0},
+            "role":{"id":"-99","name":"","permissions":"65536"}}"#).unwrap();
+        let report: serde_json::Value = serde_json::from_str(r#"{"id":"1","action_taken":false,"action_taken_at":null,"category":"other",
+            "comment":"Axismundi admin test report","forwarded":false,"created_at":"2026-12-28T17:52:03.492Z","updated_at":"2026-12-28T17:52:03.492Z",
+            "account":{"id":"117864380924659930","username":"alice","account":{"id":"117864380924659930","acct":"alice","display_name":"","avatar":"https://localhost:18891/avatars/original/missing.png"}},
+            "target_account":{"id":"117864380422270054","username":"moderator","account":{"id":"117864380422270054","acct":"moderator","display_name":"","avatar":"https://localhost:18891/avatars/original/missing.png"}},
+            "assigned_account":null,"action_taken_by_account":null,
+            "statuses":[{"id":"117865206445419103","content":"<p>Axismundi admin test post</p>","url":"https://localhost:18891/@moderator/117865206445419103",
+              "created_at":"2026-12-28T17:52:03.000Z","spoiler_text":"","media_attachments":[]}],"rules":[]}"#).unwrap();
+        let actual = serde_json::json!({
+            "accounts": admin_api::Page { items: vec![admin_api::admin_account(&account)], next: Some("117864380422270054".into()) },
+            "report": admin_api::admin_report(&report),
+            "forbidden": AdminError { status: Some(403), message: "Mastodon: HTTP 403.".into() },
+        });
+        if std::env::var_os("AXISMUNDI_UPDATE_FIXTURES").is_some() {
+            std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/app/mastodon/mastodon-admin.fixture.json"),
+                serde_json::to_string_pretty(&actual).unwrap() + "\n").unwrap();
+        }
+        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../src/app/mastodon/mastodon-admin.fixture.json")).unwrap();
+        assert_eq!(fixture, actual);
+    }
+
+        /// `mastodon_routes` as the GUI reads it: the shape and both marks, on a slice of the catalogue
     /// (the whole of it is core's committed file, checked by its generator).
     #[test]
     fn mastodon_routes_fixture_matches_the_ipc_contract() {
@@ -444,6 +606,7 @@ mod tests {
         kept.extend(catalogue.routes.iter().filter(|route| !route.in_app && route.path.starts_with("/api/v1/admin/")).take(1).cloned());
         kept.extend(catalogue.routes.iter().filter(|route| route.method.contains('|')).take(1).cloned());
         catalogue.routes = kept;
+        catalogue.scopes.retain(|scope| ["read", "profile", "read:statuses", "write", "write:statuses", "push", "admin:read", "admin:read:reports"].contains(&scope.name.as_str()));
         let actual = serde_json::to_value(&catalogue).unwrap();
         if std::env::var_os("AXISMUNDI_UPDATE_FIXTURES").is_some() {
             std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/app/mastodon/mastodon-routes.fixture.json"),
@@ -464,22 +627,25 @@ mod tests {
                 scopes_supported: vec!["read".into(), "admin:read".into()],
             },
         };
-        let connected = |acct: &str, role: Option<mastodon::Role>, scopes: &[&str]| {
-            let me = Me {
-                id: "1".into(), acct: acct.into(), handle: format!("@{acct}@localhost:18891"), display_name: String::new(),
-                url: Some(format!("https://localhost:18891/@{acct}")), avatar: None, role,
-                granted_scopes: scopes.iter().map(|scope| (*scope).to_owned()).collect(),
-            };
+        // verify_credentials as Mastodon 5.0.4 answers it, cut to what the summary reads.
+        let connected = |acct: &str, role: serde_json::Value, scopes: &[&str]| {
+            let account = serde_json::json!({
+                "id": "1", "acct": acct, "display_name": "", "url": format!("https://localhost:18891/@{acct}"), "avatar": null,
+                "created_at": "2026-12-27T00:00:00.000Z", "note": "<p>Test <a href=\"https://localhost:18891/tags/axismundi\">#axismundi</a></p>",
+                "locked": false, "bot": false, "statuses_count": 1, "followers_count": 0, "following_count": 2,
+                "fields": [{"name": "Site", "value": "<a href=\"https://example.org\" rel=\"me\">example.org</a>", "verified_at": null}],
+                "source": {"privacy": "public", "sensitive": false, "language": "en"},
+                "role": role,
+            });
+            let me = mastodon::me_from(&account, scopes.iter().map(|scope| (*scope).to_owned()).collect(), "localhost:18891").unwrap();
             let summary = Summary { instance: instance.clone(), me, verified_against: mastodon::VERIFIED_AGAINST, minimum_supported: mastodon::MINIMUM_SUPPORTED };
             serde_json::to_value(Connected::mastodon(acct.into(), instance.base.clone(), summary, serde_json::json!({"acct": acct}))).unwrap()
         };
-        let role = |id: &str, name: &str, bits: &str| mastodon::Role {
-            id: id.into(), name: name.into(), permissions: bits.into(), permission_names: mastodon::permission_names(bits),
-        };
+        let role = |id: &str, name: &str, bits: &str| serde_json::json!({"id": id, "name": name, "permissions": bits});
         // Measured on Mastodon 5.0.4: the default Moderator role, and a user with no role (id -99).
         let actual = serde_json::json!({
-            "moderator": connected("moderator", Some(role("1", "Moderator", "1115420")), &["read"]),
-            "alice": connected("alice", Some(role("-99", "", "65536")), &["read"]),
+            "moderator": connected("moderator", role("1", "Moderator", "1115420"), &["read"]),
+            "alice": connected("alice", role("-99", "", "65536"), &["read"]),
         });
         if std::env::var_os("AXISMUNDI_UPDATE_FIXTURES").is_some() {
             std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/app/mastodon/mastodon.fixture.json"),

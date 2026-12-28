@@ -56,6 +56,11 @@ pub struct Saved {
     /// again, and it is never restored automatically: they signed out.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub forget_failed: bool,
+    /// A Mastodon API sign-in's granted scopes, space-separated, as last seen: signing it in again
+    /// through the browser asks for these, not a new connection's defaults. Not secret, so kept here
+    /// and not in the credential store (whose values are size-limited on Windows).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scopes: Option<String>,
 }
 
 impl Saved {
@@ -188,6 +193,18 @@ pub fn upsert(dir: &Path, saved: Saved) -> Result<(), String> {
     write(dir, &list)
 }
 
+/// Records the scopes a saved sign-in was granted. Touches the list only, never the secret.
+pub fn set_scopes(dir: &Path, key: &str, scopes: &str) -> Result<(), String> {
+    let _guard = LIST.lock().map_err(|_| "Saved connections are unavailable")?;
+    let mut list = read(dir)?;
+    let mut changed = false;
+    for item in list.iter_mut().filter(|item| item.key == key && item.scopes.as_deref() != Some(scopes)) {
+        item.scopes = Some(scopes.to_owned());
+        changed = true;
+    }
+    if changed { write(dir, &list) } else { Ok(()) }
+}
+
 /// Marks an entry whose secret could not be deleted, so it is not restored next time.
 pub fn mark_forget_failed(dir: &Path, key: &str) -> Result<(), String> {
     let _guard = LIST.lock().map_err(|_| "Saved connections are unavailable")?;
@@ -227,7 +244,7 @@ mod tests {
         assert!(list(&dir).unwrap().is_empty(), "a missing file is an empty list");
         let key = key_for(Some(&dir), "https://mail.test", "alice", PASSWORD);
         assert!(key.starts_with("conn-"));
-        let alice = Saved { key: key.clone(), username: "alice".into(), server: "https://mail.test".into(), auth: PASSWORD.into(), plan: plan(), forget_failed: false };
+        let alice = Saved { key: key.clone(), username: "alice".into(), server: "https://mail.test".into(), auth: PASSWORD.into(), plan: plan(), forget_failed: false, scopes: None };
         upsert(&dir, alice.clone()).unwrap();
         upsert(&dir, alice.clone()).unwrap();
         assert_eq!(list(&dir).unwrap(), vec![alice.clone()]);

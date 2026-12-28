@@ -1,0 +1,57 @@
+<div class="panes" [class.single]="!server.twoPanes()">
+  <section class="list" [hidden]="!server.twoPanes() && openId() !== null" aria-label="Reports">
+    <div class="list-head">
+      @if (!server.large()) {
+        <button matIconButton type="button" aria-label="Mastodon sections" [attr.aria-expanded]="server.navOpen()"
+          (click)="server.navOpen.set(true)"><mat-icon>menu</mat-icon></button>
+      }
+      <h1>Reports</h1>
+      <span class="spacer"></span>
+      <button matIconButton type="button" aria-label="Refresh" matTooltip="Refresh" (click)="refresh()"><mat-icon>refresh</mat-icon></button>
+    </div>
+    <div class="filters">
+      <mat-chip-listbox aria-label="Report state" hideSingleSelectionIndicator [value]="resolved()" (change)="choose(!!$event.value)">
+        <mat-chip-option [value]="false" [selected]="!resolved()" [selectable]="resolved()">Unresolved</mat-chip-option>
+        <mat-chip-option [value]="true" [selected]="resolved()" [selectable]="!resolved()">Resolved</mat-chip-option>
+      </mat-chip-listbox>
+    </div>
+    @if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading reports" /> }
+    <div class="rows">
+      @if (error()) {
+        <p class="state" role="alert">{{ error() }} <button matButton type="button" (click)="refresh()">Retry</button></p>
+      } @else if (loaded() && !items().length) {
+        <p class="state">{{ resolved() ? "No resolved reports." : "No unresolved reports." }}</p>
+      }
+      <ul aria-label="Reports">
+        @for (report of items(); track report.id) {
+          <li>
+            <a class="row" [class.selected]="report.id === openId()" [routerLink]="['/mastodon/admin/reports', report.id]"
+              [queryParamsHandling]="'preserve'" [attr.aria-current]="report.id === openId() ? 'page' : null">
+              <app-contact-avatar class="row-avatar" [name]="accountName(report.target)" [source]="report.target.avatar" />
+              <span class="text">
+                <span class="title">{{ "@" + report.target.acct }}</span>
+                @if (report.comment) { <span class="excerpt" dir="auto">{{ report.comment }}</span> }
+                <span class="meta">
+                  <span>{{ categoryLabel(report.category) }}</span>
+                  <span>by {{ "@" + report.reporter.acct }}</span>
+                  <span>{{ dateLabel(report.createdAt) }}</span>
+                  @if (report.statuses.length) { <span>{{ report.statuses.length }} {{ report.statuses.length === 1 ? "post" : "posts" }}</span> }
+                </span>
+              </span>
+              <span class="tag">#{{ report.id }}</span>
+            </a>
+          </li>
+        }
+      </ul>
+      @if (next()) {
+        <div class="more"><button matButton="outlined" type="button" [disabled]="loading()" (click)="more()">More</button></div>
+      }
+    </div>
+  </section>
+  @if (server.twoPanes()) { <div class="divider" aria-hidden="true"></div> }
+  @if (server.twoPanes() || openId() !== null) {
+    <section class="reader">
+      @if (openId() !== null) { <router-outlet /> } @else { <p class="state empty-reader">Select a report to see it.</p> }
+    </section>
+  }
+</div>

@@ -27,6 +27,19 @@ export interface MastodonMe {
   role: MastodonRole | null;
   /** What `/oauth/token/info` says this token carries. */
   grantedScopes: string[];
+  createdAt: string | null;
+  /** The bio as text. */
+  note: string;
+  locked: boolean;
+  bot: boolean;
+  statusesCount: number;
+  followersCount: number;
+  followingCount: number;
+  fields: {name: string; value: string; verifiedAt: string | null}[];
+  /** Posting defaults from `source`. */
+  privacy: string | null;
+  sensitive: boolean;
+  language: string | null;
 }
 
 export interface MastodonSummary {
@@ -50,7 +63,7 @@ export function management(summary: MastodonSummary): "open" | "needs-scope" | "
   const names = summary.me.role?.permissionNames ?? [];
   if (!MANAGEMENT_PERMISSIONS.some(name => names.includes(name))) return "none";
   const scopes = summary.me.grantedScopes;
-  return scopes.includes("admin:read") || scopes.includes("admin") ? "open" : "needs-scope";
+  return scopes.some(scope => scope === "admin:read" || scope.startsWith("admin:read:")) ? "open" : "needs-scope";
 }
 
 /** "Mastodon 5.0.4" and, when it differs, the version this client was checked against. */
@@ -81,8 +94,49 @@ export interface MastodonCatalogue {
   software: string;
   version: string;
   routes: MastodonRoute[];
+  scopes: MastodonScope[];
 }
 
+/** A scope the server knows, with its authorization page's description. */
+export interface MastodonScope {
+  name: string;
+  description: string;
+  /** Registered by this app, so a sign-in can ask for it. */
+  requestable: boolean;
+}
+
+/**
+ * The scopes to ask for: what the token should carry after the next approval. `read` always: the
+ * connection reads the account with it. Sorted, so two choices compare as strings. Rust checks the
+ * request again against what the app registered.
+ */
+export function normalizeScopes(chosen: readonly string[]): string[] {
+  return [...new Set([...chosen, "read"])].sort();
+}
+
+/** One column of the scope form, in server order. */
+export type ScopeColumn = MastodonScope[];
+
+/**
+ * Read and write each fill their own two-column section. Profile sits between them;
+ * admin:read and admin:write are paired below the other standalone scopes.
+ */
+export function scopeSections(scopes: readonly MastodonScope[]): ScopeColumn[][] {
+  const under = (top: string) => scopes.filter(scope => scope.name === top || scope.name.startsWith(`${top}:`));
+  const paired = new Set(["read", "write", "admin:read", "admin:write"].flatMap(top => under(top).map(scope => scope.name)));
+  const split = (group: ScopeColumn): ScopeColumn[] => {
+    const middle = Math.ceil(group.length / 2);
+    return [group.slice(0, middle), group.slice(middle)];
+  };
+  const sections: ScopeColumn[][] = [
+    split(under("read")),
+    [scopes.filter(scope => scope.name === "profile")],
+    split(under("write")),
+    [scopes.filter(scope => scope.name !== "profile" && !paired.has(scope.name))],
+    [under("admin:read"), under("admin:write")],
+  ];
+  return sections.map(columns => columns.filter(column => column.length)).filter(columns => columns.length);
+}
 export interface MastodonRoute {
   /** One method, or several joined with "|". */
   method: string;

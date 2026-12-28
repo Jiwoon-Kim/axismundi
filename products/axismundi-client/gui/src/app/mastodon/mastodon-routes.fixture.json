@@ -25,6 +25,48 @@
       "path": "/oauth/userinfo"
     }
   ],
+  "scopes": [
+    {
+      "description": "read all your account's data",
+      "name": "read",
+      "requestable": true
+    },
+    {
+      "description": "read only your account's profile information",
+      "name": "profile",
+      "requestable": false
+    },
+    {
+      "description": "modify all your account's data",
+      "name": "write",
+      "requestable": true
+    },
+    {
+      "description": "publish posts",
+      "name": "write:statuses",
+      "requestable": false
+    },
+    {
+      "description": "see all posts",
+      "name": "read:statuses",
+      "requestable": false
+    },
+    {
+      "description": "receive your push notifications",
+      "name": "push",
+      "requestable": true
+    },
+    {
+      "description": "read all data on the server",
+      "name": "admin:read",
+      "requestable": true
+    },
+    {
+      "description": "read sensitive information of all reports and reported accounts",
+      "name": "admin:read:reports",
+      "requestable": false
+    }
+  ],
   "software": "mastodon",
   "version": "5.0.4"
 }

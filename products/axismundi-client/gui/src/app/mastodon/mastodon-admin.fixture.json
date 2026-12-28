@@ -1,0 +1,73 @@
+{
+  "accounts": {
+    "items": [
+      {
+        "account": {
+          "acct": "alice",
+          "avatar": "https://localhost:18891/avatars/original/missing.png",
+          "displayName": "",
+          "id": "117864380924659930"
+        },
+        "approved": true,
+        "confirmed": true,
+        "createdAt": "2026-12-28T14:22:06.560Z",
+        "disabled": false,
+        "domain": null,
+        "email": "alice@example.org",
+        "followersCount": 0,
+        "followingCount": 0,
+        "id": "117864380924659930",
+        "inviteRequest": null,
+        "ip": null,
+        "locale": null,
+        "note": "",
+        "role": null,
+        "sensitized": false,
+        "silenced": false,
+        "statusesCount": 0,
+        "suspended": false,
+        "url": "https://localhost:18891/@alice",
+        "username": "alice"
+      }
+    ],
+    "next": "117864380422270054"
+  },
+  "forbidden": {
+    "message": "Mastodon: HTTP 403.",
+    "status": 403
+  },
+  "report": {
+    "actionTaken": false,
+    "actionTakenAt": null,
+    "assigned": null,
+    "category": "other",
+    "comment": "Axismundi admin test report",
+    "createdAt": "2026-12-28T17:52:03.492Z",
+    "forwarded": false,
+    "id": "1",
+    "reporter": {
+      "acct": "alice",
+      "avatar": "https://localhost:18891/avatars/original/missing.png",
+      "displayName": "",
+      "id": "117864380924659930"
+    },
+    "rules": [],
+    "statuses": [
+      {
+        "createdAt": "2026-12-28T17:52:03.000Z",
+        "id": "117865206445419103",
+        "media": 0,
+        "spoiler": "",
+        "text": "Axismundi admin test post",
+        "url": "https://localhost:18891/@moderator/117865206445419103"
+      }
+    ],
+    "target": {
+      "acct": "moderator",
+      "avatar": "https://localhost:18891/avatars/original/missing.png",
+      "displayName": "",
+      "id": "117864380422270054"
+    },
+    "updatedAt": "2026-12-28T17:52:03.492Z"
+  }
+}

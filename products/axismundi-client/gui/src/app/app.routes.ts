@@ -3,6 +3,7 @@ import { CanActivateFn, Router, Routes } from "@angular/router";
 import { ConnectionService, MAIL } from "./connection.service";
 import { CONTACTS } from "./contacts/contact-model";
 import { FILENODE } from "./files/files-model";
+import { MastodonServer } from "./mastodon/mastodon-server";
 import { TODO } from "./todo/todo-model";
 
 /** A domain route opens only while the connection offers it; otherwise Settings. */
@@ -58,6 +59,33 @@ export const routes: Routes = [
     path: "stalwart",
     canActivate: [offered(connection => !!connection.connected()?.stalwart_account)],
     loadComponent: () => import("./stalwart/stalwart-page").then(m => m.StalwartPage),
+  },
+  // Mastodon API (docs/DESIGN-MASTODON-CONNECTION.md): administration first, read only; each area opens on its own.
+  {
+    path: "mastodon",
+    canActivate: [offered(connection => !!connection.connected()?.mastodon)],
+    loadComponent: () => import("./mastodon/mastodon-shell").then(m => m.MastodonShell),
+    children: [
+      {
+        path: "",
+        pathMatch: "full",
+        redirectTo: () => {
+          const open = inject(MastodonServer).open();
+          return open.length ? `admin/${open[0]}` : "start";
+        },
+      },
+      {path: "start", loadComponent: () => import("./mastodon/mastodon-start").then(m => m.MastodonStart)},
+      {
+        path: "admin/reports",
+        loadComponent: () => import("./mastodon/admin/reports-page").then(m => m.ReportsPage),
+        children: [{path: ":id", loadComponent: () => import("./mastodon/admin/report-reader").then(m => m.ReportReader)}],
+      },
+      {
+        path: "admin/accounts",
+        loadComponent: () => import("./mastodon/admin/accounts-page").then(m => m.AccountsPage),
+        children: [{path: ":id", loadComponent: () => import("./mastodon/admin/account-reader").then(m => m.AccountReader)}],
+      },
+    ],
   },
   // WordPress REST: the source names the route (/wordpress/…), so its media never mixes with JMAP /files.
   // Inside it, post types by the site's own slugs (docs/BRIEF-WP-REST-POSTS.md "타입"); no connection id in the URL.

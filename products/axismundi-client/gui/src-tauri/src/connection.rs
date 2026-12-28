@@ -645,6 +645,7 @@ pub async fn connect_server<R: tauri::Runtime>(
                     auth: crate::saved::PASSWORD.into(),
                     plan: plan.clone(),
                     forget_failed: false,
+                    scopes: None,
                 },
                 secret: password.clone(),
             }),
@@ -2238,6 +2239,7 @@ mod tests {
                 auth: crate::saved::PASSWORD.into(),
                 plan: LoginPlan { jmap: Some("https://mail.test/session".into()), ..LoginPlan::default() },
                 forget_failed: false,
+                scopes: None,
             },
             secret: "test-only".into(),
         }

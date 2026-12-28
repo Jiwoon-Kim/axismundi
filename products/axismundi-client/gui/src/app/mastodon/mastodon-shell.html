@@ -1,0 +1,33 @@
+<mat-sidenav-container>
+  <mat-sidenav class="sections" [mode]="server.large() ? 'side' : 'over'" [opened]="server.large() || server.navOpen()"
+    [disableClose]="server.large()" (closedStart)="server.navOpen.set(false)" aria-label="Mastodon sections">
+    <div class="site">
+      <mat-icon svgIcon="mastodon" aria-hidden="true" />
+      <div class="site-text">
+        <span class="host" [title]="server.domain()">{{ server.domain() }}</span>
+        <span class="kind">Mastodon</span>
+      </div>
+    </div>
+    @if (server.open().length) {
+      <mat-nav-list aria-label="Administration" (click)="server.navOpen.set(false)">
+        <h2 matSubheader>Administration</h2>
+        @for (area of server.open(); track area) {
+          <a mat-list-item [routerLink]="['admin', area]" routerLinkActive="active" #rla="routerLinkActive"
+            [attr.aria-current]="rla.isActive ? 'page' : null">
+            <mat-icon matListItemIcon aria-hidden="true">{{ labels[area].icon }}</mat-icon>
+            <span matListItemTitle>{{ labels[area].label }}</span>
+          </a>
+        }
+      </mat-nav-list>
+    } @else if (server.areas().offered.length) {
+      <!-- The role allows management, but this sign-in's token was approved without admin:read. -->
+      <p class="note">Administration needs management access for this sign-in.
+        <a [routerLink]="['/settings/connections', server.connectionId(), 'mastodon']" [queryParams]="{tab: 'access'}">Add it in
+          Connections</a>.</p>
+    } @else {
+      <p class="note">This account's role has no administration areas.</p>
+    }
+    <p class="note">Timelines, search and notifications are not in this app yet.</p>
+  </mat-sidenav>
+  <mat-sidenav-content><router-outlet /></mat-sidenav-content>
+</mat-sidenav-container>

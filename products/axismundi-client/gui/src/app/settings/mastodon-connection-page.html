@@ -76,23 +76,30 @@
             <mat-card-content>
               <dl class="fields">
                 <dt>Profile</dt><dd class="mono">{{ s.me.url ?? "Not reported" }}</dd>
-                <dt>Role</dt><dd>{{ roleLabel(s) }}</dd>
+                <dt>Joined</dt><dd>{{ s.me.createdAt ? (s.me.createdAt | date: "mediumDate") : "Not reported" }}</dd>
+                <dt>Posts</dt><dd>{{ s.me.statusesCount }}</dd>
+                <dt>Following</dt><dd>{{ s.me.followingCount }}</dd>
+                <dt>Followers</dt><dd>{{ s.me.followersCount }}</dd>
+                <dt>Bio</dt><dd>{{ s.me.note || "None" }}</dd>
+                @for (field of s.me.fields; track $index) {
+                  <dt>{{ field.name }}</dt>
+                  <dd>{{ field.value }}@if (field.verifiedAt) { <span class="muted"> · verified</span> }</dd>
+                }
+                <dt>Follow requests</dt><dd>{{ s.me.locked ? "Approved by hand" : "Accepted automatically" }}</dd>
+                <dt>Automated account</dt><dd>{{ s.me.bot ? "Yes" : "No" }}</dd>
               </dl>
             </mat-card-content>
           </mat-card>
-        </div>
-      </mat-tab>
 
-      <mat-tab label="Access">
-        <div class="tab">
-          <h2>Token scopes</h2>
+          <h2>Posting defaults</h2>
           <mat-card appearance="outlined">
             <mat-card-content>
-              <mat-chip-set class="values" [attr.aria-label]="s.me.grantedScopes.length + ' scopes'">
-                @for (scope of s.me.grantedScopes; track scope) { <mat-chip disabled class="value-chip">{{ scope }}</mat-chip> }
-              </mat-chip-set>
-              <p class="muted note">What this sign-in's token carries, as /oauth/token/info reports it. A scope is fixed when the
-                grant is approved: adding one means approving again in the browser.</p>
+              <dl class="fields">
+                <dt>Visibility</dt><dd>{{ s.me.privacy ?? "Not reported" }}</dd>
+                <dt>Mark media sensitive</dt><dd>{{ s.me.sensitive ? "Yes" : "No" }}</dd>
+                <dt>Language</dt><dd>{{ s.me.language ?? "Not set" }}</dd>
+              </dl>
+              <p class="muted note">The account's own defaults on this server (<span class="mono">source</span> in verify_credentials).</p>
             </mat-card-content>
           </mat-card>
 
@@ -114,33 +121,82 @@
                 does not widen a token: management needs both, and the server decides each request.</p>
             </mat-card-content>
           </mat-card>
+        </div>
+      </mat-tab>
 
-          <h2>Management access</h2>
+      <mat-tab label="Access">
+        <div class="tab">
+          <h2>Current token scopes</h2>
           <mat-card appearance="outlined">
             <mat-card-content>
-              @switch (management()) {
-                @case ("open") {
-                  <p class="flag"><mat-icon aria-hidden="true">check_circle</mat-icon>This token carries admin:read, and the role allows
-                    management.</p>
-                }
-                @case ("needs-scope") {
-                  <p>The role allows management, but this token has no admin:read. Approve read and admin:read in the browser as
-                    {{ s.me.handle }}; the new token replaces this one only if it is the same account.</p>
-                  <div class="browser-sign-in">
-                    @if (c.saved_key && connection.busy() === "browser") {
-                      <p role="status">Waiting for the browser…</p>
-                      <button matButton="outlined" type="button" (click)="connection.cancelBrowserSignIn()">Cancel</button>
-                    } @else {
-                      <button matButton="filled" type="button" [disabled]="!!connection.busy()" (click)="addManagementAccess()">
-                        Add management access</button>
+              <mat-chip-set class="values" [attr.aria-label]="s.me.grantedScopes.length + ' scopes'">
+                @for (scope of s.me.grantedScopes; track scope) { <mat-chip disabled class="value-chip">{{ scope }}</mat-chip> }
+              </mat-chip-set>
+            </mat-card-content>
+          </mat-card>
+
+          <h2>Change access</h2>
+          <mat-card appearance="outlined">
+            <mat-card-content>
+              @if (catalogue()) {
+                @for (section of scopeSections(); track $index) {
+                  <div class="scope-section" [class.scope-section-paired]="section.length === 2">
+                    @for (column of section; track column[0].name) {
+                      <ul class="scopes">
+                        @for (scope of column; track scope.name) {
+                          <li>
+                            @if (scope.requestable) {
+                              <mat-checkbox [checked]="asking().includes(scope.name)" [disabled]="scope.name === 'read' || !!connection.busy()"
+                                (change)="toggleScope(scope.name, $event.checked)">
+                                <span class="scope-name mono">{{ scope.name }}</span>
+                                <span class="scope-description">{{ scope.description }}</span>
+                              </mat-checkbox>
+                            } @else {
+                              <div class="scope-reference">
+                                <span class="scope-name mono">{{ scope.name }}</span>
+                                @if (scope.description) { <span class="scope-description">{{ scope.description }}</span> }
+                              </div>
+                            }
+                          </li>
+                        }
+                      </ul>
                     }
                   </div>
                 }
-                @default {
-                  <p class="flag off"><mat-icon aria-hidden="true">remove</mat-icon>This account's role does not allow management.</p>
+                <p class="asking">Requested scopes: <span class="mono">{{ asking().join(" ") }}</span></p>
+                <div class="browser-sign-in">
+                  @if (connection.busy() === "browser") {
+                    <p role="status">Waiting for the browser…</p>
+                    <button matButton="outlined" type="button" (click)="connection.cancelBrowserSignIn()">Cancel</button>
+                  } @else {
+                    <button matButton="filled" type="button" [disabled]="!changed() || !!connection.busy()" (click)="changeAccess(asking())">
+                      Authorize in browser</button>
+                    @if (changed()) { <button matButton type="button" (click)="resetScopes()">Reset</button> }
+                  }
+                </div>
+                @if (accessError(); as error) { <p class="error" role="alert">{{ error }}</p> }
+              } @else { <p class="muted" role="status">Loading scopes…</p> }
+            </mat-card-content>
+          </mat-card>
+
+          <h2>Management areas</h2>
+          <mat-card appearance="outlined">
+            <mat-card-content>
+              <dl class="fields">
+                @for (row of areaAccess(); track row.area) {
+                  <dt>{{ row.label }}</dt>
+                  <dd>
+                    <span class="flag" [class.off]="!row.role"><mat-icon aria-hidden="true">{{ row.role ? "check_circle" : "remove" }}</mat-icon>Role {{ row.role ? "allows" : "does not allow" }}</span>
+                    ·
+                    <span class="flag" [class.off]="!row.scope"><mat-icon aria-hidden="true">{{ row.scope ? "check_circle" : "remove" }}</mat-icon>Token {{ row.scope ? "allows" : "does not allow" }}</span>
+                  </dd>
                 }
+              </dl>
+              <p class="muted note">Role: {{ roleLabel(s) }} (its permissions are under Current user). An area opens only when both allow it.</p>
+              @if (management() === "needs-scope" && connection.busy() !== "browser") {
+                <button matButton="filled" type="button" [disabled]="!!connection.busy()" (click)="addManagementAccess()">
+                  Add management access</button>
               }
-              @if (accessError(); as error) { <p class="error" role="alert">{{ error }}</p> }
             </mat-card-content>
           </mat-card>
         </div>

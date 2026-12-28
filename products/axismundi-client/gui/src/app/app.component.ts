@@ -50,6 +50,7 @@ export class AppComponent {
     ...(this.connection.connected()?.stalwart_account ? [{path: "/stalwart", label: "Stalwart", icon: "dns"}] : []),
     // One destination for the site; its sections (Media now, Posts later) live inside it.
     ...(this.connection.connected()?.wordpress ? [{path: "/wordpress", label: "WordPress", icon: "language", svgIcon: "wordpress"}] : []),
+    ...(this.connection.connected()?.mastodon ? [{path: "/mastodon", label: "Mastodon", icon: "forum", svgIcon: "mastodon"}] : []),
   ]);
 
   constructor() {
@@ -60,25 +61,40 @@ export class AppComponent {
       this.snackBar.open(notice, "Dismiss", {duration: 10000});
       untracked(() => this.connection.notice.set(""));
     });
-    // A new connection opens its default domain; losing it returns to Settings. The first connection
-    // after start is a restore, not a new one: a reload (F5) goes back to the page it was on. That page
-    // is read from the window before the router moves: a domain route's guard sends it to Settings
-    // while nothing is signed in yet.
+    // A connection chosen (a switch, a new sign-in) opens its default domain; losing the last one
+    // returns to Settings. The first connection after start is a restore, not a new one: a reload (F5)
+    // goes back to the page it was on. That page is read from the window before the router moves: a
+    // domain route's guard sends it to Settings while nothing is signed in yet. Two changes move
+    // nothing: the same connection's data replaced (a token re-approved, a session refreshed), and a
+    // restore handing over to the connection shown before, which arrives after the first one.
+    // The start page waits for that hand-over (`startSettled`): opened with the first connection to
+    // arrive, a page of another connection's (/mastodon/…) would be sent to Settings by its guard.
     const opened = inject(DOCUMENT).location;
     let startUrl: string | null = opened.pathname + opened.search + opened.hash;
-    let hadConnection = false;
+    let previous: number | null = null;
     effect(() => {
-      const connected = this.connection.connected();
-      const shouldNavigate = !!connected || hadConnection;
-      hadConnection = !!connected;
-      if (!shouldNavigate) return;
-      if (connected && startUrl !== null) {
+      const id = this.connection.connectedId();
+      const settled = this.connection.startSettled();
+      // A connection chosen during the restore wins over the start page: that page was the old one's.
+      if (startUrl !== null && untracked(() => this.connection.shownBy()) === "chosen") startUrl = null;
+      if (startUrl !== null) {
+        previous = id;
+        if (id === null || !settled) return;
         const target = startUrl;
         startUrl = null;
-        if (target !== "/") { void this.router.navigateByUrl(target); return; }
+        void this.router.navigateByUrl(target);
+        return;
       }
+      if (id === previous) return;
+      const had = previous !== null;
+      previous = id;
+      if (id === null) {
+        if (had) void this.router.navigateByUrl("/settings");
+        return;
+      }
+      if (untracked(() => this.connection.shownBy()) === "restored") return;
       if (untracked(() => this.router.url.startsWith("/settings/appearance"))) return;
-      void this.router.navigateByUrl(connected ? "/" : "/settings");
+      void this.router.navigateByUrl("/");
     });
   }
 }

@@ -1,0 +1,58 @@
+<div class="bar">
+  @if (single()) {
+    <a matIconButton routerLink="/mastodon/admin/reports" [queryParams]="listQuery()" aria-label="Back to the list">
+      <mat-icon>arrow_back</mat-icon>
+    </a>
+  }
+  <span class="title-text">Report #{{ id() }}</span>
+  <span class="spacer"></span>
+</div>
+@if (loading()) { <mat-progress-bar mode="indeterminate" aria-label="Loading" /> }
+<article class="body">
+  @if (error()) {
+    <p class="state" role="alert">{{ error() }}</p>
+  } @else if (report(); as item) {
+    <header class="profile">
+      <app-contact-avatar class="profile-avatar" [name]="accountName(item.target)" [source]="item.target.avatar" />
+      <div>
+        <h2 dir="auto">{{ accountName(item.target) }}</h2>
+        <p class="meta"><span>{{ "@" + item.target.acct }}</span><span>Reported account</span></p>
+      </div>
+    </header>
+    <dl class="facts">
+      <dt>State</dt><dd>{{ item.actionTaken ? "Resolved" + (item.actionTakenAt ? " · " + dateLabel(item.actionTakenAt) : "") : "Unresolved" }}</dd>
+      <dt>Category</dt><dd>{{ categoryLabel(item.category) }}</dd>
+      <dt>Reported by</dt><dd>{{ "@" + item.reporter.acct }}</dd>
+      <dt>Assigned to</dt><dd>{{ item.assigned ? "@" + item.assigned.acct : "Nobody" }}</dd>
+      <dt>Reported</dt><dd>{{ dateLabel(item.createdAt) }}</dd>
+      <dt>Updated</dt><dd>{{ dateLabel(item.updatedAt) }}</dd>
+      <dt>Forwarded</dt><dd>{{ item.forwarded ? "Yes, to the account's server" : "No" }}</dd>
+    </dl>
+    <section aria-labelledby="report-comment">
+      <h3 id="report-comment">Comment</h3>
+      @if (item.comment) { <p class="description" dir="auto">{{ item.comment }}</p> } @else { <p class="muted">No comment.</p> }
+    </section>
+    @if (item.rules.length) {
+      <section aria-labelledby="report-rules">
+        <h3 id="report-rules">Rules cited</h3>
+        <ul class="rules">@for (rule of item.rules; track $index) { <li dir="auto">{{ rule }}</li> }</ul>
+      </section>
+    }
+    <section aria-labelledby="report-posts">
+      <h3 id="report-posts">Reported posts</h3>
+      @for (status of item.statuses; track status.id) {
+        <div class="post">
+          @if (status.spoiler) { <p class="spoiler" dir="auto">CW: {{ status.spoiler }}</p> }
+          <p class="post-text" dir="auto">{{ status.text || "(no text)" }}</p>
+          <p class="meta">
+            <span>{{ dateLabel(status.createdAt) }}</span>
+            @if (status.media) { <span>{{ status.media }} {{ status.media === 1 ? "attachment" : "attachments" }}</span> }
+            @if (status.url) { <button matButton type="button" (click)="open(status.url)"><mat-icon>open_in_new</mat-icon> Open</button> }
+          </p>
+        </div>
+      } @empty { <p class="muted">No posts attached.</p> }
+      @if (linkFailed()) { <p class="state" role="alert">The link could not be opened.</p> }
+    </section>
+    <p class="muted note">Read only. Acting on a report is done on the server's own web interface for now.</p>
+  }
+</article>

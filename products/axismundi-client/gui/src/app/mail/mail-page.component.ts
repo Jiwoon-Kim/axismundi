@@ -16,7 +16,7 @@ import { MatTree, MatTreeNode, MatTreeNodeDef, MatTreeNodeToggle } from "@angula
 import { Router, RouterLink } from "@angular/router";
 import { map } from "rxjs";
 import { invoke } from "@tauri-apps/api/core";
-import { ConnectionService } from "../connection.service";
+import { ConnectionService, MAIL } from "../connection.service";
 import { Scaffold } from "../shell/scaffold";
 import { SearchDialogComponent, type SearchDialogData } from "../shell/search-dialog.component";
 import { ComposeDialogComponent, type ComposeData, type ComposeIdentity, type ComposeMode, type ComposeResult, type ComposeSource } from "./compose-dialog.component";
@@ -867,13 +867,15 @@ export class MailPageComponent {
         untracked(() => this.view.reload());
       }
     });
-    // Mailbox and message ids belong to one Account: switching Accounts clears the selection. Losing the
-    // Account (a connection without mail) is not a switch: the shell sends that connection to its own
-    // default screen, and navigating to /mail here would cancel that navigation.
+    // Mailbox and message ids belong to one Account: switching Accounts clears the selection. A switch
+    // to a connection without mail is not one, even when it has a JMAP Account (Files, Todo): the shell
+    // sends that connection to its own default screen, and navigating to /mail here would cancel that
+    // navigation (measured 2026-12-29: switching to a WordPress JMAP connection stayed on /mail).
     let previous: string | null | undefined;
     effect(() => {
       const accountId = this.connection.accountId();
-      if (previous !== undefined && previous !== accountId && accountId !== null) void this.router.navigate(["/mail"]);
+      const mail = untracked(() => this.connection.supports(MAIL));
+      if (previous !== undefined && previous !== accountId && accountId !== null && mail) void this.router.navigate(["/mail"]);
       previous = accountId;
     });
   }

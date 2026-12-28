@@ -857,7 +857,10 @@ export class FilesPage {
   constructor() {
     effect(() => {
       const account = this.query().get("account");
-      if (account && this.connection.connected() && !this.fileAccounts().some(item => item.id === account)) {
+      // Not on a connection without files: the shell is sending it to its own default screen, and this
+      // navigation would cancel that one (as on /mail, measured 2026-12-29).
+      if (account && this.connection.connected() && untracked(() => this.connection.supports(FILENODE))
+        && !this.fileAccounts().some(item => item.id === account)) {
         void this.router.navigate([], {relativeTo: this.route, queryParams: {}, replaceUrl: true});
       }
     });

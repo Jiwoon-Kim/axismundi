@@ -97,6 +97,10 @@ Angular 쪽은 이 슬롯 이름과 `appBarScope` 를 그대로 쓰는 셸(Scaff
 (2026-11-26 보류). **지금은 좁은 창에서 navigation rail 유지**, 하단 navigation bar 는 이번 범위 밖. 완료 판정의 Bulwark
 비교는 넓은 창 두 모드 + 좁은 창 메일 사용 흐름까지이고, 좁은 창의 탐색 방식은 Bulwark 와 맞추지 않는다. 바꿀 때 손댈 곳은 `scaffold-layout.ts` 의 compact 판정과 셸의 navigationBar 슬롯 하나.
 
+**갱신(소유자 2026-12-28): search app bar 모드는 좁은 창에서도 rail 로 돌아가지 않는다.** 앱바를 그대로 두고, 헤드라인
+왼쪽 leading 버튼이 화면의 패널(메일함·목록·섹션)을 modal drawer 로 연다. 앱 이동은 넓은 창처럼 앱 메뉴(`apps`).
+navigation rail 모드의 좁은 창은 위 그대로(rail 유지).
+
 ## 하지 않는 것
 
 메일 레이아웃(화면 분할·집중형 목록·하단 읽기 창), 목록 행 모양 변경, 호버 동작·메뉴 차이, 앱 격자에 아직 없는 앱

@@ -19,10 +19,11 @@ const RAIL: ScaffoldLayout = {appBarScope: "pane", navigation: "rail", reading: 
 const SEARCH_APP_BAR: ScaffoldLayout = {appBarScope: "window", navigation: "menu", reading: "replace", compose: "panel"};
 
 /**
- * Below the expanded size class both settings lay out the same compact screen (Bulwark's mobile
- * header ignores the setting too); compact reading is one pane at a time either way.
+ * Compact reading is one pane at a time for both settings. The search app bar keeps its bar when the
+ * window narrows (owner, 2026-12-28): it does not fall back to the rail. The screen's leading button
+ * left of the headline toggles its panel as a modal drawer, and apps stay in the app menu.
  */
 export function scaffoldLayout(setting: InterfaceLayout, expanded: boolean): ScaffoldLayout {
-  if (!expanded) return {...RAIL, reading: "replace"};
-  return setting === "search-app-bar" ? SEARCH_APP_BAR : RAIL;
+  if (setting === "search-app-bar") return SEARCH_APP_BAR;
+  return expanded ? RAIL : {...RAIL, reading: "replace"};
 }

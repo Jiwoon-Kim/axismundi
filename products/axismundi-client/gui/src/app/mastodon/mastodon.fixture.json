@@ -1,0 +1,124 @@
+{
+  "alice": {
+    "activitypub": null,
+    "activitypub_document": null,
+    "errors": [],
+    "id": 0,
+    "jmap": null,
+    "jmap_document": null,
+    "jmap_primary_accounts": null,
+    "mastodon": {
+      "instance": {
+        "apiVersion": 12,
+        "base": "https://localhost:18891",
+        "domain": "localhost:18891",
+        "endpoints": {
+          "authorization": "https://localhost:18891/oauth/authorize",
+          "pkceS256": true,
+          "revocation": "https://localhost:18891/oauth/revoke",
+          "scopesSupported": [
+            "read",
+            "admin:read"
+          ],
+          "token": "https://localhost:18891/oauth/token"
+        },
+        "title": "Mastodon",
+        "version": "5.0.4"
+      },
+      "me": {
+        "acct": "alice",
+        "avatar": null,
+        "displayName": "",
+        "grantedScopes": [
+          "read"
+        ],
+        "handle": "@alice@localhost:18891",
+        "id": "1",
+        "role": {
+          "id": "-99",
+          "name": "",
+          "permissionNames": [
+            "invite_users"
+          ],
+          "permissions": "65536"
+        },
+        "url": "https://localhost:18891/@alice"
+      },
+      "verifiedAgainst": "5.0.4"
+    },
+    "mastodon_document": {
+      "acct": "alice"
+    },
+    "saved_key": null,
+    "server": "https://localhost:18891",
+    "stalwart_account": null,
+    "username": "alice",
+    "wordpress": null,
+    "wordpress_document": null,
+    "wordpress_rest": null
+  },
+  "moderator": {
+    "activitypub": null,
+    "activitypub_document": null,
+    "errors": [],
+    "id": 0,
+    "jmap": null,
+    "jmap_document": null,
+    "jmap_primary_accounts": null,
+    "mastodon": {
+      "instance": {
+        "apiVersion": 12,
+        "base": "https://localhost:18891",
+        "domain": "localhost:18891",
+        "endpoints": {
+          "authorization": "https://localhost:18891/oauth/authorize",
+          "pkceS256": true,
+          "revocation": "https://localhost:18891/oauth/revoke",
+          "scopesSupported": [
+            "read",
+            "admin:read"
+          ],
+          "token": "https://localhost:18891/oauth/token"
+        },
+        "title": "Mastodon",
+        "version": "5.0.4"
+      },
+      "me": {
+        "acct": "moderator",
+        "avatar": null,
+        "displayName": "",
+        "grantedScopes": [
+          "read"
+        ],
+        "handle": "@moderator@localhost:18891",
+        "id": "1",
+        "role": {
+          "id": "1",
+          "name": "Moderator",
+          "permissionNames": [
+            "view_audit_log",
+            "view_dashboard",
+            "manage_reports",
+            "manage_taxonomies",
+            "manage_users",
+            "invite_users",
+            "view_feeds"
+          ],
+          "permissions": "1115420"
+        },
+        "url": "https://localhost:18891/@moderator"
+      },
+      "verifiedAgainst": "5.0.4"
+    },
+    "mastodon_document": {
+      "acct": "moderator"
+    },
+    "saved_key": null,
+    "server": "https://localhost:18891",
+    "stalwart_account": null,
+    "username": "moderator",
+    "wordpress": null,
+    "wordpress_document": null,
+    "wordpress_rest": null
+  }
+}

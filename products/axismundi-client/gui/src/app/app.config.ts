@@ -28,6 +28,10 @@ export const appConfig: ApplicationConfig = {
       // compare/brand-assets-research/). It names the kind of site a connection reaches; it must not
       // suggest endorsement by or affiliation with the WordPress Foundation.
       icons.addSvgIcon("wordpress", sanitizer.bypassSecurityTrustResourceUrl("assets/icons/wordpress.svg"));
+      // mastodon: the mark-only logo from https://joinmastodon.org/branding (logo-black.svg, the path
+      // unchanged, fill set to currentColor). It names the route a Mastodon API connection opens; it
+      // must not suggest an official app or endorsement (https://joinmastodon.org/trademark).
+      icons.addSvgIcon("mastodon", sanitizer.bypassSecurityTrustResourceUrl("assets/icons/mastodon.svg"));
     }),
   ],
 };

@@ -27,6 +27,8 @@ pub struct Discovery {
     pub activitypub: Probe<ActivityPub>,
     /// The Pre-FEP "ActivityPub C2S Session Discovery" document at `/.well-known/activitypub`.
     pub activitypub_session: Probe<ActivityPubSession>,
+    /// The Mastodon API at the site's origin (`/api/v2/instance` and its OAuth metadata).
+    pub mastodon: Probe<crate::mastodon::Instance>,
 }
 
 #[derive(Debug, Serialize)]
@@ -65,10 +67,13 @@ pub struct DiscoveryOptions {
     pub wordpress: bool,
     pub jmap: bool,
     pub activitypub: bool,
+    /// Off unless asked: older GUIs send no such field.
+    #[serde(default)]
+    pub mastodon: bool,
 }
 
 impl Default for DiscoveryOptions {
-    fn default() -> Self { Self {wordpress:true,jmap:true,activitypub:true} }
+    fn default() -> Self { Self {wordpress:true,jmap:true,activitypub:true,mastodon:false} }
 }
 
 pub fn discover(input: &str) -> Result<Discovery, String> {
@@ -112,6 +117,7 @@ pub fn discover_selected(input: &str, options: DiscoveryOptions) -> Result<Disco
     let activitypub_session = if options.activitypub {
         activitypub_session(&agent, site.join("/.well-known/activitypub").expect("HTTP site URL"))
     } else { Probe::Skipped };
+    let mastodon = if options.mastodon { mastodon(&site) } else { Probe::Skipped };
     Ok(Discovery {
         input: input.into(),
         base: origin,
@@ -119,6 +125,7 @@ pub fn discover_selected(input: &str, options: DiscoveryOptions) -> Result<Disco
         jmap,
         activitypub: Probe::Skipped,
         activitypub_session,
+        mastodon,
     })
 }
 
@@ -302,6 +309,19 @@ fn activitypub_session(agent: &ureq::Agent, url: Url) -> Probe<ActivityPubSessio
     }
 }
 
+
+/// The Mastodon API lives at the origin, whatever path the person typed.
+fn mastodon(site: &Url) -> Probe<crate::mastodon::Instance> {
+    let origin = match Url::parse(&site.origin().ascii_serialization()) {
+        Ok(origin) => origin,
+        Err(error) => return Probe::Unconfirmed(error.to_string()),
+    };
+    match crate::mastodon::probe(&origin) {
+        Ok(instance) => Probe::Found(instance),
+        Err(crate::Error::Status { status: 404, .. }) => Probe::NotFound(format!("{origin}api/v2/instance: HTTP 404")),
+        Err(error) => Probe::Unconfirmed(format!("{origin}: {error}")),
+    }
+}
 
 fn strings(value: &Value) -> Option<Vec<String>> {
     value
@@ -539,7 +559,7 @@ mod tests {
         let listener=TcpListener::bind("127.0.0.1:0").unwrap();
         let address=origin(&listener);
         let server=serve(listener,[("/.well-known/jmap".into(),"401 Unauthorized".into(),String::new(),String::new())]);
-        let result=discover_selected(&address,DiscoveryOptions{wordpress:false,jmap:true,activitypub:false}).unwrap();
+        let result=discover_selected(&address,DiscoveryOptions{wordpress:false,jmap:true,activitypub:false, mastodon: false}).unwrap();
         assert!(matches!(result.wordpress,Probe::Skipped));
         assert!(matches!(result.activitypub,Probe::Skipped));
         assert!(matches!(result.jmap,Probe::LoginRequired(_)));
@@ -551,7 +571,7 @@ mod tests {
         let listener=TcpListener::bind("127.0.0.1:0").unwrap();
         let address=origin(&listener);
         let server=serve(listener,[("/".into(),"200 OK".into(),String::new(),"<html><head></head><body>Not WordPress</body></html>".into())]);
-        let result=discover_selected(&address,DiscoveryOptions{wordpress:true,jmap:false,activitypub:false}).unwrap();
+        let result=discover_selected(&address,DiscoveryOptions{wordpress:true,jmap:false,activitypub:false, mastodon: false}).unwrap();
         assert!(matches!(result.wordpress,Probe::NotFound(_)));
         server.join().unwrap();
     }
@@ -567,7 +587,7 @@ mod tests {
                 r#"<html><head><link rel="https://api.w.org/" href="/wrong/"></head></html>"#.into()),
             ("/api/".into(),"200 OK".into(),String::new(),INDEX.into()),
         ]);
-        let result=discover_selected(&address,DiscoveryOptions{wordpress:true,jmap:false,activitypub:false}).unwrap();
+        let result=discover_selected(&address,DiscoveryOptions{wordpress:true,jmap:false,activitypub:false, mastodon: false}).unwrap();
         assert!(matches!(&result.wordpress,Probe::Found(info) if info.found_by=="link_header" && info.index_url.ends_with("/api/")));
         server.join().unwrap();
     }
@@ -628,7 +648,7 @@ mod tests {
         let server=serve(listener,[
             ("/.well-known/activitypub".into(),"200 OK".into(),String::new(),format!(r#"{{"session":"{session}"}}"#)),
         ]);
-        let result=discover_selected(&address,DiscoveryOptions{wordpress:false,jmap:false,activitypub:true}).unwrap();
+        let result=discover_selected(&address,DiscoveryOptions{wordpress:false,jmap:false,activitypub:true,mastodon:false}).unwrap();
         assert!(matches!(&result.activitypub_session,Probe::Found(info) if info.session_url==session));
         server.join().unwrap();
     }
@@ -642,7 +662,7 @@ mod tests {
             "Location: /wp-json/axismundi/activitypub/v1/session\r\n".into(), String::new(),
         )]);
         let result = discover_selected(&address, DiscoveryOptions {
-            wordpress: false, jmap: false, activitypub: true,
+            wordpress: false, jmap: false, activitypub: true, mastodon: false,
         }).unwrap();
         assert!(matches!(result.activitypub_session, Probe::Found(info)
             if info.session_url == format!("{address}/wp-json/axismundi/activitypub/v1/session")));
@@ -656,7 +676,7 @@ mod tests {
         let server=serve(listener,[
             ("/.well-known/activitypub".into(),"200 OK".into(),String::new(),r#"{"session":"https://elsewhere.test/session"}"#.into()),
         ]);
-        let result=discover_selected(&address,DiscoveryOptions{wordpress:false,jmap:false,activitypub:true}).unwrap();
+        let result=discover_selected(&address,DiscoveryOptions{wordpress:false,jmap:false,activitypub:true,mastodon:false}).unwrap();
         assert!(!matches!(result.activitypub_session,Probe::Found(_)));
         server.join().unwrap();
     }

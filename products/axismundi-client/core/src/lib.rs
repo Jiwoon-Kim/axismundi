@@ -8,6 +8,8 @@ pub mod activitypub;
 pub mod discovery;
 pub mod http;
 pub mod jmap;
+pub mod mastodon;
+pub mod oauth;
 pub mod wordpress;
 
 /// Failures an exchange can produce, kept apart because they mean different things.

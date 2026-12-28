@@ -38,6 +38,10 @@ const FILE: &str = "connections.json";
 /// on the same origin — a User-wide Session and a token bound to one Actor are not interchangeable.
 pub const PASSWORD: &str = "password";
 
+/// A Mastodon API sign-in through the browser: the stored secret is the registered client and its
+/// access token (`mastodon::Secret` as JSON), never the account password.
+pub const MASTODON_OAUTH: &str = "mastodon-oauth";
+
 /// One saved sign-in. `key` is an id this app issues and names the secret in the credential store;
 /// the username and server are for people. The secret goes only to the approved `plan` addresses.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]

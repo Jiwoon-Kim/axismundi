@@ -1,6 +1,7 @@
 import { Service, computed, linkedSignal, signal } from "@angular/core";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { defaultAccount } from "./default-account";
+import type { MastodonInstance, MastodonSummary } from "./mastodon/mastodon-model";
 import type { WordPressFound } from "./settings/wordpress-discovery";
 import { SHOWN_KEY, findShown, readShown, shownFor } from "./shown-connection";
 
@@ -23,8 +24,10 @@ export interface Discovery {
     activitypub: Probe<{software: string | null}>;
     /** Pre-FEP `/.well-known/activitypub`: the Session URL, same origin as the document. */
     activitypub_session: Probe<{session_url: string}>;
+    /** `/api/v2/instance` and its OAuth metadata; signed in to through the browser, not a password. */
+    mastodon: Probe<MastodonInstance>;
   };
-  login: {wordpress: string | null; jmap: string | null; activitypub: string | null};
+  login: {wordpress: string | null; jmap: string | null; activitypub: string | null; mastodon?: string};
   notices: string[];
 }
 
@@ -57,6 +60,9 @@ export interface Connected {
   stalwart_account: string | null;
   activitypub: Actor[] | null;
   activitypub_document: object | null;
+  /** A Mastodon API sign-in: instance, account, role and the scopes the token carries. */
+  mastodon: MastodonSummary | null;
+  mastodon_document: object | null;
   errors: string[];
 }
 
@@ -65,21 +71,23 @@ export interface SavedEntry {
   key: string;
   username: string;
   server: string;
+  /** "password", or "mastodon-oauth" for a browser sign-in, which is signed in again in the browser. */
+  auth: string;
   state: "restoring" | "signInRequired" | "failed";
   message: string;
 }
 
 /** An entry of `saved_connections`. */
-interface SavedItem {key: string; username: string; server: string; forgetFailed?: boolean}
+interface SavedItem {key: string; username: string; server: string; auth: string; forgetFailed?: boolean}
 
 function entryFor(item: SavedItem): SavedEntry {
-  const {key, username, server} = item;
+  const {key, username, server, auth} = item;
   return item.forgetFailed
-    ? {key, username, server, state: "failed", message: "Removing the saved sign-in failed. Remove it again."}
-    : {key, username, server, state: "restoring", message: ""};
+    ? {key, username, server, auth, state: "failed", message: "Removing the saved sign-in failed. Remove it again."}
+    : {key, username, server, auth, state: "restoring", message: ""};
 }
 
-export type DiscoveryOptions = {wordpress: boolean; jmap: boolean; activitypub: boolean};
+export type DiscoveryOptions = {wordpress: boolean; jmap: boolean; activitypub: boolean; mastodon: boolean};
 
 export const MAIL = "urn:ietf:params:jmap:mail";
 
@@ -92,7 +100,7 @@ export const MAIL = "urn:ietf:params:jmap:mail";
 @Service()
 export class ConnectionService {
   readonly native = isTauri();
-  readonly busy = signal<"discover" | "connect" | "disconnect" | null>(null);
+  readonly busy = signal<"discover" | "connect" | "browser" | "disconnect" | null>(null);
   readonly error = signal("");
   /** A finished action that needs attention (not saved, not forgotten). The shell shows it once. */
   readonly notice = signal("");
@@ -161,7 +169,28 @@ export class ConnectionService {
     }
   }
 
-  /** Removes a saved sign-in and its secret. Nothing is revoked on the server. */
+  /**
+   * Signs a saved Mastodon API connection in again through the browser. The account approved there
+   * must be the saved one; its new token replaces the stored one.
+   */
+  async reauthorizeSaved(key: string): Promise<void> {
+    if (this.busy()) return;
+    // The entry keeps its buttons while the browser is open, so Cancel stays reachable.
+    this.busy.set("browser");
+    try {
+      const added = await invoke<Connected>("mastodon_sign_in", {rememberSignIn: true, savedKey: key});
+      this.connections.update(list => [...list.filter(item => item.id !== added.id), added]);
+      if (this.activeId() === null) this.activeId.set(added.id);
+      this.saved.update(list => list.filter(item => item.key !== key));
+    } catch (error) {
+      const message = String(error);
+      this.updateSaved(key, message === "Sign-in cancelled" ? {state: "signInRequired", message: "Sign-in required"} : {state: "failed", message});
+    } finally {
+      this.busy.set(null);
+    }
+  }
+
+  /** Removes a saved sign-in and its secret; a Mastodon API token is also revoked on the server. */
   async forgetSaved(key: string): Promise<void> {
     try {
       await invoke("forget_connection", {key});
@@ -235,6 +264,30 @@ export class ConnectionService {
     } finally {
       this.busy.set(null);
     }
+  }
+
+  /** Signs in to the discovered Mastodon API in the system browser; resolves when it returns. */
+  async signInWithBrowser(rememberSignIn = true): Promise<void> {
+    if (this.busy()) return;
+    this.error.set("");
+    this.busy.set("browser");
+    try {
+      const added = await invoke<Connected>("mastodon_sign_in", {rememberSignIn, savedKey: null});
+      const unsaved = added.errors.find(message => message.startsWith("Not saved on this device"));
+      if (unsaved) this.notice.set(unsaved);
+      this.connections.update(list => [...list.filter(item => item.id !== added.id), added]);
+      this.show(added);
+      this.discovered.set(null);
+    } catch (error) {
+      if (String(error) !== "Sign-in cancelled") this.error.set(String(error));
+    } finally {
+      this.busy.set(null);
+    }
+  }
+
+  /** Stops waiting for the browser; the tab the person opened is theirs to close. */
+  cancelBrowserSignIn(): void {
+    void invoke("mastodon_sign_in_cancel");
   }
 
   switchTo(connectionId: number): void {

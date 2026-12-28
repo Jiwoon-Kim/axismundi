@@ -6,6 +6,7 @@ mod files_preview;
 mod mail;
 mod mail_push;
 mod saved;
+mod mastodon;
 mod stalwart;
 mod todo;
 mod wordpress;
@@ -102,6 +103,8 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             contacts::contacts_books,
             todo::todo_snapshot,
             todo::todo_change,
+            mastodon::mastodon_sign_in,
+            mastodon::mastodon_sign_in_cancel,
             stalwart::stalwart_overview,
             stalwart::stalwart_page,
             contacts::contacts_card,

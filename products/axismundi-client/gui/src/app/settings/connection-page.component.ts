@@ -1,4 +1,5 @@
 import { Component, inject, signal } from "@angular/core";
+import { type MastodonInstance, roleLabel, versionLabel } from "../mastodon/mastodon-model";
 import { JsonPipe } from "@angular/common";
 import { MatButton } from "@angular/material/button";
 import { MatCheckbox } from "@angular/material/checkbox";
@@ -24,12 +25,13 @@ export class ConnectionPageComponent {
   protected readonly probeWordpress = signal(false);
   protected readonly probeJmap = signal(true);
   protected readonly probeActivitypub = signal(false);
+  protected readonly probeMastodon = signal(false);
   protected readonly rememberSignIn = signal(true);
 
   protected discover(event: SubmitEvent, address: string): void {
     event.preventDefault();
     void this.connection.discover(address, {
-      wordpress: this.probeWordpress(), jmap: this.probeJmap(), activitypub: this.probeActivitypub(),
+      wordpress: this.probeWordpress(), jmap: this.probeJmap(), activitypub: this.probeActivitypub(), mastodon: this.probeMastodon(),
     });
   }
 
@@ -62,6 +64,13 @@ export class ConnectionPageComponent {
   protected readonly jmapLabel = (info: {session_url: string; origin_changed: boolean; srv: string | null}) =>
     info.session_url + (info.srv ? ` · found by DNS SRV ${info.srv}` : "") + (info.origin_changed ? " · different host" : "");
   protected readonly apLabel = (info: {software: string | null}) => info.software || "Advertised";
+  protected readonly mastodonLabel = (info: MastodonInstance) =>
+    `${info.title || info.domain} · ${info.version}${info.apiVersion === null ? "" : ` · API ${info.apiVersion}`}${info.endpoints.pkceS256 ? "" : " · no PKCE, cannot sign in"}`;
+  protected readonly mastodonVersion = versionLabel;
+  protected readonly mastodonRole = roleLabel;
+  protected signInWithBrowser(): void {
+    void this.connection.signInWithBrowser(this.rememberSignIn() && this.connection.canStoreSecrets());
+  }
 
   /** The Pre-FEP discovery document first, then the route the WordPress REST index lists. */
   protected apSessionStatus(discovery: Discovery["discovery"]): string {

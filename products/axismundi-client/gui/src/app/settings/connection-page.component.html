@@ -28,10 +28,22 @@
         <div><strong>{{ item.username }}</strong> · {{ item.server }}</div>
         @switch (item.state) {
           @case ("restoring") { <p role="status">Signing in…</p> }
-          @case ("signInRequired") { <p role="status">Sign-in required: the saved password is not on this device.</p> }
+          @case ("signInRequired") {
+            <p role="status">{{ item.auth === "mastodon-oauth" ? "Sign-in required: sign in again in the browser." : "Sign-in required: the saved password is not on this device." }}</p>
+          }
           @case ("failed") { <p class="error" role="status">{{ item.message }}</p> }
         }
-        @if (item.state !== "restoring") {
+        @if (item.state !== "restoring" && item.auth === "mastodon-oauth") {
+          <div class="browser-sign-in">
+            @if (connection.busy() === "browser") {
+              <p role="status">Waiting for the browser…</p>
+              <button matButton="outlined" type="button" (click)="connection.cancelBrowserSignIn()">Cancel</button>
+            } @else {
+              <button matButton="filled" type="button" [disabled]="!!connection.busy()" (click)="connection.reauthorizeSaved(item.key)">Sign in with browser</button>
+              <button matButton type="button" (click)="connection.forgetSaved(item.key)">Remove</button>
+            }
+          </div>
+        } @else if (item.state !== "restoring") {
           <form class="login-form" (submit)="signInSaved($event, item.key, again)">
             <mat-form-field appearance="outline" subscriptSizing="dynamic">
               <mat-label>Password for {{ item.username }}</mat-label>
@@ -55,12 +67,13 @@
     <mat-label>Server address</mat-label>
     <input matInput #address required [disabled]="!!connection.busy()" placeholder="example.org" autocapitalize="none" spellcheck="false">
   </mat-form-field>
-  <button matButton="filled" type="submit" [disabled]="!!connection.busy() || !connection.native || (!probeWordpress() && !probeJmap() && !probeActivitypub())">Discover</button>
+  <button matButton="filled" type="submit" [disabled]="!!connection.busy() || !connection.native || (!probeWordpress() && !probeJmap() && !probeActivitypub() && !probeMastodon())">Discover</button>
 </form>
 <div class="discovery-options">
   <mat-checkbox [checked]="probeWordpress()" (change)="probeWordpress.set($event.checked)" [disabled]="!!connection.busy()">WordPress / Axismundi</mat-checkbox>
   <mat-checkbox [checked]="probeJmap()" (change)="probeJmap.set($event.checked)" [disabled]="!!connection.busy()">JMAP</mat-checkbox>
   <mat-checkbox [checked]="probeActivitypub()" (change)="probeActivitypub.set($event.checked)" [disabled]="!!connection.busy()">ActivityPub</mat-checkbox>
+  <mat-checkbox [checked]="probeMastodon()" (change)="probeMastodon.set($event.checked)" [disabled]="!!connection.busy()">Mastodon API</mat-checkbox>
 </div>
 @if (!connection.native) { <p role="status">Open the Axismundi desktop app to connect.</p> }
 @if (connection.error()) { <p class="error" role="alert">{{ connection.error() }}</p> }
@@ -77,6 +90,7 @@
       <dt>JMAP</dt><dd>{{ describe(result.discovery.jmap, jmapLabel) }}</dd>
       <dt>ActivityPub via NodeInfo</dt><dd>{{ describe(result.discovery.activitypub, apLabel) }}</dd>
       <dt>ActivityPub Session</dt><dd>{{ apSessionStatus(result.discovery) }}</dd>
+      <dt>Mastodon API</dt><dd>{{ describe(result.discovery.mastodon, mastodonLabel) }}</dd>
     </dl>
     @for (notice of result.notices; track notice) { <p role="status">{{ notice }}</p> }
   </section>
@@ -108,11 +122,33 @@
   }
 }
 
+@if (connection.discovered()?.login?.mastodon; as mastodon) {
+  <mat-divider />
+  <section aria-labelledby="mastodon-sign-in">
+    <h2 id="mastodon-sign-in">Sign in to the Mastodon API</h2>
+    <p>Your browser opens {{ mastodon }}. Sign in and approve there; Axismundi never sees the password.
+       This connection reads only. Management access can be added later from the connection.</p>
+    <div class="browser-sign-in">
+      @if (connection.busy() === "browser") {
+        <p role="status">Waiting for the browser…</p>
+        <button matButton="outlined" type="button" (click)="connection.cancelBrowserSignIn()">Cancel</button>
+      } @else {
+        <button matButton="filled" type="button" [disabled]="!!connection.busy()" (click)="signInWithBrowser()">Sign in with browser</button>
+      }
+    </div>
+    <mat-checkbox [checked]="rememberSignIn() && connection.canStoreSecrets()" [disabled]="!connection.canStoreSecrets() || !!connection.busy()"
+                  (change)="rememberSignIn.set($event.checked)">Remember this sign-in on this device</mat-checkbox>
+  </section>
+}
+
 @if (connection.connected(); as result) {
   <mat-divider />
   <section aria-labelledby="connection-result">
     <h2 id="connection-result">{{ result.username }} · {{ result.server }}</h2>
     @if (result.wordpress) { <p>WordPress · {{ result.wordpress }}</p> }
+    @if (result.mastodon; as mastodon) {
+      <p>{{ mastodonVersion(mastodon) }} · {{ mastodon.me.handle }} · {{ mastodonRole(mastodon) }} · scopes {{ mastodon.me.grantedScopes.join(" ") }}</p>
+    }
     <mat-accordion multi>
       @if (result.wordpress_document; as document) {
         <mat-expansion-panel>

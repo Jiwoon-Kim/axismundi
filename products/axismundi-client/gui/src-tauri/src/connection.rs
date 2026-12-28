@@ -18,17 +18,19 @@ pub struct Connection(Mutex<ConnectionState>);
 /// Every signed-in connection, by id. The GUI chooses which one it shows; each command names its
 /// connection, so an answer for one never lands in another.
 #[derive(Default)]
-struct ConnectionState {
+pub(crate) struct ConnectionState {
     /// Ids are never reused within a run, so a late answer cannot match a newer connection.
     next_id: u32,
     /// Bumped by each discovery, so an older discovery's result does not replace a newer plan.
     discovery: u32,
     /// Bumped by signing out of everything. A sign-in or restore that started before is not
     /// admitted when it finishes: it read a secret that has since been forgotten.
-    epoch: u64,
-    plan: Option<LoginPlan>,
-    connections: std::collections::BTreeMap<u32, Arc<Active>>,
+    pub(crate) epoch: u64,
+    pub(crate) plan: Option<LoginPlan>,
+    pub(crate) connections: std::collections::BTreeMap<u32, Arc<Active>>,
     mail_watch: Option<(u32, crate::mail_push::Worker)>,
+    /// The browser sign-in waiting for its redirect, which Cancel stops.
+    pub(crate) oauth_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl Connection {
@@ -54,7 +56,7 @@ impl Connection {
             .ok_or_else(|| "This connection has ended".into())
     }
 
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, ConnectionState>, String> {
+    pub(crate) fn lock(&self) -> Result<std::sync::MutexGuard<'_, ConnectionState>, String> {
         self.0
             .lock()
             .map_err(|_| "Connection state is unavailable".into())
@@ -135,12 +137,12 @@ fn proxy_slot(
 
 #[derive(Clone)]
 pub(crate) struct Active {
-    summary: Connected,
+    pub(crate) summary: Connected,
     /// Origin, username and auth method: one live connection per login, whichever services it
     /// reaches. Not a credential id — the saved key is.
-    login: (String, String, &'static str),
+    pub(crate) login: (String, String, &'static str),
     /// The saved-connection key whose secret this connection was signed in with, if saved.
-    saved: Option<String>,
+    pub(crate) saved: Option<String>,
     pub(crate) client: Arc<Client>,
     jmap_address: Option<String>,
     /// The JMAP Session and Mail cache, when the connection signed in to a Mail server.
@@ -151,6 +153,8 @@ pub(crate) struct Active {
     pub(crate) todo_session: Option<axismundi_client_core::jmap::Session>,
     /// The JMAP Session, when an Account offers Stalwart's management extension.
     pub(crate) stalwart_session: Option<axismundi_client_core::jmap::Session>,
+    /// The Mastodon API client, when this connection signed in through the browser to one.
+    pub(crate) mastodon: Option<Arc<axismundi_client_core::mastodon::Client>>,
     pub(crate) wordpress_me: Option<Url>,
     pub(crate) wordpress_types: Arc<Mutex<Option<Arc<Vec<axismundi_client_core::wordpress::WpType>>>>>,
     pub(crate) wordpress_taxonomies: Arc<Mutex<std::collections::BTreeMap<String, Arc<Value>>>>,
@@ -163,6 +167,33 @@ pub(crate) struct Active {
 }
 
 impl Active {
+    /// A Mastodon API connection: only the Bearer client. The Basic `client` carries no secret and
+    /// is never used, because no WordPress, JMAP or ActivityPub address is set on it.
+    pub(crate) fn mastodon(login: (String, String, &'static str), client: axismundi_client_core::mastodon::Client) -> Self {
+        Self {
+            summary: Connected::default(),
+            client: Arc::new(Client::without_redirects(Credentials { user: login.1.clone(), secret: String::new() })),
+            login,
+            saved: None,
+            jmap_address: None,
+            mail: None,
+            contacts: None,
+            files_session: None,
+            todo_session: None,
+            stalwart_session: None,
+            mastodon: Some(Arc::new(client)),
+            wordpress_me: None,
+            wordpress_types: Default::default(),
+            wordpress_taxonomies: Default::default(),
+            actors_url: None,
+            ap_session_url: None,
+            actor_ids: vec![],
+            actor_documents: Default::default(),
+            outboxes: Default::default(),
+            collection_reads: Default::default(),
+        }
+    }
+
     pub(crate) fn wordpress_type_index(
         &self,
         me: &Url,
@@ -240,6 +271,10 @@ pub(crate) struct LoginPlan {
     pub(crate) wordpress_rest: Option<WordPressRest>,
     pub(crate) jmap: Option<String>,
     pub(crate) activitypub: Option<String>,
+    /// The Mastodon API origin. Not one of `addresses`: no password goes there, only the browser
+    /// sign-in, which opens the server's own page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) mastodon: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -255,6 +290,8 @@ impl LoginPlan {
     pub(crate) fn origin(&self) -> String {
         self.addresses()
             .first()
+            .copied()
+            .or(self.mastodon.as_deref())
             .and_then(|address| Url::parse(address).ok())
             .map(|url| url.origin().ascii_serialization())
             .unwrap_or_default()
@@ -355,12 +392,12 @@ pub async fn jmap_session_refresh<R: tauri::Runtime>(
 
 #[derive(Clone, Default, Serialize)]
 pub struct Connected {
-    id: u32,
+    pub(crate) id: u32,
     /// The saved-connection key, when the sign-in is kept in the credential store.
-    saved_key: Option<String>,
+    pub(crate) saved_key: Option<String>,
     /// Who signed in, and where: the label of this connection in the GUI.
-    username: String,
-    server: String,
+    pub(crate) username: String,
+    pub(crate) server: String,
     wordpress: Option<String>,
     wordpress_document: Option<Value>,
     wordpress_rest: Option<WordPressRest>,
@@ -372,7 +409,17 @@ pub struct Connected {
     stalwart_account: Option<String>,
     activitypub: Option<Vec<ActingActor>>,
     activitypub_document: Option<Value>,
-    errors: Vec<String>,
+    /// The Mastodon API sign-in: instance, account, role and granted scopes.
+    pub(crate) mastodon: Option<crate::mastodon::Summary>,
+    /// `verify_credentials` as the server sent it.
+    pub(crate) mastodon_document: Option<Value>,
+    pub(crate) errors: Vec<String>,
+}
+
+impl Connected {
+    pub(crate) fn mastodon(username: String, server: String, summary: crate::mastodon::Summary, document: Value) -> Self {
+        Self { username, server, mastodon: Some(summary), mastodon_document: Some(document), ..Self::default() }
+    }
 }
 
 #[tauri::command]
@@ -405,10 +452,10 @@ pub async fn discover_server(
 }
 
 /// What a finished sign-in should keep on this device, if anything.
-struct Persist {
-    dir: std::path::PathBuf,
-    entry: crate::saved::Saved,
-    secret: String,
+pub(crate) struct Persist {
+    pub(crate) dir: std::path::PathBuf,
+    pub(crate) entry: crate::saved::Saved,
+    pub(crate) secret: String,
 }
 
 /// Signs in over the network without holding any lock, then hands the result to
@@ -440,7 +487,7 @@ async fn add_connection(
 }
 
 /// Whether a restore of `still_saved` is for the saved entry `active` was signed in with.
-fn restores(active: &Active, still_saved: Option<&(std::path::PathBuf, String)>) -> bool {
+pub(crate) fn restores(active: &Active, still_saved: Option<&(std::path::PathBuf, String)>) -> bool {
     matches!((still_saved, &active.saved), (Some((_, key)), Some(saved)) if key == saved)
 }
 
@@ -449,7 +496,7 @@ fn restores(active: &Active, still_saved: Option<&(std::path::PathBuf, String)>)
 /// saved connections in), and the later one must not leave the entry looking signed out. Any
 /// other second sign-in of the login is refused. Only a restore with the stored secret gets here
 /// with a match; one with a typed password signs in first (see [`finish_sign_in`]).
-fn already_connected(active: &Active, still_saved: Option<&(std::path::PathBuf, String)>) -> Result<Connected, String> {
+pub(crate) fn already_connected(active: &Active, still_saved: Option<&(std::path::PathBuf, String)>) -> Result<Connected, String> {
     if restores(active, still_saved) {
         Ok(active.summary.clone())
     } else {
@@ -476,7 +523,22 @@ fn save_sign_in(Persist { dir, entry, secret }: Persist, secrets: &dyn crate::sa
 /// was removed meanwhile (`still_saved`), or if the same login finished first; then it saves the
 /// secret and list entry when asked, and admits the connection. A failure to save keeps the
 /// sign-in in memory and says so.
-fn finish_sign_in(
+pub(crate) fn finish_sign_in(
+    state: &Connection,
+    epoch: u64,
+    active: Active,
+    connected: Connected,
+    persist: Option<Persist>,
+    still_saved: Option<(std::path::PathBuf, String)>,
+    secrets: &dyn crate::saved::Secrets,
+) -> Result<Connected, String> {
+    finish_sign_in_if(state, epoch, active, connected, persist, still_saved, secrets, |_| Ok(()))
+}
+
+/// [`finish_sign_in`] with one more check made under the same lock, before anything is saved or
+/// admitted: a browser sign-in uses it to refuse an attempt that was cancelled or superseded.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn finish_sign_in_if(
     state: &Connection,
     epoch: u64,
     mut active: Active,
@@ -484,11 +546,13 @@ fn finish_sign_in(
     persist: Option<Persist>,
     still_saved: Option<(std::path::PathBuf, String)>,
     secrets: &dyn crate::saved::Secrets,
+    admit: impl FnOnce(&mut ConnectionState) -> Result<(), String>,
 ) -> Result<Connected, String> {
     let mut state = state.lock()?;
     if state.epoch != epoch {
         return Err("Signed out while signing in".into());
     }
+    admit(&mut state)?;
     if let Some((dir, key)) = &still_saved {
         if !crate::saved::list(dir)?.iter().any(|item| &item.key == key) {
             return Err("This saved connection was removed while it was signing in".into());
@@ -521,7 +585,7 @@ fn finish_sign_in(
     Ok(connected)
 }
 
-fn data_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<std::path::PathBuf> {
+pub(crate) fn data_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<std::path::PathBuf> {
     use tauri::Manager;
     app.path().app_data_dir().ok()
 }
@@ -615,6 +679,9 @@ pub async fn restore_connection<R: tauri::Runtime>(
         .find(|item| item.key == key)
         .ok_or("This saved connection no longer exists")?;
     saved.restorable()?;
+    if saved.auth == crate::saved::MASTODON_OAUTH {
+        return crate::mastodon::restore(&state, saved, dir).await;
+    }
     let vault = crate::saved::Vault::platform();
     let typed = password.filter(|value| !value.is_empty());
     let secret = match &typed {
@@ -637,6 +704,11 @@ pub struct SignedOut {
 /// so a failure leaves an entry the person can see and retry rather than an orphaned secret.
 /// Callers hold the connection lock, which a finishing sign-in also holds.
 fn forget(dir: &std::path::Path, key: &str, secrets: &dyn crate::saved::Secrets) -> Result<(), String> {
+    // A Mastodon API token is revoked on the server as well, in the background: it may fail
+    // offline, and the local secret is forgotten either way.
+    if let Ok(Some(stored)) = secrets.get(key) {
+        crate::mastodon::revoke_stored(&stored);
+    }
     if let Err(reason) = secrets.delete(key) {
         // The secret is still there: keep the entry for another try, but never restore it.
         let _ = crate::saved::mark_forget_failed(dir, key);
@@ -645,7 +717,8 @@ fn forget(dir: &std::path::Path, key: &str, secrets: &dyn crate::saved::Secrets)
     crate::saved::remove(dir, key)
 }
 
-/// Removes a saved connection and its secret. Nothing is revoked on the server.
+/// Removes a saved connection and its secret. A Mastodon API token is also revoked on the server
+/// (best effort); a password is not, because there is no grant to end.
 #[tauri::command]
 pub fn forget_connection<R: tauri::Runtime>(
     key: String,
@@ -664,6 +737,10 @@ fn sign_out_one(state: &Connection, connection_id: u32, dir: Option<&std::path::
         state.mail_watch = None;
     }
     let mut result = SignedOut::default();
+    // A saved connection's token is revoked by `forget`; one that was never saved is revoked here.
+    if let Some(client) = ended.as_ref().filter(|active| active.saved.is_none()).and_then(|active| active.mastodon.clone()) {
+        std::thread::spawn(move || { let _ = client.revoke(); });
+    }
     if let Some(mail) = ended.as_ref().and_then(|active| active.mail.as_ref()) {
         if let Err(error) = mail.forget_attachment_refs() { result.warnings.push(error); }
     }
@@ -686,6 +763,13 @@ fn sign_out_all(state: &Connection, dir: Option<&std::path::Path>, secrets: &dyn
     let ended = std::mem::take(&mut state.connections);
     state.mail_watch = None;
     state.plan = None;
+    if let Some(cancel) = state.oauth_cancel.take() {
+        cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    // Saved connections' tokens are revoked by `forget` below; unsaved ones here.
+    for client in ended.values().filter(|active| active.saved.is_none()).filter_map(|active| active.mastodon.clone()) {
+        std::thread::spawn(move || { let _ = client.revoke(); });
+    }
     let mut result = SignedOut::default();
     for mail in ended.values().filter_map(|active| active.mail.as_ref()) {
         if let Err(error) = mail.forget_attachment_refs() { result.warnings.push(error); }
@@ -705,8 +789,8 @@ fn sign_out_all(state: &Connection, dir: Option<&std::path::Path>, secrets: &dyn
     Ok(result)
 }
 
-/// Ends one connection and forgets its saved sign-in. Its Mail cache stays on disk, and nothing
-/// is revoked on the server.
+/// Ends one connection and forgets its saved sign-in. Its Mail cache stays on disk. A Mastodon API
+/// token is revoked on the server (best effort); a password sign-in has nothing to revoke.
 #[tauri::command]
 pub fn disconnect_server<R: tauri::Runtime>(
     connection_id: u32,
@@ -1550,6 +1634,12 @@ fn login_plan(discovery: &Discovery) -> (LoginPlan, Vec<String>) {
             notices.push("WordPress requires HTTPS outside loopback development.".into());
         }
     }
+    if let Probe::Found(instance) = &discovery.mastodon {
+        match credential_url(&instance.base) {
+            Some(url) => plan.mastodon = Some(url.origin().ascii_serialization()),
+            None => notices.push("The Mastodon API requires HTTPS outside loopback development.".into()),
+        }
+    }
     // Only the well-known endpoint can advertise the AP Session.
     if let Probe::Found(info) = &discovery.activitypub_session {
         match credential_url(&info.session_url) {
@@ -1563,7 +1653,7 @@ fn login_plan(discovery: &Discovery) -> (LoginPlan, Vec<String>) {
     (plan, notices)
 }
 
-fn credential_url(value: &str) -> Option<Url> {
+pub(crate) fn credential_url(value: &str) -> Option<Url> {
     let url = Url::parse(value).ok()?;
     let loopback = match url.host() {
         Some(Host::Domain("localhost")) => true,
@@ -1716,6 +1806,7 @@ fn connect(
             files_session,
             todo_session,
             stalwart_session,
+            mastodon: None,
             wordpress_me,
             wordpress_types: Default::default(),
             wordpress_taxonomies: Default::default(),
@@ -1987,6 +2078,7 @@ mod tests {
             files_session: None,
             todo_session: None,
             stalwart_session: None,
+            mastodon: None,
             wordpress_me: None,
             wordpress_types: Default::default(),
             wordpress_taxonomies: Default::default(),
@@ -2040,6 +2132,21 @@ mod tests {
         assert_eq!(left.len(), 1);
         assert!(left[0].forget_failed);
         assert!(left[0].restorable().is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A browser sign-in refused at admission (cancelled while its token was exchanged) adds no
+    /// connection and saves nothing, though the same call would otherwise have done both.
+    #[test]
+    fn a_refused_admission_neither_connects_nor_saves() {
+        let (state, dir, secrets) = (Connection::default(), scratch("refused-admission"), FakeSecrets::default());
+        let epoch = state.lock().unwrap().epoch;
+        let refused = finish_sign_in_if(&state, epoch, unwrap(offline("alice")), Connected::default(),
+            Some(persist(&dir, "conn-a")), None, &secrets, |_| Err("Sign-in cancelled".into()));
+        assert_eq!(refused.err().as_deref(), Some("Sign-in cancelled"));
+        assert!(state.lock().unwrap().connections.is_empty());
+        assert!(crate::saved::list(&dir).unwrap().is_empty());
+        assert_eq!(secrets.get("conn-a").unwrap(), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -2225,6 +2332,7 @@ Connection: close
             files_session: None,
             todo_session: None,
             stalwart_session: None,
+            mastodon: None,
             wordpress_me: None,
             wordpress_types: Default::default(),
             wordpress_taxonomies: Default::default(),
@@ -2288,6 +2396,7 @@ Connection: close
             activitypub_session: Probe::Found(axismundi_client_core::discovery::ActivityPubSession {
                 session_url: "https://blog.test/wp-json/axismundi/activitypub/session".into(),
             }),
+            mastodon: Probe::Skipped,
         };
         let (plan, _) = login_plan(&discovery);
         assert_eq!(plan.activitypub.as_deref(), Some("https://blog.test/wp-json/axismundi/activitypub/session"));
@@ -2308,6 +2417,7 @@ Connection: close
             jmap: Probe::Skipped,
             activitypub: Probe::Skipped,
             activitypub_session: Probe::Skipped,
+            mastodon: Probe::Skipped,
         };
         let (plan, _) = login_plan(&discovery);
         assert!(plan.activitypub.is_none());
@@ -2333,6 +2443,7 @@ Connection: close
             }),
             activitypub: Probe::NotFound("not advertised".into()),
             activitypub_session: Probe::Skipped,
+            mastodon: Probe::Skipped,
         };
         let (plan, _) = login_plan(&discovery);
         assert_eq!(plan.addresses(), ["https://jmap.test/session"]);

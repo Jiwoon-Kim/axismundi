@@ -24,8 +24,7 @@ function grant( string $account, int $user ) : ?AccountCapability {
 
 function available( string $account, int $user ) : bool {
 	$actor = account_actor( $account );
-	$policy = $actor ? account_policy( $actor->get_identity_id(), CAPABILITY ) : null;
-	return $policy && $policy->enabled && null !== grant( $account, $user );
+	return $actor && \Axismundi\Jmap\account_capability_allowed( $actor->get_identity_id(), CAPABILITY, runtime_registry() ) && null !== grant( $account, $user );
 }
 
 function shared_accounts( int $user, bool $subscribed_only ) : array {
@@ -81,7 +80,7 @@ function directory_account( int $user ) : ?string {
 }
 
 // The Principal directory is shared (modules/rfc9670); these names stay for existing callers.
-function current_user_principal( int $user ) : ?string { return \Axismundi\Jmap\Principals\current_user_principal( $user ); }
+function current_user_principal( int $user, ?string $account = null ) : ?string { return \Axismundi\Jmap\Principals\current_user_principal( $user, $account ); }
 function principal_objects( int $user ) : array { return \Axismundi\Jmap\Principals\objects( $user ); }
 function principal_state( string $account, int $user, ?array $objects = null ) : string { return \Axismundi\Jmap\Principals\state( $account, $user, $objects ); }
 

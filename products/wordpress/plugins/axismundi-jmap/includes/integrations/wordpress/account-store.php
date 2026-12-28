@@ -80,6 +80,7 @@ function install_account_store() : bool {
 	if ( false === $wpdb->query( "INSERT INTO {$accounts} (actor_id,revision,updated_at) SELECT id,1,UTC_TIMESTAMP() FROM {$actors} WHERE origin='local' ON DUPLICATE KEY UPDATE actor_id=VALUES(actor_id)" ) ) { return false; }
 	// Recovered Accounts are new Accounts: they get their default role like any other (§5.0b).
 	if ( $missing && ! assign_default_roles( array_map( 'intval', $missing ) ) ) { return false; }
+	if ( $missing ) { setup_accounts( array_map( 'intval', $missing ) ); }
 	if ( '2' === $version ) { return true; }
 	update_option( 'ax_jmap_db_version', '1', false );
 	return migrate_account_ids();
@@ -97,7 +98,22 @@ function provision_account( \Axismundi_Actor $actor ) : bool {
 	if ( false === $inserted ) { return false; }
 	// Only a newly created Account receives the default role. Re-provisioning an existing Account must
 	// not restore roles an administrator removed on purpose (§5.0b).
-	return 1 !== $inserted || assign_default_roles( array( $actor->get_identity_id() ) );
+	if ( 1 !== $inserted ) { return true; }
+	if ( ! assign_default_roles( array( $actor->get_identity_id() ) ) ) { return false; }
+	setup_accounts( array( $actor->get_identity_id() ) );
+	return true;
+}
+
+/**
+ * Let modules set up what an Account starts with (a Principal, a Todo store). Runs for a newly created
+ * Account and once for every existing one after the upgrade (maybe_upgrade_entitlements()), so listeners
+ * must be idempotent and must check their own readiness. A failure is logged, never thrown into Actor creation.
+ */
+function setup_accounts( array $actor_ids ) : void {
+	foreach ( $actor_ids as $actor_id ) {
+		try { do_action( 'axismundi_jmap_account_setup', (int) $actor_id ); }
+		catch ( \Throwable $error ) { error_log( 'JMAP Account setup failed: ' . get_class( $error ) ); }
+	}
 }
 add_action( 'axismundi_actors_local_actor_created', __NAMESPACE__ . '\\provision_account' );
 
@@ -131,6 +147,11 @@ function set_account_policy( int $actor_id, string $capability, bool $enabled, \
 		$json = json_encode( $limits, JSON_THROW_ON_ERROR );
 		$ok = $wpdb->query( $wpdb->prepare( 'INSERT INTO %i (account_id,capability_uri,enabled,limits_json,updated_by,updated_at) VALUES (%d,%s,%d,%s,%d,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled),limits_json=VALUES(limits_json),updated_by=VALUES(updated_by),updated_at=VALUES(updated_at)', policies_table(), $actor_id, $capability, (int) $enabled, $json, get_current_user_id() ) );
 		if ( false === $ok || false === $wpdb->query( $wpdb->prepare( 'UPDATE %i SET revision=revision+1,updated_at=UTC_TIMESTAMP() WHERE actor_id=%d', accounts_table(), $actor_id ) ) ) { throw new \RuntimeException( 'Could not store Account configuration.' ); }
+		// With the role store installed the Account ceiling decides whether the capability is there at all,
+		// so enabling opens its permissions as allow overrides and disabling withdraws them, in the same
+		// transaction. The policy row keeps the limits until quota moves to the Account.
+		$permissions = array_keys( array_filter( $registry->permission_catalog(), static fn( $entry ) => in_array( $capability, $entry['capabilities'], true ) ) );
+		if ( ! ( $enabled ? allow_account_permissions( $actor_id, $permissions ) : withdraw_account_permissions( $actor_id, $permissions ) ) ) { throw new \RuntimeException( 'Could not store Account permissions.' ); }
 		if ( false === $wpdb->query( 'COMMIT' ) ) { throw new \RuntimeException( 'Could not commit Account configuration.' ); }
 		return true;
 	} catch ( \Throwable $error ) {

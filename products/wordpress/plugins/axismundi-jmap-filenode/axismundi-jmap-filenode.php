@@ -2,11 +2,14 @@
 /**
  * Plugin Name: Axismundi JMAP FileNode
  * Description: JMAP FileNode (draft-ietf-jmap-filenode-22) for Axismundi JMAP: folders and files over the JMAP blob store.
- * Version: 0.1.0-dev.4
+ * Version: 0.1.0
  * Requires at least: 6.7
  * Requires PHP: 8.1
  * Requires Plugins: axismundi-jmap
+ * Author: Ji-woon Kim
  * License: GPL-3.0-or-later
+ * License URI: https://www.gnu.org/licenses/gpl-3.0.html
+ * Text Domain: axismundi-jmap-filenode
  */
 namespace Axismundi\Jmap\FileNode;
 defined( 'ABSPATH' ) || exit;
@@ -45,10 +48,10 @@ function register( \Axismundi\Jmap\Registry $registry ) : void {
 		return new \Axismundi\Jmap\AccountCapability( (object) array(
 			'maxFileNodeDepth' => MAX_DEPTH, 'maxSizeFileNodeName' => MAX_NAME,
 			'forbiddenNameChars' => null, 'supportedNodeTypes' => TYPES, 'fileNodeQuerySortOptions' => SORTS,
-			'mayCreateTopLevelFileNode' => 'write' === $rights, 'caseInsensitiveNames' => false,
+			'mayCreateTopLevelFileNode' => 'write' === $rights && ceiling_allows( $actor, 'jmapFileNodeCreate' ), 'caseInsensitiveNames' => false,
 			'webTrashUrl' => null, 'webUrlTemplate' => null, 'webWriteUrlTemplate' => null,
 		), 'write' === $rights );
-	}, 'filenode', null, __NAMESPACE__ . '\\shared_accounts', false );
+	}, 'filenode', null, __NAMESPACE__ . '\\shared_accounts' );
 	// Access lists name Principals (RFC 9670): the directory lists whom to share with. The draft defines no
 	// FileNode properties on a Principal, so its entry under this capability is empty.
 	\Axismundi\Jmap\Principals\register_service( CAPABILITY,

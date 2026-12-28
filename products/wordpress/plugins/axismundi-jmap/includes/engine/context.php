@@ -47,11 +47,12 @@ final class Context {
 		return clone $this->created_ids;
 	}
 
-	public function authorize( mixed $id, string $capability, bool $writes ) : \stdClass {
+	/** $permissions are the Account permissions this call uses (Registry::method_permissions()). */
+	public function authorize( mixed $id, string $capability, bool $writes, array $permissions = array() ) : \stdClass {
 		if ( ! valid_id( $id ) ) {
 			throw new MethodError( 'invalidArguments', 'accountId must be an Id.' );
 		}
-		$account = null === $this->account_resolver ? null : ( $this->account_resolver )( $id, $this->user_id, $capability, $writes );
+		$account = null === $this->account_resolver ? null : ( $this->account_resolver )( $id, $this->user_id, $capability, $writes, $permissions );
 		if ( ! $account instanceof \stdClass ) {
 			throw new MethodError( 'accountNotFound' );
 		}

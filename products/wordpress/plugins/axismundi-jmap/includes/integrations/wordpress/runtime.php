@@ -11,21 +11,21 @@ defined( 'ABSPATH' ) || exit;
 function render_account_session_panel( int $user_id ) : void {
 	if ( $user_id <= 0 || get_current_user_id() !== $user_id || ! current_user_can( 'edit_user', $user_id ) ) { return; }
 	$projection = ( new SessionProjector( runtime_registry() ) )->accounts( $user_id );
-	$principal = Principals\current_user_principal( $user_id );
-	echo '<h3>JMAP</h3><p>' . esc_html__( 'Principal:', 'axismundi-jmap' ) . ' <code>' . esc_html( $principal ?? __( 'Not provisioned', 'axismundi-jmap' ) ) . '</code></p>';
+	echo '<h3>JMAP</h3>';
 	if ( ! get_object_vars( $projection->accounts ) ) {
 		echo '<p>' . esc_html__( 'No accessible accounts.', 'axismundi-jmap' ) . '</p>';
 		return;
 	}
 	echo '<table class="widefat striped"><thead><tr>';
-	foreach ( array( __( 'Account ID', 'axismundi-jmap' ), __( 'Name', 'axismundi-jmap' ), 'isPersonal', 'isReadOnly', 'primaryAccounts' ) as $label ) {
+	foreach ( array( __( 'Account ID', 'axismundi-jmap' ), __( 'Name', 'axismundi-jmap' ), 'isPersonal', 'isReadOnly', 'currentUserPrincipalId', 'primaryAccounts' ) as $label ) {
 		echo '<th scope="col">' . esc_html( $label ) . '</th>';
 	}
 	echo '</tr></thead><tbody>';
 	foreach ( $projection->accounts as $id => $account ) {
 		$primary = array_keys( (array) $projection->primaryAccounts, (string) $id, true );
 		echo '<tr>';
-		foreach ( array( $id, $account->name, $account->isPersonal ? 'true' : 'false', $account->isReadOnly ? 'true' : 'false', implode( ', ', $primary ) ) as $value ) {
+		$principal = $account->accountCapabilities->{Principals\CAPABILITY}->currentUserPrincipalId ?? null;
+		foreach ( array( $id, $account->name, $account->isPersonal ? 'true' : 'false', $account->isReadOnly ? 'true' : 'false', $principal ?? '—', implode( ', ', $primary ) ) as $value ) {
 			echo '<td>' . esc_html( $value ) . '</td>';
 		}
 		echo '</tr>';
@@ -58,7 +58,7 @@ final class Server {
 	/** Authenticated runtime execution without claiming a public Session transport. */
 	public function execute_json( string $json ) : \stdClass {
 		$state = fn() => hash_hmac( 'sha256', wp_json_encode( $this->accounts() ), wp_salt( 'auth' ) );
-		$response = $this->engine->execute( $json, get_current_user_id(), $state(), fn( $id, $user, $capability, $writes ) => $this->projector->authorize( $id, $user, $capability, $writes ) );
+		$response = $this->engine->execute( $json, get_current_user_id(), $state(), fn( $id, $user, $capability, $writes, $permissions = array() ) => $this->projector->authorize( $id, $user, $capability, $writes, $permissions ) );
 		$response->sessionState = $state();
 		return $response;
 	}
@@ -70,7 +70,7 @@ final class Server {
 	}
 	public function execute( string $json, \stdClass $transport ) : \stdClass {
 		$session = $this->session( $transport );
-		$response = $this->engine->execute( $json, get_current_user_id(), $session->state, fn( $id, $user, $capability, $writes ) => $this->projector->authorize( $id, $user, $capability, $writes ) );
+		$response = $this->engine->execute( $json, get_current_user_id(), $session->state, fn( $id, $user, $capability, $writes, $permissions = array() ) => $this->projector->authorize( $id, $user, $capability, $writes, $permissions ) );
 		$response->sessionState = $this->session( $transport )->state;
 		return $response;
 	}

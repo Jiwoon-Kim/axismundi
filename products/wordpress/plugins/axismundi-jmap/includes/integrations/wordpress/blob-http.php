@@ -33,6 +33,12 @@ function download( \WP_REST_Request $request ) {
 	$params = $request->get_url_params();
 	$entry = row( $params['accountId'], $params['blobId'] );
 	if ( is_wp_error( $entry ) ) { return $entry; }
+	// The owning Account's role ceiling, for direct and share-only readers alike; refused as not found.
+	$owner = \Axismundi\Jmap\account_actor( $params['accountId'] );
+	if ( \Axismundi\Jmap\entitlement_ready() && ( ! $owner
+		|| ! \Axismundi\Jmap\entitlement_account_allows( $owner->get_identity_id(), 'jmapBlobDownload', \Axismundi\Jmap\runtime_registry() ) ) ) {
+		return failure( 'Blob not found.', 404 );
+	}
 	$query = $request->get_query_params();
 	$filename = isset( $params['name'] ) ? rawurldecode( $params['name'] ) : ( $query['name'] ?? null );
 	if ( ! is_string( $filename ) ) { return failure( 'Invalid download name.', 400 ); }

@@ -110,6 +110,18 @@ add_action( 'plugins_loaded', static function () : void {
 	catch ( \Throwable $error ) { error_log( 'JMAP Principal schema upgrade failed: ' . get_class( $error ) ); }
 }, 30 );
 
+/**
+ * A personal Account has a Principal from the start, so others can share with it before its owner has
+ * shared anything. Other Accounts get one when a sharing service needs it. Idempotent (setup_accounts()).
+ */
+add_action( 'axismundi_jmap_account_setup', static function ( int $actor_id ) : void {
+	if ( ! ready() ) { return; }
+	$account = \Axismundi\Jmap\account_id_for_actor( $actor_id );
+	$actor = null === $account ? null : account_actor( $account );
+	if ( ! $actor || ! \Axismundi\Jmap\account_is_authors_personal( $actor ) ) { return; }
+	for_account( $account, true );
+} );
+
 function live_account( string $account ) : bool {
 	$actor = account_actor( $account );
 	return $actor && $actor->is_local() && ! in_array( $actor->get_status(), array( 'disabled', 'tombstone' ), true );
@@ -202,8 +214,19 @@ function available( string $account, int $user ) : bool {
 }
 
 /** The Principal of the user's one personal Account; none when there is no such Account or more than one. */
-function current_user_principal( int $user ) : ?string {
+/**
+ * currentUserPrincipalId of one Account (RFC 9670 section 1.5.1): the Principal in that Account's directory
+ * that stands for the user fetching it. On the user's own personal Account it is that Account's Principal,
+ * so a user with two personal Accounts sees each one's own. Elsewhere (a delegated Account) it is the user's
+ * personal Principal when there is exactly one; with several there is no single answer and it is null.
+ * Which Account a client opens by default is primaryAccounts' business, not this.
+ */
+function current_user_principal( int $user, ?string $account = null ) : ?string {
 	if ( ! ready() ) { return null; }
+	if ( null !== $account ) {
+		$actor = account_actor( $account );
+		if ( $actor && \Axismundi\Jmap\account_is_personal( $actor, $user ) && live_account( $account ) ) { return for_account( $account ); }
+	}
 	$ids = array();
 	foreach ( account_actors( $user ) as $account => $actor ) {
 		if ( ! \Axismundi\Jmap\account_is_personal( $actor, $user ) || ! live_account( $account ) ) { continue; }
@@ -441,7 +464,7 @@ function register( Registry $registry ) : void {
 	// No Account policy of its own: the directory is there wherever a sharing service is (available()), since
 	// choosing whom to share with is part of using that service (DESIGN-ACCOUNT-ENTITLEMENTS.md section 5.2c).
 	$registry->register_account_provider( CAPABILITY, new \stdClass(), static fn( $actor, $user ) => carries_directory( \Axismundi\Jmap\account_id_from_uuid( $actor->get_uuid() ), $user )
-		? new AccountCapability( (object) array( 'currentUserPrincipalId' => current_user_principal( $user ) ), false ) : null, 'principals', null, null, false );
+		? new AccountCapability( (object) array( 'currentUserPrincipalId' => current_user_principal( $user, \Axismundi\Jmap\account_id_from_uuid( $actor->get_uuid() ) ) ), false ) : null, 'principals' );
 }
 
 add_action( 'axismundi_jmap_register', __NAMESPACE__ . '\\register' );

@@ -35,7 +35,7 @@ function wire_node( array $row, View $view, ?array $properties ) : object {
 			break;
 		case 'Directory':
 			$data += array( 'role' => $read ? $row['role'] : null, 'isSubscribed' => true, 'shareWith' => $view->share_with( $id ),
-				'myRights' => (object) $view->rights( $id ) );
+				'myRights' => (object) $view->reported_rights( $id ) );
 			break;
 	}
 	return (object) ( null === $properties ? $data : array_intersect_key( $data, array_flip( array_merge( $properties, array( 'id', '@type' ) ) ) ) );
@@ -80,6 +80,11 @@ function changes( object $args, Context $context ) : object {
 		if ( ! preg_match( '/\As(0|[1-9][0-9]{0,17})\z/D', $since, $m )
 			|| (int) $m[1] > $current || (int) $m[1] < $current - HISTORY ) { throw new MethodError( 'cannotCalculateChanges' ); }
 		$start = (int) $m[1];
+		// Below rights_floor the Account's role ceiling (which narrows myRights and shareWith) was different:
+		// everyone resyncs. Below share_floor (the schema 4 migration) only share recipients do.
+		$floors = $wpdb->get_row( $wpdb->prepare( 'SELECT share_floor, rights_floor FROM %i WHERE account_id=%s', table( 'state' ), $account ), ARRAY_A );
+		if ( $start < (int) ( $floors['rights_floor'] ?? 0 ) ) { throw new MethodError( 'cannotCalculateChanges' ); }
+		$floor = (int) ( $floors['share_floor'] ?? 0 );
 		$view = View::of( $account, $context->user_id );
 		$everything = $view->sees_everything();
 		$rows = checked( $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE account_id=%s AND modseq>%d ORDER BY modseq LIMIT %d',
@@ -95,7 +100,6 @@ function changes( object $args, Context $context ) : object {
 				$latest = (int) $row['modseq'];
 			}
 		} else {
-			$floor = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT share_floor FROM %i WHERE account_id=%s', table( 'state' ), $account ) );
 			if ( $start < $floor ) { throw new MethodError( 'cannotCalculateChanges' ); }
 			// A share recipient: each row says how its nodes looked to each Principal just before and after it.
 			// The user sees the union of their Principals, so a node's state for them is the bitwise OR.

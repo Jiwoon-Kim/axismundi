@@ -62,6 +62,17 @@ function copy_method( \stdClass $args, Context $context ) : \stdClass {
 		$ids[$input] = $context->resolve_id( $input );
 	}
 	if ( is_wp_error( actor( $source, false, $context->user_id ) ) ) { throw new MethodError( 'fromAccountNotFound' ); }
+	// Blob/copy is not Account-bound, so dispatch applies no role ceiling: copying reads the source like a
+	// download and stores into the destination like an upload.
+	if ( \Axismundi\Jmap\entitlement_ready() ) {
+		$registry = \Axismundi\Jmap\runtime_registry();
+		$from = \Axismundi\Jmap\account_actor( $source );
+		$to = \Axismundi\Jmap\account_actor( $destination );
+		if ( ! $from || ! $to || ! \Axismundi\Jmap\user_account_allows( $context->user_id, $from, 'jmapBlobDownload', $registry )
+			|| ! \Axismundi\Jmap\user_account_allows( $context->user_id, $to, 'jmapBlobUpload', $registry ) ) {
+			throw new MethodError( 'forbidden', 'The Account does not allow this copy.' );
+		}
+	}
 	$copied = new \stdClass();
 	$errors = new \stdClass();
 	foreach ( $ids as $input => $id ) {

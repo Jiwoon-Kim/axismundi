@@ -41,7 +41,7 @@ $register = static function ( $registry ) use ( $a, $b, &$used, &$admin ) : void
 	}, true );
 	$registry->register_method( 'ReadOnly/get', $b, static fn() => new stdClass(), true );
 	$registry->register_method( 'ReadOnly/set', $b, static fn() => new stdClass(), true, true );
-	$registry->register_account_provider( $a, new stdClass(), static fn( $actor, $user, $limits ) => new AccountCapability( (object) array( 'maxItems' => $limits->maxItems ), 'write' === \Axismundi\Jmap\account_access( $actor, $user ) ), 'runtime', static fn( $limits ) => count( get_object_vars( $limits ) ) === 1 && is_int( $limits->maxItems ?? null ) && $limits->maxItems >= 0 );
+	$registry->register_account_provider( $a, new stdClass(), static fn( $actor, $user, $limits ) => new AccountCapability( (object) array( 'maxItems' => $limits->maxItems ), 'write' === \Axismundi\Jmap\account_access( $actor, $user ) ), 'runtime', static fn( $limits ) => count( get_object_vars( $limits ) ) === 1 && is_int( $limits->maxItems ?? null ) && $limits->maxItems >= 0, null, true );
 	$registry->register_account_provider( $b, new stdClass(), static fn() => new AccountCapability( new stdClass(), false ), 'runtime_read' );
 };
 add_action( 'axismundi_jmap_register', $register );

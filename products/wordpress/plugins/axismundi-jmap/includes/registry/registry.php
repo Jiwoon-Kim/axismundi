@@ -76,17 +76,64 @@ final class Registry {
 			if ( 'TodoList/set' === $name ) { $operations[] = 'Share'; }
 			foreach ( $operations as $verb ) { $writes[ 'jmap' . $type . $verb ] = $method['writes']; }
 		}
+		// "mutates" is whether the permission changes data at all, by verb. FileNode/set does not require a
+		// writable Account at dispatch (a share recipient may write; its handler checks the object ACL), yet
+		// it mutates, so the Session's read-only flag follows "mutates", not "writes".
+		$reads = '/(?:Get|Query|QueryChanges|Changes|Lookup|Download|Parse|Echo)\z/';
 		$result = array();
 		foreach ( $this->legacy_permission_catalog() as $uri => $permissions ) {
 			foreach ( $permissions as $permission ) {
 				$result[ $permission ]['capabilities'][] = $uri;
 				$result[ $permission ]['writes'] = $writes[ $permission ];
+				$result[ $permission ]['mutates'] = 1 !== preg_match( $reads, $permission );
 			}
 		}
 		return $result;
 	}
 
+	/**
+	 * Permissions one method call actually uses. A /set call needs only the verbs it carries, so an
+	 * Account allowed to update but not create can still update. Unknown methods need nothing here;
+	 * dispatch refuses them before authorization.
+	 */
+	public function method_permissions( string $name, \stdClass $arguments ) : array {
+		if ( ! isset( $this->methods[ $name ] ) || ! $this->methods[ $name ]['account_bound'] ) { return array(); }
+		[ $type, $operation ] = explode( '/', $name );
+		// Writes that can carry an access list also need the type's share permission: /set create and
+		// update, and /copy, whose create entries patch the copy (RFC 8620 section 5.4).
+		$share = array( 'FileNode' => 'fileNodeShare', 'TodoList' => 'jmapTodoListShare' )[ $type ] ?? null;
+		$shares = static function ( array $keys ) use ( $arguments ) : bool {
+			foreach ( $keys as $key ) {
+				foreach ( ( $arguments->{$key} ?? null ) instanceof \stdClass ? get_object_vars( $arguments->{$key} ) : array() as $object ) {
+					// A patch may name the whole property or a path into it ("shareWith/P123").
+					foreach ( $object instanceof \stdClass ? array_keys( get_object_vars( $object ) ) : array() as $property ) {
+						if ( 'shareWith' === $property || str_starts_with( (string) $property, 'shareWith/' ) ) { return true; }
+					}
+				}
+			}
+			return false;
+		};
+		if ( 'set' !== $operation ) {
+			$permissions = array( 'jmap' . $type . ucfirst( $operation ) );
+			if ( 'copy' === $operation && null !== $share && $shares( array( 'create' ) ) ) { $permissions[] = $share; }
+			return $permissions;
+		}
+		$verbs = array( 'create' => 'Create', 'update' => 'Update', 'destroy' => 'Destroy' );
+		if ( 'Blob/set' === $name ) { $verbs['destroy'] = 'ReleaseUpload'; }
+		$permissions = array();
+		foreach ( $verbs as $key => $verb ) {
+			$value = $arguments->{$key} ?? null;
+			if ( ( $value instanceof \stdClass && get_object_vars( $value ) ) || ( is_array( $value ) && $value ) ) { $permissions[] = 'jmap' . $type . $verb; }
+		}
+		if ( null !== $share && $shares( array( 'create', 'update' ) ) ) { $permissions[] = $share; }
+		return $permissions;
+	}
+
 	/** Capabilities an Account receives only when a policy enables them (opt-in modules). */
+	/**
+	 * Capabilities registered as needing an Account policy row (with limits). None of the shipped modules
+	 * uses this; the Todo example did up to 0.1.2.
+	 */
 	public function policy_capabilities() : array {
 		return array_keys( array_filter( $this->account_providers, static fn( $entry ) => $entry['requires_policy'] ) );
 	}
@@ -130,7 +177,7 @@ final class Registry {
 	public function type( string $name ) : ?array { return $this->types[ $name ] ?? null; }
 
 	/** Explicit server declaration plus a live, User-relative Account grant provider. */
-	public function register_account_provider( string $capability, \stdClass $server, callable $provider, string $purpose, ?callable $validate_policy = null, ?callable $shared_accounts = null, bool $requires_policy = true ) : void {
+	public function register_account_provider( string $capability, \stdClass $server, callable $provider, string $purpose, ?callable $validate_policy = null, ?callable $shared_accounts = null, bool $requires_policy = false ) : void {
 		if ( $this->frozen || ! $this->supports( $capability ) || CORE === $capability
 			|| isset( $this->account_providers[ $capability ] )
 			|| 1 !== preg_match( '/\A[a-z][a-z0-9_-]{0,63}\z/D', $purpose ) ) {

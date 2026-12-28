@@ -3,7 +3,7 @@ Contributors: kimjiwoon
 Requires at least: 6.7
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 0.1.2
+Stable tag: 0.1.3
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 Tags: jmap, sync, api, blob storage, rfc 8620
@@ -36,8 +36,14 @@ or start a daemon. If your site is served over HTTPS, it can serve JMAP.
   and advertised in the session.
 * **Accounts that follow identities, not logins.** Each JMAP account belongs to a local Actor
   from Axismundi Actors -- a person, or a group or organization the user manages. One
-  WordPress user can reach several accounts, and an administrator decides which accounts
-  have which capabilities and quotas.
+  WordPress user can reach several accounts. Each account gets a built-in role from its
+  Actor type, which sets what it may do; a person's account has every capability, Todo
+  included.
+* **Principals and a sharing directory** (RFC 9670). Accounts are published as Principals, so
+  clients can find whom to share with. The directory is closed by default: users see
+  only the people they already share with, and find anyone else by typing a whole name or
+  `user@host`. An administrator can open it under **Settings > General > Sharing directory**.
+  Email addresses are never shown.
 * **Private blob storage** (RFC 9404, and the `blob2` draft). Clients upload files to an
   account and download them only through an authenticated, permission-checked URL. Blob ids
   are content hashes, so identical bytes are stored once while each account still sees only
@@ -48,11 +54,11 @@ or start a daemon. If your site is served over HTTPS, it can serve JMAP.
 * **Optional push over EventSource.** Off by default. When enabled, clients can open a short
   event stream to learn which supported data types changed. Each open stream occupies a PHP
   worker, so both stream duration and concurrent connections are limited.
-* **A worked example data type.** A small Todo list type, using the example capability from the
-  JMAP sharing specification (`urn:com.example:jmap:todo`), with sharing between users through
-  Principals (RFC 9670). It exists so that a client author can test sync, sharing and copying
-  end to end against a real server. It is deliberately limited to what the specification
-  example describes.
+* **A working Todo module.** A literal implementation of the Todo example in the JMAP sharing
+  specification (`urn:com.example:jmap:todo`), with sharing between users through Principals
+  (RFC 9670). It shows that a client works against this plugin alone: sync, sharing and copying
+  run end to end with no other extension installed. It does exactly what the specification
+  example describes and nothing more, and will be replaced by a JMAP Tasks module.
   Todo content belongs in a JMAP client; there is no WordPress admin Todo app.
 * **An extension point.** Other plugins register their own capabilities and methods, and can
   reuse the account, permission and blob services. Axismundi JMAP FileNode is the first one.
@@ -69,7 +75,7 @@ or start a daemon. If your site is served over HTTPS, it can serve JMAP.
 
 = Who this is for =
 
-* Developers writing a JMAP client who want a server they can read, run locally and break.
+* Developers writing a JMAP client who want a conformant server they can read and run locally.
 * Plugin authors who want sync, sharing and push for their own data without designing a new
   REST API for each.
 * Site owners who use a client that speaks JMAP to a WordPress site, such as the
@@ -143,9 +149,9 @@ storage: the bucket stays private and clients are never given a direct object UR
 
 = Why is the Todo type called "com.example"? =
 
-Because it is the example type from the JMAP sharing specification, kept exactly as specified
-so that client authors can test against it. It is not a product feature, and its identifier will
-not change.
+Because it is the example type from the JMAP sharing specification, implemented exactly as
+specified so that a client can be tested against this plugin alone. While the module is included,
+its identifier will not change. It will be replaced by a JMAP Tasks module.
 
 == External services ==
 
@@ -191,9 +197,10 @@ The plugin does not contact jmap.io, the plugin author, or any analytics service
 
 == Changelog ==
 
-= 0.1.2 =
+= 0.1.3 =
 
 * First public release: RFC 8620 session and request engine, Actor-backed accounts with
-  administrator-assigned capabilities and quotas, private blob storage on a local directory or
+  built-in roles, private blob storage on a local directory or
   S3-compatible bucket (RFC 9404 and the `blob2` draft), opt-in EventSource push, Principals
-  (RFC 9670), and the Todo example type.
+  (RFC 9670) with a sharing directory that is closed by default, downloads of shared files for
+  their recipients, and the Todo example type.

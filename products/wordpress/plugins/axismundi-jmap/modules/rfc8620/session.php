@@ -24,6 +24,14 @@ final class SessionProjector {
 		$registry->freeze();
 	}
 
+	/**
+	 * Whether the Account role ceiling applies. An injected policy resolver replaces the whole policy
+	 * layer, of which the ceiling is the successor; only audits inject one, to isolate providers.
+	 */
+	private function ceiling() : bool {
+		return null === $this->policy_resolver && entitlement_ready();
+	}
+
 	/** Callers cannot use a request parameter to inspect another User's Session. */
 	private function user( int $user_id ) : \WP_User {
 		$user = get_userdata( $user_id );
@@ -66,7 +74,7 @@ final class SessionProjector {
 	}
 
 	/** Reused by protocol methods and in-process WordPress consumers. */
-	public function authorize( string $account_id, int $user_id, string $capability, bool $writes ) : \stdClass {
+	public function authorize( string $account_id, int $user_id, string $capability, bool $writes, array $permissions = array() ) : \stdClass {
 		$this->user( $user_id );
 		// A registered capability whose storage is not ready (a migration has not finished) is temporarily
 		// unavailable for every Account: answering accountNotFound or accountNotSupportedByMethod would read
@@ -78,6 +86,13 @@ final class SessionProjector {
 		$account = $this->project_account( $actor, $user_id, $grants );
 		if ( ! isset( $grants[ $capability ] ) ) { throw new MethodError( 'accountNotSupportedByMethod' ); }
 		if ( $writes && ! $grants[ $capability ]->writable ) { throw new MethodError( 'accountReadOnly' ); }
+		// The Account role ceiling, per permission this call uses. Delegation and object ACLs were applied
+		// above (the share path through the provider grant), so a share-only caller passes that layer here.
+		foreach ( $permissions as $permission ) {
+			if ( $this->ceiling() && ! user_account_allows( $user_id, $actor, $permission, $this->registry, static fn() => true ) ) {
+				throw new MethodError( 'forbidden', 'The Account does not allow this operation.' );
+			}
+		}
 		return $account;
 	}
 
@@ -101,12 +116,22 @@ final class SessionProjector {
 		$caps = new \stdClass();
 		$writable = false;
 		$grants = array();
+		$id = $actor->get_identity_id();
+		$allowed = $this->ceiling() ? account_allowed_permissions( $id, $this->registry ) : null;
 		foreach ( $this->registry->account_providers() as $uri => $entry ) {
 			if ( null !== $only && ! isset( $only[ $uri ] ) ) { continue; }
 			if ( ! capability_ready( $uri ) ) { continue; }
-			$policy = ! $entry['requires_policy'] ? (object) array( 'enabled' => true, 'limits' => new \stdClass() )
-				: ( null === $this->policy_resolver ? account_policy( $actor->get_identity_id(), $uri ) : ( $this->policy_resolver )( $actor->get_identity_id(), $uri ) );
-			if ( null === $policy || ! ( $policy->enabled ?? false ) ) { continue; }
+			if ( null !== $allowed ) {
+				// The role ceiling decides whether the Account has the capability at all. Limits still come
+				// from the legacy policy row until quota moves to the Account (DESIGN-ACCOUNT-ENTITLEMENTS.md §6).
+				if ( ! account_capability_allowed( $id, $uri, $this->registry, false, $allowed ) ) { continue; }
+				$policy = requires_policy( $uri, $this->registry, $id ) ? account_policy( $id, $uri ) : null;
+				$policy = (object) array( 'enabled' => true, 'limits' => $policy->limits ?? new \stdClass() );
+			} else {
+				$policy = ! requires_policy( $uri, $this->registry, $id ) ? (object) array( 'enabled' => true, 'limits' => new \stdClass() )
+					: ( null === $this->policy_resolver ? account_policy( $id, $uri ) : ( $this->policy_resolver )( $id, $uri ) );
+				if ( null === $policy || ! ( $policy->enabled ?? false ) ) { continue; }
+			}
 			if ( ! ( $policy->limits ?? null ) instanceof \stdClass || ! $this->registry->validate_policy( $uri, $policy->limits ) ) { throw new \LogicException( 'Invalid Account capability policy.' ); }
 			$grant = ( $entry['provider'] )( $actor, $user_id, copy_json( $policy->limits ) );
 			if ( null === $grant ) {
@@ -114,6 +139,9 @@ final class SessionProjector {
 			}
 			if ( ! $grant instanceof AccountCapability ) {
 				throw new \LogicException( 'Account providers must return AccountCapability or null.' );
+			}
+			if ( null !== $allowed && $grant->writable && ! account_capability_allowed( $id, $uri, $this->registry, true, $allowed ) ) {
+				$grant = new AccountCapability( $grant->properties, false );
 			}
 			$caps->{$uri} = copy_json( $grant->properties );
 			$grants[ $uri ] = $grant;

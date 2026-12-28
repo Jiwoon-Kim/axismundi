@@ -318,6 +318,29 @@ Stalwart 실측(로컬, 2026-12-18): 일반 User(alice)가 `x:Account/set`으로
 - 권한이 있어도 남용 여지는 기본값이 줄인다: 추가 Account는 기본 할당 없음·blob 생성 deny(§5.0a·§6), `organization`·
   `service` 역할은 비움.
 
+### 5.0d 0.1.3에서 구현한 것 (소유자 2026-12-28)
+
+위 절들과 어긋나는 곳은 이 절이 우선한다. 8890(일회용 wp-env)에서 최종 ZIP으로 새 설치·0.1.2 업그레이드 검증.
+
+- **이관은 자동, `admin_init`에서만.** `maybe_upgrade_entitlements()`: 역할 저장소 이관 → 새 권한 반영 → 기존
+  Account 일괄 준비(`axismundi_jmap_account_setup`). wp-admin 페이지·`admin-ajax.php`·`admin-post.php`·WP-CLI
+  `wp plugin` 명령이 실행한다(WP-CLI도 `admin_init`을 쏜다 — 실측). JMAP·프런트 요청은 이관하지 않는다
+  (레지스트리를 동결하기 때문). 이관 전에는 예전 판정 그대로.
+- **새 권한:** 처음 보는 권한(이관 뒤 설치한 FileNode 등)만 `person`·`group`에 한 번 넣는다
+  (`ax_jmap_entitlement_known_permissions`). 비어서 시작하는 역할(`application` 등)에는 넣지 않는다.
+- **Todo:** `person` Account는 기존·신규 모두 기본 ON(0.1.2에서 OFF였던 개인 Account도 켜짐 — 의도).
+  `group` 등 나머지는 0.1.2 규칙 유지: 정책 스위치가 켜야 ON(`PERSON_DEFAULT_CAPABILITIES`). 이관 때 켜져 있던
+  Group은 `source=policy` allow로 옮겨 스위치가 계속 끌 수 있다. 레지스트리 `requires_policy` 기본값은 false,
+  출시 모듈 중 쓰는 것 없음.
+- **정책 스위치(`set_account_policy`):** 끄면 행을 지우지 않고 `source=policy` deny를 쓴다(역할이 이미 허용하므로).
+- **replace:** 역할의 allow·deny 모두 무시, Account 자신의 allow − 자신의 deny. 위임·객체 ACL은 그대로 적용.
+- **Principal:** 모든 personal Account에 생성 시(및 업그레이드 백필) 만든다. personal 아닌 Account는 공유
+  서비스가 필요할 때만 → 새 Group엔 `principals:owner`가 없다.
+- **`currentUserPrincipalId`는 Account 단위:** 로그인 사용자의 personal Account면 그 Account 자신의 Principal,
+  그 밖(위임)은 사용자의 personal Principal이 하나일 때만 그것, 여럿이면 null. 가입 Actor·웹 기본 Actor 규칙 없음.
+- **미룸:** Account 권한 편집 화면, quota 집행, FileNode 기본 저장 정책(구독자 등 `upload_files` 없는 사용자의
+  저장량 — FileNode 플러그인의 정책으로, Core가 `upload_files`를 해석하지 않음). 미참조 blob은 기존 만료 정리.
+
 ### 5.1 Stalwart에서 가져오는 것과 다른 것
 
 Stalwart는 계정 = 사용자라서 권한을 계정 하나에 계산한다. 우리는 Account(Actor) ≠ User라서
@@ -332,7 +355,7 @@ Stalwart는 계정 = 사용자라서 권한을 계정 하나에 계산한다. �
 | "부여자는 대상의 실효 권한을 모두 가져야 함" | 위임하는 Account owner는 자기가 가진 권한 안에서만 줄 수 있음 |
 | 권한 ⟂ 리소스 ACL, **둘 다 필요** (`imapSelect` + 메일함 ACL) | 같음. 권한 없으면 객체 ACL이 허용해도 불가 |
 | 공유 자체는 권한이 아님(소유자가 ACL로) | **다름**: Account 상한으로 공유를 끌 수 있게 `<type>Share` 동작을 둔다(소유자 요구) — NON-STANDARD 아님, 서버 정책 |
-| 기본 역할은 첫 시작에만 생성, 새 권한은 기존 역할에 자동 추가 안 됨 | 같음. 모듈이 새 권한을 등록해도 기존 역할에 넣지 않음(§3) |
+| 기본 역할은 첫 시작에만 생성, 새 권한은 기존 역할에 자동 추가 안 됨 | **다름(0.1.3, §5.0d)**: 처음 보는 권한만 `person`·`group` 기본 역할에 한 번 넣음. 관리자가 뺀 권한은 다시 넣지 않음 |
 
 ### 5.1a Stalwart 계정 편집 화면 실측 (로컬 `x:Account/User/c`, 2026-12-12)
 

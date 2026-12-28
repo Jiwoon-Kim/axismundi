@@ -356,7 +356,11 @@ function actor( string $account, bool $write = false, ?int $user_id = null ) {
 
 function project_account( $account, $actor, $user ) {
 	// Core blob upload is not publication and does not require a public profile or locked handle.
-	if ( 'write' === \Axismundi\Jmap\account_access( $actor, $user ) ) { $account->isReadOnly = false; }
+	// The role ceiling must also allow uploads, or the Account would read as writable for nothing it can do.
+	if ( 'write' === \Axismundi\Jmap\account_access( $actor, $user ) && ( ! \Axismundi\Jmap\entitlement_ready()
+		|| \Axismundi\Jmap\user_account_allows( (int) $user, $actor, 'jmapBlobUpload', \Axismundi\Jmap\runtime_registry() ) ) ) {
+		$account->isReadOnly = false;
+	}
 	return $account;
 }
 add_filter( 'axismundi_jmap_account_projection', __NAMESPACE__ . '\\project_account', 10, 3 );
@@ -426,6 +430,10 @@ function unlock( string $key ) : void {
 /** Both admin multipart and raw HTTP upload call this service with a local temporary file. */
 function store( string $account, array $file, bool $http_upload = false ) {
 	$owner = actor( $account, true );
+	if ( ! is_wp_error( $owner ) && \Axismundi\Jmap\entitlement_ready()
+		&& ! \Axismundi\Jmap\user_account_allows( get_current_user_id(), $owner, 'jmapBlobUpload', \Axismundi\Jmap\runtime_registry() ) ) {
+		return failure( 'The Account does not allow uploads.', 403 );
+	}
 	if ( is_wp_error( $owner ) ) { return $owner; }
 	if ( max_size() < 1 || \Axismundi\Jmap\server()->core_properties()->maxConcurrentUpload < 1 ) { return failure( 'Uploads are disabled by Core configuration.' ); }
 	if ( ! is_string( $file['name'] ?? null ) || ! is_string( $file['type'] ?? null ) ) { return failure( 'Invalid upload metadata.', 400 ); }

@@ -7,8 +7,9 @@
  * may carry several roles; a deny in any role wins over an allow in another, and the Account
  * override is applied on top (DESIGN-ACCOUNT-ENTITLEMENTS.md §5.0a, §5.0b).
  *
- * Not yet consulted by the live Session projector or method dispatch: the parity audit compares
- * this judgement with the legacy one first.
+ * Once installed (entitlement_ready()), the Session projector, method dispatch and the blob routes judge
+ * by this store. Until then they keep the legacy rule; the store is installed by
+ * maybe_upgrade_entitlements(), never on a read path's own initiative.
  */
 namespace Axismundi\Jmap;
 
@@ -35,17 +36,19 @@ function default_role_for_actor_type( string $type ) : ?string {
 }
 
 /**
- * Seed permissions of a built-in role. `person` and `group` allow every registered permission except
- * those of opt-in (policy) capabilities; Stalwart's Group differs from User only in sign-in means,
- * which are not Account permissions here. `organization`, `application` and `service` start empty on
- * purpose: nothing is allowed until an administrator opens it.
+ * Seed permissions of a built-in role. `person` and `group` allow every registered permission that no policy
+ * switch gates for them; Stalwart's
+ * Group differs from User only in sign-in means, which are not Account permissions here. `organization`,
+ * `application` and `service` start empty on purpose: nothing is allowed until an administrator opens it.
+ * Todo is on for person and behind its policy switch for group (PERSON_DEFAULT_CAPABILITIES).
  */
 function builtin_role_permissions( string $slug, Registry $registry ) : array {
 	if ( ! in_array( $slug, array( 'person', 'group' ), true ) ) { return array(); }
-	$opt_in = array_fill_keys( $registry->policy_capabilities(), true );
+	// Policy-backed capabilities stay closed until their switch opens them; Todo is one on a Group.
+	$opt_in = policy_capabilities_for_role( $slug, $registry );
 	$allowed = array();
 	foreach ( $registry->permission_catalog() as $permission => $entry ) {
-		if ( array_diff( $entry['capabilities'], array_keys( $opt_in ) ) ) { $allowed[] = $permission; }
+		if ( array_diff( $entry['capabilities'], $opt_in ) ) { $allowed[] = $permission; }
 	}
 	sort( $allowed );
 	return $allowed;
@@ -67,12 +70,20 @@ function assign_default_roles( array $actor_ids ) : bool {
 	return true;
 }
 
-/** Denials from either layer remain authoritative, including in replace mode. */
+/**
+ * One permission inside the Account layer (DESIGN-ACCOUNT-ENTITLEMENTS.md §5.3):
+ * inherit uses the roles only; merge adds the Account's allows to the roles' and removes both layers'
+ * denials; replace leaves the roles out and uses the Account's own allows minus its own denials.
+ * Nothing here reaches past the Account: the WordPress gate, delegation and object ACLs still apply.
+ */
 function entitlement_allows( string $mode, ?string $inherited, ?string $override ) : bool {
-	if ( 'deny' === $inherited || ! in_array( $mode, array( 'inherit', 'merge', 'replace' ), true ) ) { return false; }
 	if ( 'inherit' === $mode ) { return 'allow' === $inherited; }
-	if ( 'deny' === $override ) { return false; }
-	return 'allow' === $override || ( 'merge' === $mode && 'allow' === $inherited );
+	if ( 'merge' === $mode ) {
+		if ( 'deny' === $inherited || 'deny' === $override ) { return false; }
+		return 'allow' === $override || 'allow' === $inherited;
+	}
+	if ( 'replace' === $mode ) { return 'allow' === $override; }
+	return false;
 }
 
 /** Roles attached to the Account, in slug order. */
@@ -123,4 +134,79 @@ function user_account_allows( int $user_id, \Axismundi_Actor $actor, string $per
 	$rights = account_access( $actor, $user_id );
 	if ( null !== $rights ) { return ! $entry['writes'] || 'write' === $rights; }
 	return null !== $share_grant && true === $share_grant( $permission, $entry );
+}
+
+/** Every permission the Account ceiling allows, in three queries (Session projection reads many). */
+function account_allowed_permissions( int $actor_id, Registry $registry ) : array {
+	if ( ! entitlement_ready() ) { return array(); }
+	global $wpdb;
+	$mode = $wpdb->get_var( $wpdb->prepare( 'SELECT permissions_mode FROM %i WHERE actor_id=%d', accounts_table(), $actor_id ) );
+	if ( null === $mode || $wpdb->last_error ) { return array(); }
+	$overrides = $wpdb->get_results( $wpdb->prepare( 'SELECT permission,effect FROM %i WHERE account_id=%d', account_permissions_table(), $actor_id ), OBJECT_K );
+	$roles = $wpdb->get_results( $wpdb->prepare(
+		'SELECT p.permission,p.effect FROM %i r JOIN %i p ON p.role_slug=r.role_slug WHERE r.account_id=%d',
+		account_roles_table(), role_permissions_table(), $actor_id
+	) );
+	if ( $wpdb->last_error ) { throw new \RuntimeException( 'Account role storage is unavailable.' ); }
+	$inherited = array();
+	foreach ( $roles as $row ) {
+		if ( 'deny' === ( $inherited[ $row->permission ] ?? null ) ) { continue; }
+		$inherited[ $row->permission ] = $row->effect;
+	}
+	$allowed = array();
+	foreach ( $registry->permission_catalog() as $permission => $_ ) {
+		if ( entitlement_allows( $mode, $inherited[ $permission ] ?? null, $overrides[ $permission ]->effect ?? null ) ) { $allowed[ $permission ] = true; }
+	}
+	return $allowed;
+}
+
+/**
+ * Whether the Account ceiling opens a capability at all ($writes: one of its permissions that mutates).
+ * Before the store is installed this is the legacy rule (requires_policy()).
+ */
+function account_capability_allowed( int $actor_id, string $uri, Registry $registry, bool $writes = false, ?array $allowed = null ) : bool {
+	if ( ! entitlement_ready() ) {
+		if ( ! requires_policy( $uri, $registry, $actor_id ) ) { return true; }
+		$policy = account_policy( $actor_id, $uri );
+		return null !== $policy && $policy->enabled;
+	}
+	$allowed ??= account_allowed_permissions( $actor_id, $registry );
+	foreach ( $registry->permission_catalog() as $permission => $entry ) {
+		if ( isset( $allowed[ $permission ] ) && in_array( $uri, $entry['capabilities'], true ) && ( ! $writes || $entry['mutates'] ) ) { return true; }
+	}
+	return false;
+}
+
+/**
+ * The capability toggle writes its choice as overrides marked source='policy': allow when switched on, deny
+ * when switched off (a role may already allow it, as person does for Todo). An administrator's own override
+ * for the same permission (source='admin') is left as it is. An 'inherit' Account becomes 'merge' so the
+ * overrides count; under merge a deny in a role still wins.
+ */
+function set_policy_permissions( int $actor_id, array $permissions, string $effect ) : bool {
+	if ( ! entitlement_ready() ) { return true; }
+	global $wpdb;
+	if ( false === $wpdb->query( $wpdb->prepare( "UPDATE %i SET permissions_mode='merge' WHERE actor_id=%d AND permissions_mode='inherit'", accounts_table(), $actor_id ) ) ) { return false; }
+	foreach ( $permissions as $permission ) {
+		if ( false === $wpdb->query( $wpdb->prepare(
+			"INSERT INTO %i (account_id,permission,effect,source) VALUES (%d,%s,%s,'policy') ON DUPLICATE KEY UPDATE effect=IF(source='policy',VALUES(effect),effect)",
+			account_permissions_table(), $actor_id, $permission, $effect
+		) ) ) { return false; }
+	}
+	account_ceiling_changed( $actor_id );
+	return true;
+}
+
+function allow_account_permissions( int $actor_id, array $permissions ) : bool { return set_policy_permissions( $actor_id, $permissions, 'allow' ); }
+
+function withdraw_account_permissions( int $actor_id, array $permissions ) : bool { return set_policy_permissions( $actor_id, $permissions, 'deny' ); }
+
+/**
+ * Announce that an Account's ceiling changed. Rights a data type reports (myRights, shareWith) follow the
+ * ceiling, so a type's earlier states no longer describe what the client would now see. Every write to roles,
+ * role permissions, overrides or permissions_mode must call this, in the same transaction, for each Account
+ * it affects. Types listen on 'axismundi_jmap_account_ceiling_changed'.
+ */
+function account_ceiling_changed( int $actor_id ) : void {
+	do_action( 'axismundi_jmap_account_ceiling_changed', $actor_id );
 }

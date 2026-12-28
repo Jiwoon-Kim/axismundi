@@ -227,6 +227,9 @@ function save_item( string $account, string $id, array $input, Context $context,
 			if ( isset( $protected[$collision] ) || isset( $descendants[$collision] ) ) { return item_error( 'invalidProperties', array( 'properties' => array( 'name' ) ) ); }
 			if ( isset( $options[3][$collision] ) ) { return item_error( 'alreadyExists', array( 'existingId' => $collision ) ); }
 			if ( $error = removal_error( $tree, branch( $tree, $collision ), $recursive ) ) { return $error; }
+			// Replacing destroys the existing node, which dispatch cannot see in the request: check it here.
+			$owner = account_actor( $account );
+			if ( ! $owner || ! ceiling_allows( $owner, 'jmapFileNodeDestroy' ) ) { return item_error( 'forbidden' ); }
 			$replacement = $collision;
 		} else { return item_error( 'alreadyExists', array( 'existingId' => $collision ) ); }
 	}

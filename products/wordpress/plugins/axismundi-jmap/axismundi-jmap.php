@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: Axismundi JMAP
- * Description: JMAP development foundation with an authenticated Todo sharing proof of concept.
- * Version: 0.1.3-dev.2
+ * Description: JMAP server core for WordPress: RFC 8620 sessions and requests, RFC 9404 private blob storage, and RFC 9670 Principals and sharing.
+ * Version: 0.1.3
  * Requires at least: 6.7
  * Requires PHP: 8.1
  * Requires Plugins: axismundi-actors

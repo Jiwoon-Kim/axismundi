@@ -69,9 +69,18 @@ function related_principals( int $user ) : array {
 	return array_map( 'strval', $ids );
 }
 
+/** Whether the Account's role ceiling allows a permission; always true before the role store is installed. */
+function ceiling_allows( \Axismundi_Actor $actor, string $permission ) : bool {
+	return ! \Axismundi\Jmap\entitlement_ready()
+		|| \Axismundi\Jmap\entitlement_account_allows( $actor->get_identity_id(), $permission, \Axismundi\Jmap\runtime_registry() );
+}
+
+
 final class View {
 	/** 'write' or 'read' (direct Account access), 'shared' (through access lists), or 'none'. */
 	public string $mode;
+	/** The Account id, when built by of(): the role ceiling narrows the reported myRights. */
+	public string $account = '';
 	public array $tree;
 	public array $shares;
 	/** Directory ids whose own access list grants this user anything. */
@@ -79,9 +88,11 @@ final class View {
 	private array $mine;
 	private array $rights = array();
 	private array $path = array();
+	private ?array $mask = null;
 
 	public static function of( string $account, int $user, ?array $tree = null, ?array $shares = null ) : self {
 		$view = new self();
+		$view->account = $account;
 		$actor = account_actor( $account );
 		$direct = $actor ? account_access( $actor, $user ) : null;
 		$view->tree = $tree ?? nodes( $account );
@@ -147,6 +158,28 @@ final class View {
 		return $this->rights[$id] = $result;
 	}
 
+	/**
+	 * myRights as the wire reports them: access-list rights narrowed by the Account's role ceiling, which
+	 * dispatch enforces per verb. rights() itself (and the change records built from it) stays unnarrowed.
+	 * Only rights that a write verb exercises are narrowed. mayRead is not: jmapFileNodeGet forbids calling
+	 * FileNode/get, it does not change what a node lets its reader read, so get, query filters and myRights
+	 * all keep reading mayRead from the access list alone.
+	 */
+	public function reported_rights( string $id ) : array {
+		$rights = $this->rights( $id );
+		if ( '' === $this->account || ! \Axismundi\Jmap\entitlement_ready() ) { return $rights; }
+		if ( null === $this->mask ) {
+			$actor = account_actor( $this->account );
+			$this->mask = array();
+			foreach ( array( 'mayAddChildren' => 'jmapFileNodeCreate', 'mayRename' => 'jmapFileNodeUpdate',
+				'mayDelete' => 'jmapFileNodeDestroy', 'mayModifyContent' => 'jmapFileNodeUpdate', 'mayShare' => 'fileNodeShare' ) as $right => $permission ) {
+				$this->mask[ $right ] = $actor && ceiling_allows( $actor, $permission );
+			}
+		}
+		foreach ( $this->mask as $right => $allowed ) { $rights[ $right ] = $rights[ $right ] && $allowed; }
+		return $rights;
+	}
+
 	public function may_read( string $id ) : bool {
 		return isset( $this->tree[$id] ) && $this->rights( $id )['mayRead'];
 	}
@@ -158,7 +191,8 @@ final class View {
 
 	/** The access list a user with mayShare sees; null without it or when the Directory is shared with no one. */
 	public function share_with( string $id ) : ?object {
-		if ( ! $this->rights( $id )['mayShare'] || empty( $this->shares[$id] ) ) { return null; }
+		// The reported (ceiling-narrowed) right, so shareWith and myRights.mayShare never disagree.
+		if ( ! $this->reported_rights( $id )['mayShare'] || empty( $this->shares[$id] ) ) { return null; }
 		$list = array();
 		foreach ( $this->shares[$id] as $principal => $rights ) { $list[ (string) $principal ] = (object) $rights; }
 		return (object) $list;

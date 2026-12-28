@@ -48,6 +48,11 @@ function account_is_personal( \Axismundi_Actor $actor, int $user_id ) : bool {
 		&& $actor->get_identity_id() !== (int) get_option( 'ax_actors_system_actor_id' );
 }
 
+/** Whether the Account is personal to the User who made its Actor (no User needs to be signed in). */
+function account_is_authors_personal( \Axismundi_Actor $actor ) : bool {
+	return account_is_personal( $actor, (int) $actor->get_actor_author() );
+}
+
 /** Direct Account rights only. An object share does not grant access to Core blobs. */
 function account_access( \Axismundi_Actor $actor, int $user_id ) : ?string {
 	if ( ! access_ready() || $user_id <= 0 || ! user_can( $user_id, 'read' ) || ! $actor->is_local()

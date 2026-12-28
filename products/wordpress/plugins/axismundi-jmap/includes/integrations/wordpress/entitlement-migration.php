@@ -13,10 +13,34 @@ namespace Axismundi\Jmap;
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * Capabilities on by default for person Accounts only. The Todo example was opt-in for every Account up to
+ * 0.1.2; from 0.1.3 person Accounts have it, existing ones included, and every other Account (a Group)
+ * keeps the old rule: an enabled policy row. It goes, with its tables, when JMAP Tasks replaces it.
+ */
+const PERSON_DEFAULT_CAPABILITIES = array( 'urn:com.example:jmap:todo' );
+
+/** Capabilities that need an enabled policy row on an Account whose built-in role is $role. */
+function policy_capabilities_for_role( ?string $role, Registry $registry ) : array {
+	$policy = $registry->policy_capabilities();
+	return 'person' === $role ? $policy : array_values( array_unique( array_merge( $policy, PERSON_DEFAULT_CAPABILITIES ) ) );
+}
+
+/** The built-in role an Account's Actor type maps to (person, group, ...), or null. */
+function account_default_role( int $actor_id ) : ?string {
+	$actor = function_exists( 'axismundi_actors_get_by_identity' ) ? axismundi_actors_get_by_identity( $actor_id ) : null;
+	return $actor instanceof \Axismundi_Actor ? default_role_for_actor_type( $actor->get_type() ) : null;
+}
+
+/** Whether this Account needs an enabled policy row for the capability (the judgement before the role store). */
+function requires_policy( string $uri, Registry $registry, int $actor_id ) : bool {
+	return in_array( $uri, policy_capabilities_for_role( account_default_role( $actor_id ), $registry ), true );
+}
+
 /** Permissions the legacy policy allows on one Account: Core, every non-policy capability, enabled policies. */
 function legacy_allowed_permissions( int $actor_id, Registry $registry ) : array {
 	$catalog = $registry->legacy_permission_catalog();
-	$opt_in = array_fill_keys( $registry->policy_capabilities(), true );
+	$opt_in = array_fill_keys( policy_capabilities_for_role( account_default_role( $actor_id ), $registry ), true );
 	$allowed = array_fill_keys( $catalog[ CORE ] ?? array(), true );
 	foreach ( $registry->account_providers() as $uri => $_ ) {
 		if ( isset( $opt_in[ $uri ] ) ) {
@@ -67,8 +91,10 @@ function migrate_entitlement_store() : array {
 			account_id bigint unsigned NOT NULL, role_slug varchar(191) NOT NULL, PRIMARY KEY (account_id,role_slug),
 			FOREIGN KEY (account_id) REFERENCES %i(actor_id) ON DELETE CASCADE, FOREIGN KEY (role_slug) REFERENCES %i(slug) ON DELETE CASCADE
 		) ENGINE=InnoDB DEFAULT CHARACTER SET ascii COLLATE ascii_bin', $account_roles, $accounts, $roles ) ) );
+		// "policy" rows are the ones the capability toggle (set_account_policy) owns; it never touches "admin" rows.
 		$write( $wpdb->query( $wpdb->prepare( "CREATE TABLE IF NOT EXISTS %i (
 			account_id bigint unsigned NOT NULL, permission varchar(191) NOT NULL, effect enum('allow','deny') NOT NULL,
+			source enum('admin','policy') NOT NULL DEFAULT 'admin',
 			PRIMARY KEY (account_id,permission), FOREIGN KEY (account_id) REFERENCES %i(actor_id) ON DELETE CASCADE
 		) ENGINE=InnoDB DEFAULT CHARACTER SET ascii COLLATE ascii_bin", $overrides_table, $accounts ) ) );
 		$write( $wpdb->query( $wpdb->prepare( 'CREATE TABLE IF NOT EXISTS %i (
@@ -117,7 +143,10 @@ function migrate_entitlement_store() : array {
 			$delta = array_fill_keys( array_keys( array_diff_key( $legacy, $role ) ), 'allow' )
 				+ array_fill_keys( array_keys( array_diff_key( $role, $legacy ) ), 'deny' );
 			foreach ( $delta as $permission => $effect ) {
-				$write( $wpdb->insert( $overrides_table, array( 'account_id' => $actor_id, 'permission' => $permission, 'effect' => $effect ) ) );
+				// A Group's Todo switched on is the switch's own allow, so it can still turn it off; any other
+				// difference is the administrator's to see and remove.
+				$source = 'allow' === $effect && in_array( $permission, $switch_permissions ??= switch_permissions( $registry ), true ) ? 'policy' : 'admin';
+				$write( $wpdb->insert( $overrides_table, array( 'account_id' => $actor_id, 'permission' => $permission, 'effect' => $effect, 'source' => $source ) ) );
 				++$counts[ 'overrides_' . $effect ];
 			}
 			if ( $delta ) {
@@ -151,3 +180,74 @@ function migrate_entitlement_store() : array {
 		$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
 	}
 }
+
+/** Permissions carried only by capabilities a policy switch can open on some Account. */
+function switch_permissions( Registry $registry ) : array {
+	$switchable = policy_capabilities_for_role( null, $registry );
+	return array_keys( array_filter( $registry->permission_catalog(), static fn( $entry ) => ! array_diff( $entry['capabilities'], $switchable ) ) );
+}
+
+/** Permissions the built-in roles have already been offered once (see seed_new_permissions()). */
+const KNOWN_PERMISSIONS_OPTION = 'ax_jmap_entitlement_known_permissions';
+
+/**
+ * A permission seen for the first time (a module installed after the cutover, such as FileNode) is added
+ * once to the built-in roles that allow everything, so a site does not need a role editor before the new
+ * module works. A permission already known is never put back: an administrator who removed it from a role
+ * keeps that choice. Accounts in replace mode do not gain it; that is what replace means.
+ */
+function seed_new_permissions( Registry $registry ) : void {
+	if ( ! entitlement_ready() ) { return; }
+	$catalog = array_keys( $registry->permission_catalog() );
+	$known = get_option( KNOWN_PERMISSIONS_OPTION );
+	if ( ! is_array( $known ) ) {
+		// No record (a store migrated before this list existed): take today's catalog as known, add nothing.
+		update_option( KNOWN_PERMISSIONS_OPTION, $catalog, false );
+		return;
+	}
+	$new = array_values( array_diff( $catalog, $known ) );
+	if ( ! $new ) { return; }
+	global $wpdb;
+	foreach ( array( 'person', 'group' ) as $slug ) {
+		foreach ( array_intersect( $new, builtin_role_permissions( $slug, $registry ) ) as $permission ) {
+			if ( false === $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO %i (role_slug,permission,effect) SELECT slug,%s,'allow' FROM %i WHERE slug=%s AND builtin=1", role_permissions_table(), $permission, roles_table(), $slug ) ) ) {
+				throw new \RuntimeException( 'Could not seed new permissions.' );
+			}
+		}
+	}
+	update_option( KNOWN_PERMISSIONS_OPTION, array_values( array_unique( array_merge( $known, $new ) ) ), false );
+}
+
+/**
+ * The cutover and the one-time Account setup. Runs on admin requests (activating or upgrading the plugin is
+ * one), never on a JMAP or front-end read path: it builds and freezes the registry, and a migration under
+ * client traffic would contend for its lock. Until it has run, the legacy judgement applies unchanged.
+ * 1. the role store (migrate_entitlement_store(), which keeps every existing Account's judgement);
+ * 2. permissions new since then (seed_new_permissions());
+ * 3. once the Principal directory and the Todo store are ready, setup_accounts() for every existing
+ *    Account, so Accounts created before this version get what a new Account gets (a Principal).
+ * Each step is idempotent and logs instead of failing the request. Sites managed only through WP-CLI can
+ * run `wp eval 'Axismundi\Jmap\maybe_upgrade_entitlements();'`.
+ */
+function maybe_upgrade_entitlements() : void {
+	if ( ! access_ready() ) { return; }
+	try {
+		$registry = runtime_registry();
+		if ( ! entitlement_ready() ) {
+			$result = migrate_entitlement_store();
+			wp_cache_delete( 'ax_jmap_entitlement_store_version', 'options' );
+			if ( empty( $result['already_migrated'] ) ) { update_option( KNOWN_PERMISSIONS_OPTION, array_keys( $registry->permission_catalog() ), false ); }
+		}
+		seed_new_permissions( $registry );
+	} catch ( \Throwable $error ) {
+		error_log( 'JMAP entitlement upgrade deferred: ' . $error->getMessage() );
+		return;
+	}
+	if ( '1' === get_option( 'ax_jmap_account_setup_version' ) || ! Principals\ready() || '2' !== get_option( 'ax_jmap_todo_poc_version' ) ) { return; }
+	global $wpdb;
+	$ids = $wpdb->get_col( $wpdb->prepare( 'SELECT actor_id FROM %i ORDER BY actor_id', accounts_table() ) );
+	if ( $wpdb->last_error ) { return; }
+	setup_accounts( array_map( 'intval', $ids ) );
+	update_option( 'ax_jmap_account_setup_version', '1', false );
+}
+add_action( 'admin_init', __NAMESPACE__ . '\\maybe_upgrade_entitlements' );

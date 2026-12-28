@@ -14,6 +14,11 @@
  * live paths will switch to. Both directions fail: an access lost, and an access widened (for example a
  * read-only delegate who could write). The share layer itself is unchanged by the transition, so a
  * share-only decision equals the legacy one by construction; only its ceiling is compared.
+ *
+ * Once the live paths use the role store, the projector side of level 2 is itself switched, so level 2
+ * becomes a consistency check between the projector and user_account_allows(). The independent
+ * before/after evidence is then tests/entitlement-session-fingerprints.php run with the store paused
+ * (ax_jmap_entitlement_store_version not '1') and installed: the two outputs must be identical.
  */
 defined( 'ABSPATH' ) || exit( 1 );
 if ( 'local' !== wp_get_environment_type() ) { throw new RuntimeException( 'Run the parity audit only on a local fixture.' ); }

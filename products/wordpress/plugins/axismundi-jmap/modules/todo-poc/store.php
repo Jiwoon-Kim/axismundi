@@ -104,11 +104,22 @@ function install() : void {
 	if ( '2' !== get_option( 'ax_jmap_todo_poc_version' ) ) { throw new \RuntimeException( 'Could not record Todo schema version.' ); }
 }
 
+// Installed with the plugin (a new site) or upgraded from schema 1. Todo is on for personal Accounts by
+// default; Accounts that predate this keep their earlier state through the entitlement migration.
 add_action( 'plugins_loaded', static function () : void {
-	if ( '2' !== get_option( 'ax_jmap_db_version' ) || '1' !== get_option( 'ax_jmap_todo_poc_version' ) ) { return; }
+	if ( '2' !== get_option( 'ax_jmap_db_version' ) || '2' === get_option( 'ax_jmap_todo_poc_version' ) ) { return; }
 	try { install(); }
-	catch ( \Throwable $error ) { error_log( 'JMAP Todo schema upgrade failed: ' . get_class( $error ) ); }
+	catch ( \Throwable $error ) { error_log( 'JMAP Todo schema install failed: ' . get_class( $error ) ); }
 }, 31 );
+
+/** An Account whose ceiling allows Todo (by default every person Account) starts with a Todo store. */
+add_action( 'axismundi_jmap_account_setup', static function ( int $actor_id ) : void {
+	if ( '2' !== get_option( 'ax_jmap_todo_poc_version' ) || ! \Axismundi\Jmap\Principals\ready() ) { return; }
+	$account = \Axismundi\Jmap\account_id_for_actor( $actor_id );
+	$actor = null === $account ? null : \Axismundi\Jmap\account_actor( $account );
+	if ( ! $actor || ! live_account( $account ) || ! \Axismundi\Jmap\account_capability_allowed( $actor_id, CAPABILITY, \Axismundi\Jmap\runtime_registry() ) ) { return; }
+	provision_todo_account( $account );
+}, 20 );
 
 function live_account( string $account ) : bool {
 	$actor = \Axismundi\Jmap\account_actor( $account );

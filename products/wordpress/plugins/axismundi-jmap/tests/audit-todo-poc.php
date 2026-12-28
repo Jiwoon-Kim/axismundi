@@ -71,18 +71,36 @@ try {
 	$pa = principal_for_account( $aa );
 	$pb = principal_for_account( $ab );
 	$assert( is_string( $pb ) && (int) $wpdb->get_var( $wpdb->prepare( 'SELECT actor_id FROM %i WHERE id=%s', table( 'principals' ), $pb ) ) === $actors[1], 'B has an opaque Account Principal mapping' );
-	$assert( null === \Axismundi\Jmap\TodoPoc\current_user_principal( $admin ), 'A user with no provisioned personal Account has no current Principal' );
+	// A personal Account gets its Principal when it is created, before anything is shared (Principals module).
+	$admin_actor = axismundi_actors_get_for_user( $admin );
+	$assert( null === $admin_actor || is_string( \Axismundi\Jmap\TodoPoc\current_user_principal( $admin ) ), 'A personal Account has a current Principal from its creation' );
 	$delegates = \Axismundi\Jmap\delegates_table();
 	$assert( 1 === $wpdb->insert( $delegates, array( 'account_id' => $group->get_identity_id(), 'user_id' => $admin, 'rights' => 'write' ) )
 		&& 1 === $wpdb->insert( $delegates, array( 'account_id' => $group->get_identity_id(), 'user_id' => $b, 'rights' => 'write' ) ), 'Explicit JMAP delegation grants the non-personal Account' );
 	$actorless_caps = server()->accounts()->accounts->{$ag}->accountCapabilities->{PRINCIPALS};
-	$assert( property_exists( $actorless_caps, 'currentUserPrincipalId' ) && null === $actorless_caps->currentUserPrincipalId,
-		'Session emits null rather than omitting or substituting a Principal for the Actorless user' );
+	// The administrator's own Principal (personal Accounts get one at creation) or null; never the Group's.
+	$own = \Axismundi\Jmap\TodoPoc\current_user_principal( $admin );
+	$assert( property_exists( $actorless_caps, 'currentUserPrincipalId' ) && $own === $actorless_caps->currentUserPrincipalId && $pg !== $actorless_caps->currentUserPrincipalId,
+		'Session emits the user\'s own Principal or null, never omitting it or substituting the Account\'s' );
 	wp_set_current_user( $b );
 	$group_caps = server()->accounts()->accounts->{$ag}->accountCapabilities;
-	$assert( $pb === $group_caps->{PRINCIPALS}->currentUserPrincipalId
+	// B has two personal Accounts (the signup Actor and $ab), each with its own Principal: on a delegated
+	// Account there is no single "me", so it is null, and never the Group's own Principal (RFC 9670 1.5.1).
+	$signup_b = axismundi_actors_get_for_user( $b );
+	$b_personal = array_filter( array( $pb, $signup_b ? principal_for_account( \Axismundi\Jmap\account_id_for_actor( $signup_b->get_identity_id() ) ) : null ) );
+	$expected_current = 1 === count( array_unique( $b_personal ) ) ? $pb : null;
+	$assert( $expected_current === $group_caps->{PRINCIPALS}->currentUserPrincipalId
 		&& $pg === $group_caps->{\Axismundi\Jmap\TodoPoc\PRINCIPAL_OWNER}->principalId && $pg !== $pb,
 		'A managed Account does not make its owner Principal the request user' );
+	// On each of the user's own personal Accounts the current Principal is that Account's own.
+	$b_session = server()->accounts()->accounts;
+	$assert( $pb === ( $b_session->{$ab}->accountCapabilities->{PRINCIPALS}->currentUserPrincipalId ?? null ), 'A personal Account reports its own Principal as the current user' );
+	if ( $signup_b ) {
+		$signup_account = \Axismundi\Jmap\account_id_for_actor( $signup_b->get_identity_id() );
+		$signup_principal = principal_for_account( $signup_account );
+		$assert( null !== $signup_principal && $signup_principal !== $pb && $signup_principal === ( $b_session->{$signup_account}->accountCapabilities->{PRINCIPALS}->currentUserPrincipalId ?? null ),
+			'A second personal Account reports its own, different Principal' );
+	}
 	$assert( 1 === $wpdb->insert( $delegates, array( 'account_id' => $actors[2], 'user_id' => $b, 'rights' => 'write' ) ),
 		'Grant access to a second writable Todo Account for default selection' );
 	$session = server()->accounts();

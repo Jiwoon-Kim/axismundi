@@ -43,7 +43,7 @@ function register( Registry $registry ) : void {
 				foreach ( array( 'uploadUrl', 'chunkSize', 'maxConvertSize', 'maxArchiveEntries', 'maxImageDimension' ) as $key ) { $props->{$key} = null; }
 			}
 			return new AccountCapability( $props, 'write' === $access );
-		}, BLOB2 === $capability ? 'blob2' : 'blob', null, null, false );
+		}, BLOB2 === $capability ? 'blob2' : 'blob' );
 	}
 }
 

@@ -12,7 +12,12 @@ $cases = array(
 	array( 'merge', 'deny', 'allow', false ),
 	array( 'replace', 'allow', null, false ),
 	array( 'replace', null, 'allow', true ),
-	array( 'replace', 'deny', 'allow', false ),
+	// Replace leaves the roles out entirely, their denials included (§5.3); only the Account's own deny removes.
+	array( 'replace', 'deny', 'allow', true ),
+	array( 'replace', 'allow', 'deny', false ),
+	array( 'replace', 'deny', null, false ),
+	array( 'inherit', 'deny', 'allow', false ),
+	array( 'merge', 'allow', null, true ),
 	array( 'unknown', 'allow', 'allow', false ),
 );
 foreach ( $cases as list( $mode, $role, $override, $expected ) ) {

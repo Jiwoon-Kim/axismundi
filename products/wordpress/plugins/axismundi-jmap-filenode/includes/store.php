@@ -8,7 +8,7 @@ const MAX_DEPTH = 32;
 const MAX_NAME = 255;
 const MAX_SCAN = 5000;
 const HISTORY = 2048;
-const SCHEMA = '4';
+const SCHEMA = '5';
 const RIGHTS = array( 'mayRead', 'mayAddChildren', 'mayRename', 'mayDelete', 'mayModifyContent', 'mayShare' );
 
 function table( string $name ) : string {
@@ -17,7 +17,8 @@ function table( string $name ) : string {
 }
 
 function maybe_install() : void {
-	if ( ! dependencies_ready() || SCHEMA === get_option( 'ax_jmap_filenode_schema' ) ) { return; }
+	$previous = get_option( 'ax_jmap_filenode_schema' );
+	if ( ! dependencies_ready() || SCHEMA === $previous ) { return; }
 	global $wpdb;
 	require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 	$nodes = table( 'nodes' ); $state = table( 'state' ); $changes = table( 'changes' ); $shares = table( 'shares' );
@@ -45,6 +46,7 @@ function maybe_install() : void {
 		account_id varchar(65) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
 		modseq bigint unsigned NOT NULL DEFAULT 0,
 		share_floor bigint unsigned NOT NULL DEFAULT 0,
+		rights_floor bigint unsigned NOT NULL DEFAULT 0,
 		PRIMARY KEY  (account_id)
 	) ENGINE=InnoDB {$charset};
 	CREATE TABLE {$changes} (
@@ -67,10 +69,11 @@ function maybe_install() : void {
 	}
 	$columns = array_column( (array) $wpdb->get_results( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $changes ), ARRAY_A ), 'Type', 'Field' );
 	$state_columns = array_column( (array) $wpdb->get_results( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $state ), ARRAY_A ), 'Type', 'Field' );
-	if ( 'varchar(12)' === ( $columns['operation'] ?? null ) && 'mediumtext' === ( $columns['audience'] ?? null ) && isset( $state_columns['share_floor'] ) ) {
-		// Change rows written before this schema do not record what share recipients could see, so a
-		// recipient cannot calculate changes across them: their state must start at or after this point.
-		if ( false === $wpdb->query( $wpdb->prepare( 'UPDATE %i SET share_floor=modseq', $state ) ) ) { return; }
+	if ( 'varchar(12)' === ( $columns['operation'] ?? null ) && 'mediumtext' === ( $columns['audience'] ?? null ) && isset( $state_columns['share_floor'], $state_columns['rights_floor'] ) ) {
+		// Change rows written before schema 4 do not record what share recipients could see, so a recipient
+		// cannot calculate changes across them: their state must start at or after this point. Schema 5 only
+		// adds rights_floor, so an upgrade from 4 keeps the floor it has.
+		if ( '4' !== $previous && false === $wpdb->query( $wpdb->prepare( 'UPDATE %i SET share_floor=modseq', $state ) ) ) { return; }
 		update_option( 'ax_jmap_filenode_schema', SCHEMA, false );
 	}
 }
@@ -279,3 +282,16 @@ function write_node( string $account, string $id, ?array $input ) : void {
 		throw $e;
 	}
 }
+
+/**
+ * The Account's role ceiling changed, so the myRights and shareWith every user was shown may be stale. The
+ * history does not record rights per ceiling, so the clock moves and every earlier state must resync.
+ */
+function ceiling_changed( int $actor_id ) : void {
+	if ( ! preview_ready() ) { return; }
+	global $wpdb;
+	$account = \Axismundi\Jmap\account_id_for_actor( $actor_id );
+	// MySQL assigns left to right: rights_floor receives the new modseq.
+	checked( $wpdb->query( $wpdb->prepare( 'UPDATE %i SET modseq=modseq+1, rights_floor=modseq WHERE account_id=%s', table( 'state' ), $account ) ) );
+}
+add_action( 'axismundi_jmap_account_ceiling_changed', __NAMESPACE__ . '\\ceiling_changed' );

@@ -148,6 +148,10 @@ try {
 	}
 	require_once ABSPATH . 'wp-admin/includes/user.php';
 	foreach ( $users as $who ) { wp_delete_user( $who ); }
+	// Every personal Account gets a Principal at creation, the fixture users' signup Actors included.
+	foreach ( $users as $who ) {
+		$wpdb->query( $wpdb->prepare( 'DELETE p FROM %i p JOIN %i a ON a.id=p.actor_id WHERE a.actor_author=%d', P\table(), axismundi_actors_actors_table(), $who ) );
+	}
 }
 $assert( $before === $ids(), 'Afterwards the directory holds exactly the Principals it started with' );
 echo "PASS: {$checks} Principal directory checks\n";

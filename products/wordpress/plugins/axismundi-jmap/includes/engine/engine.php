@@ -56,7 +56,7 @@ final class Engine {
 					if ( count( get_object_vars( $arguments->create ) ) > $this->max_set ) { throw new MethodError( 'requestTooLarge' ); }
 				}
 				$account = $method['account_bound']
-					? $context->authorize( $arguments->accountId ?? null, $method['capability'], $method['writes'] ) : null;
+					? $context->authorize( $arguments->accountId ?? null, $method['capability'], $method['writes'], $this->registry->method_permissions( $name, $arguments ) ) : null;
 				$result = ( $method['handler'] )( $arguments, $context, $account );
 				if ( ! $result instanceof \stdClass ) {
 					throw new \LogicException( 'Method handlers must return an arguments object.' );

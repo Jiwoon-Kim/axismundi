@@ -44,6 +44,7 @@
         },
         "url": "https://localhost:18891/@alice"
       },
+      "minimumSupported": "5.0.4",
       "verifiedAgainst": "5.0.4"
     },
     "mastodon_document": {
@@ -108,6 +109,7 @@
         },
         "url": "https://localhost:18891/@moderator"
       },
+      "minimumSupported": "5.0.4",
       "verifiedAgainst": "5.0.4"
     },
     "mastodon_document": {

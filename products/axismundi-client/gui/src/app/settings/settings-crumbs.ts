@@ -10,7 +10,7 @@ export function settingsCrumbs(url: string, connectionName: (id: string) => stri
   if (path[1] === "connections") {
     trail.push({label: "Connections", link: "/settings/connections"});
     if (path[2]) trail.push({label: connectionName(path[2]) ?? "Connection", link: `/settings/connections/${path[2]}`});
-    const protocol = {jmap: "JMAP", activitypub: "ActivityPub", wordpress: "WordPress"}[path[3] ?? ""];
+    const protocol = {jmap: "JMAP", activitypub: "ActivityPub", wordpress: "WordPress", mastodon: "Mastodon API"}[path[3] ?? ""];
     if (path[2] && protocol) trail.push({label: protocol, link: `/settings/connections/${path[2]}/${path[3]}`});
   } else if (path[1] === "appearance") {
     trail.push({label: "Appearance", link: "/settings/appearance"});

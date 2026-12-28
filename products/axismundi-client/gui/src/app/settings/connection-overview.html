@@ -54,6 +54,21 @@
         <mat-card-actions><a matButton [routerLink]="['/settings/connections', c.id, 'wordpress']">Open WordPress</a></mat-card-actions>
       }
     </mat-card>
+
+    <mat-card appearance="outlined">
+      <mat-card-header>
+        <mat-card-title>Mastodon API</mat-card-title>
+        <mat-card-subtitle>The server's REST API</mat-card-subtitle>
+      </mat-card-header>
+      <mat-card-content>
+        @if (c.mastodon; as m) {
+          <p>{{ m.me.handle }} · {{ m.instance.version }} · {{ m.me.grantedScopes.join(" ") }}</p>
+        } @else { <p class="muted">This sign-in has no Mastodon API sign-in.</p> }
+      </mat-card-content>
+      @if (c.mastodon) {
+        <mat-card-actions><a matButton [routerLink]="['/settings/connections', c.id, 'mastodon']">Open Mastodon API</a></mat-card-actions>
+      }
+    </mat-card>
   </div>
 
   @for (message of c.errors; track message) { <p class="error" role="status">{{ message }}</p> }

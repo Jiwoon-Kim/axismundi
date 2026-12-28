@@ -30,6 +30,8 @@ pub struct Summary {
     pub me: Me,
     /// The Mastodon version this client was checked against; shown beside the server's.
     pub verified_against: &'static str,
+    /// The oldest Mastodon release this client supports.
+    pub minimum_supported: &'static str,
 }
 
 /// The page the browser shows once the redirect has been read.
@@ -132,7 +134,7 @@ fn authorize(
 fn active(client: mastodon::Client) -> Result<(Connected, Active), String> {
     let (me, document) = client.me().map_err(|error| crate::connection::failure("Mastodon", &error))?;
     let instance = client.instance().clone();
-    let summary = Summary { instance: instance.clone(), me: me.clone(), verified_against: mastodon::VERIFIED_AGAINST };
+    let summary = Summary { instance: instance.clone(), me: me.clone(), verified_against: mastodon::VERIFIED_AGAINST, minimum_supported: mastodon::MINIMUM_SUPPORTED };
     let connected = Connected::mastodon(me.acct.clone(), instance.base.clone(), summary, document);
     let active = Active::mastodon((instance.base.clone(), me.acct.clone(), crate::saved::MASTODON_OAUTH), client);
     Ok((connected, active))
@@ -162,14 +164,18 @@ fn client_for(vault: &dyn crate::saved::Secrets, instance: &Instance) -> Result<
 
 /// Starts the browser sign-in and waits for it to finish. Without `saved_key` it signs in to the
 /// discovered Mastodon API as a new connection. With it, it signs the saved connection in again:
-/// the approved account must be that connection's, and its token is replaced.
+/// the approved account must be that connection's, and its token is replaced. `management` asks
+/// for `admin:read` as well (Connections › Access); otherwise only `read`. Scope is fixed when the
+/// grant is approved, so adding it is a new approval, not a refresh.
 #[tauri::command]
 pub async fn mastodon_sign_in<R: tauri::Runtime>(
     remember_sign_in: Option<bool>,
     saved_key: Option<String>,
+    management: Option<bool>,
     app: tauri::AppHandle<R>,
     state: tauri::State<'_, Connection>,
 ) -> Result<Connected, String> {
+    let scopes = if management.unwrap_or(false) { mastodon::ADMIN_SCOPES } else { mastodon::DEFAULT_SCOPES };
     let data_dir = crate::connection::data_dir(&app);
     let saved = match &saved_key {
         Some(key) => {
@@ -183,8 +189,12 @@ pub async fn mastodon_sign_in<R: tauri::Runtime>(
         None => None,
     };
     let cancel = Arc::new(AtomicBool::new(false));
-    let (base, epoch) = {
+    let (base, epoch, previous_secret) = {
         let mut guard = state.lock()?;
+        // The live connection this sign-in would replace, so its old grant can be ended afterwards.
+        let previous_secret = saved_key.as_ref().and_then(|key| guard.connections.values()
+            .find(|active| active.saved.as_ref() == Some(key))
+            .and_then(|active| active.mastodon.as_ref().map(|client| client.secret().clone())));
         let base = match &saved {
             Some(entry) => entry.plan.mastodon.clone().ok_or("This saved connection has no Mastodon API address")?,
             None => guard.plan.as_ref().and_then(|plan| plan.mastodon.clone()).ok_or("Discover the Mastodon API before signing in")?,
@@ -192,7 +202,7 @@ pub async fn mastodon_sign_in<R: tauri::Runtime>(
         if let Some(previous) = guard.oauth_cancel.replace(Arc::clone(&cancel)) {
             previous.store(true, Ordering::SeqCst); // one browser sign-in at a time
         }
-        (base, guard.epoch)
+        (base, guard.epoch, previous_secret)
     };
     let release = |state: &Connection| {
         if let Ok(mut guard) = state.lock() {
@@ -207,7 +217,7 @@ pub async fn mastodon_sign_in<R: tauri::Runtime>(
         let base = Url::parse(&base).map_err(|error| error.to_string())?;
         let instance = mastodon::probe(&base).map_err(|error| crate::connection::failure("Mastodon", &error))?;
         let client = client_for(&crate::saved::Vault::platform(), &instance)?;
-        let token = authorize(&instance, &client, mastodon::DEFAULT_SCOPES, |url| {
+        let token = authorize(&instance, &client, scopes, |url| {
             use tauri_plugin_opener::OpenerExt as _;
             opener.opener().open_url(url, None::<&str>).map_err(|error| format!("Could not open the browser: {error}"))
         }, &waiting)?;
@@ -254,7 +264,8 @@ pub async fn mastodon_sign_in<R: tauri::Runtime>(
     let vault = crate::saved::Vault::platform();
     // Checked under the lock that admits the connection: a sign-in cancelled or superseded after its
     // redirect arrived (during the token exchange) must not add or save anything.
-    let finished = crate::connection::finish_sign_in_if(&state, epoch, active, connected, persist, still_saved, &vault, |guard| {
+    // A saved connection's new token must be saved before it replaces the old one, which is revoked.
+    let finished = crate::connection::finish_sign_in_if(&state, epoch, active, connected, persist, still_saved, &vault, saved.is_some(), |guard| {
         let current = guard.oauth_cancel.as_ref().is_some_and(|current| Arc::ptr_eq(current, &cancel));
         if !current || cancel.load(Ordering::SeqCst) {
             return Err("Sign-in cancelled".into());
@@ -266,14 +277,42 @@ pub async fn mastodon_sign_in<R: tauri::Runtime>(
         Ok(connected) => connected,
         Err(error) => {
             release(&state);
-            // The grant was made in the browser but nothing keeps it: end it on the server.
-            let secret = secret.clone();
-            std::thread::spawn(move || revoke_secret(secret));
+            // The grant was made in the browser but nothing keeps it: end it on the server, unless
+            // the server handed back the token the kept connection still uses.
+            let same = previous_secret.as_ref().is_some_and(|previous| previous.token.access_token == secret.token.access_token);
+            if !same {
+                let secret = secret.clone();
+                std::thread::spawn(move || revoke_secret(secret));
+            }
             return Err(error);
         }
     };
     connected.errors.extend(cannot_save.map(String::from));
+    // The replaced grant is ended, unless the server handed the same token back (Mastodon reuses a
+    // live token for the same scopes: revoking it would end the new connection too).
+    if let Some(previous) = previous_secret.filter(|previous| previous.token.access_token != secret.token.access_token) {
+        std::thread::spawn(move || revoke_secret(previous));
+    }
     Ok(connected)
+}
+
+/// The Mastodon API route catalogue (one verified release), each route marked when this app calls it.
+#[tauri::command]
+pub fn mastodon_routes() -> mastodon::Catalogue {
+    mastodon::catalogue()
+}
+
+/// The instance, account and token-grant documents of one Mastodon API connection, fetched now.
+#[tauri::command]
+pub async fn mastodon_documents(connection_id: u32, state: tauri::State<'_, Connection>) -> Result<serde_json::Value, String> {
+    let client = {
+        let guard = state.lock()?;
+        guard.connections.get(&connection_id).and_then(|active| active.mastodon.clone())
+            .ok_or("This connection has no Mastodon API sign-in")?
+    };
+    tauri::async_runtime::spawn_blocking(move || client.documents())
+        .await.map_err(|_| "The request did not complete".to_string())?
+        .map_err(|error| crate::connection::failure("Mastodon", &error))
 }
 
 /// Stops the browser sign-in that is waiting, if any.
@@ -396,6 +435,24 @@ mod tests {
     }
 
     /// The IPC shape of a Mastodon API connection, read by `mastodon-model.spec.ts`.
+    /// `mastodon_routes` as the GUI reads it: the shape and both marks, on a slice of the catalogue
+    /// (the whole of it is core's committed file, checked by its generator).
+    #[test]
+    fn mastodon_routes_fixture_matches_the_ipc_contract() {
+        let mut catalogue = mastodon_routes();
+        let mut kept: Vec<_> = catalogue.routes.iter().filter(|route| route.in_app).take(2).cloned().collect();
+        kept.extend(catalogue.routes.iter().filter(|route| !route.in_app && route.path.starts_with("/api/v1/admin/")).take(1).cloned());
+        kept.extend(catalogue.routes.iter().filter(|route| route.method.contains('|')).take(1).cloned());
+        catalogue.routes = kept;
+        let actual = serde_json::to_value(&catalogue).unwrap();
+        if std::env::var_os("AXISMUNDI_UPDATE_FIXTURES").is_some() {
+            std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/app/mastodon/mastodon-routes.fixture.json"),
+                serde_json::to_string_pretty(&actual).unwrap() + "\n").unwrap();
+        }
+        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../src/app/mastodon/mastodon-routes.fixture.json")).unwrap();
+        assert_eq!(fixture, actual);
+    }
+
     #[test]
     fn mastodon_fixture_matches_the_ipc_contract() {
         let instance = Instance {
@@ -413,7 +470,7 @@ mod tests {
                 url: Some(format!("https://localhost:18891/@{acct}")), avatar: None, role,
                 granted_scopes: scopes.iter().map(|scope| (*scope).to_owned()).collect(),
             };
-            let summary = Summary { instance: instance.clone(), me, verified_against: mastodon::VERIFIED_AGAINST };
+            let summary = Summary { instance: instance.clone(), me, verified_against: mastodon::VERIFIED_AGAINST, minimum_supported: mastodon::MINIMUM_SUPPORTED };
             serde_json::to_value(Connected::mastodon(acct.into(), instance.base.clone(), summary, serde_json::json!({"acct": acct}))).unwrap()
         };
         let role = |id: &str, name: &str, bits: &str| mastodon::Role {

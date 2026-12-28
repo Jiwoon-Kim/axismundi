@@ -105,6 +105,8 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             todo::todo_change,
             mastodon::mastodon_sign_in,
             mastodon::mastodon_sign_in_cancel,
+            mastodon::mastodon_routes,
+            mastodon::mastodon_documents,
             stalwart::stalwart_overview,
             stalwart::stalwart_page,
             contacts::contacts_card,

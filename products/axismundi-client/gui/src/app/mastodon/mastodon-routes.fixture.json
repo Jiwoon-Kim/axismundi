@@ -1,0 +1,30 @@
+{
+  "routes": [
+    {
+      "action": "well_known/oauth_metadata#show",
+      "inApp": true,
+      "method": "GET",
+      "path": "/.well-known/oauth-authorization-server"
+    },
+    {
+      "action": "api/v1/accounts/credentials#show",
+      "inApp": true,
+      "method": "GET",
+      "path": "/api/v1/accounts/verify_credentials"
+    },
+    {
+      "action": "api/v1/admin/accounts#index",
+      "inApp": false,
+      "method": "GET",
+      "path": "/api/v1/admin/accounts"
+    },
+    {
+      "action": "oauth/userinfo#show",
+      "inApp": false,
+      "method": "GET|POST",
+      "path": "/oauth/userinfo"
+    }
+  ],
+  "software": "mastodon",
+  "version": "5.0.4"
+}

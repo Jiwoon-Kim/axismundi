@@ -1,0 +1,1621 @@
+{
+  "software": "mastodon",
+  "version": "5.0.4",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/.well-known/change-password",
+      "action": ""
+    },
+    {
+      "method": "GET",
+      "path": "/.well-known/host-meta",
+      "action": "well_known/host_meta#show"
+    },
+    {
+      "method": "GET",
+      "path": "/.well-known/nodeinfo",
+      "action": "well_known/node_info#index"
+    },
+    {
+      "method": "GET",
+      "path": "/.well-known/oauth-authorization-server",
+      "action": "well_known/oauth_metadata#show"
+    },
+    {
+      "method": "GET",
+      "path": "/.well-known/proxy",
+      "action": ""
+    },
+    {
+      "method": "GET",
+      "path": "/.well-known/webfinger",
+      "action": "well_known/webfinger#show"
+    },
+    {
+      "method": "POST",
+      "path": "/api/fasp/data_sharing/v0/backfill_requests",
+      "action": "api/fasp/data_sharing/v0/backfill_requests#create"
+    },
+    {
+      "method": "POST",
+      "path": "/api/fasp/data_sharing/v0/backfill_requests/:backfill_request_id/continuation",
+      "action": "api/fasp/data_sharing/v0/continuations#create"
+    },
+    {
+      "method": "POST",
+      "path": "/api/fasp/data_sharing/v0/event_subscriptions",
+      "action": "api/fasp/data_sharing/v0/event_subscriptions#create"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/fasp/data_sharing/v0/event_subscriptions/:id",
+      "action": "api/fasp/data_sharing/v0/event_subscriptions#destroy"
+    },
+    {
+      "method": "POST",
+      "path": "/api/fasp/debug/v0/callback/responses",
+      "action": "api/fasp/debug/v0/callback/responses#create"
+    },
+    {
+      "method": "POST",
+      "path": "/api/fasp/registration",
+      "action": "api/fasp/registrations#create"
+    },
+    {
+      "method": "GET",
+      "path": "/api/oembed",
+      "action": "api/oembed#show"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/accounts",
+      "action": "api/v1/accounts#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/accounts",
+      "action": "api/v1/accounts#create"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/accounts/:account_id/collections",
+      "action": "api/v1/collections#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/accounts/:account_id/email_subscriptions",
+      "action": "api/v1/accounts/email_subscriptions#create"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/accounts/:account_id/endorse",
+      "action": "api/v1/accounts/endorsements#create"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/accounts/:account_id/endorsements",
+      "action": "api/v1/accounts/endorsements#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/accounts/:account_id/featured_tags",
+      "action": "api/v1/accounts/featured_tags#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/accounts/:account_id/followers",
+      "action": "api/v1/accounts/follower_accounts#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/accounts/:account_id/following",
+      "action": "api/v1/accounts/following_accounts#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/accounts/:account_id/identity_proofs",
+      "action": "api/v1/accounts/identity_proofs#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/accounts/:account_id/in_collections",
+      "action": "api/v1/in_collections#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/accounts/:account_id/lists",
+      "action": "api/v1/accounts/lists#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/accounts/:account_id/note",
+      "action": "api/v1/accounts/notes#create"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/accounts/:account_id/pin",
+      "action": "api/v1/accounts/endorsements#create"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/accounts/:account_id/statuses",
+      "action": "api/v1/accounts/statuses#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/accounts/:account_id/unendorse",
+      "action": "api/v1/accounts/endorsements#destroy"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/accounts/:account_id/unpin",
+      "action": "api/v1/accounts/endorsements#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/accounts/:id",
+      "action": "api/v1/accounts#show"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/accounts/:id/block",
+      "action": "api/v1/accounts#block"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/accounts/:id/follow",
+      "action": "api/v1/accounts#follow"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/accounts/:id/mute",
+      "action": "api/v1/accounts#mute"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/accounts/:id/remove_from_followers",
+      "action": "api/v1/accounts#remove_from_followers"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/accounts/:id/unblock",
+      "action": "api/v1/accounts#unblock"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/accounts/:id/unfollow",
+      "action": "api/v1/accounts#unfollow"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/accounts/:id/unmute",
+      "action": "api/v1/accounts#unmute"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/accounts/familiar_followers",
+      "action": "api/v1/accounts/familiar_followers#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/accounts/lookup",
+      "action": "api/v1/accounts/lookup#show"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/accounts/relationships",
+      "action": "api/v1/accounts/relationships#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/accounts/search",
+      "action": "api/v1/accounts/search#show"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/accounts/update_credentials",
+      "action": "api/v1/accounts/credentials#update"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/accounts/verify_credentials",
+      "action": "api/v1/accounts/credentials#show"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/accounts",
+      "action": "api/v1/admin/accounts#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/accounts/:account_id/action",
+      "action": "api/v1/admin/account_actions#create"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/admin/accounts/:id",
+      "action": "api/v1/admin/accounts#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/accounts/:id",
+      "action": "api/v1/admin/accounts#show"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/accounts/:id/approve",
+      "action": "api/v1/admin/accounts#approve"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/accounts/:id/enable",
+      "action": "api/v1/admin/accounts#enable"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/accounts/:id/reject",
+      "action": "api/v1/admin/accounts#reject"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/accounts/:id/unsensitive",
+      "action": "api/v1/admin/accounts#unsensitive"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/accounts/:id/unsilence",
+      "action": "api/v1/admin/accounts#unsilence"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/accounts/:id/unsuspend",
+      "action": "api/v1/admin/accounts#unsuspend"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/canonical_email_blocks",
+      "action": "api/v1/admin/canonical_email_blocks#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/canonical_email_blocks",
+      "action": "api/v1/admin/canonical_email_blocks#create"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/admin/canonical_email_blocks/:id",
+      "action": "api/v1/admin/canonical_email_blocks#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/canonical_email_blocks/:id",
+      "action": "api/v1/admin/canonical_email_blocks#show"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/canonical_email_blocks/test",
+      "action": "api/v1/admin/canonical_email_blocks#test"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/dimensions",
+      "action": "api/v1/admin/dimensions#create"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/domain_allows",
+      "action": "api/v1/admin/domain_allows#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/domain_allows",
+      "action": "api/v1/admin/domain_allows#create"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/admin/domain_allows/:id",
+      "action": "api/v1/admin/domain_allows#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/domain_allows/:id",
+      "action": "api/v1/admin/domain_allows#show"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/domain_blocks",
+      "action": "api/v1/admin/domain_blocks#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/domain_blocks",
+      "action": "api/v1/admin/domain_blocks#create"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/admin/domain_blocks/:id",
+      "action": "api/v1/admin/domain_blocks#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/domain_blocks/:id",
+      "action": "api/v1/admin/domain_blocks#show"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/admin/domain_blocks/:id",
+      "action": "api/v1/admin/domain_blocks#update"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/admin/domain_blocks/:id",
+      "action": "api/v1/admin/domain_blocks#update"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/email_domain_blocks",
+      "action": "api/v1/admin/email_domain_blocks#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/email_domain_blocks",
+      "action": "api/v1/admin/email_domain_blocks#create"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/admin/email_domain_blocks/:id",
+      "action": "api/v1/admin/email_domain_blocks#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/email_domain_blocks/:id",
+      "action": "api/v1/admin/email_domain_blocks#show"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/ip_blocks",
+      "action": "api/v1/admin/ip_blocks#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/ip_blocks",
+      "action": "api/v1/admin/ip_blocks#create"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/admin/ip_blocks/:id",
+      "action": "api/v1/admin/ip_blocks#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/ip_blocks/:id",
+      "action": "api/v1/admin/ip_blocks#show"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/admin/ip_blocks/:id",
+      "action": "api/v1/admin/ip_blocks#update"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/admin/ip_blocks/:id",
+      "action": "api/v1/admin/ip_blocks#update"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/measures",
+      "action": "api/v1/admin/measures#create"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/reports",
+      "action": "api/v1/admin/reports#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/reports/:id",
+      "action": "api/v1/admin/reports#show"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/admin/reports/:id",
+      "action": "api/v1/admin/reports#update"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/admin/reports/:id",
+      "action": "api/v1/admin/reports#update"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/reports/:id/assign_to_self",
+      "action": "api/v1/admin/reports#assign_to_self"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/reports/:id/reopen",
+      "action": "api/v1/admin/reports#reopen"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/reports/:id/resolve",
+      "action": "api/v1/admin/reports#resolve"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/reports/:id/unassign",
+      "action": "api/v1/admin/reports#unassign"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/retention",
+      "action": "api/v1/admin/retention#create"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/tags",
+      "action": "api/v1/admin/tags#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/tags/:id",
+      "action": "api/v1/admin/tags#show"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/admin/tags/:id",
+      "action": "api/v1/admin/tags#update"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/admin/tags/:id",
+      "action": "api/v1/admin/tags#update"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/trends/links",
+      "action": "api/v1/admin/trends/links#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/trends/links/:id/approve",
+      "action": "api/v1/admin/trends/links#approve"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/trends/links/:id/reject",
+      "action": "api/v1/admin/trends/links#reject"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/trends/links/publishers",
+      "action": "api/v1/admin/trends/links/preview_card_providers#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/trends/links/publishers/:id/approve",
+      "action": "api/v1/admin/trends/links/preview_card_providers#approve"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/trends/links/publishers/:id/reject",
+      "action": "api/v1/admin/trends/links/preview_card_providers#reject"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/trends/statuses",
+      "action": "api/v1/admin/trends/statuses#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/trends/statuses/:id/approve",
+      "action": "api/v1/admin/trends/statuses#approve"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/trends/statuses/:id/reject",
+      "action": "api/v1/admin/trends/statuses#reject"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/trends/tags",
+      "action": "api/v1/admin/trends/tags#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/trends/tags/:id/approve",
+      "action": "api/v1/admin/trends/tags#approve"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/trends/tags/:id/reject",
+      "action": "api/v1/admin/trends/tags#reject"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/announcements",
+      "action": "api/v1/announcements#index"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/announcements/:announcement_id/reactions/:id",
+      "action": "api/v1/announcements/reactions#destroy"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/announcements/:announcement_id/reactions/:id",
+      "action": "api/v1/announcements/reactions#update"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/announcements/:announcement_id/reactions/:id",
+      "action": "api/v1/announcements/reactions#update"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/announcements/:id/dismiss",
+      "action": "api/v1/announcements#dismiss"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/annual_reports",
+      "action": "api/v1/annual_reports#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/annual_reports/:id",
+      "action": "api/v1/annual_reports#show"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/annual_reports/:id/generate",
+      "action": "api/v1/annual_reports#generate"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/annual_reports/:id/read",
+      "action": "api/v1/annual_reports#read"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/annual_reports/:id/state",
+      "action": "api/v1/annual_reports#state"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/apps",
+      "action": "api/v1/apps#create"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/apps/verify_credentials",
+      "action": "api/v1/apps/credentials#show"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/blocks",
+      "action": "api/v1/blocks#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/bookmarks",
+      "action": "api/v1/bookmarks#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/collections",
+      "action": "api/v1/collections#create"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/collections/:collection_id/items",
+      "action": "api/v1/collection_items#create"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/collections/:collection_id/items/:id",
+      "action": "api/v1/collection_items#destroy"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/collections/:collection_id/items/:id/revoke",
+      "action": "api/v1/collection_items#revoke"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/collections/:id",
+      "action": "api/v1/collections#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/collections/:id",
+      "action": "api/v1/collections#show"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/collections/:id",
+      "action": "api/v1/collections#update"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/collections/:id",
+      "action": "api/v1/collections#update"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/conversations",
+      "action": "api/v1/conversations#index"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/conversations/:id",
+      "action": "api/v1/conversations#destroy"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/conversations/:id/read",
+      "action": "api/v1/conversations#read"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/conversations/:id/unread",
+      "action": "api/v1/conversations#unread"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/custom_emojis",
+      "action": "api/v1/custom_emojis#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/directory",
+      "action": "api/v1/directories#show"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/domain_blocks",
+      "action": "api/v1/domain_blocks#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/domain_blocks",
+      "action": "api/v1/domain_blocks#show"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/domain_blocks",
+      "action": "api/v1/domain_blocks#create"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/domain_blocks/preview",
+      "action": "api/v1/domain_blocks/previews#show"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/donation_campaigns",
+      "action": "api/v1/donation_campaigns#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/emails/check_confirmation",
+      "action": "api/v1/emails/confirmations#check"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/emails/confirmations",
+      "action": "api/v1/emails/confirmations#create"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/endorsements",
+      "action": "api/v1/endorsements#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/favourites",
+      "action": "api/v1/favourites#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/featured_tags",
+      "action": "api/v1/featured_tags#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/featured_tags",
+      "action": "api/v1/featured_tags#create"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/featured_tags/:id",
+      "action": "api/v1/featured_tags#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/featured_tags/suggestions",
+      "action": "api/v1/featured_tags/suggestions#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/filters",
+      "action": "api/v1/filters#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/filters",
+      "action": "api/v1/filters#create"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/filters/:id",
+      "action": "api/v1/filters#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/filters/:id",
+      "action": "api/v1/filters#show"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/filters/:id",
+      "action": "api/v1/filters#update"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/filters/:id",
+      "action": "api/v1/filters#update"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/follow_requests",
+      "action": "api/v1/follow_requests#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/follow_requests/:id/authorize",
+      "action": "api/v1/follow_requests#authorize"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/follow_requests/:id/reject",
+      "action": "api/v1/follow_requests#reject"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/followed_tags",
+      "action": "api/v1/followed_tags#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/instance",
+      "action": "api/v1/instances#show"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/instance/activity",
+      "action": "api/v1/instances/activity#show"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/instance/domain_blocks",
+      "action": "api/v1/instances/domain_blocks#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/instance/extended_description",
+      "action": "api/v1/instances/extended_descriptions#show"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/instance/languages",
+      "action": "api/v1/instances/languages#show"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/instance/peers",
+      "action": "api/v1/instances/peers#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/instance/privacy_policy",
+      "action": "api/v1/instances/privacy_policies#show"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/instance/rules",
+      "action": "api/v1/instances/rules#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/instance/terms_of_service",
+      "action": "api/v1/instances/terms_of_service#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/instance/terms_of_service/:date",
+      "action": "api/v1/instances/terms_of_service#show"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/instance/translation_languages",
+      "action": "api/v1/instances/translation_languages#show"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/lists",
+      "action": "api/v1/lists#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/lists",
+      "action": "api/v1/lists#create"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/lists/:id",
+      "action": "api/v1/lists#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/lists/:id",
+      "action": "api/v1/lists#show"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/lists/:id",
+      "action": "api/v1/lists#update"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/lists/:id",
+      "action": "api/v1/lists#update"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/lists/:list_id/accounts",
+      "action": "api/v1/lists/accounts#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/lists/:list_id/accounts",
+      "action": "api/v1/lists/accounts#show"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/lists/:list_id/accounts",
+      "action": "api/v1/lists/accounts#create"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/markers",
+      "action": "api/v1/markers#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/markers",
+      "action": "api/v1/markers#create"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/media",
+      "action": "api/v1/media#create"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/media/:id",
+      "action": "api/v1/media#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/media/:id",
+      "action": "api/v1/media#show"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/media/:id",
+      "action": "api/v1/media#update"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/media/:id",
+      "action": "api/v1/media#update"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mutes",
+      "action": "api/v1/mutes#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/notifications",
+      "action": "api/v1/notifications#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/notifications/:id",
+      "action": "api/v1/notifications#show"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/notifications/:id/dismiss",
+      "action": "api/v1/notifications#dismiss"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/notifications/clear",
+      "action": "api/v1/notifications#clear"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/notifications/policy",
+      "action": "api/v1/notifications/policies#show"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/notifications/policy",
+      "action": "api/v1/notifications/policies#update"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/notifications/policy",
+      "action": "api/v1/notifications/policies#update"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/notifications/requests",
+      "action": "api/v1/notifications/requests#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/notifications/requests/:id",
+      "action": "api/v1/notifications/requests#show"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/notifications/requests/:id/accept",
+      "action": "api/v1/notifications/requests#accept"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/notifications/requests/:id/dismiss",
+      "action": "api/v1/notifications/requests#dismiss"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/notifications/requests/accept",
+      "action": "api/v1/notifications/requests#accept_bulk"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/notifications/requests/dismiss",
+      "action": "api/v1/notifications/requests#dismiss_bulk"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/notifications/requests/merged",
+      "action": "api/v1/notifications/requests#merged?"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/notifications/unread_count",
+      "action": "api/v1/notifications#unread_count"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/peers/search",
+      "action": "api/v1/peers/search#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/polls/:id",
+      "action": "api/v1/polls#show"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/polls/:poll_id/votes",
+      "action": "api/v1/polls/votes#create"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/preferences",
+      "action": "api/v1/preferences#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/profile",
+      "action": "api/v1/profiles#show"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/profile",
+      "action": "api/v1/profiles#update"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/profile",
+      "action": "api/v1/profiles#update"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/profile/avatar",
+      "action": "api/v1/profile/avatars#destroy"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/profile/header",
+      "action": "api/v1/profile/headers#destroy"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/push/subscription",
+      "action": "api/v1/push/subscriptions#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/push/subscription",
+      "action": "api/v1/push/subscriptions#show"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/push/subscription",
+      "action": "api/v1/push/subscriptions#update"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/push/subscription",
+      "action": "api/v1/push/subscriptions#create"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/push/subscription",
+      "action": "api/v1/push/subscriptions#update"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/reports",
+      "action": "api/v1/reports#create"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/scheduled_statuses",
+      "action": "api/v1/scheduled_statuses#index"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/scheduled_statuses/:id",
+      "action": "api/v1/scheduled_statuses#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/scheduled_statuses/:id",
+      "action": "api/v1/scheduled_statuses#show"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/scheduled_statuses/:id",
+      "action": "api/v1/scheduled_statuses#update"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/scheduled_statuses/:id",
+      "action": "api/v1/scheduled_statuses#update"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/statuses",
+      "action": "api/v1/statuses#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/statuses",
+      "action": "api/v1/statuses#create"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/statuses/:id",
+      "action": "api/v1/statuses#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/statuses/:id",
+      "action": "api/v1/statuses#show"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/statuses/:id",
+      "action": "api/v1/statuses#update"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/statuses/:id",
+      "action": "api/v1/statuses#update"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/statuses/:status_id/bookmark",
+      "action": "api/v1/statuses/bookmarks#create"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/statuses/:status_id/context",
+      "action": "api/v1/statuses/contexts#show"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/statuses/:status_id/favourite",
+      "action": "api/v1/statuses/favourites#create"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/statuses/:status_id/favourited_by",
+      "action": "api/v1/statuses/favourited_by_accounts#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/statuses/:status_id/history",
+      "action": "api/v1/statuses/histories#show"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/statuses/:status_id/interaction_policy",
+      "action": "api/v1/statuses/interaction_policies#update"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/statuses/:status_id/interaction_policy",
+      "action": "api/v1/statuses/interaction_policies#update"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/statuses/:status_id/mute",
+      "action": "api/v1/statuses/mutes#create"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/statuses/:status_id/pin",
+      "action": "api/v1/statuses/pins#create"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/statuses/:status_id/quotes",
+      "action": "api/v1/statuses/quotes#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/statuses/:status_id/quotes/:id/revoke",
+      "action": "api/v1/statuses/quotes#revoke"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/statuses/:status_id/reblog",
+      "action": "api/v1/statuses/reblogs#create"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/statuses/:status_id/reblogged_by",
+      "action": "api/v1/statuses/reblogged_by_accounts#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/statuses/:status_id/source",
+      "action": "api/v1/statuses/sources#show"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/statuses/:status_id/translate",
+      "action": "api/v1/statuses/translations#create"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/statuses/:status_id/unbookmark",
+      "action": "api/v1/statuses/bookmarks#destroy"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/statuses/:status_id/unfavourite",
+      "action": "api/v1/statuses/favourites#destroy"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/statuses/:status_id/unmute",
+      "action": "api/v1/statuses/mutes#destroy"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/statuses/:status_id/unpin",
+      "action": "api/v1/statuses/pins#destroy"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/statuses/:status_id/unreblog",
+      "action": "api/v1/statuses/reblogs#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/streaming",
+      "action": "api/v1/streaming#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/streaming(/*any)",
+      "action": "api/v1/streaming#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/suggestions",
+      "action": "api/v1/suggestions#index"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/suggestions/:id",
+      "action": "api/v1/suggestions#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/tags/:id",
+      "action": "api/v1/tags#show"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tags/:id/feature",
+      "action": "api/v1/tags#feature"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tags/:id/follow",
+      "action": "api/v1/tags#follow"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tags/:id/unfeature",
+      "action": "api/v1/tags#unfeature"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tags/:id/unfollow",
+      "action": "api/v1/tags#unfollow"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/timelines/home",
+      "action": "api/v1/timelines/home#show"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/timelines/link",
+      "action": "api/v1/timelines/link#show"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/timelines/list/:id",
+      "action": "api/v1/timelines/list#show"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/timelines/public",
+      "action": "api/v1/timelines/public#show"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/timelines/tag/:id",
+      "action": "api/v1/timelines/tag#show"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/trends",
+      "action": "api/v1/trends/tags#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/trends/links",
+      "action": "api/v1/trends/links#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/trends/statuses",
+      "action": "api/v1/trends/statuses#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/trends/tags",
+      "action": "api/v1/trends/tags#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1_alpha/async_refreshes/:id",
+      "action": "api/v1_alpha/async_refreshes#show"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/admin/accounts",
+      "action": "api/v2/admin/accounts#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/admin/server_checks",
+      "action": "api/v2/admin/server_checks#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/filters",
+      "action": "api/v2/filters#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/filters",
+      "action": "api/v2/filters#create"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/filters/:filter_id/keywords",
+      "action": "api/v2/filters/keywords#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/filters/:filter_id/keywords",
+      "action": "api/v2/filters/keywords#create"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/filters/:filter_id/statuses",
+      "action": "api/v2/filters/statuses#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/filters/:filter_id/statuses",
+      "action": "api/v2/filters/statuses#create"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/filters/:id",
+      "action": "api/v2/filters#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/filters/:id",
+      "action": "api/v2/filters#show"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/filters/:id",
+      "action": "api/v2/filters#update"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/filters/:id",
+      "action": "api/v2/filters#update"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/filters/keywords/:id",
+      "action": "api/v2/filters/keywords#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/filters/keywords/:id",
+      "action": "api/v2/filters/keywords#show"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/filters/keywords/:id",
+      "action": "api/v2/filters/keywords#update"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/filters/keywords/:id",
+      "action": "api/v2/filters/keywords#update"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/filters/statuses/:id",
+      "action": "api/v2/filters/statuses#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/filters/statuses/:id",
+      "action": "api/v2/filters/statuses#show"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/instance",
+      "action": "api/v2/instances#show"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/media",
+      "action": "api/v2/media#create"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/notifications",
+      "action": "api/v2/notifications#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/notifications/:group_key",
+      "action": "api/v2/notifications#show"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/notifications/:group_key/dismiss",
+      "action": "api/v2/notifications#dismiss"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/notifications/:notification_group_key/accounts",
+      "action": "api/v2/notifications/accounts#index"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/notifications/clear",
+      "action": "api/v2/notifications#clear"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/notifications/policy",
+      "action": "api/v2/notifications/policies#show"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/notifications/policy",
+      "action": "api/v2/notifications/policies#update"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/notifications/policy",
+      "action": "api/v2/notifications/policies#update"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/notifications/unread_count",
+      "action": "api/v2/notifications#unread_count"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/search",
+      "action": "api/v2/search#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/suggestions",
+      "action": "api/v2/suggestions#index"
+    },
+    {
+      "method": "GET",
+      "path": "/api/web/embeds/:id",
+      "action": "api/web/embeds#show"
+    },
+    {
+      "method": "POST",
+      "path": "/api/web/push_subscriptions",
+      "action": "api/web/push_subscriptions#create"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/web/push_subscriptions/:id",
+      "action": "api/web/push_subscriptions#destroy"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/web/push_subscriptions/:id",
+      "action": "api/web/push_subscriptions#update"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/web/push_subscriptions/:id",
+      "action": "api/web/push_subscriptions#update"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/web/settings",
+      "action": "api/web/settings#update"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/web/settings",
+      "action": "api/web/settings#update"
+    },
+    {
+      "method": "GET",
+      "path": "/nodeinfo/2.0",
+      "action": "well_known/node_info#show"
+    },
+    {
+      "method": "GET",
+      "path": "/oauth/applications",
+      "action": "doorkeeper/applications#index"
+    },
+    {
+      "method": "POST",
+      "path": "/oauth/applications",
+      "action": "doorkeeper/applications#create"
+    },
+    {
+      "method": "DELETE",
+      "path": "/oauth/applications/:id",
+      "action": "doorkeeper/applications#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/oauth/applications/:id",
+      "action": "doorkeeper/applications#show"
+    },
+    {
+      "method": "PATCH",
+      "path": "/oauth/applications/:id",
+      "action": "doorkeeper/applications#update"
+    },
+    {
+      "method": "PUT",
+      "path": "/oauth/applications/:id",
+      "action": "doorkeeper/applications#update"
+    },
+    {
+      "method": "GET",
+      "path": "/oauth/applications/:id/edit",
+      "action": "doorkeeper/applications#edit"
+    },
+    {
+      "method": "GET",
+      "path": "/oauth/applications/new",
+      "action": "doorkeeper/applications#new"
+    },
+    {
+      "method": "DELETE",
+      "path": "/oauth/authorize",
+      "action": "oauth/authorizations#destroy"
+    },
+    {
+      "method": "GET",
+      "path": "/oauth/authorize",
+      "action": "oauth/authorizations#new"
+    },
+    {
+      "method": "POST",
+      "path": "/oauth/authorize",
+      "action": "oauth/authorizations#create"
+    },
+    {
+      "method": "GET",
+      "path": "/oauth/authorize/native",
+      "action": "oauth/authorizations#show"
+    },
+    {
+      "method": "GET",
+      "path": "/oauth/authorized_applications",
+      "action": "oauth/authorized_applications#index"
+    },
+    {
+      "method": "DELETE",
+      "path": "/oauth/authorized_applications/:id",
+      "action": "oauth/authorized_applications#destroy"
+    },
+    {
+      "method": "POST",
+      "path": "/oauth/introspect",
+      "action": "oauth/tokens#introspect"
+    },
+    {
+      "method": "POST",
+      "path": "/oauth/revoke",
+      "action": "oauth/tokens#revoke"
+    },
+    {
+      "method": "POST",
+      "path": "/oauth/token",
+      "action": "oauth/tokens#create"
+    },
+    {
+      "method": "GET",
+      "path": "/oauth/token/info",
+      "action": "doorkeeper/token_info#show"
+    },
+    {
+      "method": "GET|POST",
+      "path": "/oauth/userinfo",
+      "action": "oauth/userinfo#show"
+    }
+  ]
+}

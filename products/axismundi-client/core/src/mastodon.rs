@@ -19,6 +19,11 @@ use crate::Error;
 /// The version of Mastodon this client's requests and readings were checked against.
 pub const VERIFIED_AGAINST: &str = "5.0.4";
 
+/// The oldest Mastodon release this client supports. Older servers can still sign in when they
+/// offer what sign-in needs (OAuth metadata came in 4.3.0), but nothing is promised for them: Mastodon
+/// is a compatible client target here, not the reference ActivityPub behaviour.
+pub const MINIMUM_SUPPORTED: &str = "5.0.4";
+
 /// Scopes the app registers for. A sign-in may ask for any subset, so adding management later
 /// re-authorizes the same client instead of registering again.
 pub const REGISTERED_SCOPES: &str = "read admin:read";
@@ -180,6 +185,54 @@ fn refuses_client(error: &Error) -> bool {
     }
 }
 
+/// The Mastodon API route catalogue: every route under `/api`, `/oauth`, `/.well-known` and
+/// `/nodeinfo` of one Mastodon release, generated from its Rails routes by
+/// `scripts/mastodon-routes.ps1` (which also checks it). One version only, the latest verified one.
+const CATALOGUE: &str = include_str!("../data/mastodon-routes.json");
+
+/// The routes this app calls, spelled as in the catalogue. A test keeps every one of them in it.
+pub const USED_ROUTES: &[(&str, &str)] = &[
+    ("GET", "/.well-known/oauth-authorization-server"),
+    ("GET", "/api/v2/instance"),
+    ("POST", "/api/v1/apps"),
+    ("GET", "/oauth/authorize"),
+    ("POST", "/oauth/token"),
+    ("POST", "/oauth/revoke"),
+    ("GET", "/oauth/token/info"),
+    ("GET", "/api/v1/accounts/verify_credentials"),
+];
+
+/// The catalogue, each route marked with whether this app calls it.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Catalogue {
+    pub software: String,
+    pub version: String,
+    pub routes: Vec<CatalogueRoute>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogueRoute {
+    /// An HTTP method, or several joined with `|` when one route takes them all.
+    pub method: String,
+    pub path: String,
+    /// Rails `controller#action`; empty for a redirect.
+    pub action: String,
+    pub in_app: bool,
+}
+
+pub fn catalogue() -> Catalogue {
+    let document: Value = serde_json::from_str(CATALOGUE).expect("the committed catalogue is JSON");
+    let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+    let routes = document.get("routes").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default().iter().map(|route| {
+        let (method, path) = (text(route, "method"), text(route, "path"));
+        let in_app = USED_ROUTES.iter().any(|(m, p)| *p == path && method.split('|').any(|one| one == *m));
+        CatalogueRoute { method, path, action: text(route, "action"), in_app }
+    }).collect();
+    Catalogue { software: text(&document, "software"), version: text(&document, "version"), routes }
+}
+
 /// Exchanges the code for a token on the instance's token endpoint.
 pub fn exchange(instance: &Instance, client: &ClientId, pending: &crate::oauth::Pending, code: &str, scopes: &str) -> Result<Token, Error> {
     let body = crate::oauth::post_form(&agent(), &instance.endpoints.token, &pending.token_form(client, code), None)?;
@@ -269,6 +322,16 @@ impl Client {
     }
 
     /// The signed-in account with its role, and the scopes the server says this token carries.
+    /// The documents the connection page shows as they came: the instance, the account and the
+    /// token's grant. Fixed paths only; this is not a general authenticated fetch.
+    pub fn documents(&self) -> Result<Value, Error> {
+        Ok(serde_json::json!({
+            "/api/v2/instance": self.get("/api/v2/instance")?,
+            "/api/v1/accounts/verify_credentials": self.get("/api/v1/accounts/verify_credentials")?,
+            "/oauth/token/info": self.get("/oauth/token/info")?,
+        }))
+    }
+
     pub fn me(&self) -> Result<(Me, Value), Error> {
         let account = self.get("/api/v1/accounts/verify_credentials")?;
         let info = self.get("/oauth/token/info")?;
@@ -329,6 +392,17 @@ mod tests {
         assert_eq!(permission_names("65536"), ["invite_users"]);
         assert_eq!(permission_names(&(1u64 << 30).to_string()), ["bit 30"]);
         assert!(permission_names("not a number").is_empty());
+    }
+
+    #[test]
+    fn every_route_this_app_calls_is_in_the_catalogue() {
+        let catalogue = catalogue();
+        assert_eq!(catalogue.version, VERIFIED_AGAINST, "the catalogue is the verified release");
+        for (method, path) in USED_ROUTES {
+            assert!(catalogue.routes.iter().any(|route| route.path == *path && route.method.split('|').any(|m| m == *method) && route.in_app),
+                "{method} {path} is not in the catalogue");
+        }
+        assert_eq!(catalogue.routes.iter().filter(|route| route.in_app).count(), USED_ROUTES.len());
     }
 
     #[test]

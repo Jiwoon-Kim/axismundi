@@ -532,11 +532,17 @@ pub(crate) fn finish_sign_in(
     still_saved: Option<(std::path::PathBuf, String)>,
     secrets: &dyn crate::saved::Secrets,
 ) -> Result<Connected, String> {
-    finish_sign_in_if(state, epoch, active, connected, persist, still_saved, secrets, |_| Ok(()))
+    finish_sign_in_if(state, epoch, active, connected, persist, still_saved, secrets, false, |_| Ok(()))
 }
 
 /// [`finish_sign_in`] with one more check made under the same lock, before anything is saved or
 /// admitted: a browser sign-in uses it to refuse an attempt that was cancelled or superseded.
+///
+/// With `must_save`, a secret that cannot be saved refuses the sign-in instead of admitting it with
+/// a warning. A browser re-authorization uses it: its new token replaces one that is then revoked,
+/// so a token kept only in memory would leave nothing to restore after a restart. It re-authorizes
+/// the saved entry itself (`still_saved` is the same key), so only the secret is replaced: the list
+/// is not written, and a failed write leaves the previous secret where it was.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn finish_sign_in_if(
     state: &Connection,
@@ -546,6 +552,7 @@ pub(crate) fn finish_sign_in_if(
     persist: Option<Persist>,
     still_saved: Option<(std::path::PathBuf, String)>,
     secrets: &dyn crate::saved::Secrets,
+    must_save: bool,
     admit: impl FnOnce(&mut ConnectionState) -> Result<(), String>,
 ) -> Result<Connected, String> {
     let mut state = state.lock()?;
@@ -568,7 +575,19 @@ pub(crate) fn finish_sign_in_if(
         None => None,
     };
     if let Some(persist) = persist {
-        match save_sign_in(persist, secrets) {
+        let same_entry = still_saved.as_ref().is_some_and(|(_, key)| *key == persist.entry.key);
+        if must_save && !same_entry {
+            return Err("A re-authorization replaces its own saved sign-in only".into());
+        }
+        let saved = if must_save {
+            secrets.put(&persist.entry.key, &persist.secret).map(|()| persist.entry.key.clone())
+        } else {
+            save_sign_in(persist, secrets)
+        };
+        match saved {
+            Err(reason) if must_save => {
+                return Err(format!("Not saved on this device: {reason}. The previous sign-in is kept."));
+            }
             Ok(key) => {
                 active.saved = Some(key.clone());
                 connected.saved_key = Some(key);
@@ -2094,14 +2113,20 @@ mod tests {
     /// An in-memory credential store, so the ordering tests touch no real vault. `refuse_delete`
     /// stands in for a vault that will not let a secret go.
     #[derive(Default)]
-    struct FakeSecrets(Mutex<std::collections::BTreeMap<String, String>>, std::sync::atomic::AtomicBool);
+    struct FakeSecrets(Mutex<std::collections::BTreeMap<String, String>>, std::sync::atomic::AtomicBool, std::sync::atomic::AtomicBool);
     impl FakeSecrets {
+        fn refuse_put(&self, refuse: bool) {
+            self.2.store(refuse, std::sync::atomic::Ordering::SeqCst);
+        }
         fn refuse_delete(&self) {
             self.1.store(true, std::sync::atomic::Ordering::SeqCst);
         }
     }
     impl crate::saved::Secrets for FakeSecrets {
         fn put(&self, key: &str, secret: &str) -> Result<(), String> {
+            if self.2.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err("Credential store: value too long".into());
+            }
             self.0.lock().unwrap().insert(key.into(), secret.into());
             Ok(())
         }
@@ -2142,11 +2167,57 @@ mod tests {
         let (state, dir, secrets) = (Connection::default(), scratch("refused-admission"), FakeSecrets::default());
         let epoch = state.lock().unwrap().epoch;
         let refused = finish_sign_in_if(&state, epoch, unwrap(offline("alice")), Connected::default(),
-            Some(persist(&dir, "conn-a")), None, &secrets, |_| Err("Sign-in cancelled".into()));
+            Some(persist(&dir, "conn-a")), None, &secrets, false, |_| Err("Sign-in cancelled".into()));
         assert_eq!(refused.err().as_deref(), Some("Sign-in cancelled"));
         assert!(state.lock().unwrap().connections.is_empty());
         assert!(crate::saved::list(&dir).unwrap().is_empty());
         assert_eq!(secrets.get("conn-a").unwrap(), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A re-authorization whose new secret cannot be saved leaves the live connection and the saved
+    /// secret as they were: it is refused, not admitted in memory only.
+    #[test]
+    fn a_reauthorization_that_cannot_save_keeps_the_previous_sign_in() {
+        let (state, dir, secrets) = (Connection::default(), scratch("must-save"), FakeSecrets::default());
+        let epoch = state.lock().unwrap().epoch;
+        let first = finish_sign_in(&state, epoch, unwrap(offline("alice")), Connected::default(), Some(persist(&dir, "conn-a")), None, &secrets).unwrap();
+        let before = secrets.get("conn-a").unwrap();
+        let live = Arc::clone(state.lock().unwrap().connections.get(&first.id).unwrap());
+        secrets.refuse_put(true);
+        let mut typed = persist(&dir, "conn-a");
+        typed.secret = "new token".into();
+        let refused = finish_sign_in_if(&state, epoch, unwrap(offline("alice")), Connected::default(),
+            Some(typed), Some((dir.clone(), "conn-a".into())), &secrets, true, |_| Ok(()));
+        assert!(refused.err().is_some_and(|error| error.contains("The previous sign-in is kept")));
+        secrets.refuse_put(false);
+        assert_eq!(secrets.get("conn-a").unwrap(), before);
+        let state = state.lock().unwrap();
+        assert_eq!(state.connections.len(), 1);
+        assert!(Arc::ptr_eq(state.connections.get(&first.id).unwrap(), &live), "the live connection is not replaced");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The same re-authorization replaces only the secret: a list that cannot be written does not
+    /// stop it, and nothing else about the saved entry changes.
+    #[test]
+    fn a_reauthorization_does_not_write_the_saved_list() {
+        let (state, dir, secrets) = (Connection::default(), scratch("secret-only"), FakeSecrets::default());
+        let epoch = state.lock().unwrap().epoch;
+        let first = finish_sign_in(&state, epoch, unwrap(offline("alice")), Connected::default(), Some(persist(&dir, "conn-a")), None, &secrets).unwrap();
+        let list = crate::saved::list(&dir).unwrap();
+        let mut typed = persist(&dir, "conn-a");
+        typed.secret = "new token".into();
+        // A folder that cannot hold the list: writing it would fail.
+        let unwritable = dir.join("not-a-folder");
+        std::fs::write(&unwritable, "").unwrap();
+        typed.dir = unwritable;
+        let again = finish_sign_in_if(&state, epoch, unwrap(offline("alice")), Connected::default(),
+            Some(typed), Some((dir.clone(), "conn-a".into())), &secrets, true, |_| Ok(())).unwrap();
+        assert_eq!(again.id, first.id, "the live connection is replaced in place");
+        assert!(again.errors.is_empty());
+        assert_eq!(secrets.get("conn-a").unwrap().as_deref(), Some("new token"));
+        assert_eq!(crate::saved::list(&dir).unwrap().len(), list.len());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

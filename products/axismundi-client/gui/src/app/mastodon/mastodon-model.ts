@@ -34,6 +34,8 @@ export interface MastodonSummary {
   me: MastodonMe;
   /** The Mastodon version this client was checked against. */
   verifiedAgainst: string;
+  /** The oldest Mastodon release this client supports. */
+  minimumSupported: string;
 }
 
 /** Role permissions that open a read-only management area. */
@@ -57,7 +59,60 @@ export function versionLabel(summary: MastodonSummary): string {
   return summary.instance.version === summary.verifiedAgainst ? server : `${server} · checked against ${summary.verifiedAgainst}`;
 }
 
+/**
+ * Whether the server reports a release older than the supported minimum. Only the leading
+ * numbers count ("5.0.4+glitch" is 5.0.4); a version that does not start with them is not judged.
+ */
+export function belowMinimum(summary: MastodonSummary): boolean {
+  const parts = (version: string) => /^(\d+)\.(\d+)\.(\d+)/.exec(version)?.slice(1).map(Number) ?? null;
+  const server = parts(summary.instance.version), minimum = parts(summary.minimumSupported);
+  if (!server || !minimum) return false;
+  for (let i = 0; i < 3; i++) if (server[i] !== minimum[i]) return server[i]! < minimum[i]!;
+  return false;
+}
+
 /** The role's name, or "No role" for the everyone role Mastodon sends with an empty name. */
 export function roleLabel(summary: MastodonSummary): string {
   return summary.me.role?.name || "No role";
+}
+
+/** `mastodon_routes`: the route catalogue of one verified Mastodon release. */
+export interface MastodonCatalogue {
+  software: string;
+  version: string;
+  routes: MastodonRoute[];
+}
+
+export interface MastodonRoute {
+  /** One method, or several joined with "|". */
+  method: string;
+  path: string;
+  /** Rails controller#action; empty for a redirect. */
+  action: string;
+  inApp: boolean;
+}
+
+export type RouteShow = "all" | "in-app" | "not-in-app";
+
+/** The catalogue rows a filter and a status choice leave. */
+export function routeRows(catalogue: MastodonCatalogue, filter: string, show: RouteShow): MastodonRoute[] {
+  const text = filter.trim().toLowerCase();
+  return catalogue.routes.filter(route =>
+    (show === "all" || (show === "in-app") === route.inApp)
+    && (!text || route.path.toLowerCase().includes(text) || route.method.toLowerCase().includes(text) || route.action.includes(text)));
+}
+
+/**
+ * What the catalogue is for this connection: the server's own release, or a reference list when the
+ * server runs another version (or is another implementation of the same API).
+ */
+export function catalogueNote(summary: MastodonSummary, catalogue: MastodonCatalogue): string {
+  return summary.instance.version === catalogue.version
+    ? `Routes of Mastodon ${catalogue.version}, the version this server reports.`
+    : `A Mastodon ${catalogue.version} reference list. This server reports ${summary.instance.version}, so its routes may differ.`;
+}
+
+/** Routes under /api/v1/admin or /api/v2/admin: they need admin scopes and a role that allows them. */
+export function isAdminRoute(route: MastodonRoute): boolean {
+  return /^\/api\/v\d+\/admin\//.test(route.path);
 }

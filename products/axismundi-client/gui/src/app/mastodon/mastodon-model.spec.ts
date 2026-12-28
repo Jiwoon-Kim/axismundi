@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { management, type MastodonSummary, roleLabel, versionLabel } from "./mastodon-model.ts";
+import { belowMinimum, catalogueNote, isAdminRoute, management, type MastodonCatalogue, type MastodonSummary, roleLabel, routeRows, versionLabel }
+  from "./mastodon-model.ts";
 
 const fixture: Record<"moderator" | "alice", {username: string; server: string; mastodon: MastodonSummary; mastodon_document: object}> =
   JSON.parse(readFileSync(new URL("mastodon.fixture.json", import.meta.url), "utf8"));
@@ -31,4 +32,33 @@ test("labels", () => {
   const older = structuredClone(fixture.alice.mastodon);
   older.instance.version = "4.3.2";
   assert.equal(versionLabel(older), "Mastodon API · 4.3.2 · checked against 5.0.4");
+});
+
+const catalogue: MastodonCatalogue = JSON.parse(readFileSync(new URL("mastodon-routes.fixture.json", import.meta.url), "utf8"));
+
+test("the route catalogue marks what this app calls", () => {
+  assert.equal(catalogue.version, "5.0.4");
+  assert.deepEqual(routeRows(catalogue, "", "in-app").map(route => route.path),
+    ["/.well-known/oauth-authorization-server", "/api/v1/accounts/verify_credentials"]);
+  assert.deepEqual(routeRows(catalogue, "admin", "not-in-app").map(route => route.path), ["/api/v1/admin/accounts"]);
+  assert.equal(routeRows(catalogue, "post", "all").length, 1, "a filter matches a method too");
+  assert.ok(isAdminRoute(routeRows(catalogue, "admin", "all")[0]!));
+});
+
+test("a release below the supported minimum is told apart", () => {
+  const at = (version: string) => { const s = structuredClone(fixture.alice.mastodon); s.instance.version = version; return belowMinimum(s); };
+  assert.equal(fixture.alice.mastodon.minimumSupported, "5.0.4");
+  assert.equal(at("5.0.4"), false);
+  assert.equal(at("5.1.0"), false);
+  assert.equal(at("5.0.4+glitch"), false);
+  assert.equal(at("5.0.3"), true);
+  assert.equal(at("4.3.0"), true);
+  assert.equal(at("not a version"), false);
+});
+
+test("the catalogue says when it is only a reference", () => {
+  assert.match(catalogueNote(fixture.alice.mastodon, catalogue), /the version this server reports/);
+  const other = structuredClone(fixture.alice.mastodon);
+  other.instance.version = "4.3.0";
+  assert.match(catalogueNote(other, catalogue), /reference list\. This server reports 4\.3\.0/);
 });

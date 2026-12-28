@@ -42,6 +42,12 @@
 
 ## 5. 버전
 
+- **최저 지원 = 5.0.4**(소유자, 2026-12-29). Mastodon은 호환 클라이언트 대상이자 비교 대상이고, Axismundi의
+  ActivityPub 동작 기준은 자체 서버·클라이언트다. 그래서 4.3.0 이전(OAuth 메타데이터 없음)용 우회 탐색은 만들지 않는다.
+  더 낮은 서버는 막지 않고 "지원 범위 밖"으로만 표시한다(버전 문자열 앞 숫자만 비교, `5.0.4+glitch`=5.0.4).
+- 공식 클라이언트 가이드(intro·token·authorized)와 대조함: 앱 등록·code 교환·`verify_credentials` 순서 일치,
+  수동 코드 복사 대신 loopback+state+PKCE, `client_credentials`는 등록 재사용 확인에만.
+
 - 연결 서버 버전(`/api/v2/instance.version`), 클라이언트 검증 기준(`VERIFIED_AGAINST` = 5.0.4),
   라우트 카탈로그 버전은 **따로** 표시한다. 카탈로그를 새로 뽑았다고 검증 기준이 올라가지 않는다.
 - 카탈로그는 앱에 한 벌(최신 검증 버전)만 넣는다. Mastodon에는 `wp-json` 같은 라우트 인덱스가 없어서,
@@ -51,5 +57,8 @@
 ## 6. 남은 결정
 
 - 서버 종류(Mastodon/Pixelfed/…)를 NodeInfo로 읽을지, 라우트 레이아웃 프리셋처럼 사용자가 정하게 할지.
+  소유자(2026-12-29): Pixelfed는 Mastodon이 쓰지 않는 확장이 있어서, 나중에 **연결 단계에서 선택하거나
+  옵트인**하는 장치가 필요할 것. Pixelfed·호환 서버의 라우팅은 **이번 범위에서 보류**(전부 Mastodon 화면에
+  넣기로 정한 것이 아니다).
 - 검색: `GET /api/v2/search`의 `resolve=true`는 **서버가** WebFinger·원격 조회를 한다(우리 AP 라우트는
   클라이언트가 직접). `/mastodon`은 WebFinger를 직접 부르지 않는다.

@@ -170,6 +170,28 @@ export class ConnectionService {
   }
 
   /**
+   * Adds management access to a live Mastodon API connection: approve `read admin:read` in the
+   * browser as the same account, and its token is replaced. Cancelled or failed, the old token stays.
+   * Returns the error to show, or null.
+   */
+  async addManagementAccess(connectionId: number): Promise<string | null> {
+    const key = this.connections().find(item => item.id === connectionId)?.saved_key;
+    if (!key) return "This connection is not saved on this device. Sign in again with “Remember this sign-in”.";
+    if (this.busy()) return null;
+    this.busy.set("browser");
+    try {
+      const added = await invoke<Connected>("mastodon_sign_in", {rememberSignIn: true, savedKey: key, management: true});
+      this.connections.update(list => list.map(item => item.id === added.id ? added : item));
+      return null;
+    } catch (error) {
+      const message = String(error);
+      return message === "Sign-in cancelled" ? null : message;
+    } finally {
+      this.busy.set(null);
+    }
+  }
+
+  /**
    * Signs a saved Mastodon API connection in again through the browser. The account approved there
    * must be the saved one; its new token replaces the stored one.
    */
@@ -178,7 +200,7 @@ export class ConnectionService {
     // The entry keeps its buttons while the browser is open, so Cancel stays reachable.
     this.busy.set("browser");
     try {
-      const added = await invoke<Connected>("mastodon_sign_in", {rememberSignIn: true, savedKey: key});
+      const added = await invoke<Connected>("mastodon_sign_in", {rememberSignIn: true, savedKey: key, management: false});
       this.connections.update(list => [...list.filter(item => item.id !== added.id), added]);
       if (this.activeId() === null) this.activeId.set(added.id);
       this.saved.update(list => list.filter(item => item.key !== key));
@@ -272,7 +294,7 @@ export class ConnectionService {
     this.error.set("");
     this.busy.set("browser");
     try {
-      const added = await invoke<Connected>("mastodon_sign_in", {rememberSignIn, savedKey: null});
+      const added = await invoke<Connected>("mastodon_sign_in", {rememberSignIn, savedKey: null, management: false});
       const unsaved = added.errors.find(message => message.startsWith("Not saved on this device"));
       if (unsaved) this.notice.set(unsaved);
       this.connections.update(list => [...list.filter(item => item.id !== added.id), added]);

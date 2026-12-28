@@ -1,0 +1,210 @@
+<header class="page-header">
+  @if (item(); as c) {
+    <div class="heading">
+      <h1>Mastodon API</h1>
+      <p>{{ c.username }} · {{ summary()?.instance?.domain ?? c.server }}</p>
+    </div>
+  } @else {
+    <h1>Connection not found</h1>
+  }
+</header>
+
+@if (item(); as c) {
+  @if (summary(); as s) {
+    <mat-tab-group [selectedIndex]="tabIndex()" (selectedIndexChange)="selectTab($event)" mat-stretch-tabs="false" animationDuration="0ms">
+      <mat-tab label="Overview">
+        <div class="tab">
+          <h2>Versions</h2>
+          <mat-card appearance="outlined">
+            <mat-card-content>
+              <!-- Three values that do not always move together (docs/DESIGN-MASTODON-CONNECTION.md §5). -->
+              <dl class="fields">
+                <dt>Server version</dt><dd>{{ s.instance.version }} <span class="muted">· /api/v2/instance</span></dd>
+                <dt>Mastodon API version</dt><dd>{{ s.instance.apiVersion ?? "Not reported" }}</dd>
+                <dt>Minimum supported</dt><dd>Mastodon {{ s.minimumSupported }}</dd>
+                <dt>Client verified against</dt><dd>Mastodon {{ s.verifiedAgainst }}</dd>
+                <dt>Route catalogue</dt><dd>{{ catalogue() ? "Mastodon " + catalogue()!.version : "Loading…" }}</dd>
+              </dl>
+              @if (belowMinimum(s)) {
+                <p class="error note" role="status">This server reports a release older than Mastodon {{ s.minimumSupported }}, the
+                  oldest this client supports. It may work; nothing is promised.</p>
+              } @else if (s.instance.version !== s.verifiedAgainst) {
+                <p class="muted note">This server reports another version than the one this client was verified against. Features
+                  may differ; the server's answers decide.</p>
+              }
+            </mat-card-content>
+          </mat-card>
+          <h2>Server</h2>
+          <mat-card appearance="outlined">
+            <mat-card-content>
+              <dl class="fields">
+                <dt>Name</dt><dd>{{ s.instance.title || "Not reported" }}</dd>
+                <dt>Domain</dt><dd class="mono">{{ s.instance.domain }}</dd>
+                <dt>Address</dt><dd class="mono">{{ s.instance.base }}</dd>
+              </dl>
+            </mat-card-content>
+          </mat-card>
+          <h2>OAuth</h2>
+          <mat-card appearance="outlined">
+            <mat-card-content>
+              <dl class="fields">
+                <dt>Authorization</dt><dd class="mono">{{ s.instance.endpoints.authorization }}</dd>
+                <dt>Token</dt><dd class="mono">{{ s.instance.endpoints.token }}</dd>
+                <dt>Revocation</dt><dd class="mono">{{ s.instance.endpoints.revocation ?? "Not advertised" }}</dd>
+                <dt>PKCE S256</dt><dd>{{ s.instance.endpoints.pkceS256 ? "Advertised" : "Not advertised" }}</dd>
+                <dt>Scopes advertised</dt><dd>{{ s.instance.endpoints.scopesSupported.length }}</dd>
+              </dl>
+              <p class="muted note">From the server's OAuth metadata (RFC 8414). Signing in happens in the system browser.</p>
+            </mat-card-content>
+          </mat-card>
+        </div>
+      </mat-tab>
+
+      <mat-tab label="Current user">
+        <div class="tab">
+          <mat-card appearance="outlined" class="profile">
+            <mat-card-content>
+              <app-contact-avatar class="avatar" [name]="s.me.displayName || s.me.acct" [source]="s.me.avatar" />
+              <div class="profile-text">
+                <h2>{{ s.me.displayName || s.me.acct }}</h2>
+                <p class="muted">{{ s.me.handle }} · Account ID {{ s.me.id }}</p>
+                <p class="mono muted">/api/v1/accounts/verify_credentials</p>
+              </div>
+            </mat-card-content>
+          </mat-card>
+          <mat-card appearance="outlined">
+            <mat-card-content>
+              <dl class="fields">
+                <dt>Profile</dt><dd class="mono">{{ s.me.url ?? "Not reported" }}</dd>
+                <dt>Role</dt><dd>{{ roleLabel(s) }}</dd>
+              </dl>
+            </mat-card-content>
+          </mat-card>
+        </div>
+      </mat-tab>
+
+      <mat-tab label="Access">
+        <div class="tab">
+          <h2>Token scopes</h2>
+          <mat-card appearance="outlined">
+            <mat-card-content>
+              <mat-chip-set class="values" [attr.aria-label]="s.me.grantedScopes.length + ' scopes'">
+                @for (scope of s.me.grantedScopes; track scope) { <mat-chip disabled class="value-chip">{{ scope }}</mat-chip> }
+              </mat-chip-set>
+              <p class="muted note">What this sign-in's token carries, as /oauth/token/info reports it. A scope is fixed when the
+                grant is approved: adding one means approving again in the browser.</p>
+            </mat-card-content>
+          </mat-card>
+
+          <h2>Account role</h2>
+          <mat-card appearance="outlined">
+            <mat-card-content>
+              <dl class="fields">
+                <dt>Role</dt><dd>{{ roleLabel(s) }}</dd>
+                <dt>Permissions</dt>
+                <dd>
+                  @if (s.me.role?.permissionNames?.length) {
+                    <mat-chip-set class="values" [attr.aria-label]="s.me.role!.permissionNames.length + ' permissions'">
+                      @for (name of s.me.role!.permissionNames; track name) { <mat-chip disabled class="value-chip">{{ name }}</mat-chip> }
+                    </mat-chip-set>
+                  } @else { <span class="muted">None</span> }
+                </dd>
+              </dl>
+              <p class="muted note">What the account's role allows on this server. A token scope does not give a role, and a role
+                does not widen a token: management needs both, and the server decides each request.</p>
+            </mat-card-content>
+          </mat-card>
+
+          <h2>Management access</h2>
+          <mat-card appearance="outlined">
+            <mat-card-content>
+              @switch (management()) {
+                @case ("open") {
+                  <p class="flag"><mat-icon aria-hidden="true">check_circle</mat-icon>This token carries admin:read, and the role allows
+                    management.</p>
+                }
+                @case ("needs-scope") {
+                  <p>The role allows management, but this token has no admin:read. Approve read and admin:read in the browser as
+                    {{ s.me.handle }}; the new token replaces this one only if it is the same account.</p>
+                  <div class="browser-sign-in">
+                    @if (c.saved_key && connection.busy() === "browser") {
+                      <p role="status">Waiting for the browser…</p>
+                      <button matButton="outlined" type="button" (click)="connection.cancelBrowserSignIn()">Cancel</button>
+                    } @else {
+                      <button matButton="filled" type="button" [disabled]="!!connection.busy()" (click)="addManagementAccess()">
+                        Add management access</button>
+                    }
+                  </div>
+                }
+                @default {
+                  <p class="flag off"><mat-icon aria-hidden="true">remove</mat-icon>This account's role does not allow management.</p>
+                }
+              }
+              @if (accessError(); as error) { <p class="error" role="alert">{{ error }}</p> }
+            </mat-card-content>
+          </mat-card>
+        </div>
+      </mat-tab>
+
+      <mat-tab label="Routes">
+        <div class="tab">
+          @if (catalogue(); as catalogue) {
+            <p class="muted">{{ note() }} {{ catalogue.routes.length }} routes, {{ inAppCount() }} used by this app.</p>
+            <div class="wp-namespace-tools">
+              <mat-form-field appearance="outline">
+                <mat-label>Filter routes</mat-label>
+                <input matInput [value]="routeFilter()" (input)="routeFilter.set($any($event.target).value)">
+              </mat-form-field>
+              <mat-button-toggle-group aria-label="Routes to show" [value]="routeShow()" (change)="routeShow.set($event.value)">
+                <mat-button-toggle value="all">All</mat-button-toggle>
+                <mat-button-toggle value="in-app">In this app</mat-button-toggle>
+                <mat-button-toggle value="not-in-app">Not in this app</mat-button-toggle>
+              </mat-button-toggle-group>
+            </div>
+            @if (routes().length) {
+              <table class="wp-route-table" aria-label="Mastodon API routes">
+                <thead><tr><th scope="col">Path</th><th scope="col">Methods</th><th scope="col">App status</th></tr></thead>
+                <tbody>
+                  @for (route of routes(); track route.method + route.path) {
+                    <tr><th scope="row" class="mono">{{ route.path }}</th>
+                      <td class="mono" data-label="Methods">{{ route.method.split("|").join(", ") }}</td>
+                      <td data-label="App status">{{ route.inApp ? "In this app" : "Not in this app" }}{{ isAdminRoute(route) ? " · Admin" : "" }}</td></tr>
+                  }
+                </tbody>
+              </table>
+            } @else { <p class="muted">No matching routes.</p> }
+            <p class="muted note">Built into the app from a Mastodon {{ catalogue.version }} server's routes; Mastodon publishes no
+              route index. A route listed here is not a permission, and an admin route also needs admin scopes and a role.</p>
+          } @else { <p class="muted" role="status">Loading the route catalogue…</p> }
+        </div>
+      </mat-tab>
+
+      <mat-tab label="JSON">
+        <div class="tab">
+          <div class="wp-namespace-tools">
+            @if (documentNames().length) {
+              <mat-form-field appearance="outline">
+                <mat-label>Document</mat-label>
+                <mat-select [value]="documentName()" (selectionChange)="documentName.set($event.value)">
+                  @for (name of documentNames(); track name) { <mat-option [value]="name">{{ name }}</mat-option> }
+                </mat-select>
+              </mat-form-field>
+            }
+            <button matButton type="button" [disabled]="documents()?.kind === 'loading'" (click)="reload()">
+              <mat-icon>refresh</mat-icon> Fetch again</button>
+          </div>
+          @switch (documents()?.kind) {
+            @case ("loading") { <p class="muted" role="status">Fetching…</p> }
+            @case ("error") { <p class="status" role="alert">{{ $any(documents()).message }}</p> }
+            @case ("ready") {
+              @if (documentText(); as json) { <pre class="mono wp-json" tabindex="0">{{ json }}</pre> }
+            }
+            @default { <p class="muted">Not fetched.</p> }
+          }
+        </div>
+      </mat-tab>
+    </mat-tab-group>
+  } @else {
+    <p class="status" role="status">This connection has no Mastodon API sign-in.</p>
+  }
+}

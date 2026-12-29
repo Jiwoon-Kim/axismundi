@@ -1,0 +1,38 @@
+@let g = group();
+@let l = label();
+<ng-template #sentence>
+  @if (l.name; as name) {
+    <a class="name" [routerLink]="profileLink(name.id)"><app-mastodon-text [text]="authorName(name)" [emojis]="name.emojis"
+      [connectionId]="connectionId()" /></a>
+  }{{ l.text }}
+</ng-template>
+
+@if (layout() === "status") {
+  <article class="ungrouped" [class.direct]="direct()">
+    <p class="header"><mat-icon aria-hidden="true">{{ icon() }}</mat-icon><span><ng-container [ngTemplateOutlet]="sentence" /></span></p>
+    <app-mastodon-status [row]="g.status!" [domain]="domain()" [connectionId]="connectionId()" />
+  </article>
+} @else if (layout() !== "none") {
+  <article class="group" [class.direct]="direct()">
+    <div class="icon"><mat-icon aria-hidden="true">{{ icon() }}</mat-icon></div>
+    <div class="main">
+      @if (layout() === "group" && avatars().length) {
+        <div class="avatars">
+          @for (a of avatars(); track a.id) {
+            <a class="avatar" [routerLink]="profileLink(a.id)" [attr.aria-label]="authorName(a)" [matTooltip]="authorName(a)">
+              @if (a.avatar; as avatar) { <app-ap-image [url]="avatar" [connectionId]="connectionId()" /> }
+            </a>
+          }
+        </div>
+      }
+      <h2 class="label">
+        <span><ng-container [ngTemplateOutlet]="sentence" /></span>
+        @if (g.at; as at) {
+          <span aria-hidden="true">·</span>
+          <time [attr.datetime]="at" [matTooltip]="(at | date: 'medium') ?? ''">{{ shortTime(at, now) }}</time>
+        }
+      </h2>
+      @if (g.status; as status) { <app-mastodon-quote [quote]="status" [connectionId]="connectionId()" [clamp]="true" /> }
+    </div>
+  </article>
+}

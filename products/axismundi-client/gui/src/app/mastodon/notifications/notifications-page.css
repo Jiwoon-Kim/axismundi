@@ -1,0 +1,3 @@
+/* Mastodon web's filter bar: two equal halves under the header. */
+nav { border-block-end: 1px solid var(--mat-sys-outline-variant); }
+nav ::ng-deep .mat-mdc-tab-link { flex: 1; }

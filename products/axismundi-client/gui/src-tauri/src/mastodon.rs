@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use axismundi_client_core::mastodon::{self, Instance, Me, Secret};
 use axismundi_client_core::mastodon_admin as admin_api;
+use axismundi_client_core::mastodon_notifications as notices;
 use axismundi_client_core::mastodon_timeline as timeline;
 use axismundi_client_core::oauth::{self, Redirect};
 use serde::Serialize;
@@ -452,6 +453,13 @@ pub async fn mastodon_admin_report(connection_id: u32, id: String, state: tauri:
 }
 
 /// One page of the home timeline, newest first; `max_id` continues below the last page.
+/// The signed-in account's notifications, grouped and filtered by the server as Mastodon web asks.
+#[tauri::command]
+pub async fn mastodon_notifications(connection_id: u32, filter: notices::NotificationFilter, max_id: Option<String>,
+    state: tauri::State<'_, Connection>) -> Result<notices::NotificationPage, AdminError> {
+    run_admin(&state, connection_id, move |client| notices::notifications(client, filter, max_id.as_deref())).await
+}
+
 #[tauri::command]
 pub async fn mastodon_home(connection_id: u32, max_id: Option<String>, state: tauri::State<'_, Connection>) -> Result<timeline::HomePage, AdminError> {
     run_admin(&state, connection_id, move |client| timeline::home(client, max_id.as_deref())).await
@@ -692,7 +700,11 @@ mod tests {
         let account: serde_json::Value = serde_json::from_str(include_str!("../../../core/data/samples/mastodon-account.json")).unwrap();
         let profile = timeline::profile(&account);
         let profile_page = ProfilePage { pinned: vec![timeline::status(&boosted)], pinned_error: None, items: vec![], next: None };
-        let actual = serde_json::json!({"home": home, "thread": thread, "reading": reading, "profile": profile, "profilePage": profile_page});
+        let notified: serde_json::Value = serde_json::from_str(include_str!("../../../core/data/samples/mastodon-notifications.json")).unwrap();
+        let notifications = notices::NotificationPage {
+            items: notices::groups(&notified).unwrap(), next: Some("41".into()) };
+        let actual = serde_json::json!({"home": home, "thread": thread, "reading": reading, "profile": profile, "profilePage": profile_page,
+            "notifications": notifications});
         if std::env::var_os("AXISMUNDI_UPDATE_FIXTURES").is_some() {
             std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/app/mastodon/mastodon-timeline.fixture.json"),
                 serde_json::to_string_pretty(&actual).unwrap() + "\n").unwrap();

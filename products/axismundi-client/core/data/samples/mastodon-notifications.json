@@ -1,0 +1,35 @@
+{
+  "accounts": [
+    {"id": "1", "username": "me", "acct": "me", "display_name": "Me", "avatar": "https://social.example/avatars/1.png", "url": "https://social.example/@me", "bot": false, "emojis": []},
+    {"id": "2", "username": "ana", "acct": "ana", "display_name": "Ana", "avatar": "https://social.example/avatars/2.png", "url": "https://social.example/@ana", "bot": false, "emojis": []},
+    {"id": "3", "username": "bo", "acct": "bo@elsewhere.example", "display_name": "", "avatar": "https://social.example/avatars/3.png", "url": "https://elsewhere.example/@bo", "bot": false, "emojis": []},
+    {"id": "4", "username": "reporter", "acct": "reporter", "display_name": "Reporter", "avatar": null, "url": "https://social.example/@reporter", "bot": false, "emojis": []}
+  ],
+  "statuses": [
+    {"id": "100", "created_at": "2026-12-29T10:00:00.000Z", "uri": "https://social.example/users/me/statuses/100", "url": "https://social.example/@me/100",
+     "content": "<p>A post of mine</p>", "spoiler_text": "", "sensitive": false, "visibility": "public", "in_reply_to_id": null, "in_reply_to_account_id": null,
+     "account": {"id": "1", "username": "me", "acct": "me", "display_name": "Me", "avatar": "https://social.example/avatars/1.png", "url": "https://social.example/@me", "bot": false, "emojis": []},
+     "media_attachments": [], "mentions": [], "emojis": [], "card": null, "poll": null, "reblog": null,
+     "replies_count": 1, "reblogs_count": 0, "favourites_count": 3},
+    {"id": "101", "created_at": "2026-12-29T11:00:00.000Z", "uri": "https://social.example/users/ana/statuses/101", "url": "https://social.example/@ana/101",
+     "content": "<p><span class=\"h-card\"><a href=\"https://social.example/@me\" class=\"u-url mention\">@<span>me</span></a></span> hello</p>", "spoiler_text": "", "sensitive": false,
+     "visibility": "public", "in_reply_to_id": "100", "in_reply_to_account_id": "1",
+     "account": {"id": "2", "username": "ana", "acct": "ana", "display_name": "Ana", "avatar": "https://social.example/avatars/2.png", "url": "https://social.example/@ana", "bot": false, "emojis": []},
+     "media_attachments": [], "mentions": [{"id": "1", "username": "me", "acct": "me", "url": "https://social.example/@me"}], "emojis": [], "card": null, "poll": null, "reblog": null,
+     "replies_count": 0, "reblogs_count": 0, "favourites_count": 0}
+  ],
+  "notification_groups": [
+    {"group_key": "ungrouped-50", "notifications_count": 1, "type": "mention", "most_recent_notification_id": "50", "page_min_id": "50", "page_max_id": "50",
+     "latest_page_notification_at": "2026-12-29T11:00:00.000Z", "sample_account_ids": ["2"], "status_id": "101"},
+    {"group_key": "favourite-100-123", "notifications_count": 3, "type": "favourite", "most_recent_notification_id": "49", "page_min_id": "45", "page_max_id": "49",
+     "latest_page_notification_at": "2026-12-29T10:30:00.000Z", "sample_account_ids": ["2", "3"], "status_id": "100"},
+    {"group_key": "follow-123", "notifications_count": 1, "type": "follow", "most_recent_notification_id": "44", "page_min_id": "44", "page_max_id": "44",
+     "latest_page_notification_at": "2026-12-29T09:00:00.000Z", "sample_account_ids": ["3"]},
+    {"group_key": "ungrouped-43", "notifications_count": 1, "type": "admin.report", "most_recent_notification_id": "43", "page_min_id": "43", "page_max_id": "43",
+     "latest_page_notification_at": "2026-12-29T08:00:00.000Z", "sample_account_ids": ["4"],
+     "report": {"id": "7", "category": "spam", "status_ids": ["900", "901"],
+       "target_account": {"id": "9", "username": "spammer", "acct": "spammer@elsewhere.example", "display_name": "Spammer", "avatar": null, "url": "https://elsewhere.example/@spammer", "bot": false, "emojis": []}}},
+    {"group_key": "ungrouped-42", "notifications_count": 1, "type": "something_new", "most_recent_notification_id": "42", "page_min_id": "42", "page_max_id": "42",
+     "latest_page_notification_at": "2026-12-29T07:00:00.000Z", "sample_account_ids": ["2"]}
+  ]
+}

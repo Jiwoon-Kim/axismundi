@@ -1,0 +1,43 @@
+<div class="scroller" #scroller (scroll)="scrolled()">
+  <div class="column">
+    <header class="bar">
+      @if (!server.large()) {
+        <button matIconButton type="button" aria-label="Mastodon sections" (click)="server.navOpen.set(true)"><mat-icon>menu</mat-icon></button>
+      }
+      <h1>Notifications</h1>
+      <button matIconButton type="button" aria-label="Refresh" matTooltip="Refresh" [disabled]="feed.loading() !== null"
+        (click)="feed.refresh()"><mat-icon>refresh</mat-icon></button>
+      @if (feed.loading() === "first" || feed.loading() === "refresh") { <mat-progress-bar mode="indeterminate" /> }
+    </header>
+
+    <!-- Mastodon web's filter bar: the choice stays on this device, and the column is read again from the top. -->
+    <nav mat-tab-nav-bar [tabPanel]="panel" aria-label="Notification filter">
+      @for (f of filters; track f.filter) {
+        <a mat-tab-link href="" [active]="feed.filter() === f.filter" (click)="$event.preventDefault(); choose(f.filter)">{{ f.label }}</a>
+      }
+    </nav>
+    <mat-tab-nav-panel #panel>
+      @if (feed.error()) { <p class="error" role="alert">{{ feed.error() }}</p> }
+
+      @if (feed.loaded() && !feed.items().length) {
+        <p class="empty">You don't have any notifications yet. When other people interact with you, you will see it here.</p>
+      }
+
+      <div role="feed" aria-label="Notifications" [attr.aria-busy]="feed.loading() !== null">
+        @for (g of feed.items(); track g.key) {
+          <app-mastodon-notification [attr.data-row]="g.key" [group]="g" [me]="server.summary()?.me?.id ?? null"
+            [domain]="server.domain()" [connectionId]="server.connectionId()" />
+        }
+      </div>
+
+      @if (feed.loaded()) {
+        <div class="end">
+          @if (feed.next()) {
+            <button matButton="outlined" type="button" [disabled]="feed.loading() !== null" (click)="feed.more()">
+              {{ feed.loading() === "more" ? "Loading…" : "More" }}</button>
+          }
+        </div>
+      }
+    </mat-tab-nav-panel>
+  </div>
+</div>

@@ -13,6 +13,11 @@
         <mat-icon matListItemIcon aria-hidden="true">home</mat-icon>
         <span matListItemTitle>Home</span>
       </a>
+      <a mat-list-item routerLink="notifications" routerLinkActive="active" #notices="routerLinkActive"
+        [attr.aria-current]="notices.isActive ? 'page' : null">
+        <mat-icon matListItemIcon aria-hidden="true">notifications</mat-icon>
+        <span matListItemTitle>Notifications</span>
+      </a>
       @if (server.summary()?.me?.id; as me) {
         <a mat-list-item [routerLink]="['accounts', me]" routerLinkActive="active" #profile="routerLinkActive"
           [attr.aria-current]="profile.isActive ? 'page' : null">
@@ -40,7 +45,7 @@
     } @else {
       <p class="note">This account's role has no administration areas.</p>
     }
-    <p class="note">Search, notifications and other timelines are not in this app yet.</p>
+    <p class="note">Search and other timelines are not in this app yet.</p>
   </mat-sidenav>
   <mat-sidenav-content><router-outlet /></mat-sidenav-content>
 </mat-sidenav-container>

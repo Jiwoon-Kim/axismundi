@@ -63,40 +63,7 @@
           </div>
         }
 
-        @if (s.quote; as quote) {
-          <!-- Mastodon web's QuotedStatus: the whole card opens the quoted post; its avatar and name, the profile. -->
-          <div class="quote" (click)="openQuote($event, quote.id)">
-            <p class="quote-title">
-              <a class="quote-avatar" [routerLink]="profileLink(quote.account.id)" tabindex="-1" aria-hidden="true">
-                @if (quote.account.avatar; as avatar) { <app-ap-image [url]="avatar" [connectionId]="connectionId()" /> }
-              </a>
-              <a class="quote-name" [routerLink]="profileLink(quote.account.id)"><app-mastodon-text [text]="authorName(quote.account)"
-                [emojis]="quote.account.emojis" [connectionId]="connectionId()" /></a>
-              <span aria-hidden="true">•</span>
-              <a class="quote-time" [routerLink]="['/mastodon/statuses', quote.id]" [matTooltip]="(quote.createdAt | date: 'medium') ?? ''">
-                <time [attr.datetime]="quote.createdAt">{{ shortTime(quote.createdAt, now) }}</time></a>
-            </p>
-            @if (quote.spoilerText.trim()) {
-              <p class="quote-box" dir="auto">Content: <app-mastodon-text [text]="quote.spoilerText" [emojis]="quote.emojis"
-                [connectionId]="connectionId()" /></p>
-            } @else {
-              @if (quote.inReplyToId && quote.inReplyToAccountId === quote.account.id) {
-                <p class="quote-reply">Continued thread</p>
-              }
-              <!-- The preview draws no quote of its own (REST nests only the next quote's id), so its "RE:" line stays. -->
-              @if (quote.content.trim()) {
-                <app-mastodon-content [html]="quote.content" [language]="quote.language" [emojis]="quote.emojis"
-                  [mentions]="quote.mentions" [connectionId]="connectionId()" />
-              }
-              @if (quote.poll; as poll) {
-                <p class="quote-box">Poll • {{ poll.expired ? "Closed" : "Accepting responses" }}</p>
-              }
-              @if (quoteMedia(quote); as media) {
-                <p class="quote-box">{{ media }}</p>
-              }
-            }
-          </div>
-        }
+        @if (s.quote; as quote) { <app-mastodon-quote [quote]="quote" [connectionId]="connectionId()" /> }
       }
 
       @if (mediaState() !== "none") {

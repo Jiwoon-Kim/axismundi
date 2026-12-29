@@ -121,6 +121,240 @@
     "next": "199",
     "partial": false
   },
+  "notifications": {
+    "items": [
+      {
+        "accounts": [
+          {
+            "acct": "ana",
+            "avatar": "https://social.example/avatars/2.png",
+            "bot": false,
+            "displayName": "Ana",
+            "emojis": [],
+            "id": "2",
+            "url": "https://social.example/@ana",
+            "username": "ana"
+          }
+        ],
+        "annualYear": null,
+        "at": "2026-12-29T11:00:00.000Z",
+        "collectionName": null,
+        "count": 1,
+        "key": "ungrouped-50",
+        "kind": "mention",
+        "pageMaxId": "50",
+        "report": null,
+        "severance": null,
+        "status": {
+          "account": {
+            "acct": "ana",
+            "avatar": "https://social.example/avatars/2.png",
+            "bot": false,
+            "displayName": "Ana",
+            "emojis": [],
+            "id": "2",
+            "url": "https://social.example/@ana",
+            "username": "ana"
+          },
+          "bookmarked": false,
+          "card": null,
+          "content": "<p><span class=\"h-card\"><a href=\"https://social.example/@me\" class=\"u-url mention\">@<span>me</span></a></span> hello</p>",
+          "createdAt": "2026-12-29T11:00:00.000Z",
+          "editedAt": null,
+          "emojis": [],
+          "favourited": false,
+          "favouritesCount": 0,
+          "id": "101",
+          "inReplyToAccountId": "1",
+          "inReplyToId": "100",
+          "language": null,
+          "media": [],
+          "mentions": [
+            {
+              "acct": "me",
+              "id": "1",
+              "url": "https://social.example/@me"
+            }
+          ],
+          "poll": null,
+          "quote": null,
+          "quotesCount": 0,
+          "reblog": null,
+          "reblogged": false,
+          "reblogsCount": 0,
+          "repliesCount": 0,
+          "sensitive": false,
+          "spoilerText": "",
+          "uri": "https://social.example/users/ana/statuses/101",
+          "url": "https://social.example/@ana/101",
+          "visibility": "public"
+        },
+        "warningAction": null
+      },
+      {
+        "accounts": [
+          {
+            "acct": "ana",
+            "avatar": "https://social.example/avatars/2.png",
+            "bot": false,
+            "displayName": "Ana",
+            "emojis": [],
+            "id": "2",
+            "url": "https://social.example/@ana",
+            "username": "ana"
+          },
+          {
+            "acct": "bo@elsewhere.example",
+            "avatar": "https://social.example/avatars/3.png",
+            "bot": false,
+            "displayName": "",
+            "emojis": [],
+            "id": "3",
+            "url": "https://elsewhere.example/@bo",
+            "username": "bo"
+          }
+        ],
+        "annualYear": null,
+        "at": "2026-12-29T10:30:00.000Z",
+        "collectionName": null,
+        "count": 3,
+        "key": "favourite-100-123",
+        "kind": "favourite",
+        "pageMaxId": "49",
+        "report": null,
+        "severance": null,
+        "status": {
+          "account": {
+            "acct": "me",
+            "avatar": "https://social.example/avatars/1.png",
+            "bot": false,
+            "displayName": "Me",
+            "emojis": [],
+            "id": "1",
+            "url": "https://social.example/@me",
+            "username": "me"
+          },
+          "bookmarked": false,
+          "card": null,
+          "content": "<p>A post of mine</p>",
+          "createdAt": "2026-12-29T10:00:00.000Z",
+          "editedAt": null,
+          "emojis": [],
+          "favourited": false,
+          "favouritesCount": 3,
+          "id": "100",
+          "inReplyToAccountId": null,
+          "inReplyToId": null,
+          "language": null,
+          "media": [],
+          "mentions": [],
+          "poll": null,
+          "quote": null,
+          "quotesCount": 0,
+          "reblog": null,
+          "reblogged": false,
+          "reblogsCount": 0,
+          "repliesCount": 1,
+          "sensitive": false,
+          "spoilerText": "",
+          "uri": "https://social.example/users/me/statuses/100",
+          "url": "https://social.example/@me/100",
+          "visibility": "public"
+        },
+        "warningAction": null
+      },
+      {
+        "accounts": [
+          {
+            "acct": "bo@elsewhere.example",
+            "avatar": "https://social.example/avatars/3.png",
+            "bot": false,
+            "displayName": "",
+            "emojis": [],
+            "id": "3",
+            "url": "https://elsewhere.example/@bo",
+            "username": "bo"
+          }
+        ],
+        "annualYear": null,
+        "at": "2026-12-29T09:00:00.000Z",
+        "collectionName": null,
+        "count": 1,
+        "key": "follow-123",
+        "kind": "follow",
+        "pageMaxId": "44",
+        "report": null,
+        "severance": null,
+        "status": null,
+        "warningAction": null
+      },
+      {
+        "accounts": [
+          {
+            "acct": "reporter",
+            "avatar": null,
+            "bot": false,
+            "displayName": "Reporter",
+            "emojis": [],
+            "id": "4",
+            "url": "https://social.example/@reporter",
+            "username": "reporter"
+          }
+        ],
+        "annualYear": null,
+        "at": "2026-12-29T08:00:00.000Z",
+        "collectionName": null,
+        "count": 1,
+        "key": "ungrouped-43",
+        "kind": "admin.report",
+        "pageMaxId": "43",
+        "report": {
+          "category": "spam",
+          "id": "7",
+          "statusCount": 2,
+          "target": {
+            "acct": "spammer@elsewhere.example",
+            "avatar": null,
+            "bot": false,
+            "displayName": "Spammer",
+            "emojis": [],
+            "id": "9",
+            "url": "https://elsewhere.example/@spammer",
+            "username": "spammer"
+          }
+        },
+        "severance": null,
+        "status": null,
+        "warningAction": null
+      },
+      {
+        "accounts": [
+          {
+            "acct": "ana",
+            "avatar": "https://social.example/avatars/2.png",
+            "bot": false,
+            "displayName": "Ana",
+            "emojis": [],
+            "id": "2",
+            "url": "https://social.example/@ana",
+            "username": "ana"
+          }
+        ],
+        "annualYear": null,
+        "at": "2026-12-29T07:00:00.000Z",
+        "collectionName": null,
+        "count": 1,
+        "key": "ungrouped-42",
+        "kind": "something_new",
+        "pageMaxId": "42",
+        "report": null,
+        "severance": null,
+        "status": null,
+        "warningAction": null
+      }
+    ],
+    "next": "41"
+  },
   "profile": {
     "acct": "b@example.org",
     "avatar": "https://files.mastodon.social/b.png",

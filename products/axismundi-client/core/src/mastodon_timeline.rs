@@ -294,7 +294,7 @@ pub fn pinned(client: &Client, account_id: &str) -> Result<Vec<Status>, Error> {
     statuses(&value)
 }
 
-fn author(value: &Value) -> Author {
+pub(crate) fn author(value: &Value) -> Author {
     Author {
         id: text(value, "id"),
         acct: text(value, "acct"),

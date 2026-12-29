@@ -1,0 +1,20 @@
+:host { display: block; border-block-end: 1px solid var(--mat-sys-outline-variant); }
+:host(.none) { border: 0; }
+/* Mastodon web's notification-ungrouped: a header line over the post, which keeps its own padding. */
+.ungrouped .header { display: flex; align-items: center; gap: 8px; margin: 0; padding: 16px 16px 0;
+  font: var(--mat-sys-label-large); color: var(--mat-sys-on-surface-variant); }
+.ungrouped .header mat-icon { inline-size: 18px; block-size: 18px; font-size: 18px; }
+.ungrouped app-mastodon-status ::ng-deep .status { border-block-end: 0; }
+/* Mastodon web's notification-group: the icon in its own column, beside the avatars, the sentence and the preview. */
+.group { display: flex; gap: 16px; padding: 16px; }
+.icon { flex: none; inline-size: 40px; display: flex; justify-content: flex-end; color: var(--mat-sys-on-surface-variant); }
+.main { flex: 1; min-width: 0; display: grid; gap: 8px; }
+.avatars { display: flex; flex-wrap: wrap; gap: 8px; }
+.avatar { position: relative; display: block; inline-size: 28px; block-size: 28px; overflow: hidden; border-radius: 50%;
+  background: var(--mat-sys-surface-container-highest); }
+.label { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); }
+.label time { white-space: nowrap; }
+.name { color: var(--mat-sys-on-surface); font-weight: 700; text-decoration: none; }
+.name:hover { text-decoration: underline; }
+/* A private mention or a like of one: Mastodon web tints the row. */
+.direct { background: color-mix(in srgb, var(--mat-sys-primary) 8%, transparent); }

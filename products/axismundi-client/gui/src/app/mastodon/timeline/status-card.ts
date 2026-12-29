@@ -8,6 +8,7 @@ import { MatTooltip } from "@angular/material/tooltip";
 import { MastodonContent, MastodonText } from "./mastodon-content";
 import { ApImageComponent } from "../../activitypub/ap-image.component";
 import { MastodonBlurhash } from "./mastodon-blurhash";
+import { MastodonQuote } from "./mastodon-quote";
 import { HomeFeed } from "./home-feed";
 import { type MastodonMedia, type MastodonStatus, VISIBILITY, authorName, counted, focusPosition, handle, mediaState, pollShare,
   profileLink, shortTime, shown } from "./timeline-model";
@@ -19,7 +20,7 @@ import { type MastodonMedia, type MastodonStatus, VISIBILITY, authorName, counte
  */
 @Component({
   selector: "app-mastodon-status",
-  imports: [DatePipe, RouterLink, MatButton, MatIconButton, MatIcon, MatTooltip, ApImageComponent, MastodonBlurhash, MastodonContent, MastodonText],
+  imports: [DatePipe, RouterLink, MatButton, MatIconButton, MatIcon, MatTooltip, ApImageComponent, MastodonBlurhash, MastodonContent, MastodonQuote, MastodonText],
   templateUrl: "./status-card.html",
   styleUrl: "./status-card.css",
 })
@@ -47,25 +48,6 @@ export class StatusCard {
   protected readonly shortTime = shortTime;
   protected readonly counted = counted;
   protected readonly now = Date.now();
-
-  /**
-   * What a quote preview says of its media. NON-STANDARD: Mastodon web draws the quoted post's images and video
-   * (blurred when sensitive) and "Audio file (duration)"; this preview names them for now.
-   */
-  protected quoteMedia(quote: MastodonStatus): string | null {
-    const media = quote.media;
-    if (!media.length) return null;
-    if (media.some(item => item.kind === "audio")) return "Audio file";
-    const what = media.some(item => item.kind === "video" || item.kind === "gifv") ? "Video" : media.length === 1 ? "Image" : `${media.length} images`;
-    return quote.sensitive ? `${what} • Sensitive` : what;
-  }
-
-  /** The quote card opens the quoted post, unless the click was on its own links or ended a selection. */
-  protected openQuote(event: MouseEvent, id: string): void {
-    event.stopPropagation();
-    if ((event.target as Element | null)?.closest("a, button") || window.getSelection()?.toString()) return;
-    void this.router.navigate(["/mastodon/statuses", id]);
-  }
 
   protected open(event: MouseEvent): void {
     // Links and buttons have their own destination (profile, thread, media, later the actions); only the rest of the

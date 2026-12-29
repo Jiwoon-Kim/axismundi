@@ -235,6 +235,8 @@ Actor 별 모델은 "WordPress 세션으로 로그인한 상태에서 다른 서
 IMAP/SMTP Account 를, WordPress AP 세션에 Mastodon·Lemmy 계정을 붙이는 것. 하게 되면 서버 측 결정이다.
 참고: Mastodon 은 AP C2S 를 구현하지 않고 자체 API 를 쓴다. "Mastodon 계정 추가" 는 AP C2S 가 아니라
 별도 어댑터이고 지금 범위 밖이다.
+**대체 (2026-12-17)**: 플랫폼 전용 라우트(Mastodon·Misskey·Lemmy·PeerTube)로 계획에 들어왔다 —
+[DESIGN-PLATFORM-ROUTES.md](DESIGN-PLATFORM-ROUTES.md).
 
 ### 연결 관리 UI
 

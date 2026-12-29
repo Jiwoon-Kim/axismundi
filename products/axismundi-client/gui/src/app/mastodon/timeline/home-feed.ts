@@ -5,9 +5,7 @@ import { errorText } from "../admin/admin-model";
 import {
   DEFAULT_READING, type MastodonPage, type MastodonReading, type MastodonStatus, gapFilled, laidOver, mediaHidden, textFolded,
 } from "./timeline-model";
-
-/** Where the reader was: the row at the top of the view and how far its top sat from the view's top. */
-export type Anchor = {id: string; offset: number};
+import type { Anchor } from "./scroll-anchor";
 
 /**
  * The home timeline of the shown Mastodon connection, kept while a thread is open so that going back finds the same

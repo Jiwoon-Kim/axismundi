@@ -1,0 +1,115 @@
+<div class="scroller" #scroller (scroll)="scrolled()">
+  <div class="column">
+    @let p = entry().profile();
+    <header class="bar">
+      <button matIconButton type="button" aria-label="Back" matTooltip="Back" (click)="back()"><mat-icon>arrow_back</mat-icon></button>
+      <h1>{{ p ? authorName(p) : "Profile" }}</h1>
+      @if (p?.url; as url) {
+        <button matIconButton type="button" aria-label="Open on its server" matTooltip="Open on its server"
+          (click)="openLink(url)"><mat-icon>open_in_new</mat-icon></button>
+      }
+      @if (entry().loading()) { <mat-progress-bar mode="indeterminate" /> }
+    </header>
+
+    @if (entry().error()) {
+      <div class="failed" role="alert">
+        <p class="error">{{ entry().error() }}</p>
+        <button matButton="outlined" type="button" (click)="retry()">Try again</button>
+      </div>
+    }
+
+    @if (p) {
+      <section class="profile" aria-label="Profile">
+        <div class="banner">
+          @if (p.header; as header) { <app-ap-image [url]="header" [connectionId]="server.connectionId()" /> }
+        </div>
+        <div class="identity">
+          <span class="avatar">
+            @if (p.avatar; as avatar) { <app-ap-image [url]="avatar" [alt]="''" [connectionId]="server.connectionId()" /> }
+          </span>
+          @if (own()) {
+            <!-- Editing comes with the write slice; Connections › Current user is the sign-in's diagnostics. -->
+            <button matButton="outlined" type="button" disabled>Edit profile</button>
+          }
+        </div>
+        <h2 class="name" dir="auto">{{ authorName(p) }}
+          @if (p.locked) { <mat-icon matTooltip="Approves followers by hand" aria-label="Approves followers by hand">lock</mat-icon> }
+        </h2>
+        <p class="handle">{{ handle(p, server.domain()) }}
+          @if (p.bot) { <span class="badge">Automated</span> }
+          @if (p.group) { <span class="badge">Group</span> }
+        </p>
+        @if (p.moved; as moved) {
+          <p class="moved">This account has moved to
+            <a [routerLink]="profileLink(moved.id)">{{ handle(moved, server.domain()) }}</a>.</p>
+        }
+        @if (p.note) {
+          <app-activitypub-body class="note" [text]="p.note" mediaType="text/html" [mentionList]="false"
+            [allowImage]="noImages" [policyKey]="p.id" [connectionId]="server.connectionId()" />
+        }
+        @if (p.fields.length) {
+          <dl class="fields">
+            @for (field of p.fields; track $index) {
+              <div class="field" [class.verified]="field.verifiedAt">
+                <dt dir="auto">{{ field.name }}</dt>
+                <dd>
+                  @if (field.verifiedAt) {
+                    <mat-icon [matTooltip]="'Verified ' + (field.verifiedAt | date: 'mediumDate')" aria-label="Verified link">verified</mat-icon>
+                  }
+                  <app-activitypub-body [text]="field.value" mediaType="text/html" [mentionList]="false"
+                    [allowImage]="noImages" [policyKey]="p.id + $index" [connectionId]="server.connectionId()" />
+                </dd>
+              </div>
+            }
+          </dl>
+        }
+        <p class="joined">
+          @if (p.createdAt) { Joined {{ p.createdAt | date: "mediumDate" }} }
+        </p>
+        <p class="counts">
+          <span><strong>{{ p.statusesCount }}</strong> Posts</span>
+          <span><strong>{{ p.followingCount }}</strong> Following</span>
+          <span><strong>{{ p.followersCount }}</strong> Followers</span>
+        </p>
+      </section>
+
+      <nav mat-tab-nav-bar [tabPanel]="panel" aria-label="Profile posts">
+        @for (t of tabs; track t.tab) {
+          <a mat-tab-link [routerLink]="[]" [queryParams]="{tab: t.tab === 'posts' ? null : t.tab}" queryParamsHandling="merge"
+            [replaceUrl]="true" [active]="tab() === t.tab">{{ t.label }}</a>
+        }
+      </nav>
+      <mat-tab-nav-panel #panel>
+        @let l = list();
+        @if (l.pinnedError()) { <p class="pinned-failed">Pinned posts could not be read.</p> }
+        <div role="feed" [attr.aria-label]="authorName(p) + ' posts'" [attr.aria-busy]="l.loading()">
+          @for (row of l.pinned(); track row.id) {
+            <div class="pinned" [attr.data-row]="'pin-' + row.id">
+              <p class="pin-label"><mat-icon aria-hidden="true">push_pin</mat-icon>Pinned</p>
+              <app-mastodon-status [row]="row" [domain]="server.domain()" [connectionId]="server.connectionId()" />
+            </div>
+          }
+          @for (row of l.items(); track row.id) {
+            <app-mastodon-status [attr.data-row]="row.id" [row]="row" [domain]="server.domain()" [connectionId]="server.connectionId()" />
+          }
+        </div>
+        @if (l.loaded() && !l.items().length && !l.pinned().length) {
+          <p class="empty">No posts here.</p>
+        }
+        @if (l.error()) {
+          <div class="failed" role="alert">
+            <p class="error">{{ l.error() }}</p>
+            <button matButton="outlined" type="button" (click)="retry()">Try again</button>
+          </div>
+        }
+        <div class="end">
+          @if (l.loading()) {
+            <mat-progress-bar mode="indeterminate" />
+          } @else if (l.next() && !l.error()) {
+            <button matButton="outlined" type="button" (click)="more()">More</button>
+          }
+        </div>
+      </mat-tab-nav-panel>
+    }
+  </div>
+</div>

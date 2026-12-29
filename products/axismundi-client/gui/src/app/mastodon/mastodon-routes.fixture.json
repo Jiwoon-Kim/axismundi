@@ -7,10 +7,10 @@
       "path": "/.well-known/oauth-authorization-server"
     },
     {
-      "action": "api/v1/accounts/credentials#show",
+      "action": "api/v1/accounts/statuses#index",
       "inApp": true,
       "method": "GET",
-      "path": "/api/v1/accounts/verify_credentials"
+      "path": "/api/v1/accounts/:account_id/statuses"
     },
     {
       "action": "api/v1/admin/accounts#index",

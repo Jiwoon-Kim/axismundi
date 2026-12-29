@@ -64,6 +64,8 @@ export class ActivitypubBodyComponent {
   /** `declared` is true for the document's own media and false for an `<img>` in its HTML. */
   readonly allowImage = input.required<(url: string, declared: boolean) => boolean>();
   readonly policyKey = input.required<unknown>();
+  /** Takes a link the app opens itself (a mention as an in-app profile); true when it did. Others open outside. */
+  readonly linkOpen = input<((href: string) => boolean) | null>(null);
   private readonly body = viewChild<ElementRef<HTMLDivElement>>("body");
 
   constructor() {
@@ -162,6 +164,7 @@ export class ActivitypubBodyComponent {
       return;
     }
     const url = httpUrl(anchor.getAttribute("href"));
+    if (url && this.linkOpen()?.(url.href)) return;
     if (url) void openUrl(url.href).catch(() => {});
   }
 }

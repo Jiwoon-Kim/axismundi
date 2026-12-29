@@ -1,0 +1,31 @@
+{
+  "id": "2",
+  "username": "b",
+  "acct": "b@example.org",
+  "display_name": "B",
+  "locked": false,
+  "bot": false,
+  "group": false,
+  "created_at": "2024-03-01T00:00:00.000Z",
+  "note": "<p>Cooks <a href=\"https://example.org/tags/soup\" class=\"mention hashtag\">#soup</a></p>",
+  "url": "https://example.org/@b",
+  "avatar": "https://files.mastodon.social/b.png",
+  "header": "https://mastodon.social/headers/original/missing.png",
+  "followers_count": 12,
+  "following_count": 3,
+  "statuses_count": 40,
+  "fields": [
+    {
+      "name": "Site",
+      "value": "<a href=\"https://example.org\" rel=\"me\">example.org</a>",
+      "verified_at": "2025-01-01T00:00:00.000+00:00"
+    }
+  ],
+  "moved": {
+    "id": "3",
+    "acct": "b@new.example",
+    "display_name": "B",
+    "avatar": null,
+    "url": "https://new.example/@b"
+  }
+}

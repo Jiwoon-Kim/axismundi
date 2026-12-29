@@ -8,7 +8,8 @@ import { MatTooltip } from "@angular/material/tooltip";
 import { ActivitypubBodyComponent } from "../../activitypub/activitypub-body.component";
 import { ApImageComponent } from "../../activitypub/ap-image.component";
 import { HomeFeed } from "./home-feed";
-import { type MastodonMedia, type MastodonStatus, VISIBILITY, authorName, handle, mediaState, pollShare, shortTime, shown } from "./timeline-model";
+import { type MastodonMedia, type MastodonStatus, VISIBILITY, authorName, handle, mediaState, mentioned, pollShare,
+  profileLink, shortTime, shown } from "./timeline-model";
 
 /**
  * One Mastodon status as a feed reads it: who, when, the warning and text, media, link card, poll and quote. A boost
@@ -39,11 +40,20 @@ export class StatusCard {
   protected readonly authorName = authorName;
   protected readonly handle = handle;
   protected readonly pollShare = pollShare;
+  protected readonly profileLink = profileLink;
+  /** A mention in the content opens the account's profile here; other links open outside. */
+  protected readonly openMention = (href: string): boolean => {
+    const mention = mentioned(this.status(), href);
+    if (mention) void this.router.navigate(profileLink(mention.id));
+    return !!mention;
+  };
   /** Mastodon's HTML carries no images of its own; an `<img>` in it stays a label. */
   protected readonly noImages = () => false;
 
   protected open(event: MouseEvent): void {
-    if (this.focus() || (event.target as Element | null)?.closest("a, button, app-activitypub-body a")) return;
+    // Links and buttons have their own destination (profile, thread, media, later the actions); only the rest of the
+    // card opens the thread, and not when the click ended a text selection.
+    if (this.focus() || (event.target as Element | null)?.closest("a, button")) return;
     if (window.getSelection()?.toString()) return;
     void this.router.navigate(["/mastodon/statuses", this.status().id]);
   }

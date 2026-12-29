@@ -27,6 +27,31 @@ export type MastodonMedia = {
   height: number | null;
 };
 
+export type MastodonMention = {id: string; acct: string; url: string};
+
+export type MastodonProfile = {
+  id: string;
+  acct: string;
+  displayName: string;
+  /** HTML; shown through the sanitizing body. */
+  note: string;
+  url: string | null;
+  avatar: string | null;
+  header: string | null;
+  locked: boolean;
+  bot: boolean;
+  group: boolean;
+  createdAt: string | null;
+  statusesCount: number;
+  followersCount: number;
+  followingCount: number;
+  fields: {name: string; value: string; verifiedAt: string | null}[];
+  moved: MastodonAuthor | null;
+};
+
+export type ProfileTab = "posts" | "replies" | "media";
+export type MastodonProfilePage = {pinned: MastodonStatus[]; pinnedError: string | null; items: MastodonStatus[]; next: string | null};
+
 export type MastodonCard = {url: string; title: string; description: string; providerName: string; image: string | null};
 export type MastodonPoll = {
   options: {title: string; votesCount: number | null}[];
@@ -57,6 +82,7 @@ export type MastodonStatus = {
   reblogged: boolean;
   bookmarked: boolean;
   media: MastodonMedia[];
+  mentions: MastodonMention[];
   card: MastodonCard | null;
   poll: MastodonPoll | null;
   quote: MastodonStatus | null;
@@ -97,12 +123,22 @@ export function mediaHidden(status: MastodonStatus, reading: MastodonReading): b
   return status.sensitive;
 }
 
-export function authorName(author: MastodonAuthor): string {
+/** The account a link in a status's content mentions, by the link's href; null for any other link. */
+export function mentioned(status: MastodonStatus, href: string): MastodonMention | null {
+  return status.mentions.find(mention => mention.url === href) ?? null;
+}
+
+/** The app's address for a profile. */
+export function profileLink(accountId: string): string[] {
+  return ["/mastodon/accounts", accountId];
+}
+
+export function authorName(author: {displayName: string; acct: string}): string {
   return author.displayName.trim() || author.acct;
 }
 
 /** `@user@domain`, with the connected server's domain added to a local account. */
-export function handle(author: MastodonAuthor, domain: string): string {
+export function handle(author: {acct: string}, domain: string): string {
   return author.acct.includes("@") || !domain ? `@${author.acct}` : `@${author.acct}@${domain}`;
 }
 

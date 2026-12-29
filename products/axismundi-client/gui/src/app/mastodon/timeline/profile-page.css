@@ -1,0 +1,35 @@
+.profile { padding-block-end: 12px; border-block-end: 1px solid var(--mat-sys-outline-variant); }
+.banner { position: relative; aspect-ratio: 3 / 1; background: var(--mat-sys-surface-container-highest); }
+.identity { display: flex; align-items: flex-end; justify-content: space-between; padding-inline: 16px; margin-block-start: -44px; }
+.identity .avatar { position: relative; display: block; inline-size: 88px; block-size: 88px; overflow: hidden;
+  border-radius: var(--mat-sys-corner-large); border: 4px solid var(--mat-sys-surface); background: var(--mat-sys-surface-container-highest); }
+.name { display: flex; align-items: center; gap: 6px; margin: 8px 16px 0; font: var(--mat-sys-headline-small); }
+.name mat-icon { width: 20px; height: 20px; font-size: 20px; color: var(--mat-sys-on-surface-variant); }
+.handle { display: flex; align-items: center; gap: 8px; margin: 0 16px; font: var(--mat-sys-body-medium);
+  color: var(--mat-sys-on-surface-variant); overflow-wrap: anywhere; }
+.badge { font: var(--mat-sys-label-small); padding: 0 6px; border-radius: var(--mat-sys-corner-extra-small);
+  background: var(--mat-sys-secondary-container); color: var(--mat-sys-on-secondary-container); }
+.moved { margin: 12px 16px 0; padding: 8px 12px; border-radius: var(--mat-sys-corner-medium);
+  background: var(--mat-sys-surface-container-high); }
+.moved a { color: var(--mat-sys-primary); }
+.note { margin: 12px 16px 0; font: var(--mat-sys-body-large); }
+.note ::ng-deep p { margin: 0 0 8px; }
+.note ::ng-deep a, .fields ::ng-deep a { color: var(--mat-sys-primary); }
+.fields { margin: 12px 16px 0; border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--mat-sys-corner-medium); overflow: hidden; }
+.field { display: grid; grid-template-columns: minmax(6rem, 30%) minmax(0, 1fr); gap: 12px; padding: 8px 12px; }
+.field + .field { border-block-start: 1px solid var(--mat-sys-outline-variant); }
+.field.verified { background: color-mix(in srgb, var(--mat-sys-tertiary) 10%, transparent); }
+.field dt { font: var(--mat-sys-label-large); color: var(--mat-sys-on-surface-variant); overflow-wrap: anywhere; }
+.field dd { display: flex; align-items: center; gap: 4px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.field dd mat-icon { flex: none; width: 18px; height: 18px; font-size: 18px; color: var(--mat-sys-tertiary); }
+.joined { margin: 12px 16px 0; font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); }
+.counts { display: flex; flex-wrap: wrap; gap: 16px; margin: 8px 16px 0; font: var(--mat-sys-body-medium);
+  color: var(--mat-sys-on-surface-variant); }
+.counts strong { color: var(--mat-sys-on-surface); font-weight: 500; }
+.pin-label { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 16px 0 48px; font: var(--mat-sys-label-medium);
+  color: var(--mat-sys-on-surface-variant); }
+.pin-label mat-icon { width: 16px; height: 16px; font-size: 16px; }
+.end mat-progress-bar { inline-size: 100%; }
+.failed { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 16px; }
+.failed .error { margin: 0; flex: 1; }
+.pinned-failed { margin: 0; padding: 8px 16px 0; font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }

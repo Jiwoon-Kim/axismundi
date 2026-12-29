@@ -46,6 +46,14 @@ pub struct Media {
     pub height: Option<u64>,
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mention {
+    pub id: String,
+    pub acct: String,
+    pub url: String,
+}
+
 /// The link preview Mastodon made for the first link.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -103,6 +111,8 @@ pub struct Status {
     pub reblogged: bool,
     pub bookmarked: bool,
     pub media: Vec<Media>,
+    /// Accounts the content mentions: their `url` is the href of the mention link in `content`.
+    pub mentions: Vec<Mention>,
     pub card: Option<Card>,
     pub poll: Option<Poll>,
     /// A quoted status that is shown (Mastodon 4.4+ quotes); its text only, as a reference.
@@ -127,6 +137,99 @@ pub struct Reading {
     pub expand_media: String,
     /// `reading:expand:spoilers`: open content warnings from the start.
     pub expand_spoilers: bool,
+}
+
+/// A profile as `GET /api/v1/accounts/:id` gives it: the same screen for the signed-in account and any other.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Profile {
+    pub id: String,
+    pub acct: String,
+    pub display_name: String,
+    /// The bio as the server's HTML; the GUI sanitizes it again.
+    pub note: String,
+    pub url: Option<String>,
+    pub avatar: Option<String>,
+    /// None when the account has no header image (the server's placeholder).
+    pub header: Option<String>,
+    pub locked: bool,
+    pub bot: bool,
+    pub group: bool,
+    pub created_at: Option<String>,
+    pub statuses_count: u64,
+    pub followers_count: u64,
+    pub following_count: u64,
+    pub fields: Vec<ProfileField>,
+    /// The account it moved to, if it did.
+    pub moved: Option<Author>,
+}
+
+/// A profile field: its value is HTML (a link, usually).
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileField {
+    pub name: String,
+    pub value: String,
+    pub verified_at: Option<String>,
+}
+
+pub fn profile(value: &Value) -> Profile {
+    let image = |key: &str| some(value, key).filter(|url| !url.ends_with("/missing.png"));
+    Profile {
+        id: text(value, "id"),
+        acct: text(value, "acct"),
+        display_name: text(value, "display_name"),
+        note: text(value, "note"),
+        url: some(value, "url"),
+        avatar: some(value, "avatar"),
+        header: image("header"),
+        locked: flag(value, "locked"),
+        bot: flag(value, "bot"),
+        group: flag(value, "group"),
+        created_at: some(value, "created_at"),
+        statuses_count: count(value, "statuses_count"),
+        followers_count: count(value, "followers_count"),
+        following_count: count(value, "following_count"),
+        fields: value.get("fields").and_then(Value::as_array).map(|list| list.iter().map(|field| ProfileField {
+            name: text(field, "name"),
+            value: text(field, "value"),
+            verified_at: some(field, "verified_at"),
+        }).collect()).unwrap_or_default(),
+        moved: present(value, "moved").as_ref().map(author),
+    }
+}
+
+/// Which of a profile's lists: Mastodon web's Posts (no replies, pinned first), Posts and replies, Media.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProfileTab {
+    Posts,
+    Replies,
+    Media,
+}
+
+/// `GET /api/v1/accounts/:id`.
+pub fn account(client: &Client, account_id: &str) -> Result<Profile, Error> {
+    Ok(profile(&client.get(&format!("/api/v1/accounts/{}", id(account_id)?))?))
+}
+
+/// `GET /api/v1/accounts/:id/statuses` for a tab, newest first; `max_id` continues below the last page.
+pub fn account_statuses(client: &Client, account_id: &str, tab: ProfileTab, max_id: Option<&str>) -> Result<Page<Status>, Error> {
+    let mut pairs = vec![("limit", PAGE.to_owned())];
+    match tab {
+        ProfileTab::Posts => pairs.push(("exclude_replies", "true".to_owned())),
+        ProfileTab::Replies => {}
+        ProfileTab::Media => pairs.push(("only_media", "true".to_owned())),
+    }
+    if let Some(max_id) = max_id { pairs.push(("max_id", id(max_id)?.to_owned())); }
+    let (value, next) = client.get_list(&format!("/api/v1/accounts/{}/statuses", id(account_id)?), &pairs)?;
+    Ok(Page { items: statuses(&value)?, next })
+}
+
+/// The account's pinned posts (`pinned=true`), shown above Posts.
+pub fn pinned(client: &Client, account_id: &str) -> Result<Vec<Status>, Error> {
+    let (value, _) = client.get_list(&format!("/api/v1/accounts/{}/statuses", id(account_id)?), &[("pinned", "true".to_owned())])?;
+    statuses(&value)
 }
 
 fn author(value: &Value) -> Author {
@@ -206,6 +309,9 @@ pub fn status(value: &Value) -> Status {
         reblogged: flag(value, "reblogged"),
         bookmarked: flag(value, "bookmarked"),
         media: value.get("media_attachments").and_then(Value::as_array).map(|list| list.iter().map(media).collect()).unwrap_or_default(),
+        mentions: value.get("mentions").and_then(Value::as_array).map(|list| list.iter().map(|mention| Mention {
+            id: text(mention, "id"), acct: text(mention, "acct"), url: text(mention, "url"),
+        }).collect()).unwrap_or_default(),
         card: present(value, "card").as_ref().and_then(card),
         poll: present(value, "poll").as_ref().and_then(poll),
         // A quote is `{state, quoted_status}`; only an accepted one carries the status.
@@ -271,7 +377,8 @@ mod tests {
         assert!(shown.account.bot);
         assert_eq!(shown.spoiler_text, "Food");
         assert!(shown.sensitive);
-        assert_eq!(excerpt(shown), "Hello #x");
+        assert_eq!(excerpt(shown), "Hello @c #x");
+        assert_eq!(shown.mentions[0].url, "https://example.net/@c");
         let image = &shown.media[0];
         assert_eq!(image.preview_url.as_deref(), Some("https://files.mastodon.social/s.jpg"), "the server's copy is what shows");
         assert_eq!(image.remote_url.as_deref(), Some("https://example.org/o.jpg"));
@@ -279,6 +386,17 @@ mod tests {
         assert_eq!(shown.card.as_ref().map(|card| card.title.as_str()), Some("Recipe"));
         assert!(shown.quote.is_none(), "a quote not accepted has no status");
         assert!(row.reblog.as_ref().unwrap().reblog.is_none());
+    }
+
+    #[test]
+    fn a_profile_reads_its_fields_and_drops_the_placeholder_header() {
+        let value: Value = serde_json::from_str(include_str!("../data/samples/mastodon-account.json")).unwrap();
+        let shown = profile(&value);
+        assert_eq!(shown.acct, "b@example.org");
+        assert!(shown.header.is_none(), "missing.png is no header");
+        assert_eq!(shown.fields[0].name, "Site");
+        assert!(shown.fields[0].verified_at.is_some());
+        assert_eq!(shown.moved.as_ref().map(|moved| moved.acct.as_str()), Some("b@new.example"));
     }
 
     #[test]

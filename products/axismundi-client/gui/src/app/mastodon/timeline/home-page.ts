@@ -4,7 +4,8 @@ import { MatIcon } from "@angular/material/icon";
 import { MatProgressBar } from "@angular/material/progress-bar";
 import { MatTooltip } from "@angular/material/tooltip";
 import { MastodonServer } from "../mastodon-server";
-import { type Anchor, HomeFeed } from "./home-feed";
+import { HomeFeed } from "./home-feed";
+import { type Anchor, anchorIn, restoreIn } from "./scroll-anchor";
 import { StatusCard } from "./status-card";
 
 /**
@@ -48,23 +49,12 @@ export class HomePage {
     });
   }
 
-  /** The first row whose bottom is below the view's top, and how far its top is from the view's top. */
   private current(): Anchor | null {
-    const scroller = this.scroller().nativeElement;
-    const top = scroller.getBoundingClientRect().top;
-    for (const row of scroller.querySelectorAll<HTMLElement>("[data-row]")) {
-      const box = row.getBoundingClientRect();
-      if (box.bottom > top + 1) return {id: row.dataset["row"]!, offset: box.top - top};
-    }
-    return null;
+    return anchorIn(this.scroller().nativeElement);
   }
 
   private restore(anchor: Anchor | null): void {
-    if (!anchor) return;
-    const scroller = this.scroller().nativeElement;
-    const row = scroller.querySelector<HTMLElement>(`[data-row="${CSS.escape(anchor.id)}"]`);
-    if (!row) return;
-    scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.offset;
+    restoreIn(this.scroller().nativeElement, anchor);
   }
 
   protected refresh(): void {

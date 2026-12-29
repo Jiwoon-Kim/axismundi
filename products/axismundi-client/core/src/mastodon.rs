@@ -237,6 +237,8 @@ pub const USED_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/v1/statuses/:id"),
     ("GET", "/api/v1/statuses/:status_id/context"),
     ("GET", "/api/v1/preferences"),
+    ("GET", "/api/v1/accounts/:id"),
+    ("GET", "/api/v1/accounts/:account_id/statuses"),
 ];
 
 /// The catalogue, each route marked with whether this app calls it.

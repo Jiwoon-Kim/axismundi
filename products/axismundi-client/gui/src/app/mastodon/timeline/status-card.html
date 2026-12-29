@@ -2,21 +2,24 @@
 <article class="status" [class.focus]="focus()" (click)="open($event)"
   [attr.aria-label]="authorName(s.account) + ', ' + time()">
   @if (row().reblog) {
-    <p class="context"><mat-icon aria-hidden="true">repeat</mat-icon><span>{{ authorName(row().account) }} boosted</span></p>
+    <p class="context"><mat-icon aria-hidden="true">repeat</mat-icon>
+      <a class="booster" [routerLink]="profileLink(row().account.id)">{{ authorName(row().account) }}</a><span>boosted</span></p>
   } @else if (s.inReplyToId && !focus()) {
     <p class="context"><mat-icon aria-hidden="true">reply</mat-icon><span>Reply</span></p>
   }
   <div class="body">
-    <span class="avatar" aria-hidden="true">
+    <a class="avatar" [routerLink]="profileLink(s.account.id)" tabindex="-1" aria-hidden="true">
       @if (s.account.avatar; as avatar) { <app-ap-image [url]="avatar" [connectionId]="connectionId()" /> }
-    </span>
+    </a>
     <div class="main">
       <header>
-        <span class="who">
-          <span class="name" dir="auto">{{ authorName(s.account) }}</span>
-          @if (s.account.bot) { <span class="badge">Automated</span> }
+        <a class="who" [routerLink]="profileLink(s.account.id)">
+          <span class="name-line">
+            <span class="name" dir="auto">{{ authorName(s.account) }}</span>
+            @if (s.account.bot) { <span class="badge">Automated</span> }
+          </span>
           <span class="handle">{{ handle(s.account, domain()) }}</span>
-        </span>
+        </a>
         <span class="meta">
           @if (visibility(); as v) {
             @if (s.visibility !== "public") { <mat-icon [matTooltip]="v.label" [attr.aria-label]="v.label">{{ v.icon }}</mat-icon> }
@@ -41,7 +44,7 @@
 
       @if (!folded()) {
         <app-activitypub-body class="content" [text]="s.content" mediaType="text/html" [language]="s.language"
-          [mentionList]="false" [allowImage]="noImages" [policyKey]="s.id" [connectionId]="connectionId()" />
+          [mentionList]="false" [allowImage]="noImages" [policyKey]="s.id" [connectionId]="connectionId()" [linkOpen]="openMention" />
 
         @if (s.poll; as poll) {
           <div class="poll">

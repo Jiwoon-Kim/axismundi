@@ -69,6 +69,7 @@ export const routes: Routes = [
       {path: "", pathMatch: "full", redirectTo: "home"},
       {path: "home", loadComponent: () => import("./mastodon/timeline/home-page").then(m => m.HomePage)},
       {path: "statuses/:id", loadComponent: () => import("./mastodon/timeline/thread-page").then(m => m.ThreadPage)},
+      {path: "accounts/:id", loadComponent: () => import("./mastodon/timeline/profile-page").then(m => m.ProfilePage)},
       {
         path: "admin/reports",
         loadComponent: () => import("./mastodon/admin/reports-page").then(m => m.ReportsPage),

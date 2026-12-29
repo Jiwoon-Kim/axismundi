@@ -469,6 +469,45 @@ pub async fn mastodon_thread(connection_id: u32, id: String, state: tauri::State
     run_admin(&state, connection_id, move |client| Ok(Thread { status: timeline::one(client, &id)?, context: timeline::context(client, &id)? })).await
 }
 
+/// A profile, the signed-in account's or anyone's.
+#[tauri::command]
+pub async fn mastodon_account(connection_id: u32, id: String, state: tauri::State<'_, Connection>) -> Result<timeline::Profile, AdminError> {
+    run_admin(&state, connection_id, move |client| timeline::account(client, &id)).await
+}
+
+/// One page of a profile's tab. The first page of Posts carries the pinned posts in `pinned`; they are extra, so a
+/// failure to read them leaves the page as it is and says so in `pinned_error`.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfilePage {
+    pub pinned: Vec<timeline::Status>,
+    pub pinned_error: Option<String>,
+    pub items: Vec<timeline::Status>,
+    pub next: Option<String>,
+}
+
+#[tauri::command]
+pub async fn mastodon_account_statuses(
+    connection_id: u32,
+    id: String,
+    tab: timeline::ProfileTab,
+    max_id: Option<String>,
+    state: tauri::State<'_, Connection>,
+) -> Result<ProfilePage, AdminError> {
+    run_admin(&state, connection_id, move |client| {
+        let page = timeline::account_statuses(client, &id, tab, max_id.as_deref())?;
+        let (pinned, pinned_error) = if tab == timeline::ProfileTab::Posts && max_id.is_none() {
+            match timeline::pinned(client, &id) {
+                Ok(pinned) => (pinned, None),
+                Err(error) => (Vec::new(), Some(error.to_string())),
+            }
+        } else {
+            (Vec::new(), None)
+        };
+        Ok(ProfilePage { pinned, pinned_error, items: page.items, next: page.next })
+    }).await
+}
+
 /// The account's own choice of what starts open: content warnings and sensitive media.
 #[tauri::command]
 pub async fn mastodon_reading(connection_id: u32, state: tauri::State<'_, Connection>) -> Result<timeline::Reading, AdminError> {
@@ -649,7 +688,10 @@ mod tests {
         let home = admin_api::Page { items: vec![timeline::status(&row)], next: Some("199".into()) };
         let thread = Thread { status: timeline::status(&boosted), context: timeline::Context { ancestors: vec![], descendants: vec![] } };
         let reading = timeline::Reading { expand_media: "default".into(), expand_spoilers: false };
-        let actual = serde_json::json!({"home": home, "thread": thread, "reading": reading});
+        let account: serde_json::Value = serde_json::from_str(include_str!("../../../core/data/samples/mastodon-account.json")).unwrap();
+        let profile = timeline::profile(&account);
+        let profile_page = ProfilePage { pinned: vec![timeline::status(&boosted)], pinned_error: None, items: vec![], next: None };
+        let actual = serde_json::json!({"home": home, "thread": thread, "reading": reading, "profile": profile, "profilePage": profile_page});
         if std::env::var_os("AXISMUNDI_UPDATE_FIXTURES").is_some() {
             std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/app/mastodon/mastodon-timeline.fixture.json"),
                 serde_json::to_string_pretty(&actual).unwrap() + "\n").unwrap();

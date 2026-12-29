@@ -1,5 +1,8 @@
 .column { position: relative; }
 .focus-row { border-block-end: 1px solid var(--mat-sys-outline-variant); }
-.replies { margin: 0; padding: 12px 16px 4px; font: var(--mat-sys-title-small); color: var(--mat-sys-on-surface-variant); }
 .nested { padding-inline-start: 32px; }
 .tail { block-size: 70vh; }
+.bar .title { text-align: center; font: var(--mat-sys-title-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Balances the back button so the title sits in the middle. */
+.title-end { flex: none; inline-size: 48px; }
+.status-line { font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); }

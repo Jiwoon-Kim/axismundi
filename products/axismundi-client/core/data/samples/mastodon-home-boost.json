@@ -66,8 +66,13 @@
           "small": {
             "width": 640,
             "height": 480
+          },
+          "focus": {
+            "x": -0.5,
+            "y": 2.0
           }
-        }
+        },
+        "blurhash": "LEHV6nWB2yk8pyo0adR*.7kCMdnj"
       }
     ],
     "card": {

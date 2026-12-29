@@ -8,6 +8,7 @@ import type { MastodonEmoji } from "./mastodon-content-model";
 export type MastodonAuthor = {
   id: string;
   acct: string;
+  username: string;
   displayName: string;
   avatar: string | null;
   url: string | null;
@@ -28,13 +29,25 @@ export type MastodonMedia = {
   description: string | null;
   width: number | null;
   height: number | null;
+  /** A blurred stand-in for the image, before it arrives and while it stays hidden. */
+  blurhash: string | null;
+  /** `meta.focus`: the point to keep in view when cropped, -1..1 each way, y pointing up. */
+  focus: {x: number; y: number} | null;
 };
+
+/** `object-position` for a cropped image, from Mastodon's focus (web: `x/2+0.5`, `-y/2+0.5`); centre without one. */
+export function focusPosition(media: Pick<MastodonMedia, "focus">): string {
+  if (!media.focus) return "50% 50%";
+  const percent = (value: number) => `${Math.round((value / 2 + 0.5) * 1000) / 10}%`;
+  return `${percent(media.focus.x)} ${percent(-media.focus.y)}`;
+}
 
 export type MastodonMention = {id: string; acct: string; url: string};
 
 export type MastodonProfile = {
   id: string;
   acct: string;
+  username: string;
   displayName: string;
   /** HTML; shown through the sanitizing body. */
   note: string;
@@ -57,7 +70,8 @@ export type MastodonProfile = {
 export type ProfileTab = "posts" | "replies" | "media";
 export type MastodonProfilePage = {pinned: MastodonStatus[]; pinnedError: string | null; items: MastodonStatus[]; next: string | null};
 
-export type MastodonCard = {url: string; title: string; description: string; providerName: string; image: string | null};
+export type MastodonCard = {url: string; title: string; description: string; providerName: string; image: string | null;
+  blurhash: string | null};
 export type MastodonPoll = {
   options: {title: string; votesCount: number | null}[];
   expired: boolean;
@@ -84,6 +98,7 @@ export type MastodonStatus = {
   repliesCount: number;
   reblogsCount: number;
   favouritesCount: number;
+  quotesCount: number;
   favourited: boolean;
   reblogged: boolean;
   bookmarked: boolean;
@@ -136,8 +151,9 @@ export function profileLink(accountId: string): string[] {
   return ["/mastodon/accounts", accountId];
 }
 
-export function authorName(author: {displayName: string; acct: string}): string {
-  return author.displayName.trim() || author.acct;
+/** The display name, or the username when it is empty, as Mastodon web (`createAccountFromServerJSON`). */
+export function authorName(author: {displayName: string; acct: string; username?: string}): string {
+  return author.displayName.trim() || author.username || author.acct.split("@")[0]!;
 }
 
 /** `@user@domain`, with the connected server's domain added to a local account. */
@@ -165,6 +181,11 @@ export const VISIBILITY: Record<string, {icon: string; label: string}> = {
   private: {icon: "lock", label: "Followers only"},
   direct: {icon: "alternate_email", label: "Private mention"},
 };
+
+/** "1 reply", "3 replies": Mastodon web's counted words (`status.replies_count` and the like). */
+export function counted(count: number, one: string, other: string): string {
+  return `${count} ${count === 1 ? one : other}`;
+}
 
 /** A poll option's share of the votes, in whole percent; null while the server hides counts. */
 export function pollShare(poll: MastodonPoll, votes: number | null): number | null {

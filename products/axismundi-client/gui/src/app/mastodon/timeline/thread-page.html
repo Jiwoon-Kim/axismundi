@@ -2,7 +2,10 @@
   <div class="column">
     <header class="bar">
       <button matIconButton type="button" aria-label="Back" matTooltip="Back" (click)="back()"><mat-icon>arrow_back</mat-icon></button>
-      <h1>Post</h1>
+      <!-- Mastodon web: "Post by {name}", centered. -->
+      <h1 class="title">@if (thread(); as t) { Post by <app-mastodon-text [text]="authorName((t.status.reblog ?? t.status).account)"
+        [emojis]="(t.status.reblog ?? t.status).account.emojis" [connectionId]="server.connectionId()" /> } @else { Post }</h1>
+      <span class="title-end" aria-hidden="true"></span>
       @if (loading()) { <mat-progress-bar mode="indeterminate" /> }
     </header>
 
@@ -15,13 +18,12 @@
       <app-mastodon-status class="focus-row" [row]="t.status" [focus]="true" [domain]="server.domain()"
         [connectionId]="server.connectionId()" />
       @if (t.context.descendants.length) {
-        <h2 class="replies">Replies</h2>
         @for (row of t.context.descendants; track row.id) {
           <app-mastodon-status [class.nested]="row.inReplyToId !== t.status.id" [row]="row" [domain]="server.domain()"
             [connectionId]="server.connectionId()" />
         }
       } @else {
-        <p class="status-line">No replies.</p>
+        <p class="status-line">Nothing else has been added to the conversation yet.</p>
       }
       <!-- Room to put the status at the top of the view even when little follows it. -->
       <div class="tail"></div>

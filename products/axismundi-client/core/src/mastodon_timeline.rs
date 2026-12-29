@@ -23,6 +23,8 @@ pub struct Author {
     pub id: String,
     /// `user` for a local account, `user@domain` for a remote one.
     pub acct: String,
+    /// The local name, what Mastodon web shows when `display_name` is empty.
+    pub username: String,
     pub display_name: String,
     pub avatar: Option<String>,
     pub url: Option<String>,
@@ -67,6 +69,16 @@ pub struct Media {
     /// From `meta.small` (else `meta.original`), for reserving space before the image arrives.
     pub width: Option<u64>,
     pub height: Option<u64>,
+    /// A blurred stand-in drawn before the image arrives and while sensitive media stay hidden.
+    pub blurhash: Option<String>,
+    /// The point to keep in view when the image is cropped (`meta.focus`, -1..1 each way, y up).
+    pub focus: Option<Focus>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Focus {
+    pub x: f64,
+    pub y: f64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -86,6 +98,7 @@ pub struct Card {
     pub description: String,
     pub provider_name: String,
     pub image: Option<String>,
+    pub blurhash: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -132,6 +145,8 @@ pub struct Status {
     pub replies_count: u64,
     pub reblogs_count: u64,
     pub favourites_count: u64,
+    /// How many posts quote this one (Mastodon 4.4+; 0 on older servers).
+    pub quotes_count: u64,
     pub favourited: bool,
     pub reblogged: bool,
     pub bookmarked: bool,
@@ -172,6 +187,7 @@ pub struct Reading {
 pub struct Profile {
     pub id: String,
     pub acct: String,
+    pub username: String,
     pub display_name: String,
     /// The bio as the server's HTML; the GUI sanitizes it again.
     pub note: String,
@@ -207,6 +223,7 @@ pub fn profile(value: &Value) -> Profile {
     Profile {
         id: text(value, "id"),
         acct: text(value, "acct"),
+        username: text(value, "username"),
         display_name: text(value, "display_name"),
         note: text(value, "note"),
         url: some(value, "url"),
@@ -266,6 +283,7 @@ fn author(value: &Value) -> Author {
     Author {
         id: text(value, "id"),
         acct: text(value, "acct"),
+        username: text(value, "username"),
         display_name: text(value, "display_name"),
         avatar: some(value, "avatar"),
         url: some(value, "url"),
@@ -286,6 +304,11 @@ fn media(value: &Value) -> Media {
         description: some(value, "description"),
         width: size.get("width").and_then(Value::as_u64),
         height: size.get("height").and_then(Value::as_u64),
+        blurhash: some(value, "blurhash"),
+        focus: meta.get("focus").and_then(|focus| Some(Focus {
+            x: focus.get("x")?.as_f64()?.clamp(-1.0, 1.0),
+            y: focus.get("y")?.as_f64()?.clamp(-1.0, 1.0),
+        })),
     }
 }
 
@@ -297,6 +320,7 @@ fn card(value: &Value) -> Option<Card> {
         description: text(value, "description"),
         provider_name: text(value, "provider_name"),
         image: some(value, "image"),
+        blurhash: some(value, "blurhash"),
     })
 }
 
@@ -337,6 +361,7 @@ pub fn status(value: &Value) -> Status {
         replies_count: count(value, "replies_count"),
         reblogs_count: count(value, "reblogs_count"),
         favourites_count: count(value, "favourites_count"),
+        quotes_count: count(value, "quotes_count"),
         favourited: flag(value, "favourited"),
         reblogged: flag(value, "reblogged"),
         bookmarked: flag(value, "bookmarked"),
@@ -413,6 +438,10 @@ mod tests {
         assert_eq!(excerpt(shown), "Hello @c #x :blobcat:");
         assert_eq!(shown.mentions[0].url, "https://example.net/@c");
         assert_eq!(shown.emojis[0].shortcode, "blobcat");
+        let media = &shown.media[0];
+        assert_eq!(media.blurhash.as_deref(), Some("LEHV6nWB2yk8pyo0adR*.7kCMdnj"));
+        let focus = media.focus.expect("meta.focus");
+        assert_eq!((focus.x, focus.y), (-0.5, 1.0), "a focus out of range is clamped");
         assert_eq!(shown.emojis[0].static_url, "https://files.example.org/blobcat-static.png");
         assert_eq!(shown.account.emojis[0].shortcode, "verified");
         let image = &shown.media[0];

@@ -1,37 +1,39 @@
 :host { display: block; }
 .status { padding: 12px 16px; cursor: pointer; border-block-end: 1px solid var(--mat-sys-outline-variant); }
-.status:hover { background: color-mix(in srgb, var(--mat-sys-on-surface) 4%, transparent); }
-.status.focus { cursor: auto; background: none; }
+/* No hover on the whole post, as Mastodon, Threads and Misskey: the feed is read in place, and each part that goes
+   somewhere (name, time, media, quote, actions) says so itself. A list of entrances (a Lemmy-style list) may differ. */
+.status.focus { cursor: auto; }
 .context { display: flex; align-items: center; gap: 8px; margin: 0 0 4px 32px; font: var(--mat-sys-label-medium);
   color: var(--mat-sys-on-surface-variant); }
 .context mat-icon { width: 16px; height: 16px; font-size: 16px; }
 .context { column-gap: 4px; }
 .booster { color: inherit; font-weight: 500; text-decoration: none; }
 .booster:hover { text-decoration: underline; }
-.body { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 12px; }
-.avatar { position: relative; display: block; width: 48px; height: 48px; border-radius: var(--mat-sys-corner-medium); overflow: hidden;
+/* Mastodon web (status/styles.module.scss, header.module.scss): a 40px round avatar, "name • time" over the
+   handle, and the body indented by the avatar in a feed; the detailed post's body takes the full width. */
+.head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.avatar { position: relative; flex: none; display: block; width: 40px; height: 40px; border-radius: 50%; overflow: hidden;
   background: var(--mat-sys-surface-container-highest); }
+.who { display: grid; min-width: 0; flex: 1; }
+.name-line { display: flex; align-items: center; gap: 4px; min-width: 0; margin: 0; white-space: nowrap;
+  font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); }
+.name-line mat-icon { width: 16px; height: 16px; font-size: 16px; }
+.name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--mat-sys-on-surface); font-weight: 700;
+  text-decoration: none; }
+.head:has(.avatar:hover, .name:hover) .name { text-decoration: underline; }
+.handle { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--mat-sys-body-small); }
+.handle a { color: var(--mat-sys-on-surface-variant); text-decoration: none; }
+.handle a:hover { text-decoration: underline; }
+.body { margin-block-start: 8px; padding-inline-start: 48px; }
+.focus .body { padding-inline-start: 0; }
 .main { min-width: 0; display: grid; gap: 8px; }
-header { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
-/* Name over handle, as Mastodon web: the whole block is the link to the profile. */
-.who { display: grid; min-width: 0; flex: 1; color: inherit; text-decoration: none; }
-.who:hover .name { text-decoration: underline; }
-.name-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.name { font: var(--mat-sys-title-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: 100%; }
-.handle { font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); overflow: hidden; text-overflow: ellipsis;
-  white-space: nowrap; max-inline-size: 100%; }
-.badge { font: var(--mat-sys-label-small); padding: 0 6px; border-radius: var(--mat-sys-corner-extra-small);
-  background: var(--mat-sys-secondary-container); color: var(--mat-sys-on-secondary-container); }
-.meta { display: flex; align-items: center; gap: 6px; flex: none; font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); }
-.meta mat-icon { width: 16px; height: 16px; font-size: 16px; }
-.meta .time { color: inherit; text-decoration: none; }
-.meta .time:hover { text-decoration: underline; }
-.edited { font: var(--mat-sys-label-small); }
+.time { color: inherit; text-decoration: none; }
+.time:hover { text-decoration: underline; }
 .warning { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 12px;
   border-radius: var(--mat-sys-corner-medium); background: var(--mat-sys-surface-container-high); }
 .warning p { margin: 0; font: var(--mat-sys-body-large); flex: 1 1 12rem; }
 .content { font: var(--mat-sys-body-large); }
-.focus .content { font: var(--mat-sys-title-large); }
+.focus .content { font-size: 1.125rem; line-height: 1.46; }
 .content ::ng-deep p { margin: 0 0 8px; }
 .content ::ng-deep p:last-child { margin-block-end: 0; }
 .content ::ng-deep a { color: var(--mat-sys-primary); }
@@ -39,9 +41,20 @@ header { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
   overflow: hidden; }
 .media[data-count="1"] { grid-template-columns: 1fr; }
 .media[data-count="3"] .tile:first-child { grid-row: span 2; aspect-ratio: auto; }
-.tile { position: relative; aspect-ratio: 1; min-height: 0; max-block-size: 480px; inline-size: 100%; padding: 0; border: 0;
-  cursor: zoom-in; background: var(--mat-sys-surface-container-highest); }
-.tile:disabled { cursor: default; }
+.tile { position: relative; aspect-ratio: 1; min-height: 0; max-block-size: 480px; inline-size: 100%; overflow: hidden;
+  background: var(--mat-sys-surface-container-highest); }
+.tile .open { position: absolute; inset: 0; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.tile .open:disabled { cursor: default; }
+/* The blur stays under the image only until it arrives: a transparent image must not show it through. */
+.open:has(img) app-mastodon-blurhash, .card-image:has(img) app-mastodon-blurhash { display: none; }
+.alt { position: absolute; inset-block-end: 8px; inset-inline-start: 8px; padding: 2px 6px; border: 0;
+  border-radius: var(--mat-sys-corner-extra-small); font: var(--mat-sys-label-small); font-weight: 700; cursor: pointer;
+  color: white; background: rgb(0 0 0 / 65%); }
+.alt[aria-expanded="true"] { color: var(--mat-sys-on-primary); background: var(--mat-sys-primary); }
+.alt-text { position: absolute; inset-inline: 8px; inset-block-end: 36px; max-block-size: calc(100% - 48px); overflow: auto;
+  padding: 8px 12px; border-radius: var(--mat-sys-corner-medium); font: var(--mat-sys-body-medium); white-space: pre-wrap;
+  color: var(--mat-sys-inverse-on-surface); background: var(--mat-sys-inverse-surface); cursor: auto; }
+.alt-text:focus-visible { outline: 2px solid var(--mat-sys-primary); outline-offset: 2px; }
 .play { position: absolute; inset: 0; margin: auto; width: 48px; height: 48px; font-size: 48px; color: white;
   filter: drop-shadow(0 0 4px rgb(0 0 0 / 60%)); }
 .reveal { position: absolute; inset: 0; margin: auto; inline-size: fit-content; }
@@ -63,13 +76,35 @@ header { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .option-title, .share { position: relative; }
 .share { font: var(--mat-sys-label-large); }
 .poll-meta { margin: 0; font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }
-.quote { display: grid; gap: 4px; padding: 8px 12px; border: 1px solid var(--mat-sys-outline-variant);
-  border-radius: var(--mat-sys-corner-medium); }
-.quote-who { margin: 0; display: flex; gap: 6px; align-items: baseline; min-width: 0; }
-.quote-warning { margin: 0; font-style: italic; }
-.quote a { font: var(--mat-sys-label-large); color: var(--mat-sys-primary); }
-footer { display: flex; align-items: center; gap: 24px; font: var(--mat-sys-label-large); color: var(--mat-sys-on-surface-variant); }
-footer > span { display: inline-flex; align-items: center; gap: 6px; }
-footer mat-icon { width: 18px; height: 18px; font-size: 18px; }
-footer .on { color: var(--mat-sys-primary); }
-footer .original { margin-inline-start: auto; }
+/* Mastodon web's quote card (quote.module.scss): title row, body, highlighted lines for a warning or a poll. */
+.quote { display: grid; gap: 8px; padding: 12px 16px; border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: var(--mat-sys-corner-large); background: transparent; cursor: pointer; }
+/* Mastodon's Card: highlighted on hover, but not while one of its own links (avatar, name, time) is under the pointer. */
+.quote:not(:has(a:hover)):hover { background: var(--mat-sys-surface-container-high); }
+@media (prefers-reduced-motion: no-preference) { .quote { transition: background-color 200ms ease-in-out; } }
+.quote-title { display: flex; align-items: center; gap: 8px; margin: 0; min-width: 0; white-space: nowrap;
+  font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); }
+.quote-avatar { position: relative; flex: none; display: block; inline-size: 20px; block-size: 20px; overflow: hidden;
+  border-radius: 50%; background: var(--mat-sys-surface-container-highest); }
+.quote-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--mat-sys-on-surface); font-weight: 700;
+  text-decoration: none; }
+.quote-title:has(.quote-avatar:hover, .quote-name:hover) .quote-name { text-decoration: underline; }
+.quote-time { color: inherit; text-decoration: none; }
+.quote-time:hover { text-decoration: underline; }
+.quote-reply { margin: 0; color: var(--mat-sys-on-surface-variant); }
+.quote-box { margin: 0; padding: 8px; border-radius: var(--mat-sys-corner-small); background: var(--mat-sys-surface-container-highest); }
+.quote app-mastodon-content { font: var(--mat-sys-body-large); }
+.quote app-mastodon-content ::ng-deep p { margin: 0 0 1em; }
+.quote app-mastodon-content ::ng-deep p:last-child { margin-block-end: 0; }
+.quote app-mastodon-content ::ng-deep a { color: var(--mat-sys-primary); }
+.actions { display: flex; align-items: center; gap: 24px; min-block-size: 32px; font: var(--mat-sys-label-large);
+  color: var(--mat-sys-on-surface-variant); }
+.actions > span { display: inline-flex; align-items: center; gap: 6px; }
+.actions mat-icon { width: 20px; height: 20px; font-size: 20px; }
+.actions .on { color: var(--mat-sys-primary); }
+.actions .original { margin-inline-start: auto; }
+.detail-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin: 0 -16px;
+  padding: 8px 16px 0; border-block-start: 1px solid var(--mat-sys-outline-variant); font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant); }
+.detail-meta ul { display: flex; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
+.detail-meta li + li::before { content: "•"; margin-inline: 6px; }

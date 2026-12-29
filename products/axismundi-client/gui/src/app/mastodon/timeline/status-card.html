@@ -8,33 +8,30 @@
   } @else if (s.inReplyToId && !focus()) {
     <p class="context"><mat-icon aria-hidden="true">reply</mat-icon><span>Reply</span></p>
   }
-  <div class="body">
+  <!-- Mastodon web's status header: avatar, then "name • time" over the handle. -->
+  <header class="head">
     <a class="avatar" [routerLink]="profileLink(s.account.id)" tabindex="-1" aria-hidden="true">
       @if (s.account.avatar; as avatar) { <app-ap-image [url]="avatar" [connectionId]="connectionId()" /> }
     </a>
-    <div class="main">
-      <header>
-        <a class="who" [routerLink]="profileLink(s.account.id)">
-          <span class="name-line">
-            <span class="name" dir="auto"><app-mastodon-text [text]="authorName(s.account)" [emojis]="s.account.emojis"
-              [connectionId]="connectionId()" /></span>
-            @if (s.account.bot) { <span class="badge">Automated</span> }
-          </span>
-          <span class="handle">{{ handle(s.account, domain()) }}</span>
-        </a>
-        <span class="meta">
+    <div class="who">
+      <p class="name-line">
+        <a class="name" dir="auto" [routerLink]="profileLink(s.account.id)"><app-mastodon-text [text]="authorName(s.account)"
+          [emojis]="s.account.emojis" [connectionId]="connectionId()" /></a>
+        <span aria-hidden="true">•</span>
+        <a class="time" [routerLink]="['/mastodon/statuses', s.id]" [matTooltip]="(s.createdAt | date: 'medium') ?? ''">
+          <time [attr.datetime]="s.createdAt">{{ time() }}</time></a>
+        @if (!focus()) {
           @if (visibility(); as v) {
             @if (s.visibility !== "public") { <mat-icon [matTooltip]="v.label" [attr.aria-label]="v.label">{{ v.icon }}</mat-icon> }
           }
-          @if (s.editedAt) { <span class="edited" [matTooltip]="'Edited ' + (s.editedAt | date: 'medium')">Edited</span> }
-          @if (focus()) {
-            <time [attr.datetime]="s.createdAt">{{ s.createdAt | date: "medium" }}</time>
-          } @else {
-            <a class="time" [routerLink]="['/mastodon/statuses', s.id]" [matTooltip]="(s.createdAt | date: 'medium') ?? ''">
-              <time [attr.datetime]="s.createdAt">{{ time() }}</time></a>
-          }
-        </span>
-      </header>
+          @if (s.editedAt) { <span [matTooltip]="'Edited ' + (s.editedAt | date: 'medium')" aria-label="Edited">*</span> }
+        }
+      </p>
+      <p class="handle"><a [routerLink]="profileLink(s.account.id)">{{ handle(s.account, domain()) }}</a></p>
+    </div>
+  </header>
+  <div class="body">
+    <div class="main">
 
       @if (s.spoilerText.trim()) {
         <div class="warning">
@@ -67,19 +64,37 @@
         }
 
         @if (s.quote; as quote) {
-          <div class="quote">
-            <p class="quote-who"><span class="name"><app-mastodon-text [text]="authorName(quote.account)"
-              [emojis]="quote.account.emojis" [connectionId]="connectionId()" /></span>
-              <span class="handle">{{ handle(quote.account, domain()) }}</span></p>
+          <!-- Mastodon web's QuotedStatus: the whole card opens the quoted post; its avatar and name, the profile. -->
+          <div class="quote" (click)="openQuote($event, quote.id)">
+            <p class="quote-title">
+              <a class="quote-avatar" [routerLink]="profileLink(quote.account.id)" tabindex="-1" aria-hidden="true">
+                @if (quote.account.avatar; as avatar) { <app-ap-image [url]="avatar" [connectionId]="connectionId()" /> }
+              </a>
+              <a class="quote-name" [routerLink]="profileLink(quote.account.id)"><app-mastodon-text [text]="authorName(quote.account)"
+                [emojis]="quote.account.emojis" [connectionId]="connectionId()" /></a>
+              <span aria-hidden="true">•</span>
+              <a class="quote-time" [routerLink]="['/mastodon/statuses', quote.id]" [matTooltip]="(quote.createdAt | date: 'medium') ?? ''">
+                <time [attr.datetime]="quote.createdAt">{{ shortTime(quote.createdAt, now) }}</time></a>
+            </p>
             @if (quote.spoilerText.trim()) {
-              <p class="quote-warning" dir="auto"><app-mastodon-text [text]="quote.spoilerText" [emojis]="quote.emojis"
+              <p class="quote-box" dir="auto">Content: <app-mastodon-text [text]="quote.spoilerText" [emojis]="quote.emojis"
                 [connectionId]="connectionId()" /></p>
             } @else {
+              @if (quote.inReplyToId && quote.inReplyToAccountId === quote.account.id) {
+                <p class="quote-reply">Continued thread</p>
+              }
               <!-- The preview draws no quote of its own (REST nests only the next quote's id), so its "RE:" line stays. -->
-              <app-mastodon-content [html]="quote.content" [language]="quote.language" [emojis]="quote.emojis"
-                [mentions]="quote.mentions" [connectionId]="connectionId()" />
+              @if (quote.content.trim()) {
+                <app-mastodon-content [html]="quote.content" [language]="quote.language" [emojis]="quote.emojis"
+                  [mentions]="quote.mentions" [connectionId]="connectionId()" />
+              }
+              @if (quote.poll; as poll) {
+                <p class="quote-box">Poll • {{ poll.expired ? "Closed" : "Accepting responses" }}</p>
+              }
+              @if (quoteMedia(quote); as media) {
+                <p class="quote-box">{{ media }}</p>
+              }
             }
-            <a [routerLink]="['/mastodon/statuses', quote.id]">Open quoted post</a>
           </div>
         }
       }
@@ -87,15 +102,31 @@
       @if (mediaState() !== "none") {
         <div class="media" [attr.data-count]="media().length">
           @for (item of media(); track item.id) {
-            <button type="button" class="tile" [style.aspect-ratio]="ratio(item)" [disabled]="mediaState() === 'hidden'"
-              [attr.aria-label]="(item.description || item.kind) + ' — open'" (click)="openMedia($event, item)">
-              @if (mediaState() === "shown" && item.previewUrl) {
-                <app-ap-image [url]="item.previewUrl" [alt]="item.description ?? ''" [connectionId]="connectionId()" />
+            <!-- Mastodon web's tile: the blurhash until the image arrives (and in its place while hidden), the image
+                 cropped at the focus point, and an ALT badge that shows the description once the media are shown. -->
+            <div class="tile" [style.aspect-ratio]="ratio(item)" [style.--ap-image-position]="focusPosition(item)">
+              <button type="button" class="open" [disabled]="mediaState() === 'hidden'"
+                [attr.aria-label]="mediaState() === 'hidden' ? 'Hidden media' : (item.description || item.kind) + ' — open'"
+                (click)="openMedia($event, item)">
+                <app-mastodon-blurhash [hash]="item.blurhash" />
+                @if (mediaState() === "shown" && item.previewUrl) {
+                  <app-ap-image [url]="item.previewUrl" [alt]="item.description ?? ''" [connectionId]="connectionId()" />
+                }
+                @if (mediaState() === "shown" && (item.kind === "video" || item.kind === "gifv" || item.kind === "audio")) {
+                  <mat-icon class="play" aria-hidden="true">{{ item.kind === "audio" ? "music_note" : "play_circle" }}</mat-icon>
+                }
+              </button>
+              @if (mediaState() === "shown" && item.description) {
+                <button #altButton type="button" class="alt" [attr.aria-expanded]="altOpen() === item.id" aria-label="Image description"
+                  [attr.aria-controls]="'alt-' + item.id" matTooltip="Image description" (click)="toggleAlt($event, item.id, altButton)"
+                  (keydown.escape)="closeAlt($event, altButton)">ALT</button>
+                @if (altOpen() === item.id) {
+                  <!-- Focused when opened, so a long description scrolls by keyboard; Escape gives focus back to ALT. -->
+                  <div class="alt-text" [id]="'alt-' + item.id" role="note" dir="auto" tabindex="-1" (click)="$event.stopPropagation()"
+                    (keydown.escape)="closeAlt($event, altButton)">{{ item.description }}</div>
+                }
               }
-              @if (mediaState() === "shown" && (item.kind === "video" || item.kind === "gifv" || item.kind === "audio")) {
-                <mat-icon class="play" aria-hidden="true">{{ item.kind === "audio" ? "music_note" : "play_circle" }}</mat-icon>
-              }
-            </button>
+            </div>
           }
           @if (mediaState() === "hidden") {
             <button matButton="tonal" type="button" class="reveal" (click)="setMedia($event, true)">
@@ -109,7 +140,9 @@
 
       @if (s.card && !s.media.length && !folded()) {
         <button type="button" class="link-card" (click)="openLink($event, s.card.url)">
-          @if (s.card.image; as image) { <span class="card-image"><app-ap-image [url]="image" [connectionId]="connectionId()" /></span> }
+          @if (s.card.image; as image) {
+            <span class="card-image"><app-mastodon-blurhash [hash]="s.card.blurhash" /><app-ap-image [url]="image" [connectionId]="connectionId()" /></span>
+          }
           <span class="card-text">
             <span class="card-provider">{{ s.card.providerName || s.card.url }}</span>
             <span class="card-title" dir="auto">{{ s.card.title || s.card.url }}</span>
@@ -118,17 +151,35 @@
         </button>
       }
 
-      <footer>
-        <span [attr.aria-label]="s.repliesCount + ' replies'"><mat-icon aria-hidden="true">reply</mat-icon>{{ s.repliesCount }}</span>
-        <span [class.on]="s.reblogged" [attr.aria-label]="s.reblogsCount + ' boosts' + (s.reblogged ? ', boosted by you' : '')">
+      <!-- Mastodon web's action bar: reply, boost, like with counts, then the rest at the end. Counts only until
+           the write actions come; "open on its server" stands where Share is. -->
+      <footer class="actions">
+        <span [attr.aria-label]="counted(s.repliesCount, 'reply', 'replies')"><mat-icon aria-hidden="true">chat_bubble_outline</mat-icon>{{ s.repliesCount }}</span>
+        <span [class.on]="s.reblogged" [attr.aria-label]="counted(s.reblogsCount, 'boost', 'boosts') + (s.reblogged ? ', boosted by you' : '')">
           <mat-icon aria-hidden="true">repeat</mat-icon>{{ s.reblogsCount }}</span>
-        <span [class.on]="s.favourited" [attr.aria-label]="s.favouritesCount + ' favourites' + (s.favourited ? ', yours included' : '')">
-          <mat-icon aria-hidden="true">{{ s.favourited ? "star" : "star_outline" }}</mat-icon>{{ s.favouritesCount }}</span>
+        <span class="like" [class.on]="s.favourited" [attr.aria-label]="counted(s.favouritesCount, 'like', 'likes') + (s.favourited ? ', yours included' : '')">
+          <mat-icon aria-hidden="true">{{ s.favourited ? "favorite" : "favorite_border" }}</mat-icon>{{ s.favouritesCount }}</span>
         @if (s.url; as url) {
           <button matIconButton type="button" class="original" aria-label="Open on its server" matTooltip="Open on its server"
             (click)="openLink($event, url)"><mat-icon>open_in_new</mat-icon></button>
         }
       </footer>
+      @if (focus()) {
+        <!-- The detailed post's meta: when and to whom, then the counts (Mastodon web's status_meta). -->
+        <div class="detail-meta">
+          <ul>
+            <li><time [attr.datetime]="s.createdAt">{{ s.createdAt | date: "medium" }}</time></li>
+            @if (s.editedAt) { <li>Edited {{ s.editedAt | date: "medium" }}</li> }
+            @if (visibility(); as v) { <li>{{ v.label }}</li> }
+          </ul>
+          <ul>
+            <li>{{ counted(s.repliesCount, "reply", "replies") }}</li>
+            @if (s.quotesCount !== undefined) { <li>{{ counted(s.quotesCount, "quote", "quotes") }}</li> }
+            <li>{{ counted(s.reblogsCount, "boost", "boosts") }}</li>
+            <li>{{ counted(s.favouritesCount, "like", "likes") }}</li>
+          </ul>
+        </div>
+      }
     </div>
   </div>
 </article>

@@ -9,6 +9,8 @@ import { MatProgressBar } from "@angular/material/progress-bar";
 import { MatTooltip } from "@angular/material/tooltip";
 import { MastodonServer } from "../mastodon-server";
 import { errorText } from "../admin/admin-model";
+import { MastodonText } from "./mastodon-content";
+import { authorName } from "./timeline-model";
 import { StatusCard } from "./status-card";
 import type { MastodonThread } from "./timeline-model";
 
@@ -17,11 +19,12 @@ import type { MastodonThread } from "./timeline-model";
  * and the replies below, in the same column as Home. Back returns to wherever it was opened from.
  */
 @Component({
-  imports: [MatIconButton, MatIcon, MatProgressBar, MatTooltip, StatusCard],
+  imports: [MatIconButton, MatIcon, MatProgressBar, MatTooltip, MastodonText, StatusCard],
   templateUrl: "./thread-page.html",
   styleUrls: ["./home-page.css", "./thread-page.css"],
 })
 export class ThreadPage {
+  protected readonly authorName = authorName;
   protected readonly server = inject(MastodonServer);
   private readonly location = inject(Location);
   private readonly router = inject(Router);

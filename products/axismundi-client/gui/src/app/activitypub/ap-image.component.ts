@@ -4,12 +4,14 @@ import { invoke } from "@tauri-apps/api/core";
 /**
  * One remote image through the Rust loader (no credentials, raster and size checks, redirects only
  * when the reader allowed them), shown from a short-lived blob URL. Never a direct `img.src`.
- * Fills its positioned parent; draws nothing until the bytes arrive or when the load fails.
+ * Fills its positioned parent; draws nothing until the bytes arrive or when the load fails. A caller that knows where
+ * to crop sets `--ap-image-position` (an `object-position`) on an ancestor; it decides nothing else.
  */
 @Component({
   selector: "app-ap-image",
   template: `@if (src(); as src) { <img [src]="src" [alt]="alt()" /> }`,
-  styles: `:host { display: contents; } img { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; object-fit: cover; display: block; }`,
+  styles: `:host { display: contents; } img { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; object-fit: cover;
+    object-position: var(--ap-image-position, 50% 50%); display: block; }`,
 })
 export class ApImageComponent {
   readonly url = input.required<string>();

@@ -9,7 +9,8 @@
           "displayName": "A",
           "emojis": [],
           "id": "1",
-          "url": "https://mastodon.social/@a"
+          "url": "https://mastodon.social/@a",
+          "username": ""
         },
         "bookmarked": false,
         "card": null,
@@ -27,6 +28,7 @@
         "mentions": [],
         "poll": null,
         "quote": null,
+        "quotesCount": 0,
         "reblog": {
           "account": {
             "acct": "b@example.org",
@@ -41,10 +43,12 @@
               }
             ],
             "id": "2",
-            "url": null
+            "url": null,
+            "username": ""
           },
           "bookmarked": false,
           "card": {
+            "blurhash": null,
             "description": "",
             "image": null,
             "providerName": "Example",
@@ -69,7 +73,12 @@
           "language": "en",
           "media": [
             {
+              "blurhash": "LEHV6nWB2yk8pyo0adR*.7kCMdnj",
               "description": "Soup",
+              "focus": {
+                "x": -0.5,
+                "y": 1.0
+              },
               "height": 480,
               "id": "9",
               "kind": "image",
@@ -88,6 +97,7 @@
           ],
           "poll": null,
           "quote": null,
+          "quotesCount": 0,
           "reblog": null,
           "reblogged": true,
           "reblogsCount": 5,
@@ -143,11 +153,13 @@
       "displayName": "B",
       "emojis": [],
       "id": "3",
-      "url": "https://new.example/@b"
+      "url": "https://new.example/@b",
+      "username": ""
     },
     "note": "<p>Cooks <a href=\"https://example.org/tags/soup\" class=\"mention hashtag\">#soup</a></p>",
     "statusesCount": 40,
-    "url": "https://example.org/@b"
+    "url": "https://example.org/@b",
+    "username": "b"
   },
   "profilePage": {
     "items": [],
@@ -167,10 +179,12 @@
             }
           ],
           "id": "2",
-          "url": null
+          "url": null,
+          "username": ""
         },
         "bookmarked": false,
         "card": {
+          "blurhash": null,
           "description": "",
           "image": null,
           "providerName": "Example",
@@ -195,7 +209,12 @@
         "language": "en",
         "media": [
           {
+            "blurhash": "LEHV6nWB2yk8pyo0adR*.7kCMdnj",
             "description": "Soup",
+            "focus": {
+              "x": -0.5,
+              "y": 1.0
+            },
             "height": 480,
             "id": "9",
             "kind": "image",
@@ -214,6 +233,7 @@
         ],
         "poll": null,
         "quote": null,
+        "quotesCount": 0,
         "reblog": null,
         "reblogged": true,
         "reblogsCount": 5,
@@ -250,10 +270,12 @@
           }
         ],
         "id": "2",
-        "url": null
+        "url": null,
+        "username": ""
       },
       "bookmarked": false,
       "card": {
+        "blurhash": null,
         "description": "",
         "image": null,
         "providerName": "Example",
@@ -278,7 +300,12 @@
       "language": "en",
       "media": [
         {
+          "blurhash": "LEHV6nWB2yk8pyo0adR*.7kCMdnj",
           "description": "Soup",
+          "focus": {
+            "x": -0.5,
+            "y": 1.0
+          },
           "height": 480,
           "id": "9",
           "kind": "image",
@@ -297,6 +324,7 @@
       ],
       "poll": null,
       "quote": null,
+      "quotesCount": 0,
       "reblog": null,
       "reblogged": true,
       "reblogsCount": 5,

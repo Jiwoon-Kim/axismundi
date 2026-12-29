@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  authorName, focusPosition,
   DEFAULT_READING, compareIds, type MastodonPage, type MastodonReading, type MastodonStatus, type MastodonThread, gapFilled, handle,
   laidOver, mediaHidden, mediaState, pollShare, shortTime, shown, textFolded,
 } from "./timeline-model.ts";
@@ -125,4 +126,19 @@ test("a content warning covers the media too, sensitive or not", () => {
   const sensitive = {...status, sensitive: true};
   assert.equal(mediaState(sensitive, false, mediaHidden(sensitive, DEFAULT_READING)), "hidden", "opened: sensitive media still hidden");
   assert.equal(mediaState({...status, spoilerText: ""}, false, false), "shown");
+});
+
+test("an empty display name shows the username, as Mastodon web, never the whole handle", () => {
+  assert.equal(authorName({displayName: "  ", acct: "Fluke@feddit.uk", username: "Fluke"}), "Fluke");
+  assert.equal(authorName({displayName: "Github Projects", acct: "githubprojects@threads.net", username: "githubprojects"}), "Github Projects");
+  assert.equal(authorName({displayName: "", acct: "old@example.org"}), "old", "an author read before username was carried");
+});
+
+test("a focus point becomes object-position as Mastodon web reads it (y up), centre without one", () => {
+  assert.equal(focusPosition({focus: null}), "50% 50%");
+  assert.equal(focusPosition({focus: {x: -0.5, y: 1}}), "25% 0%", "left of centre, at the top");
+  assert.equal(focusPosition({focus: {x: 1, y: -1}}), "100% 100%");
+  const boost = fixture.home.items.find(row => row.reblog?.media.length)!.reblog!.media[0]!;
+  assert.equal(boost.blurhash, "LEHV6nWB2yk8pyo0adR*.7kCMdnj", "the fixture carries the hash");
+  assert.equal(focusPosition(boost), "25% 0%");
 });

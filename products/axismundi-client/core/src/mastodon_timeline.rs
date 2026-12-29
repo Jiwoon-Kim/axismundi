@@ -397,12 +397,24 @@ fn statuses(value: &Value) -> Result<Vec<Status>, Error> {
     value.as_array().map(|list| list.iter().map(status).collect()).ok_or_else(|| Error::Shape("expected a list".into()))
 }
 
+/// A page of the home timeline.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HomePage {
+    pub items: Vec<Status>,
+    /// `max_id` for the next page.
+    pub next: Option<String>,
+    /// The server answered 206 Partial Content: it is still building this account's home feed (after a long
+    /// absence, or right after the first follows). Mastodon web shows "Preparing your home feed…" and asks again.
+    pub partial: bool,
+}
+
 /// `GET /api/v1/timelines/home`, newest first; `max_id` continues below the last page.
-pub fn home(client: &Client, max_id: Option<&str>) -> Result<Page<Status>, Error> {
+pub fn home(client: &Client, max_id: Option<&str>) -> Result<HomePage, Error> {
     let mut pairs = vec![("limit", PAGE.to_owned())];
     if let Some(max_id) = max_id { pairs.push(("max_id", id(max_id)?.to_owned())); }
-    let (value, next) = client.get_list("/api/v1/timelines/home", &pairs)?;
-    Ok(Page { items: statuses(&value)?, next })
+    let (value, next, status) = client.get_list_status("/api/v1/timelines/home", &pairs)?;
+    Ok(HomePage { items: statuses(&value)?, next, partial: status == 206 })
 }
 
 /// `GET /api/v1/statuses/:id`.

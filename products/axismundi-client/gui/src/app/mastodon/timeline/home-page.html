@@ -21,6 +21,14 @@
 
     @if (feed.error()) { <p class="error" role="alert">{{ feed.error() }}</p> }
 
+    @if (feed.partial()) {
+      <!-- Mastodon web's RegenerationIndicator, in place of the list while the server builds the feed. -->
+      <div class="preparing" role="status">
+        <mat-progress-spinner mode="indeterminate" diameter="48" />
+        <strong>Preparing your home feed…</strong>
+        <span>Please stand by.</span>
+      </div>
+    } @else {
     @if (feed.loaded() && !feed.items().length) {
       <p class="empty">Your home timeline is empty. Posts from accounts you follow appear here.</p>
     }
@@ -46,6 +54,7 @@
           <p class="status-line">The end of your home timeline.</p>
         }
       </div>
+    }
     }
   </div>
 </div>

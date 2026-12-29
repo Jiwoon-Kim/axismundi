@@ -118,7 +118,8 @@
         "visibility": "public"
       }
     ],
-    "next": "199"
+    "next": "199",
+    "partial": false
   },
   "profile": {
     "acct": "b@example.org",

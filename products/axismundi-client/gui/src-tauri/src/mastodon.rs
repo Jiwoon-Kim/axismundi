@@ -453,7 +453,7 @@ pub async fn mastodon_admin_report(connection_id: u32, id: String, state: tauri:
 
 /// One page of the home timeline, newest first; `max_id` continues below the last page.
 #[tauri::command]
-pub async fn mastodon_home(connection_id: u32, max_id: Option<String>, state: tauri::State<'_, Connection>) -> Result<admin_api::Page<timeline::Status>, AdminError> {
+pub async fn mastodon_home(connection_id: u32, max_id: Option<String>, state: tauri::State<'_, Connection>) -> Result<timeline::HomePage, AdminError> {
     run_admin(&state, connection_id, move |client| timeline::home(client, max_id.as_deref())).await
 }
 
@@ -686,7 +686,7 @@ mod tests {
     fn mastodon_timeline_fixture_matches_the_ipc_contract() {
         let row: serde_json::Value = serde_json::from_str(include_str!("../../../core/data/samples/mastodon-home-boost.json")).unwrap();
         let boosted = row["reblog"].clone();
-        let home = admin_api::Page { items: vec![timeline::status(&row)], next: Some("199".into()) };
+        let home = timeline::HomePage { items: vec![timeline::status(&row)], next: Some("199".into()), partial: false };
         let thread = Thread { status: timeline::status(&boosted), context: timeline::Context { ancestors: vec![], descendants: vec![] } };
         let reading = timeline::Reading { expand_media: "default".into(), expand_spoilers: false };
         let account: serde_json::Value = serde_json::from_str(include_str!("../../../core/data/samples/mastodon-account.json")).unwrap();

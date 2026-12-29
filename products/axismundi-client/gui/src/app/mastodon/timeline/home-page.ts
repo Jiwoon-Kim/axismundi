@@ -1,7 +1,8 @@
-import { Component, ElementRef, Injector, afterNextRender, effect, inject, untracked, viewChild } from "@angular/core";
+import { Component, DestroyRef, ElementRef, Injector, afterNextRender, effect, inject, untracked, viewChild } from "@angular/core";
 import { MatButton, MatIconButton } from "@angular/material/button";
 import { MatIcon } from "@angular/material/icon";
 import { MatProgressBar } from "@angular/material/progress-bar";
+import { MatProgressSpinner } from "@angular/material/progress-spinner";
 import { MatTooltip } from "@angular/material/tooltip";
 import { MastodonServer } from "../mastodon-server";
 import { HomeFeed } from "./home-feed";
@@ -14,7 +15,7 @@ import { StatusCard } from "./status-card";
  * above without moving what is being read; scrolling near the end loads the next page. No streaming.
  */
 @Component({
-  imports: [MatButton, MatIconButton, MatIcon, MatProgressBar, MatTooltip, StatusCard],
+  imports: [MatButton, MatIconButton, MatIcon, MatProgressBar, MatProgressSpinner, MatTooltip, StatusCard],
   templateUrl: "./home-page.html",
   styleUrl: "./home-page.css",
 })
@@ -31,6 +32,7 @@ export class HomePage {
       this.feed.connectionId();
       untracked(() => this.feed.open());
     });
+    inject(DestroyRef).onDestroy(() => this.feed.leave());
     // Back from a thread: the row that was at the top goes back to where it was.
     afterNextRender(() => this.restore(this.feed.anchor));
     // "No new posts" goes by itself; a count stays until it is used or the top is reached.

@@ -447,6 +447,11 @@ impl Client {
     /// Only the cursor is taken from the link: the next page is asked for on the same path, so a
     /// link to another place is never followed.
     pub(crate) fn get_list(&self, path: &str, query: &[(&str, String)]) -> Result<(Value, Option<String>), Error> {
+        self.get_list_status(path, query).map(|(value, next, _)| (value, next))
+    }
+
+    /// As `get_list`, with the HTTP status: the home timeline answers 206 while the server rebuilds it.
+    pub(crate) fn get_list_status(&self, path: &str, query: &[(&str, String)]) -> Result<(Value, Option<String>, u16), Error> {
         if !path.starts_with('/') || path.starts_with("//") {
             return Err(Error::Shape("Mastodon paths are absolute on the instance".into()));
         }
@@ -456,9 +461,10 @@ impl Client {
             .header("Authorization", &format!("Bearer {}", self.secret.token.access_token))
             .call().map_err(|error| Error::Transport(error.to_string()))?;
         let next = response.headers().get("link").and_then(|value| value.to_str().ok()).and_then(next_max_id);
+        let status = response.status().as_u16();
         let body = crate::http::Client::read(response)?;
         let value = serde_json::from_str(&body).map_err(|error| Error::Shape(error.to_string()))?;
-        Ok((value, next))
+        Ok((value, next, status))
     }
 
     /// The documents the connection page shows as they came: the instance, the account and the

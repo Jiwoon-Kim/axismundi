@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   authorName, focusPosition, filterKey, FILTER_LABEL, DEFAULT_FILTER,
-  DEFAULT_READING, compareIds, type MastodonPage, type MastodonReading, type MastodonStatus, type MastodonThread, gapFilled, handle,
+  DEFAULT_READING, compareIds, type MastodonHomePage, type MastodonPage, type MastodonReading, type MastodonStatus, type MastodonThread, gapFilled, handle,
   laidOver, mediaHidden, mediaState, pollShare, shortTime, shown, textFolded,
 } from "./timeline-model.ts";
 
-const fixture: {home: MastodonPage<MastodonStatus>; thread: MastodonThread; reading: MastodonReading} =
+const fixture: {home: MastodonHomePage; thread: MastodonThread; reading: MastodonReading} =
   JSON.parse(readFileSync(new URL("../mastodon-timeline.fixture.json", import.meta.url), "utf8"));
 
 test("a boost row shows the boosted status, keeping who boosted it", () => {
@@ -15,6 +15,7 @@ test("a boost row shows the boosted status, keeping who boosted it", () => {
   assert.equal(row.account.acct, "a");
   assert.equal(shown(row).account.acct, "b@example.org");
   assert.equal(fixture.home.next, "199");
+  assert.equal(fixture.home.partial, false);
   assert.equal(fixture.thread.status.id, shown(row).id);
 });
 

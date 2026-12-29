@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { MastodonServer } from "../mastodon-server";
 import { errorText } from "../admin/admin-model";
 import {
-  DEFAULT_READING, type MastodonPage, type MastodonReading, type MastodonStatus, gapFilled, laidOver, mediaHidden, textFolded,
+  DEFAULT_READING, type MastodonHomePage, type MastodonReading, type MastodonStatus, gapFilled, laidOver, mediaHidden, textFolded,
 } from "./timeline-model";
 import type { Anchor } from "./scroll-anchor";
 
@@ -11,6 +11,10 @@ import type { Anchor } from "./scroll-anchor";
  * The home timeline of the shown Mastodon connection, kept while a thread is open so that going back finds the same
  * posts, the same place and the same warnings opened. Updated only when asked (first open, "More", Refresh): no
  * streaming. Another connection starts over.
+ *
+ * A 206 means the server is still building this account's feed. As Mastodon web (home_timeline, status_list): the
+ * list gives way to "Preparing your home feed…", what that answer carried is not shown, and the first page is asked
+ * for again every 3 seconds while Home is on screen, until a 200 brings the feed.
  */
 @Service()
 export class HomeFeed {
@@ -24,6 +28,8 @@ export class HomeFeed {
   readonly error = signal("");
   readonly loaded = signal(false);
   readonly reading = signal<MastodonReading>(DEFAULT_READING);
+  /** The last answer was a 206: the feed is being built, and is asked for again. */
+  readonly partial = signal(false);
   /** How many posts the last refresh added on top. */
   readonly added = signal<number | null>(null);
   anchor: Anchor | null = null;
@@ -31,6 +37,9 @@ export class HomeFeed {
   private readonly mediaOpen = signal<Record<string, boolean>>({});
   private loadedFor: number | null = null;
   private generation = 0;
+  private poll: ReturnType<typeof setTimeout> | null = null;
+  /** Home is on screen: a partial feed is asked for again only then, as Mastodon web stops when the column goes. */
+  private watching = false;
 
   readonly connectionId = computed(() => this.server.connectionId());
 
@@ -46,11 +55,38 @@ export class HomeFeed {
     const id = this.connectionId();
     // Settle the connection first: the effect that would do it may run after this, and would drop this request.
     if (id !== this.loadedFor) this.reset(id);
-    if (id !== null && !this.loaded() && this.loading() === null) this.first(id);
+    this.watching = true;
+    if (id !== null && this.partial()) this.again(id);
+    else if (id !== null && !this.loaded() && this.loading() === null) this.first(id);
+  }
+
+  /** Home left the screen: a partial feed stops being asked for until it comes back. */
+  leave(): void {
+    this.watching = false;
+    this.stopPolling();
+  }
+
+  private stopPolling(): void {
+    if (this.poll !== null) clearTimeout(this.poll);
+    this.poll = null;
+  }
+
+  /** The first page once more, in 3 seconds, as Mastodon web's polling interval. */
+  private again(id: number): void {
+    this.stopPolling();
+    if (!this.watching) return;
+    const generation = this.generation;
+    this.poll = setTimeout(() => {
+      this.poll = null;
+      if (generation !== this.generation || !this.watching || this.loading() !== null) return;
+      this.loading.set(this.loaded() ? "refresh" : "first");
+      this.request(id, null, page => this.loaded() ? this.layOver(page) : this.firstPage(page), generation);
+    }, 3000);
   }
 
   private reset(id: number | null): void {
     this.generation++;
+    this.stopPolling();
     this.loadedFor = id;
     this.items.set([]);
     this.next.set(null);
@@ -58,6 +94,7 @@ export class HomeFeed {
     this.loading.set(null);
     this.error.set("");
     this.loaded.set(false);
+    this.partial.set(false);
     this.added.set(null);
     this.anchor = null;
     this.textOpen.set({});
@@ -72,16 +109,27 @@ export class HomeFeed {
     // The account's preferences only set the starting state; without them, Mastodon's defaults.
     void invoke<MastodonReading>("mastodon_reading", {connectionId: id})
       .then(reading => { if (generation === this.generation) this.reading.set(reading); }, () => {});
-    this.request(id, null, page => {
-      this.items.set(page.items);
-      this.next.set(page.next);
-      this.loaded.set(true);
-    }, generation);
+    this.request(id, null, page => this.firstPage(page), generation);
+  }
+
+  private firstPage(page: MastodonHomePage): void {
+    this.items.set(page.items);
+    this.next.set(page.next);
+    this.loaded.set(true);
+  }
+
+  private layOver(page: MastodonHomePage): void {
+    const before = this.items().length;
+    const over = laidOver(this.items(), page.items, this.gaps());
+    this.items.set(over.items);
+    this.gaps.set(over.gaps);
+    this.added.set(over.items.length - before);
   }
 
   more(): void {
     const id = this.connectionId(), next = this.next();
-    if (id === null || next === null || this.loading() !== null) return;
+    // A partial feed is read again from the top; nothing is continued below it.
+    if (id === null || next === null || this.loading() !== null || this.partial()) return;
     this.loading.set("more");
     this.request(id, next, page => {
       const known = new Set(this.items().map(row => row.id));
@@ -96,19 +144,13 @@ export class HomeFeed {
     if (id === null || this.loading() !== null) return;
     if (!this.loaded()) { this.first(id); return; }
     this.loading.set("refresh");
-    const before = this.items().length;
-    this.request(id, null, page => {
-      const over = laidOver(this.items(), page.items, this.gaps());
-      this.items.set(over.items);
-      this.gaps.set(over.gaps);
-      this.added.set(over.items.length - before);
-    }, this.generation);
+    this.request(id, null, page => this.layOver(page), this.generation);
   }
 
   /** Loads the posts missing under one gap, a page at a time. */
   fillGap(gap: string): void {
     const id = this.connectionId();
-    if (id === null || !this.gaps().has(gap) || this.loading() !== null) return;
+    if (id === null || !this.gaps().has(gap) || this.loading() !== null || this.partial()) return;
     this.loading.set("gap");
     this.request(id, gap, page => {
       const filled = gapFilled(this.items(), this.gaps(), gap, page.items);
@@ -117,13 +159,21 @@ export class HomeFeed {
     }, this.generation);
   }
 
-  private request(id: number, maxId: string | null, apply: (page: MastodonPage<MastodonStatus>) => void, generation: number): void {
+  private request(id: number, maxId: string | null, apply: (page: MastodonHomePage) => void, generation: number): void {
     this.error.set("");
-    void invoke<MastodonPage<MastodonStatus>>("mastodon_home", {connectionId: id, maxId}).then(page => {
-      if (generation === this.generation) apply(page);
+    void invoke<MastodonHomePage>("mastodon_home", {connectionId: id, maxId}).then(page => {
+      if (generation !== this.generation) return;
+      // Mastodon web keeps nothing from a 206: the feed is rebuilt and read again from the top.
+      this.partial.set(page.partial);
+      if (!page.partial) apply(page);
     }, error => {
       if (generation === this.generation) this.error.set(errorText(error, "the home timeline"));
-    }).finally(() => { if (generation === this.generation) this.loading.set(null); });
+    }).finally(() => {
+      if (generation !== this.generation) return;
+      this.loading.set(null);
+      // A failed try leaves the feed partial; Mastodon web's interval keeps asking all the same.
+      if (this.partial()) this.again(id);
+    });
   }
 
   /** Whether a status's text is folded behind its warning, after the reader's choice. */

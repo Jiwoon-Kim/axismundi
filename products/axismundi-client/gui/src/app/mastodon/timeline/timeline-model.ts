@@ -133,6 +133,8 @@ export type MastodonStatus = {
 };
 
 export type MastodonPage<T> = {items: T[]; next: string | null};
+/** A home timeline page; `partial` is a 206: the server is still building the feed. */
+export type MastodonHomePage = MastodonPage<MastodonStatus> & {partial: boolean};
 export type MastodonThread = {status: MastodonStatus; context: {ancestors: MastodonStatus[]; descendants: MastodonStatus[]}};
 export type MastodonReading = {expandMedia: "default" | "show_all" | "hide_all" | string; expandSpoilers: boolean};
 

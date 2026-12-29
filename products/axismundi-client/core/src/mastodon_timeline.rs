@@ -1,0 +1,289 @@
+//! Reading on the Mastodon API: the home timeline, one status and its thread, and the account's
+//! reading preferences (docs/DESIGN-MASTODON-CONNECTION.md).
+//!
+//! These are Mastodon REST entities (`Status`, `MediaAttachment`), plain JSON, not ActivityStreams:
+//! nothing here goes through the ActivityPub reader, and the hiding rules are Mastodon's own
+//! (`spoiler_text` folds the text, `sensitive` hides the media, the account's
+//! `reading:expand:*` preferences decide the starting state).
+
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::Error;
+use crate::mastodon::Client;
+use crate::mastodon_admin::{Page, count, flag, id, plain_text, some, text};
+
+/// Mastodon's default page size for timelines (it allows up to 40).
+const PAGE: &str = "20";
+
+/// Who wrote or boosted a status.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Author {
+    pub id: String,
+    /// `user` for a local account, `user@domain` for a remote one.
+    pub acct: String,
+    pub display_name: String,
+    pub avatar: Option<String>,
+    pub url: Option<String>,
+    pub bot: bool,
+}
+
+/// One attachment. `preview_url` and `url` are copies on the connected server (or its media
+/// proxy); `remote_url` is the origin's address, kept for "open original" and never loaded by default.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Media {
+    pub id: String,
+    /// image, gifv, video, audio or unknown.
+    pub kind: String,
+    pub url: Option<String>,
+    pub preview_url: Option<String>,
+    pub remote_url: Option<String>,
+    pub description: Option<String>,
+    /// From `meta.small` (else `meta.original`), for reserving space before the image arrives.
+    pub width: Option<u64>,
+    pub height: Option<u64>,
+}
+
+/// The link preview Mastodon made for the first link.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Card {
+    pub url: String,
+    pub title: String,
+    pub description: String,
+    pub provider_name: String,
+    pub image: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PollOption {
+    pub title: String,
+    pub votes_count: Option<u64>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Poll {
+    pub options: Vec<PollOption>,
+    pub expired: bool,
+    pub expires_at: Option<String>,
+    pub votes_count: u64,
+    pub multiple: bool,
+}
+
+/// A status as `GET /api/v1/timelines/home` and `/api/v1/statuses/:id` give it.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub id: String,
+    pub created_at: String,
+    pub edited_at: Option<String>,
+    /// The web page of the status (on its origin server for a remote one).
+    pub url: Option<String>,
+    pub uri: String,
+    pub account: Author,
+    /// HTML as the server sanitized it; the GUI sanitizes again before showing it.
+    pub content: String,
+    /// The content warning; non-empty folds the content.
+    pub spoiler_text: String,
+    /// Hides the media (the server already folds in an account marked sensitive).
+    pub sensitive: bool,
+    /// public, unlisted, private or direct.
+    pub visibility: String,
+    pub language: Option<String>,
+    pub in_reply_to_id: Option<String>,
+    pub in_reply_to_account_id: Option<String>,
+    pub replies_count: u64,
+    pub reblogs_count: u64,
+    pub favourites_count: u64,
+    pub favourited: bool,
+    pub reblogged: bool,
+    pub bookmarked: bool,
+    pub media: Vec<Media>,
+    pub card: Option<Card>,
+    pub poll: Option<Poll>,
+    /// A quoted status that is shown (Mastodon 4.4+ quotes); its text only, as a reference.
+    pub quote: Option<Box<Status>>,
+    /// Set when this row is a boost: `account` boosted it, and this is what was boosted.
+    pub reblog: Option<Box<Status>>,
+}
+
+/// The thread around a status (`GET /api/v1/statuses/:id/context`).
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Context {
+    pub ancestors: Vec<Status>,
+    pub descendants: Vec<Status>,
+}
+
+/// The account's reading preferences (`GET /api/v1/preferences`).
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reading {
+    /// `reading:expand:media`: default (hide sensitive), show_all or hide_all.
+    pub expand_media: String,
+    /// `reading:expand:spoilers`: open content warnings from the start.
+    pub expand_spoilers: bool,
+}
+
+fn author(value: &Value) -> Author {
+    Author {
+        id: text(value, "id"),
+        acct: text(value, "acct"),
+        display_name: text(value, "display_name"),
+        avatar: some(value, "avatar"),
+        url: some(value, "url"),
+        bot: flag(value, "bot"),
+    }
+}
+
+fn media(value: &Value) -> Media {
+    let meta = value.get("meta").cloned().unwrap_or(Value::Null);
+    let size = meta.get("small").filter(|small| small.get("width").is_some()).or_else(|| meta.get("original")).cloned().unwrap_or(Value::Null);
+    Media {
+        id: text(value, "id"),
+        kind: text(value, "type"),
+        url: some(value, "url"),
+        preview_url: some(value, "preview_url"),
+        remote_url: some(value, "remote_url"),
+        description: some(value, "description"),
+        width: size.get("width").and_then(Value::as_u64),
+        height: size.get("height").and_then(Value::as_u64),
+    }
+}
+
+fn card(value: &Value) -> Option<Card> {
+    let url = some(value, "url")?;
+    Some(Card {
+        url,
+        title: text(value, "title"),
+        description: text(value, "description"),
+        provider_name: text(value, "provider_name"),
+        image: some(value, "image"),
+    })
+}
+
+fn poll(value: &Value) -> Option<Poll> {
+    let options = value.get("options")?.as_array()?;
+    Some(Poll {
+        options: options.iter().map(|option| PollOption {
+            title: text(option, "title"),
+            votes_count: option.get("votes_count").and_then(Value::as_u64),
+        }).collect(),
+        expired: flag(value, "expired"),
+        expires_at: some(value, "expires_at"),
+        votes_count: count(value, "votes_count"),
+        multiple: flag(value, "multiple"),
+    })
+}
+
+fn present(value: &Value, key: &str) -> Option<Value> {
+    value.get(key).filter(|value| !value.is_null()).cloned()
+}
+
+pub fn status(value: &Value) -> Status {
+    Status {
+        id: text(value, "id"),
+        created_at: text(value, "created_at"),
+        edited_at: some(value, "edited_at"),
+        url: some(value, "url"),
+        uri: text(value, "uri"),
+        account: author(value.get("account").unwrap_or(&Value::Null)),
+        content: text(value, "content"),
+        spoiler_text: text(value, "spoiler_text"),
+        sensitive: flag(value, "sensitive"),
+        visibility: text(value, "visibility"),
+        language: some(value, "language"),
+        in_reply_to_id: some(value, "in_reply_to_id"),
+        in_reply_to_account_id: some(value, "in_reply_to_account_id"),
+        replies_count: count(value, "replies_count"),
+        reblogs_count: count(value, "reblogs_count"),
+        favourites_count: count(value, "favourites_count"),
+        favourited: flag(value, "favourited"),
+        reblogged: flag(value, "reblogged"),
+        bookmarked: flag(value, "bookmarked"),
+        media: value.get("media_attachments").and_then(Value::as_array).map(|list| list.iter().map(media).collect()).unwrap_or_default(),
+        card: present(value, "card").as_ref().and_then(card),
+        poll: present(value, "poll").as_ref().and_then(poll),
+        // A quote is `{state, quoted_status}`; only an accepted one carries the status.
+        quote: present(value, "quote").and_then(|quote| present(&quote, "quoted_status")).map(|quoted| Box::new(status(&quoted))),
+        reblog: present(value, "reblog").map(|reblog| Box::new(status(&reblog))),
+    }
+}
+
+fn statuses(value: &Value) -> Result<Vec<Status>, Error> {
+    value.as_array().map(|list| list.iter().map(status).collect()).ok_or_else(|| Error::Shape("expected a list".into()))
+}
+
+/// `GET /api/v1/timelines/home`, newest first; `max_id` continues below the last page.
+pub fn home(client: &Client, max_id: Option<&str>) -> Result<Page<Status>, Error> {
+    let mut pairs = vec![("limit", PAGE.to_owned())];
+    if let Some(max_id) = max_id { pairs.push(("max_id", id(max_id)?.to_owned())); }
+    let (value, next) = client.get_list("/api/v1/timelines/home", &pairs)?;
+    Ok(Page { items: statuses(&value)?, next })
+}
+
+/// `GET /api/v1/statuses/:id`.
+pub fn one(client: &Client, status_id: &str) -> Result<Status, Error> {
+    Ok(status(&client.get(&format!("/api/v1/statuses/{}", id(status_id)?))?))
+}
+
+/// `GET /api/v1/statuses/:id/context`.
+pub fn context(client: &Client, status_id: &str) -> Result<Context, Error> {
+    let value = client.get(&format!("/api/v1/statuses/{}/context", id(status_id)?))?;
+    let list = |key: &str| value.get(key).map(statuses).unwrap_or_else(|| Ok(Vec::new()));
+    Ok(Context { ancestors: list("ancestors")?, descendants: list("descendants")? })
+}
+
+/// `GET /api/v1/preferences`, the reading part.
+pub fn reading(client: &Client) -> Result<Reading, Error> {
+    let value = client.get("/api/v1/preferences")?;
+    Ok(Reading {
+        expand_media: some(&value, "reading:expand:media").unwrap_or_else(|| "default".to_owned()),
+        expand_spoilers: flag(&value, "reading:expand:spoilers"),
+    })
+}
+
+/// A status's text without markup, for labels (a boost's "boosted" line, a reply's parent).
+pub fn excerpt(status: &Status) -> String {
+    plain_text(&status.content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A boost of a remote status with a content warning, sensitive media and a card, in the shape
+    /// Mastodon 5.0.4 answers (made up; the Tauri fixture test reads the same file).
+    fn boost() -> Value {
+        serde_json::from_str(include_str!("../data/samples/mastodon-home-boost.json")).unwrap()
+    }
+
+    #[test]
+    fn a_boost_keeps_who_boosted_and_what_with_the_hiding_fields() {
+        let row = status(&boost());
+        assert_eq!(row.account.acct, "a");
+        let shown = row.reblog.as_deref().expect("the boosted status");
+        assert_eq!(shown.account.acct, "b@example.org");
+        assert!(shown.account.bot);
+        assert_eq!(shown.spoiler_text, "Food");
+        assert!(shown.sensitive);
+        assert_eq!(excerpt(shown), "Hello #x");
+        let image = &shown.media[0];
+        assert_eq!(image.preview_url.as_deref(), Some("https://files.mastodon.social/s.jpg"), "the server's copy is what shows");
+        assert_eq!(image.remote_url.as_deref(), Some("https://example.org/o.jpg"));
+        assert_eq!((image.width, image.height), (Some(640), Some(480)), "the preview's size");
+        assert_eq!(shown.card.as_ref().map(|card| card.title.as_str()), Some("Recipe"));
+        assert!(shown.quote.is_none(), "a quote not accepted has no status");
+        assert!(row.reblog.as_ref().unwrap().reblog.is_none());
+    }
+
+    #[test]
+    fn ids_in_paths_are_digits() {
+        assert!(id("123").is_ok());
+        assert!(id("../admin").is_err());
+    }
+}

@@ -7,7 +7,8 @@ import { MastodonServer } from "./mastodon-server";
 
 /**
  * The Mastodon destination (docs/DESIGN-MASTODON-CONNECTION.md): the server, then its sections in a side panel, as
- * WordPress. Administration comes first, read only; timelines, search and notifications join the menu when they work.
+ * WordPress. Home comes first for every account; administration, read only, under it for a role that allows it.
+ * Search, notifications and other timelines join the menu when they work.
  */
 @Component({
   imports: [RouterOutlet, RouterLink, RouterLinkActive, MatIcon, MatNavList, MatListItem, MatListItemIcon, MatListItemTitle,

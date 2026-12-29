@@ -1,0 +1,149 @@
+{
+  "home": {
+    "items": [
+      {
+        "account": {
+          "acct": "a",
+          "avatar": "https://files.mastodon.social/a.png",
+          "bot": false,
+          "displayName": "A",
+          "id": "1",
+          "url": "https://mastodon.social/@a"
+        },
+        "bookmarked": false,
+        "card": null,
+        "content": "",
+        "createdAt": "2026-12-29T10:00:00.000Z",
+        "editedAt": null,
+        "favourited": false,
+        "favouritesCount": 0,
+        "id": "200",
+        "inReplyToAccountId": null,
+        "inReplyToId": null,
+        "language": null,
+        "media": [],
+        "poll": null,
+        "quote": null,
+        "reblog": {
+          "account": {
+            "acct": "b@example.org",
+            "avatar": "https://files.mastodon.social/b.png",
+            "bot": true,
+            "displayName": "",
+            "id": "2",
+            "url": null
+          },
+          "bookmarked": false,
+          "card": {
+            "description": "",
+            "image": null,
+            "providerName": "Example",
+            "title": "Recipe",
+            "url": "https://example.org/r"
+          },
+          "content": "<p>Hello <a href=\"https://example.org/tags/x\">#x</a></p>",
+          "createdAt": "2026-12-29T09:00:00.000Z",
+          "editedAt": null,
+          "favourited": false,
+          "favouritesCount": 7,
+          "id": "100",
+          "inReplyToAccountId": null,
+          "inReplyToId": null,
+          "language": "en",
+          "media": [
+            {
+              "description": "Soup",
+              "height": 480,
+              "id": "9",
+              "kind": "image",
+              "previewUrl": "https://files.mastodon.social/s.jpg",
+              "remoteUrl": "https://example.org/o.jpg",
+              "url": "https://files.mastodon.social/o.jpg",
+              "width": 640
+            }
+          ],
+          "poll": null,
+          "quote": null,
+          "reblog": null,
+          "reblogged": true,
+          "reblogsCount": 5,
+          "repliesCount": 2,
+          "sensitive": true,
+          "spoilerText": "Food",
+          "uri": "https://example.org/users/b/statuses/1",
+          "url": "https://example.org/@b/1",
+          "visibility": "public"
+        },
+        "reblogged": false,
+        "reblogsCount": 0,
+        "repliesCount": 0,
+        "sensitive": false,
+        "spoilerText": "",
+        "uri": "https://mastodon.social/users/a/statuses/200/activity",
+        "url": null,
+        "visibility": "public"
+      }
+    ],
+    "next": "199"
+  },
+  "reading": {
+    "expandMedia": "default",
+    "expandSpoilers": false
+  },
+  "thread": {
+    "context": {
+      "ancestors": [],
+      "descendants": []
+    },
+    "status": {
+      "account": {
+        "acct": "b@example.org",
+        "avatar": "https://files.mastodon.social/b.png",
+        "bot": true,
+        "displayName": "",
+        "id": "2",
+        "url": null
+      },
+      "bookmarked": false,
+      "card": {
+        "description": "",
+        "image": null,
+        "providerName": "Example",
+        "title": "Recipe",
+        "url": "https://example.org/r"
+      },
+      "content": "<p>Hello <a href=\"https://example.org/tags/x\">#x</a></p>",
+      "createdAt": "2026-12-29T09:00:00.000Z",
+      "editedAt": null,
+      "favourited": false,
+      "favouritesCount": 7,
+      "id": "100",
+      "inReplyToAccountId": null,
+      "inReplyToId": null,
+      "language": "en",
+      "media": [
+        {
+          "description": "Soup",
+          "height": 480,
+          "id": "9",
+          "kind": "image",
+          "previewUrl": "https://files.mastodon.social/s.jpg",
+          "remoteUrl": "https://example.org/o.jpg",
+          "url": "https://files.mastodon.social/o.jpg",
+          "width": 640
+        }
+      ],
+      "poll": null,
+      "quote": null,
+      "reblog": null,
+      "reblogged": true,
+      "reblogsCount": 5,
+      "repliesCount": 2,
+      "sensitive": true,
+      "spoilerText": "Food",
+      "uri": "https://example.org/users/b/statuses/1",
+      "url": "https://example.org/@b/1",
+      "visibility": "public"
+    }
+  }
+}

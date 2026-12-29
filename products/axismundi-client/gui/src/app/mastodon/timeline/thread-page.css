@@ -1,0 +1,5 @@
+.column { position: relative; }
+.focus-row { border-block-end: 1px solid var(--mat-sys-outline-variant); }
+.replies { margin: 0; padding: 12px 16px 4px; font: var(--mat-sys-title-small); color: var(--mat-sys-on-surface-variant); }
+.nested { padding-inline-start: 32px; }
+.tail { block-size: 70vh; }

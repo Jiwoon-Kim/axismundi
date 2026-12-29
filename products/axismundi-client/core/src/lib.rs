@@ -10,6 +10,7 @@ pub mod http;
 pub mod jmap;
 pub mod mastodon;
 pub mod mastodon_admin;
+pub mod mastodon_timeline;
 pub mod oauth;
 pub mod wordpress;
 

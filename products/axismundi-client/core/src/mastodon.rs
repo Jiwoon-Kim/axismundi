@@ -39,7 +39,9 @@ pub const REGISTERED_SCOPES: &str = "read write push admin:read";
 pub const DEFAULT_SCOPES: &str = "read write push";
 
 /// The client name the server shows on its consent page and in Authorized applications.
-pub const CLIENT_NAME: &str = "Axismundi";
+/// "Axismundi" alone names the WordPress server software (its NodeInfo); the client is listed in
+/// the Microsoft Store under this name.
+pub const CLIENT_NAME: &str = "Axismundi Client";
 
 /// What discovery found at `/api/v2/instance` and the OAuth metadata.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -230,6 +232,11 @@ pub const USED_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/v1/admin/accounts/:id"),
     ("GET", "/api/v1/admin/reports"),
     ("GET", "/api/v1/admin/reports/:id"),
+    // Reading (crate::mastodon_timeline).
+    ("GET", "/api/v1/timelines/home"),
+    ("GET", "/api/v1/statuses/:id"),
+    ("GET", "/api/v1/statuses/:status_id/context"),
+    ("GET", "/api/v1/preferences"),
 ];
 
 /// The catalogue, each route marked with whether this app calls it.

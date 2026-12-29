@@ -1,0 +1,17 @@
+:host { display: block; height: 100%; min-height: 0; }
+.scroller { height: 100%; overflow-y: auto; overflow-anchor: none; }
+/* A reading width, as Mastodon's single column; wider windows do not fill a second pane. */
+.column { max-inline-size: 640px; margin-inline: auto; min-block-size: 100%; border-inline: 1px solid var(--mat-sys-outline-variant); }
+.bar { position: sticky; inset-block-start: 0; z-index: 1; display: flex; align-items: center; gap: 4px; padding: 8px 8px 8px 16px;
+  background: var(--mat-sys-surface); border-block-end: 1px solid var(--mat-sys-outline-variant); }
+.bar h1 { flex: 1; margin: 0; font: var(--mat-sys-title-large); }
+.bar mat-progress-bar { position: absolute; inset-inline: 0; inset-block-end: 0; }
+.notice { position: absolute; inset-block-start: calc(100% + 8px); inset-inline: 0; display: flex; justify-content: center;
+  pointer-events: none; }
+.notice > * { pointer-events: auto; }
+.chip { padding: 6px 16px; border-radius: var(--mat-sys-corner-full); font: var(--mat-sys-label-large);
+  background: var(--mat-sys-inverse-surface); color: var(--mat-sys-inverse-on-surface); }
+.status-line, .empty { margin: 16px; font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); text-align: center; }
+.error { margin: 16px; color: var(--mat-sys-error); }
+.gap, .end { display: flex; justify-content: center; padding: 16px; border-block-end: 1px solid var(--mat-sys-outline-variant); }
+.end { border: 0; }

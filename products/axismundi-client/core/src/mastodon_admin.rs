@@ -108,24 +108,24 @@ const ORIGINS: &[&str] = &["local", "remote"];
 const STATUSES: &[&str] = &["active", "pending", "disabled", "silenced", "suspended"];
 const PAGE: &str = "40";
 
-fn text(value: &Value, key: &str) -> String {
+pub(crate) fn text(value: &Value, key: &str) -> String {
     value.get(key).and_then(Value::as_str).unwrap_or_default().to_owned()
 }
 
-fn some(value: &Value, key: &str) -> Option<String> {
+pub(crate) fn some(value: &Value, key: &str) -> Option<String> {
     value.get(key).and_then(Value::as_str).filter(|text| !text.is_empty()).map(str::to_owned)
 }
 
-fn flag(value: &Value, key: &str) -> bool {
+pub(crate) fn flag(value: &Value, key: &str) -> bool {
     value.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
-fn count(value: &Value, key: &str) -> u64 {
+pub(crate) fn count(value: &Value, key: &str) -> u64 {
     value.get(key).and_then(Value::as_u64).unwrap_or(0)
 }
 
 /// An id Mastodon issues: digits only, so it can sit in a path.
-fn id(raw: &str) -> Result<&str, Error> {
+pub(crate) fn id(raw: &str) -> Result<&str, Error> {
     if !raw.is_empty() && raw.bytes().all(|byte| byte.is_ascii_digit()) {
         Ok(raw)
     } else {

@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use axismundi_client_core::mastodon::{self, Instance, Me, Secret};
 use axismundi_client_core::mastodon_admin as admin_api;
+use axismundi_client_core::mastodon_timeline as timeline;
 use axismundi_client_core::oauth::{self, Redirect};
 use serde::Serialize;
 use url::Url;
@@ -35,14 +36,28 @@ pub struct Summary {
     pub minimum_supported: &'static str,
 }
 
-/// The page the browser shows once the redirect has been read.
+/// The page the browser shows once the redirect has been read. It names the app and follows the
+/// system's light or dark scheme. The `code` left in the address bar is spent and bound to this
+/// sign-in's PKCE verifier, so it is not removed. No close button: a script may close only a
+/// window it opened, and the system browser opened this one.
 fn page(title: &str, message: &str) -> String {
     let escape = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     format!(
-        "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\"><title>{0}</title>\
-         <body style=\"font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem\">\
-         <h1>{0}</h1><p>{1}</p></body></html>",
-        escape(title), escape(message),
+        "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
+         <meta name=\"color-scheme\" content=\"light dark\"><title>{title} · {app}</title>\
+         <style>\
+         body{{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;\
+         background:light-dark(#f7f9ff,#111418);color:light-dark(#181c20,#e1e2e8)}}\
+         main{{max-width:28rem;margin:1.5rem;padding:1.5rem 2rem;border-radius:28px;\
+         background:light-dark(#ebeef3,#1d2024)}}\
+         .app{{margin:0;font-size:14px;font-weight:500;letter-spacing:.1px;color:light-dark(#42474e,#c2c7cf)}}\
+         h1{{margin:.5rem 0 1rem;font-size:24px;line-height:32px;font-weight:400}}\
+         p{{margin:0 0 .75rem}}.hint{{font-size:14px;color:light-dark(#42474e,#c2c7cf)}}\
+         </style>\
+         <main><p class=\"app\">{app}</p><h1>{title}</h1><p>{message}</p>\
+         <p class=\"hint\">You can close this tab and return to {app}.</p></main></html>",
+        title = escape(title), message = escape(message), app = escape(mastodon::CLIENT_NAME),
     )
 }
 
@@ -97,14 +112,14 @@ fn wait_for_redirect(listener: &TcpListener, pending: &oauth::Pending, cancel: &
             Ok(redirect) => {
                 // The token is not exchanged yet, so this page cannot say the sign-in worked.
                 let (title, message) = match &redirect {
-                    Redirect::Code(_) => ("Approval received", "Return to Axismundi to see the result. You can close this tab."),
-                    Redirect::Denied { .. } => ("Not signed in", "Authorization was declined. You can close this tab."),
+                    Redirect::Code(_) => ("Approval received", "The app is finishing the sign-in and shows the result there."),
+                    Redirect::Denied { .. } => ("Not signed in", "Authorization was declined on the server."),
                 };
                 respond(stream, "200 OK", &page(title, message));
                 return Ok(redirect);
             }
             // A stray or forged redirect does not end the wait: the real one may still come.
-            Err(_) => respond(stream, "400 Bad Request", &page("Not this sign-in", "This link does not belong to the sign-in Axismundi is waiting for.")),
+            Err(_) => respond(stream, "400 Bad Request", &page("Not this sign-in", "This link does not belong to the sign-in the app is waiting for.")),
         }
     }
 }
@@ -152,16 +167,19 @@ fn app_key(origin: &str) -> String {
 struct StoredApp {
     client: oauth::ClientId,
     scopes: String,
+    /// The name the server shows for it; one kept before this was recorded is registered again.
+    #[serde(default)]
+    name: String,
 }
 
-/// The client registered on this instance earlier, if it was registered for this app's current
+/// The client registered on this instance earlier, if it was registered under this app's current name and
 /// scopes and the server still knows it; otherwise a new registration, kept for next time. Kept in
 /// the credential store: it holds the client secret. A connection made with an older registration
 /// keeps working: its token stays valid under the client that issued it.
 fn client_for(vault: &dyn crate::saved::Secrets, instance: &Instance) -> Result<oauth::ClientId, String> {
     let key = app_key(&instance.base);
     let stored = vault.get(&key).ok().flatten().and_then(|stored| serde_json::from_str::<StoredApp>(&stored).ok())
-        .filter(|app| app.scopes == mastodon::REGISTERED_SCOPES);
+        .filter(|app| app.scopes == mastodon::REGISTERED_SCOPES && app.name == mastodon::CLIENT_NAME);
     if let Some(StoredApp { client, .. }) = stored {
         match mastodon::client_known(instance, &client) {
             Ok(true) => return Ok(client),
@@ -171,7 +189,7 @@ fn client_for(vault: &dyn crate::saved::Secrets, instance: &Instance) -> Result<
     }
     let client = mastodon::register(instance).map_err(|error| crate::connection::failure("Mastodon app registration", &error))?;
     // Not kept is not fatal: the next sign-in registers again.
-    let app = StoredApp { client, scopes: mastodon::REGISTERED_SCOPES.to_owned() };
+    let app = StoredApp { client, scopes: mastodon::REGISTERED_SCOPES.to_owned(), name: mastodon::CLIENT_NAME.to_owned() };
     let _ = serde_json::to_string(&app).map(|stored| vault.put(&key, &stored));
     let client = app.client;
     Ok(client)
@@ -433,6 +451,30 @@ pub async fn mastodon_admin_report(connection_id: u32, id: String, state: tauri:
     run_admin(&state, connection_id, move |client| admin_api::report(client, &id)).await
 }
 
+/// One page of the home timeline, newest first; `max_id` continues below the last page.
+#[tauri::command]
+pub async fn mastodon_home(connection_id: u32, max_id: Option<String>, state: tauri::State<'_, Connection>) -> Result<admin_api::Page<timeline::Status>, AdminError> {
+    run_admin(&state, connection_id, move |client| timeline::home(client, max_id.as_deref())).await
+}
+
+/// A status opened from a timeline: the status itself, read again, and the thread around it.
+#[derive(serde::Serialize)]
+pub struct Thread {
+    pub status: timeline::Status,
+    pub context: timeline::Context,
+}
+
+#[tauri::command]
+pub async fn mastodon_thread(connection_id: u32, id: String, state: tauri::State<'_, Connection>) -> Result<Thread, AdminError> {
+    run_admin(&state, connection_id, move |client| Ok(Thread { status: timeline::one(client, &id)?, context: timeline::context(client, &id)? })).await
+}
+
+/// The account's own choice of what starts open: content warnings and sensitive media.
+#[tauri::command]
+pub async fn mastodon_reading(connection_id: u32, state: tauri::State<'_, Connection>) -> Result<timeline::Reading, AdminError> {
+    run_admin(&state, connection_id, timeline::reading).await
+}
+
 /// Stops the browser sign-in that is waiting, if any.
 #[tauri::command]
 pub fn mastodon_sign_in_cancel(state: tauri::State<'_, Connection>) -> Result<(), String> {
@@ -599,6 +641,23 @@ mod tests {
 
         /// `mastodon_routes` as the GUI reads it: the shape and both marks, on a slice of the catalogue
     /// (the whole of it is core's committed file, checked by its generator).
+    /// `mastodon_home` and `mastodon_thread` as the GUI reads them, from core's sample boost.
+    #[test]
+    fn mastodon_timeline_fixture_matches_the_ipc_contract() {
+        let row: serde_json::Value = serde_json::from_str(include_str!("../../../core/data/samples/mastodon-home-boost.json")).unwrap();
+        let boosted = row["reblog"].clone();
+        let home = admin_api::Page { items: vec![timeline::status(&row)], next: Some("199".into()) };
+        let thread = Thread { status: timeline::status(&boosted), context: timeline::Context { ancestors: vec![], descendants: vec![] } };
+        let reading = timeline::Reading { expand_media: "default".into(), expand_spoilers: false };
+        let actual = serde_json::json!({"home": home, "thread": thread, "reading": reading});
+        if std::env::var_os("AXISMUNDI_UPDATE_FIXTURES").is_some() {
+            std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/app/mastodon/mastodon-timeline.fixture.json"),
+                serde_json::to_string_pretty(&actual).unwrap() + "\n").unwrap();
+        }
+        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../src/app/mastodon/mastodon-timeline.fixture.json")).unwrap();
+        assert_eq!(fixture, actual);
+    }
+
     #[test]
     fn mastodon_routes_fixture_matches_the_ipc_contract() {
         let mut catalogue = mastodon_routes();

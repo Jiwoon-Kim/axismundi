@@ -1,0 +1,124 @@
+@let s = status();
+<article class="status" [class.focus]="focus()" (click)="open($event)"
+  [attr.aria-label]="authorName(s.account) + ', ' + time()">
+  @if (row().reblog) {
+    <p class="context"><mat-icon aria-hidden="true">repeat</mat-icon><span>{{ authorName(row().account) }} boosted</span></p>
+  } @else if (s.inReplyToId && !focus()) {
+    <p class="context"><mat-icon aria-hidden="true">reply</mat-icon><span>Reply</span></p>
+  }
+  <div class="body">
+    <span class="avatar" aria-hidden="true">
+      @if (s.account.avatar; as avatar) { <app-ap-image [url]="avatar" [connectionId]="connectionId()" /> }
+    </span>
+    <div class="main">
+      <header>
+        <span class="who">
+          <span class="name" dir="auto">{{ authorName(s.account) }}</span>
+          @if (s.account.bot) { <span class="badge">Automated</span> }
+          <span class="handle">{{ handle(s.account, domain()) }}</span>
+        </span>
+        <span class="meta">
+          @if (visibility(); as v) {
+            @if (s.visibility !== "public") { <mat-icon [matTooltip]="v.label" [attr.aria-label]="v.label">{{ v.icon }}</mat-icon> }
+          }
+          @if (s.editedAt) { <span class="edited" [matTooltip]="'Edited ' + (s.editedAt | date: 'medium')">Edited</span> }
+          @if (focus()) {
+            <time [attr.datetime]="s.createdAt">{{ s.createdAt | date: "medium" }}</time>
+          } @else {
+            <a class="time" [routerLink]="['/mastodon/statuses', s.id]" [matTooltip]="(s.createdAt | date: 'medium') ?? ''">
+              <time [attr.datetime]="s.createdAt">{{ time() }}</time></a>
+          }
+        </span>
+      </header>
+
+      @if (s.spoilerText.trim()) {
+        <div class="warning">
+          <p dir="auto" [attr.lang]="s.language">{{ s.spoilerText }}</p>
+          <button matButton type="button" [attr.aria-expanded]="!folded()" (click)="toggleText($event)">
+            {{ folded() ? "Show more" : "Show less" }}</button>
+        </div>
+      }
+
+      @if (!folded()) {
+        <app-activitypub-body class="content" [text]="s.content" mediaType="text/html" [language]="s.language"
+          [mentionList]="false" [allowImage]="noImages" [policyKey]="s.id" [connectionId]="connectionId()" />
+
+        @if (s.poll; as poll) {
+          <div class="poll">
+            @for (option of poll.options; track $index) {
+              @let share = pollShare(poll, option.votesCount);
+              <div class="option">
+                <span class="bar" [style.inline-size.%]="share ?? 0"></span>
+                <span class="option-title" dir="auto">{{ option.title }}</span>
+                @if (share !== null) { <span class="share">{{ share }}%</span> }
+              </div>
+            }
+            <p class="poll-meta">{{ poll.votesCount }} votes ·
+              {{ poll.expired ? "Closed" : (poll.expiresAt ? "Ends " + (poll.expiresAt | date: "short") : "Open") }}
+              @if (poll.multiple) { · Several choices }</p>
+          </div>
+        }
+
+        @if (s.quote; as quote) {
+          <div class="quote">
+            <p class="quote-who"><span class="name">{{ authorName(quote.account) }}</span>
+              <span class="handle">{{ handle(quote.account, domain()) }}</span></p>
+            @if (quote.spoilerText.trim()) {
+              <p class="quote-warning" dir="auto">{{ quote.spoilerText }}</p>
+            } @else {
+              <app-activitypub-body [text]="quote.content" mediaType="text/html" [language]="quote.language"
+                [mentionList]="false" [allowImage]="noImages" [policyKey]="quote.id" [connectionId]="connectionId()" />
+            }
+            <a [routerLink]="['/mastodon/statuses', quote.id]">Open quoted post</a>
+          </div>
+        }
+      }
+
+      @if (mediaState() !== "none") {
+        <div class="media" [attr.data-count]="media().length">
+          @for (item of media(); track item.id) {
+            <button type="button" class="tile" [style.aspect-ratio]="ratio(item)" [disabled]="mediaState() === 'hidden'"
+              [attr.aria-label]="(item.description || item.kind) + ' — open'" (click)="openMedia($event, item)">
+              @if (mediaState() === "shown" && item.previewUrl) {
+                <app-ap-image [url]="item.previewUrl" [alt]="item.description ?? ''" [connectionId]="connectionId()" />
+              }
+              @if (mediaState() === "shown" && (item.kind === "video" || item.kind === "gifv" || item.kind === "audio")) {
+                <mat-icon class="play" aria-hidden="true">{{ item.kind === "audio" ? "music_note" : "play_circle" }}</mat-icon>
+              }
+            </button>
+          }
+          @if (mediaState() === "hidden") {
+            <button matButton="tonal" type="button" class="reveal" (click)="setMedia($event, true)">
+              <mat-icon>visibility</mat-icon>{{ s.sensitive ? "Sensitive media · Show" : "Media hidden · Show" }}</button>
+          } @else {
+            <button matIconButton type="button" class="conceal" aria-label="Hide media" matTooltip="Hide media"
+              (click)="setMedia($event, false)"><mat-icon>visibility_off</mat-icon></button>
+          }
+        </div>
+      }
+
+      @if (s.card && !s.media.length && !folded()) {
+        <button type="button" class="link-card" (click)="openLink($event, s.card.url)">
+          @if (s.card.image; as image) { <span class="card-image"><app-ap-image [url]="image" [connectionId]="connectionId()" /></span> }
+          <span class="card-text">
+            <span class="card-provider">{{ s.card.providerName || s.card.url }}</span>
+            <span class="card-title" dir="auto">{{ s.card.title || s.card.url }}</span>
+            @if (s.card.description) { <span class="card-description" dir="auto">{{ s.card.description }}</span> }
+          </span>
+        </button>
+      }
+
+      <footer>
+        <span [attr.aria-label]="s.repliesCount + ' replies'"><mat-icon aria-hidden="true">reply</mat-icon>{{ s.repliesCount }}</span>
+        <span [class.on]="s.reblogged" [attr.aria-label]="s.reblogsCount + ' boosts' + (s.reblogged ? ', boosted by you' : '')">
+          <mat-icon aria-hidden="true">repeat</mat-icon>{{ s.reblogsCount }}</span>
+        <span [class.on]="s.favourited" [attr.aria-label]="s.favouritesCount + ' favourites' + (s.favourited ? ', yours included' : '')">
+          <mat-icon aria-hidden="true">{{ s.favourited ? "star" : "star_outline" }}</mat-icon>{{ s.favouritesCount }}</span>
+        @if (s.url; as url) {
+          <button matIconButton type="button" class="original" aria-label="Open on its server" matTooltip="Open on its server"
+            (click)="openLink($event, url)"><mat-icon>open_in_new</mat-icon></button>
+        }
+      </footer>
+    </div>
+  </div>
+</article>

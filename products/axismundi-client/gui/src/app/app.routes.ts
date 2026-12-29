@@ -3,7 +3,6 @@ import { CanActivateFn, Router, Routes } from "@angular/router";
 import { ConnectionService, MAIL } from "./connection.service";
 import { CONTACTS } from "./contacts/contact-model";
 import { FILENODE } from "./files/files-model";
-import { MastodonServer } from "./mastodon/mastodon-server";
 import { TODO } from "./todo/todo-model";
 
 /** A domain route opens only while the connection offers it; otherwise Settings. */
@@ -60,21 +59,16 @@ export const routes: Routes = [
     canActivate: [offered(connection => !!connection.connected()?.stalwart_account)],
     loadComponent: () => import("./stalwart/stalwart-page").then(m => m.StalwartPage),
   },
-  // Mastodon API (docs/DESIGN-MASTODON-CONNECTION.md): administration first, read only; each area opens on its own.
+  // Mastodon API (docs/DESIGN-MASTODON-CONNECTION.md): Home first, for every account; administration beside it, read
+  // only, each area opening on its own.
   {
     path: "mastodon",
     canActivate: [offered(connection => !!connection.connected()?.mastodon)],
     loadComponent: () => import("./mastodon/mastodon-shell").then(m => m.MastodonShell),
     children: [
-      {
-        path: "",
-        pathMatch: "full",
-        redirectTo: () => {
-          const open = inject(MastodonServer).open();
-          return open.length ? `admin/${open[0]}` : "start";
-        },
-      },
-      {path: "start", loadComponent: () => import("./mastodon/mastodon-start").then(m => m.MastodonStart)},
+      {path: "", pathMatch: "full", redirectTo: "home"},
+      {path: "home", loadComponent: () => import("./mastodon/timeline/home-page").then(m => m.HomePage)},
+      {path: "statuses/:id", loadComponent: () => import("./mastodon/timeline/thread-page").then(m => m.ThreadPage)},
       {
         path: "admin/reports",
         loadComponent: () => import("./mastodon/admin/reports-page").then(m => m.ReportsPage),

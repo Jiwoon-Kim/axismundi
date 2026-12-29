@@ -1,0 +1,51 @@
+<div class="scroller" #scroller (scroll)="scrolled()">
+  <div class="column">
+    <header class="bar">
+      @if (!server.large()) {
+        <button matIconButton type="button" aria-label="Mastodon sections" (click)="server.navOpen.set(true)"><mat-icon>menu</mat-icon></button>
+      }
+      <h1>Home</h1>
+      <button matIconButton type="button" aria-label="Refresh" matTooltip="Refresh" [disabled]="feed.loading() !== null"
+        (click)="refresh()"><mat-icon>refresh</mat-icon></button>
+      @if (feed.loading() === "first" || feed.loading() === "refresh") { <mat-progress-bar mode="indeterminate" /> }
+      <!-- Floats under the bar, out of the column's flow, so it never moves the post being read. -->
+      <div class="notice" role="status">
+        @if (feed.added(); as added) {
+          <button matButton="filled" type="button" (click)="toTop()">
+            <mat-icon>arrow_upward</mat-icon>{{ added }} new {{ added === 1 ? "post" : "posts" }}</button>
+        } @else if (feed.added() === 0) {
+          <span class="chip">No new posts</span>
+        }
+      </div>
+    </header>
+
+    @if (feed.error()) { <p class="error" role="alert">{{ feed.error() }}</p> }
+
+    @if (feed.loaded() && !feed.items().length) {
+      <p class="empty">Your home timeline is empty. Posts from accounts you follow appear here.</p>
+    }
+
+    <div role="feed" aria-label="Home timeline" [attr.aria-busy]="feed.loading() !== null">
+      @for (row of feed.items(); track row.id) {
+        <app-mastodon-status [attr.data-row]="row.id" [row]="row" [domain]="server.domain()" [connectionId]="server.connectionId()" />
+        @if (feed.gaps().has(row.id)) {
+          <div class="gap">
+            <button matButton="outlined" type="button" [disabled]="feed.loading() !== null" (click)="feed.fillGap(row.id)">
+              {{ feed.loading() === "gap" ? "Loading…" : "Load missing posts" }}</button>
+          </div>
+        }
+      }
+    </div>
+
+    @if (feed.loaded()) {
+      <div class="end">
+        @if (feed.next()) {
+          <button matButton="outlined" type="button" [disabled]="feed.loading() !== null" (click)="feed.more()">
+            {{ feed.loading() === "more" ? "Loading…" : "More" }}</button>
+        } @else if (feed.items().length) {
+          <p class="status-line">The end of your home timeline.</p>
+        }
+      </div>
+    }
+  </div>
+</div>

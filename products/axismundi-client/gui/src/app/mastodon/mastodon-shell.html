@@ -8,6 +8,12 @@
         <span class="kind">Mastodon</span>
       </div>
     </div>
+    <mat-nav-list aria-label="Reading" (click)="server.navOpen.set(false)">
+      <a mat-list-item routerLink="home" routerLinkActive="active" #home="routerLinkActive" [attr.aria-current]="home.isActive ? 'page' : null">
+        <mat-icon matListItemIcon aria-hidden="true">home</mat-icon>
+        <span matListItemTitle>Home</span>
+      </a>
+    </mat-nav-list>
     @if (server.open().length) {
       <mat-nav-list aria-label="Administration" (click)="server.navOpen.set(false)">
         <h2 matSubheader>Administration</h2>
@@ -27,7 +33,7 @@
     } @else {
       <p class="note">This account's role has no administration areas.</p>
     }
-    <p class="note">Timelines, search and notifications are not in this app yet.</p>
+    <p class="note">Search, notifications and other timelines are not in this app yet.</p>
   </mat-sidenav>
   <mat-sidenav-content><router-outlet /></mat-sidenav-content>
 </mat-sidenav-container>

@@ -23,7 +23,7 @@
     "created_at": "2026-12-29T09:00:00.000Z",
     "uri": "https://example.org/users/b/statuses/1",
     "url": "https://example.org/@b/1",
-    "content": "<p>Hello <span class=\"h-card\"><a href=\"https://example.net/@c\" class=\"u-url mention\">@<span>c</span></a></span> <a href=\"https://example.org/tags/x\">#x</a></p>",
+    "content": "<p>Hello <span class=\"h-card\"><a href=\"https://example.net/@c\" class=\"u-url mention\">@<span>c</span></a></span> <a href=\"https://example.org/tags/x\">#x</a> :blobcat:</p>",
     "spoiler_text": "Food",
     "sensitive": true,
     "visibility": "public",
@@ -38,9 +38,17 @@
     "account": {
       "id": "2",
       "acct": "b@example.org",
-      "display_name": "",
+      "display_name": "B :verified:",
       "avatar": "https://files.mastodon.social/b.png",
-      "bot": true
+      "bot": true,
+      "emojis": [
+        {
+          "shortcode": "verified",
+          "url": "https://files.example.org/v.png",
+          "static_url": "https://files.example.org/v.png",
+          "visible_in_picker": true
+        }
+      ]
     },
     "media_attachments": [
       {
@@ -81,6 +89,14 @@
         "username": "c",
         "acct": "c@example.net",
         "url": "https://example.net/@c"
+      }
+    ],
+    "emojis": [
+      {
+        "shortcode": "blobcat",
+        "url": "https://files.example.org/blobcat.gif",
+        "static_url": "https://files.example.org/blobcat-static.png",
+        "visible_in_picker": true
       }
     ]
   }

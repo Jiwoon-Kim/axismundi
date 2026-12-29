@@ -5,10 +5,10 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { MatButton, MatIconButton } from "@angular/material/button";
 import { MatIcon } from "@angular/material/icon";
 import { MatTooltip } from "@angular/material/tooltip";
-import { ActivitypubBodyComponent } from "../../activitypub/activitypub-body.component";
+import { MastodonContent, MastodonText } from "./mastodon-content";
 import { ApImageComponent } from "../../activitypub/ap-image.component";
 import { HomeFeed } from "./home-feed";
-import { type MastodonMedia, type MastodonStatus, VISIBILITY, authorName, handle, mediaState, mentioned, pollShare,
+import { type MastodonMedia, type MastodonStatus, VISIBILITY, authorName, handle, mediaState, pollShare,
   profileLink, shortTime, shown } from "./timeline-model";
 
 /**
@@ -18,7 +18,7 @@ import { type MastodonMedia, type MastodonStatus, VISIBILITY, authorName, handle
  */
 @Component({
   selector: "app-mastodon-status",
-  imports: [DatePipe, RouterLink, MatButton, MatIconButton, MatIcon, MatTooltip, ActivitypubBodyComponent, ApImageComponent],
+  imports: [DatePipe, RouterLink, MatButton, MatIconButton, MatIcon, MatTooltip, ApImageComponent, MastodonContent, MastodonText],
   templateUrl: "./status-card.html",
   styleUrl: "./status-card.css",
 })
@@ -41,14 +41,7 @@ export class StatusCard {
   protected readonly handle = handle;
   protected readonly pollShare = pollShare;
   protected readonly profileLink = profileLink;
-  /** A mention in the content opens the account's profile here; other links open outside. */
-  protected readonly openMention = (href: string): boolean => {
-    const mention = mentioned(this.status(), href);
-    if (mention) void this.router.navigate(profileLink(mention.id));
-    return !!mention;
-  };
   /** Mastodon's HTML carries no images of its own; an `<img>` in it stays a label. */
-  protected readonly noImages = () => false;
 
   protected open(event: MouseEvent): void {
     // Links and buttons have their own destination (profile, thread, media, later the actions); only the rest of the

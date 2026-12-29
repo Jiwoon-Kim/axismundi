@@ -2,7 +2,7 @@
   "id": "2",
   "username": "b",
   "acct": "b@example.org",
-  "display_name": "B",
+  "display_name": ":soup: B",
   "locked": false,
   "bot": false,
   "group": false,
@@ -27,5 +27,17 @@
     "display_name": "B",
     "avatar": null,
     "url": "https://new.example/@b"
-  }
+  },
+  "emojis": [
+    {
+      "shortcode": "soup",
+      "url": "https://files.example.org/soup.png",
+      "static_url": "https://files.example.org/soup.png",
+      "visible_in_picker": false
+    },
+    {
+      "shortcode": "broken",
+      "url": ""
+    }
+  ]
 }

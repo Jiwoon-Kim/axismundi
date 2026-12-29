@@ -7,6 +7,7 @@
           "avatar": "https://files.mastodon.social/a.png",
           "bot": false,
           "displayName": "A",
+          "emojis": [],
           "id": "1",
           "url": "https://mastodon.social/@a"
         },
@@ -15,6 +16,7 @@
         "content": "",
         "createdAt": "2026-12-29T10:00:00.000Z",
         "editedAt": null,
+        "emojis": [],
         "favourited": false,
         "favouritesCount": 0,
         "id": "200",
@@ -30,7 +32,14 @@
             "acct": "b@example.org",
             "avatar": "https://files.mastodon.social/b.png",
             "bot": true,
-            "displayName": "",
+            "displayName": "B :verified:",
+            "emojis": [
+              {
+                "shortcode": "verified",
+                "staticUrl": "https://files.example.org/v.png",
+                "url": "https://files.example.org/v.png"
+              }
+            ],
             "id": "2",
             "url": null
           },
@@ -42,9 +51,16 @@
             "title": "Recipe",
             "url": "https://example.org/r"
           },
-          "content": "<p>Hello <span class=\"h-card\"><a href=\"https://example.net/@c\" class=\"u-url mention\">@<span>c</span></a></span> <a href=\"https://example.org/tags/x\">#x</a></p>",
+          "content": "<p>Hello <span class=\"h-card\"><a href=\"https://example.net/@c\" class=\"u-url mention\">@<span>c</span></a></span> <a href=\"https://example.org/tags/x\">#x</a> :blobcat:</p>",
           "createdAt": "2026-12-29T09:00:00.000Z",
           "editedAt": null,
+          "emojis": [
+            {
+              "shortcode": "blobcat",
+              "staticUrl": "https://files.example.org/blobcat-static.png",
+              "url": "https://files.example.org/blobcat.gif"
+            }
+          ],
           "favourited": false,
           "favouritesCount": 7,
           "id": "100",
@@ -99,7 +115,14 @@
     "avatar": "https://files.mastodon.social/b.png",
     "bot": false,
     "createdAt": "2024-03-01T00:00:00.000Z",
-    "displayName": "B",
+    "displayName": ":soup: B",
+    "emojis": [
+      {
+        "shortcode": "soup",
+        "staticUrl": "https://files.example.org/soup.png",
+        "url": "https://files.example.org/soup.png"
+      }
+    ],
     "fields": [
       {
         "name": "Site",
@@ -118,6 +141,7 @@
       "avatar": null,
       "bot": false,
       "displayName": "B",
+      "emojis": [],
       "id": "3",
       "url": "https://new.example/@b"
     },
@@ -134,7 +158,14 @@
           "acct": "b@example.org",
           "avatar": "https://files.mastodon.social/b.png",
           "bot": true,
-          "displayName": "",
+          "displayName": "B :verified:",
+          "emojis": [
+            {
+              "shortcode": "verified",
+              "staticUrl": "https://files.example.org/v.png",
+              "url": "https://files.example.org/v.png"
+            }
+          ],
           "id": "2",
           "url": null
         },
@@ -146,9 +177,16 @@
           "title": "Recipe",
           "url": "https://example.org/r"
         },
-        "content": "<p>Hello <span class=\"h-card\"><a href=\"https://example.net/@c\" class=\"u-url mention\">@<span>c</span></a></span> <a href=\"https://example.org/tags/x\">#x</a></p>",
+        "content": "<p>Hello <span class=\"h-card\"><a href=\"https://example.net/@c\" class=\"u-url mention\">@<span>c</span></a></span> <a href=\"https://example.org/tags/x\">#x</a> :blobcat:</p>",
         "createdAt": "2026-12-29T09:00:00.000Z",
         "editedAt": null,
+        "emojis": [
+          {
+            "shortcode": "blobcat",
+            "staticUrl": "https://files.example.org/blobcat-static.png",
+            "url": "https://files.example.org/blobcat.gif"
+          }
+        ],
         "favourited": false,
         "favouritesCount": 7,
         "id": "100",
@@ -203,7 +241,14 @@
         "acct": "b@example.org",
         "avatar": "https://files.mastodon.social/b.png",
         "bot": true,
-        "displayName": "",
+        "displayName": "B :verified:",
+        "emojis": [
+          {
+            "shortcode": "verified",
+            "staticUrl": "https://files.example.org/v.png",
+            "url": "https://files.example.org/v.png"
+          }
+        ],
         "id": "2",
         "url": null
       },
@@ -215,9 +260,16 @@
         "title": "Recipe",
         "url": "https://example.org/r"
       },
-      "content": "<p>Hello <span class=\"h-card\"><a href=\"https://example.net/@c\" class=\"u-url mention\">@<span>c</span></a></span> <a href=\"https://example.org/tags/x\">#x</a></p>",
+      "content": "<p>Hello <span class=\"h-card\"><a href=\"https://example.net/@c\" class=\"u-url mention\">@<span>c</span></a></span> <a href=\"https://example.org/tags/x\">#x</a> :blobcat:</p>",
       "createdAt": "2026-12-29T09:00:00.000Z",
       "editedAt": null,
+      "emojis": [
+        {
+          "shortcode": "blobcat",
+          "staticUrl": "https://files.example.org/blobcat-static.png",
+          "url": "https://files.example.org/blobcat.gif"
+        }
+      ],
       "favourited": false,
       "favouritesCount": 7,
       "id": "100",

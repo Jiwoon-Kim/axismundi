@@ -1,3 +1,4 @@
+import type { MastodonEmoji } from "./mastodon-content-model";
 /**
  * The Mastodon REST reading model as `mastodon_home` / `mastodon_thread` / `mastodon_reading` return it (core
  * `mastodon_timeline`). Mastodon's own entities and hiding rules, not ActivityStreams: `spoiler_text` folds the text,
@@ -11,6 +12,8 @@ export type MastodonAuthor = {
   avatar: string | null;
   url: string | null;
   bot: boolean;
+  /** The custom emoji in `displayName`. */
+  emojis: MastodonEmoji[];
 };
 
 export type MastodonMedia = {
@@ -46,6 +49,8 @@ export type MastodonProfile = {
   followersCount: number;
   followingCount: number;
   fields: {name: string; value: string; verifiedAt: string | null}[];
+  /** The custom emoji in the display name, the bio and the fields. */
+  emojis: MastodonEmoji[];
   moved: MastodonAuthor | null;
 };
 
@@ -59,6 +64,7 @@ export type MastodonPoll = {
   expiresAt: string | null;
   votesCount: number;
   multiple: boolean;
+  emojis: MastodonEmoji[];
 };
 
 export type MastodonStatus = {
@@ -83,6 +89,8 @@ export type MastodonStatus = {
   bookmarked: boolean;
   media: MastodonMedia[];
   mentions: MastodonMention[];
+  /** The custom emoji in `content` and `spoilerText`. */
+  emojis: MastodonEmoji[];
   card: MastodonCard | null;
   poll: MastodonPoll | null;
   quote: MastodonStatus | null;
@@ -121,11 +129,6 @@ export function mediaHidden(status: MastodonStatus, reading: MastodonReading): b
   if (reading.expandMedia === "hide_all") return true;
   if (reading.expandMedia === "show_all") return false;
   return status.sensitive;
-}
-
-/** The account a link in a status's content mentions, by the link's href; null for any other link. */
-export function mentioned(status: MastodonStatus, href: string): MastodonMention | null {
-  return status.mentions.find(mention => mention.url === href) ?? null;
 }
 
 /** The app's address for a profile. */

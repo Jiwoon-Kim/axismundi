@@ -3,7 +3,7 @@
     @let p = entry().profile();
     <header class="bar">
       <button matIconButton type="button" aria-label="Back" matTooltip="Back" (click)="back()"><mat-icon>arrow_back</mat-icon></button>
-      <h1>{{ p ? authorName(p) : "Profile" }}</h1>
+      <h1>@if (p) { <app-mastodon-text [text]="authorName(p)" [emojis]="p.emojis" [connectionId]="server.connectionId()" /> } @else { Profile }</h1>
       @if (p?.url; as url) {
         <button matIconButton type="button" aria-label="Open on its server" matTooltip="Open on its server"
           (click)="openLink(url)"><mat-icon>open_in_new</mat-icon></button>
@@ -32,7 +32,7 @@
             <button matButton="outlined" type="button" disabled>Edit profile</button>
           }
         </div>
-        <h2 class="name" dir="auto">{{ authorName(p) }}
+        <h2 class="name" dir="auto"><app-mastodon-text [text]="authorName(p)" [emojis]="p.emojis" [connectionId]="server.connectionId()" />
           @if (p.locked) { <mat-icon matTooltip="Approves followers by hand" aria-label="Approves followers by hand">lock</mat-icon> }
         </h2>
         <p class="handle">{{ handle(p, server.domain()) }}
@@ -44,20 +44,19 @@
             <a [routerLink]="profileLink(moved.id)">{{ handle(moved, server.domain()) }}</a>.</p>
         }
         @if (p.note) {
-          <app-activitypub-body class="note" [text]="p.note" mediaType="text/html" [mentionList]="false"
-            [allowImage]="noImages" [policyKey]="p.id" [connectionId]="server.connectionId()" />
+          <!-- A bio has no mentions list, so its mention links open outside. -->
+          <app-mastodon-content class="note" [html]="p.note" [emojis]="p.emojis" [connectionId]="server.connectionId()" />
         }
         @if (p.fields.length) {
           <dl class="fields">
             @for (field of p.fields; track $index) {
               <div class="field" [class.verified]="field.verifiedAt">
-                <dt dir="auto">{{ field.name }}</dt>
+                <dt dir="auto"><app-mastodon-text [text]="field.name" [emojis]="p.emojis" [connectionId]="server.connectionId()" /></dt>
                 <dd>
                   @if (field.verifiedAt) {
                     <mat-icon [matTooltip]="'Verified ' + (field.verifiedAt | date: 'mediumDate')" aria-label="Verified link">verified</mat-icon>
                   }
-                  <app-activitypub-body [text]="field.value" mediaType="text/html" [mentionList]="false"
-                    [allowImage]="noImages" [policyKey]="p.id + $index" [connectionId]="server.connectionId()" />
+                  <app-mastodon-content [html]="field.value" [emojis]="p.emojis" [connectionId]="server.connectionId()" />
                 </dd>
               </div>
             }

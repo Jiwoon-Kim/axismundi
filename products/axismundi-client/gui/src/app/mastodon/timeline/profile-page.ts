@@ -8,8 +8,8 @@ import { MatIcon } from "@angular/material/icon";
 import { MatProgressBar } from "@angular/material/progress-bar";
 import { MatTabLink, MatTabNav, MatTabNavPanel } from "@angular/material/tabs";
 import { MatTooltip } from "@angular/material/tooltip";
-import { ActivitypubBodyComponent } from "../../activitypub/activitypub-body.component";
 import { ApImageComponent } from "../../activitypub/ap-image.component";
+import { MastodonContent, MastodonText } from "./mastodon-content";
 import { MastodonServer } from "../mastodon-server";
 import { ProfileStore } from "./profile-store";
 import { anchorIn, restoreIn } from "./scroll-anchor";
@@ -29,7 +29,7 @@ const TABS: {tab: ProfileTab; label: string}[] = [
  */
 @Component({
   imports: [DatePipe, RouterLink, MatButton, MatIconButton, MatIcon, MatProgressBar, MatTabNav, MatTabLink, MatTabNavPanel,
-    MatTooltip, ActivitypubBodyComponent, ApImageComponent, StatusCard],
+    MatTooltip, ApImageComponent, MastodonContent, MastodonText, StatusCard],
   templateUrl: "./profile-page.html",
   styleUrls: ["./home-page.css", "./profile-page.css"],
 })
@@ -55,7 +55,6 @@ export class ProfilePage {
   protected readonly authorName = authorName;
   protected readonly handle = handle;
   protected readonly profileLink = profileLink;
-  protected readonly noImages = () => false;
   private readonly inApp = ((this.location.getState() as {navigationId?: number} | null)?.navigationId ?? 1) > 1;
 
   constructor() {

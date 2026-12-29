@@ -27,6 +27,29 @@ pub struct Author {
     pub avatar: Option<String>,
     pub url: Option<String>,
     pub bot: bool,
+    /// The custom emoji in `display_name`.
+    pub emojis: Vec<Emoji>,
+}
+
+/// A custom emoji as the entity that carries it declares it: `:shortcode:` in that entity's text is this image.
+/// Each entity brings its own, since the same shortcode can be another picture on another server.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Emoji {
+    pub shortcode: String,
+    pub url: String,
+    /// The first frame of an animated emoji; what the app shows.
+    pub static_url: String,
+}
+
+fn emojis(value: &Value) -> Vec<Emoji> {
+    value.get("emojis").and_then(Value::as_array).map(|list| list.iter().filter_map(|emoji| {
+        let shortcode = text(emoji, "shortcode");
+        let url = text(emoji, "url");
+        if shortcode.is_empty() || url.is_empty() { return None; }
+        let static_url = some(emoji, "static_url").unwrap_or_else(|| url.clone());
+        Some(Emoji { shortcode, url, static_url })
+    }).collect()).unwrap_or_default()
 }
 
 /// One attachment. `preview_url` and `url` are copies on the connected server (or its media
@@ -80,6 +103,8 @@ pub struct Poll {
     pub expires_at: Option<String>,
     pub votes_count: u64,
     pub multiple: bool,
+    /// The custom emoji in the option titles.
+    pub emojis: Vec<Emoji>,
 }
 
 /// A status as `GET /api/v1/timelines/home` and `/api/v1/statuses/:id` give it.
@@ -113,6 +138,8 @@ pub struct Status {
     pub media: Vec<Media>,
     /// Accounts the content mentions: their `url` is the href of the mention link in `content`.
     pub mentions: Vec<Mention>,
+    /// The custom emoji in `content` and `spoiler_text`.
+    pub emojis: Vec<Emoji>,
     pub card: Option<Card>,
     pub poll: Option<Poll>,
     /// A quoted status that is shown (Mastodon 4.4+ quotes); its text only, as a reference.
@@ -160,6 +187,8 @@ pub struct Profile {
     pub followers_count: u64,
     pub following_count: u64,
     pub fields: Vec<ProfileField>,
+    /// The custom emoji in the display name, the bio and the fields.
+    pub emojis: Vec<Emoji>,
     /// The account it moved to, if it did.
     pub moved: Option<Author>,
 }
@@ -195,6 +224,7 @@ pub fn profile(value: &Value) -> Profile {
             value: text(field, "value"),
             verified_at: some(field, "verified_at"),
         }).collect()).unwrap_or_default(),
+        emojis: emojis(value),
         moved: present(value, "moved").as_ref().map(author),
     }
 }
@@ -240,6 +270,7 @@ fn author(value: &Value) -> Author {
         avatar: some(value, "avatar"),
         url: some(value, "url"),
         bot: flag(value, "bot"),
+        emojis: emojis(value),
     }
 }
 
@@ -280,6 +311,7 @@ fn poll(value: &Value) -> Option<Poll> {
         expires_at: some(value, "expires_at"),
         votes_count: count(value, "votes_count"),
         multiple: flag(value, "multiple"),
+        emojis: emojis(value),
     })
 }
 
@@ -312,6 +344,7 @@ pub fn status(value: &Value) -> Status {
         mentions: value.get("mentions").and_then(Value::as_array).map(|list| list.iter().map(|mention| Mention {
             id: text(mention, "id"), acct: text(mention, "acct"), url: text(mention, "url"),
         }).collect()).unwrap_or_default(),
+        emojis: emojis(value),
         card: present(value, "card").as_ref().and_then(card),
         poll: present(value, "poll").as_ref().and_then(poll),
         // A quote is `{state, quoted_status}`; only an accepted one carries the status.
@@ -377,8 +410,11 @@ mod tests {
         assert!(shown.account.bot);
         assert_eq!(shown.spoiler_text, "Food");
         assert!(shown.sensitive);
-        assert_eq!(excerpt(shown), "Hello @c #x");
+        assert_eq!(excerpt(shown), "Hello @c #x :blobcat:");
         assert_eq!(shown.mentions[0].url, "https://example.net/@c");
+        assert_eq!(shown.emojis[0].shortcode, "blobcat");
+        assert_eq!(shown.emojis[0].static_url, "https://files.example.org/blobcat-static.png");
+        assert_eq!(shown.account.emojis[0].shortcode, "verified");
         let image = &shown.media[0];
         assert_eq!(image.preview_url.as_deref(), Some("https://files.mastodon.social/s.jpg"), "the server's copy is what shows");
         assert_eq!(image.remote_url.as_deref(), Some("https://example.org/o.jpg"));
@@ -397,6 +433,7 @@ mod tests {
         assert_eq!(shown.fields[0].name, "Site");
         assert!(shown.fields[0].verified_at.is_some());
         assert_eq!(shown.moved.as_ref().map(|moved| moved.acct.as_str()), Some("b@new.example"));
+        assert_eq!(shown.emojis.len(), 1, "an entry without a url is dropped");
     }
 
     #[test]

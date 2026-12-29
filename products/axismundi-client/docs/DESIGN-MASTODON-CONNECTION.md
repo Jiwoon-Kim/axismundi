@@ -95,6 +95,18 @@
   프로필(다른 링크는 밖으로). 그 밖의 빈 곳은 스레드를 열되, 링크·버튼 위의 클릭과 글자 선택은 열지 않는다.
   나중에 붙일 좋아요·북마크도 버튼이라 스레드로 넘어가지 않는다. Mastodon에서 가져오는 것은 이 탐색 흐름이고
   픽셀 치수 전부가 아니다(폭·아바타 크기는 지금 맞추지 않음).
+- **본문은 Mastodon 전용 렌더러**(`mastodon-content.ts`)가 그린다. AP 공유 본문 컴포넌트를 쓰지 않는다: API마다
+  HTML 규칙·sensitive·CW·멘션·이모지 해석이 달라서, 해석은 각 API의 어댑터와 렌더러가 맡고 공유 GUI 부품은
+  이미 정해진 결과만 그린다(이미지 로더·가림 버튼). Mastodon 규칙은 5.0.4 소스를 따른다: `MASTODON_STRICT`
+  태그 집합, 남기는 클래스(microformats·`mention`·`hashtag`·`invisible`·`ellipsis`·`quote-inline`), 줄인 링크는
+  `invisible`을 숨기고 `ellipsis` 뒤에 "…", 인용 카드를 실제로 그리는 글만 `quote-inline`("RE:" 줄)을 지운다.
+- **중첩 인용**(A → B → C): 카드는 한 단계만. REST는 B의 `quote`를 `ShallowQuoteSerializer`로 보내
+  (`quoted_status_id`뿐) C의 본문이 없다. Mastodon 웹은 C가 마침 store에 있으면 B 카드 아래에 "Post from
+  {작성자} • 시각" 한 줄 링크를 붙이고(B에 CW가 있거나 링크 카드가 있으면 대신 안 붙이거나 카드 URL), 없으면
+  아무것도 안 붙인다. 우리는 C를 따로 읽지 않으므로 B 미리보기의 "RE:" 줄을 남겨 C로 가는 길로 쓴다.
+- **커스텀 이모지는 그 엔티티가 보낸 것만**: 본문·CW는 `Status.emojis`, 이름·소개·필드는 `Account.emojis`, 투표
+  선택지는 `Poll.emojis`. 같은 shortcode도 서버마다 그림이 다르므로 `GET /api/v1/custom_emojis`(작성창 선택기용)로
+  기존 글을 그리지 않는다. 정지 이미지(`static_url`)를 쓰고, 받기 전·실패 시엔 `:shortcode:` 글자를 남긴다.
 - 이번 범위는 읽기만: 답글·부스트·좋아요 수는 보이기만 하고 누를 수 없다. 커스텀 이모지(`:shortcode:`)는
   아직 글자 그대로 보인다.
 

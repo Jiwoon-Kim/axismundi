@@ -3,7 +3,8 @@
   [attr.aria-label]="authorName(s.account) + ', ' + time()">
   @if (row().reblog) {
     <p class="context"><mat-icon aria-hidden="true">repeat</mat-icon>
-      <a class="booster" [routerLink]="profileLink(row().account.id)">{{ authorName(row().account) }}</a><span>boosted</span></p>
+      <a class="booster" [routerLink]="profileLink(row().account.id)"><app-mastodon-text [text]="authorName(row().account)"
+        [emojis]="row().account.emojis" [connectionId]="connectionId()" /></a><span>boosted</span></p>
   } @else if (s.inReplyToId && !focus()) {
     <p class="context"><mat-icon aria-hidden="true">reply</mat-icon><span>Reply</span></p>
   }
@@ -15,7 +16,8 @@
       <header>
         <a class="who" [routerLink]="profileLink(s.account.id)">
           <span class="name-line">
-            <span class="name" dir="auto">{{ authorName(s.account) }}</span>
+            <span class="name" dir="auto"><app-mastodon-text [text]="authorName(s.account)" [emojis]="s.account.emojis"
+              [connectionId]="connectionId()" /></span>
             @if (s.account.bot) { <span class="badge">Automated</span> }
           </span>
           <span class="handle">{{ handle(s.account, domain()) }}</span>
@@ -36,15 +38,16 @@
 
       @if (s.spoilerText.trim()) {
         <div class="warning">
-          <p dir="auto" [attr.lang]="s.language">{{ s.spoilerText }}</p>
+          <p dir="auto" [attr.lang]="s.language"><app-mastodon-text [text]="s.spoilerText" [emojis]="s.emojis"
+            [connectionId]="connectionId()" /></p>
           <button matButton type="button" [attr.aria-expanded]="!folded()" (click)="toggleText($event)">
             {{ folded() ? "Show more" : "Show less" }}</button>
         </div>
       }
 
       @if (!folded()) {
-        <app-activitypub-body class="content" [text]="s.content" mediaType="text/html" [language]="s.language"
-          [mentionList]="false" [allowImage]="noImages" [policyKey]="s.id" [connectionId]="connectionId()" [linkOpen]="openMention" />
+        <app-mastodon-content class="content" [html]="s.content" [language]="s.language" [emojis]="s.emojis"
+          [mentions]="s.mentions" [quoted]="!!s.quote" [connectionId]="connectionId()" />
 
         @if (s.poll; as poll) {
           <div class="poll">
@@ -52,7 +55,8 @@
               @let share = pollShare(poll, option.votesCount);
               <div class="option">
                 <span class="bar" [style.inline-size.%]="share ?? 0"></span>
-                <span class="option-title" dir="auto">{{ option.title }}</span>
+                <span class="option-title" dir="auto"><app-mastodon-text [text]="option.title" [emojis]="poll.emojis"
+                  [connectionId]="connectionId()" /></span>
                 @if (share !== null) { <span class="share">{{ share }}%</span> }
               </div>
             }
@@ -64,13 +68,16 @@
 
         @if (s.quote; as quote) {
           <div class="quote">
-            <p class="quote-who"><span class="name">{{ authorName(quote.account) }}</span>
+            <p class="quote-who"><span class="name"><app-mastodon-text [text]="authorName(quote.account)"
+              [emojis]="quote.account.emojis" [connectionId]="connectionId()" /></span>
               <span class="handle">{{ handle(quote.account, domain()) }}</span></p>
             @if (quote.spoilerText.trim()) {
-              <p class="quote-warning" dir="auto">{{ quote.spoilerText }}</p>
+              <p class="quote-warning" dir="auto"><app-mastodon-text [text]="quote.spoilerText" [emojis]="quote.emojis"
+                [connectionId]="connectionId()" /></p>
             } @else {
-              <app-activitypub-body [text]="quote.content" mediaType="text/html" [language]="quote.language"
-                [mentionList]="false" [allowImage]="noImages" [policyKey]="quote.id" [connectionId]="connectionId()" />
+              <!-- The preview draws no quote of its own (REST nests only the next quote's id), so its "RE:" line stays. -->
+              <app-mastodon-content [html]="quote.content" [language]="quote.language" [emojis]="quote.emojis"
+                [mentions]="quote.mentions" [connectionId]="connectionId()" />
             }
             <a [routerLink]="['/mastodon/statuses', quote.id]">Open quoted post</a>
           </div>

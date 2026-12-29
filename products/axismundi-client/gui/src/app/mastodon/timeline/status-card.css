@@ -9,6 +9,12 @@
 .context { column-gap: 4px; }
 .booster { color: inherit; font-weight: 500; text-decoration: none; }
 .booster:hover { text-decoration: underline; }
+/* Mastodon web's reply prepend: the first column is the avatar's (40px + 8px gap); in it an elbow (top and start
+   borders, rounded corner) starts at the avatar's centre and runs down into it. */
+.context.reply { display: grid; grid-template-columns: 48px auto; column-gap: 0; margin-inline-start: 0; margin-block-end: 0; }
+.reply-line { justify-self: end; align-self: stretch; inline-size: 19px; margin: 8px 8px 0 4px;
+  border-block-start: 2px solid var(--mat-sys-outline-variant); border-inline-start: 2px solid var(--mat-sys-outline-variant);
+  border-start-start-radius: 4px; box-sizing: border-box; }
 /* Mastodon web (status/styles.module.scss, header.module.scss): a 40px round avatar, "name • time" over the
    handle, and the body indented by the avatar in a feed; the detailed post's body takes the full width. */
 .head { display: flex; align-items: center; gap: 8px; min-width: 0; }

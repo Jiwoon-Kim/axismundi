@@ -15,7 +15,7 @@ import { MastodonServer } from "../mastodon-server";
 import { ProfileFilterSetting, ProfileStore } from "./profile-store";
 import { anchorIn, restoreIn } from "./scroll-anchor";
 import { StatusCard } from "./status-card";
-import { FILTER_LABEL, type ProfileListKey, type ProfileTab, authorName, handle, profileLink } from "./timeline-model";
+import { FILTER_LABEL, type ProfileListKey, type ProfileTab, accountsIn, authorName, handle, profileLink } from "./timeline-model";
 
 const TABS: {tab: ProfileTab; label: string}[] = [
   {tab: "activity", label: "Activity"},
@@ -57,6 +57,8 @@ export class ProfilePage {
   protected readonly key = computed<ProfileListKey>(() => this.tab() === "media" ? "media" : this.setting.key());
   protected readonly entry = computed(() => { this.server.connectionId(); return this.store.entry(this.id()); });
   protected readonly list = computed(() => this.entry().list(this.key()));
+  /** For the reply lines: the accounts this list already holds. */
+  protected readonly accounts = computed(() => accountsIn([...this.list().pinned(), ...this.list().items()]));
   protected readonly own = computed(() => this.id() === this.server.summary()?.me.id);
   protected readonly authorName = authorName;
   protected readonly handle = handle;

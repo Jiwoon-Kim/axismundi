@@ -10,7 +10,7 @@ import { ApImageComponent } from "../../activitypub/ap-image.component";
 import { MastodonBlurhash } from "./mastodon-blurhash";
 import { MastodonQuote } from "./mastodon-quote";
 import { HomeFeed } from "./home-feed";
-import { type MastodonMedia, type MastodonStatus, VISIBILITY, authorName, counted, focusPosition, handle, mediaState, pollShare,
+import { type MastodonAuthor, type MastodonMedia, type MastodonStatus, VISIBILITY, replyLine, authorName, counted, focusPosition, handle, mediaState, pollShare,
   profileLink, shortTime, shown } from "./timeline-model";
 
 /**
@@ -30,6 +30,11 @@ export class StatusCard {
   readonly connectionId = input<number | null>(null);
   /** The status a thread is about: larger text, the full date, no link to itself. */
   readonly focus = input(false);
+  /** Mastodon web's `showThread`: Home and profile timelines draw the reply line; elsewhere it is not drawn. */
+  readonly showThread = input(false);
+  /** Accounts the list already holds, for the reply line's name (no request is made for it). */
+  readonly accounts = input<ReadonlyMap<string, MastodonAuthor>>(new Map());
+  protected readonly reply = computed(() => this.showThread() ? replyLine(this.status(), this.accounts()) : null);
   protected readonly feed = inject(HomeFeed);
   private readonly router = inject(Router);
   protected readonly status = computed(() => shown(this.row()));

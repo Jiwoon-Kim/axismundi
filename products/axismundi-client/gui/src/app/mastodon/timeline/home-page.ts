@@ -1,4 +1,4 @@
-import { Component, DestroyRef, ElementRef, Injector, afterNextRender, effect, inject, untracked, viewChild } from "@angular/core";
+import { Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, untracked, viewChild } from "@angular/core";
 import { MatButton, MatIconButton } from "@angular/material/button";
 import { MatIcon } from "@angular/material/icon";
 import { MatProgressBar } from "@angular/material/progress-bar";
@@ -8,6 +8,7 @@ import { MastodonServer } from "../mastodon-server";
 import { HomeFeed } from "./home-feed";
 import { type Anchor, anchorIn, restoreIn } from "./scroll-anchor";
 import { StatusCard } from "./status-card";
+import { accountsIn } from "./timeline-model";
 
 /**
  * Home: one column of posts at a reading width, newest first, from `GET /api/v1/timelines/home`. Opening a post
@@ -22,6 +23,8 @@ import { StatusCard } from "./status-card";
 export class HomePage {
   protected readonly server = inject(MastodonServer);
   protected readonly feed = inject(HomeFeed);
+  /** For the reply lines: the accounts the feed already holds. */
+  protected readonly accounts = computed(() => accountsIn(this.feed.items()));
   private readonly injector = inject(Injector);
   private readonly scroller = viewChild.required<ElementRef<HTMLElement>>("scroller");
   /** The place to keep while a refresh lays posts above it. */

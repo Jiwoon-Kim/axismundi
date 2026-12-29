@@ -5,8 +5,15 @@
     <p class="context"><mat-icon aria-hidden="true">repeat</mat-icon>
       <a class="booster" [routerLink]="profileLink(row().account.id)"><app-mastodon-text [text]="authorName(row().account)"
         [emojis]="row().account.emojis" [connectionId]="connectionId()" /></a><span>boosted</span></p>
-  } @else if (s.inReplyToId && !focus()) {
-    <p class="context"><mat-icon aria-hidden="true">reply</mat-icon><span>Reply</span></p>
+  }
+  @if (reply(); as r) {
+    <!-- Mastodon web's StatusPrependReply: an elbow line from above into the avatar, then the label. -->
+    <p class="context reply"><span class="reply-line" aria-hidden="true"></span>
+      @if (r.link) {
+        <a class="booster" [routerLink]="r.link">{{ r.text }}@if (r.name; as name) {<app-mastodon-text [text]="authorName(name)"
+          [emojis]="name.emojis" [connectionId]="connectionId()" />}</a>
+      } @else { <span>{{ r.text }}</span> }
+    </p>
   }
   <!-- Mastodon web's status header: avatar, then "name • time" over the handle. -->
   <header class="head">

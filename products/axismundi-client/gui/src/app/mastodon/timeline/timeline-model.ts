@@ -266,3 +266,30 @@ export function gapFilled(current: MastodonStatus[], gaps: ReadonlySet<string>, 
   {items: MastodonStatus[]; gaps: Set<string>} {
   return merged(current, gaps, page, gap);
 }
+
+/** The accounts a list already holds (authors, boosters), by id: what a reply line may name without another request. */
+export function accountsIn(rows: readonly MastodonStatus[]): ReadonlyMap<string, MastodonAuthor> {
+  const known = new Map<string, MastodonAuthor>();
+  for (const row of rows) {
+    known.set(row.account.id, row.account);
+    if (row.reblog) known.set(row.reblog.account.id, row.reblog.account);
+  }
+  return known;
+}
+
+/**
+ * Mastodon web's reply line (components/status/prepend.tsx), drawn only where the list asks for it (Home and profile
+ * timelines pass `showThread`; notifications and threads do not): "Continuing a thread" for a reply to oneself,
+ * "Replying to {name}" when the replied account is already known (linking to the replied post), "Replying to
+ * thread" when it is not. Mastodon web looks the account up in what it has loaded and asks for nothing more.
+ */
+export type ReplyLine = {text: string; name: MastodonAuthor | null; link: string[] | null};
+
+export function replyLine(status: MastodonStatus, known: ReadonlyMap<string, MastodonAuthor>): ReplyLine | null {
+  if (!status.inReplyToId || !status.inReplyToAccountId) return null;
+  const link = ["/mastodon/statuses", status.inReplyToId];
+  // A reply to oneself: the replied account is the post's own, always at hand, so the line links.
+  if (status.inReplyToAccountId === status.account.id) return {text: "Continuing a thread", name: null, link};
+  const account = known.get(status.inReplyToAccountId) ?? null;
+  return account ? {text: "Replying to ", name: account, link} : {text: "Replying to thread", name: null, link: null};
+}

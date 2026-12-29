@@ -35,7 +35,8 @@
 
     <div role="feed" aria-label="Home timeline" [attr.aria-busy]="feed.loading() !== null">
       @for (row of feed.items(); track row.id) {
-        <app-mastodon-status [attr.data-row]="row.id" [row]="row" [domain]="server.domain()" [connectionId]="server.connectionId()" />
+        <app-mastodon-status [attr.data-row]="row.id" [row]="row" [domain]="server.domain()" [connectionId]="server.connectionId()"
+          [showThread]="true" [accounts]="accounts()" />
         @if (feed.gaps().has(row.id)) {
           <div class="gap">
             <button matButton="outlined" type="button" [disabled]="feed.loading() !== null" (click)="feed.fillGap(row.id)">

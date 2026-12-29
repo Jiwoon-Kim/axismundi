@@ -151,3 +151,15 @@ test("the two profile switches name four lists, and the default is Mastodon web'
   assert.equal(filterKey({replies: false, boosts: false}), "posts");
   assert.equal(FILTER_LABEL[filterKey(DEFAULT_FILTER)], "Posts and boosts");
 });
+
+test("the reply line reads as Mastodon web's prepend, naming only an account already at hand", async () => {
+  const {accountsIn, replyLine} = await import("./timeline-model.ts");
+  const row = fixture.home.items[0]!;
+  const other = {...row.account, id: "77", displayName: "Other"};
+  const known = accountsIn([row, {...row, id: "x", account: other}]);
+  const reply = (to: string | null) => ({...row, reblog: null, inReplyToId: to === null ? null : "500", inReplyToAccountId: to});
+  assert.equal(replyLine(reply(null), known), null);
+  assert.deepEqual(replyLine(reply(row.account.id), known), {text: "Continuing a thread", name: null, link: ["/mastodon/statuses", "500"]});
+  assert.deepEqual(replyLine(reply("77"), known), {text: "Replying to ", name: other, link: ["/mastodon/statuses", "500"]});
+  assert.deepEqual(replyLine(reply("999"), known), {text: "Replying to thread", name: null, link: null});
+});

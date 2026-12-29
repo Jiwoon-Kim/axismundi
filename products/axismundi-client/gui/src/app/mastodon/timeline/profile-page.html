@@ -74,12 +74,28 @@
 
       <nav mat-tab-nav-bar [tabPanel]="panel" aria-label="Profile posts">
         @for (t of tabs; track t.tab) {
-          <a mat-tab-link [routerLink]="[]" [queryParams]="{tab: t.tab === 'posts' ? null : t.tab}" queryParamsHandling="merge"
+          <a mat-tab-link [routerLink]="[]" [queryParams]="{tab: t.tab === 'activity' ? null : t.tab}" queryParamsHandling="merge"
             [replaceUrl]="true" [active]="tab() === t.tab">{{ t.label }}</a>
         }
       </nav>
       <mat-tab-nav-panel #panel>
         @let l = list();
+        @if (tab() === "activity") {
+          <!-- Mastodon web's filter button: the combination's name, opening its two switches. -->
+          @let f = setting.filter();
+          <div class="filters" (keydown.escape)="closeFilters(filterButton)">
+            <button #filterButton matButton type="button" class="filter" aria-controls="profile-filters"
+              [attr.aria-expanded]="filtersOpen()" (click)="filtersOpen.set(!filtersOpen())">
+              {{ filterLabel[setting.key()] }}<mat-icon iconPositionEnd>{{ filtersOpen() ? "arrow_drop_up" : "arrow_drop_down" }}</mat-icon></button>
+            @if (filtersOpen()) {
+              <!-- Mastodon web's popover under the button: name on the left, switch on the right. -->
+              <div id="profile-filters" class="switches" role="group" aria-label="What Activity shows">
+                <mat-slide-toggle labelPosition="before" hideIcon [checked]="f.replies" (change)="flip('replies', $event.checked)">Show replies</mat-slide-toggle>
+                <mat-slide-toggle labelPosition="before" hideIcon [checked]="f.boosts" (change)="flip('boosts', $event.checked)">Show boosts</mat-slide-toggle>
+              </div>
+            }
+          </div>
+        }
         @if (l.pinnedError()) { <p class="pinned-failed">Pinned posts could not be read.</p> }
         <div role="feed" [attr.aria-label]="authorName(p) + ' posts'" [attr.aria-busy]="l.loading()">
           @for (row of l.pinned(); track row.id) {

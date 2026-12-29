@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  authorName, focusPosition,
+  authorName, focusPosition, filterKey, FILTER_LABEL, DEFAULT_FILTER,
   DEFAULT_READING, compareIds, type MastodonPage, type MastodonReading, type MastodonStatus, type MastodonThread, gapFilled, handle,
   laidOver, mediaHidden, mediaState, pollShare, shortTime, shown, textFolded,
 } from "./timeline-model.ts";
@@ -141,4 +141,12 @@ test("a focus point becomes object-position as Mastodon web reads it (y up), cen
   const boost = fixture.home.items.find(row => row.reblog?.media.length)!.reblog!.media[0]!;
   assert.equal(boost.blurhash, "LEHV6nWB2yk8pyo0adR*.7kCMdnj", "the fixture carries the hash");
   assert.equal(focusPosition(boost), "25% 0%");
+});
+
+test("the two profile switches name four lists, and the default shows everything", () => {
+  assert.equal(filterKey({replies: true, boosts: true}), "all");
+  assert.equal(filterKey({replies: true, boosts: false}), "posts-and-replies");
+  assert.equal(filterKey({replies: false, boosts: true}), "posts-and-boosts");
+  assert.equal(filterKey({replies: false, boosts: false}), "posts");
+  assert.equal(FILTER_LABEL[filterKey(DEFAULT_FILTER)], "All activity");
 });

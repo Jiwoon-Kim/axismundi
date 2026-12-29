@@ -1,11 +1,13 @@
-import { Service, effect, inject, signal, untracked } from "@angular/core";
+import { Service, computed, effect, inject, signal, untracked } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
 import { MastodonServer } from "../mastodon-server";
 import { errorText } from "../admin/admin-model";
 import type { Anchor } from "./scroll-anchor";
-import type { MastodonProfile, MastodonProfilePage, MastodonStatus, ProfileTab } from "./timeline-model";
+import { DEFAULT_FILTER, type MastodonProfile, type MastodonProfilePage, type MastodonStatus, type ProfileFilter, type ProfileListKey,
+  filterKey } from "./timeline-model";
 
-/** One tab of one profile: its posts as read so far, and where the reader was. */
+/** One list of one profile: its posts as read so far, the cursor that continues exactly that list, and where the
+ *  reader was. A list never borrows another's cursor: each combination of switches is its own query. */
 export class ProfileList {
   readonly pinned = signal<MastodonStatus[]>([]);
   readonly items = signal<MastodonStatus[]>([]);
@@ -23,7 +25,13 @@ export class ProfileEntry {
   readonly profile = signal<MastodonProfile | null>(null);
   readonly error = signal("");
   readonly loading = signal(false);
-  readonly lists: Record<ProfileTab, ProfileList> = {posts: new ProfileList(), replies: new ProfileList(), media: new ProfileList()};
+  /** Made on first use, so a combination never opened costs nothing. */
+  private readonly lists = new Map<ProfileListKey, ProfileList>();
+  list(key: ProfileListKey): ProfileList {
+    let list = this.lists.get(key);
+    if (!list) this.lists.set(key, list = new ProfileList());
+    return list;
+  }
   constructor(readonly id: string) {}
 }
 
@@ -84,15 +92,17 @@ export class ProfileStore {
     ).finally(() => { if (generation === this.generation) entry.loading.set(false); });
   }
 
-  /** The first page of a tab unless it is here, or the next page with `more`. */
-  load(entry: ProfileEntry, tab: ProfileTab, more = false): void {
-    const connectionId = this.server.connectionId(), list = entry.lists[tab];
+  /** The first page of a list unless it is here, or the next page with `more`. */
+  load(entry: ProfileEntry, key: ProfileListKey, more = false): void {
+    const connectionId = this.server.connectionId(), list = entry.list(key);
     if (connectionId === null || list.loading()) return;
     if (more ? list.next() === null : list.loaded()) return;
     const generation = this.generation;
     list.loading.set(true);
     list.error.set("");
-    void invoke<MastodonProfilePage>("mastodon_account_statuses", {connectionId, id: entry.id, tab, maxId: more ? list.next() : null})
+    const tab = key === "media" ? "media" : "activity";
+    const filter: ProfileFilter = {replies: key === "all" || key === "posts-and-replies", boosts: key === "all" || key === "posts-and-boosts"};
+    void invoke<MastodonProfilePage>("mastodon_account_statuses", {connectionId, id: entry.id, tab, filter, maxId: more ? list.next() : null})
       .then(page => {
         if (generation !== this.generation) return;
         if (!more) {
@@ -106,5 +116,29 @@ export class ProfileStore {
       }, error => {
         if (generation === this.generation) list.error.set(errorText(error, "these posts"));
       }).finally(() => { if (generation === this.generation) list.loading.set(false); });
+  }
+}
+
+const STORAGE = "axismundi:mastodon:profile:";
+
+function stored(bit: keyof ProfileFilter): boolean {
+  try {
+    const value = localStorage.getItem(STORAGE + bit);
+    return value === null ? DEFAULT_FILTER[bit] : value === "1";
+  } catch { return DEFAULT_FILTER[bit]; }
+}
+
+/**
+ * Activity's switches, a reading preference of this device (as the WordPress feed block keeps them): not in the URL,
+ * not the account's server settings, the same for every profile and connection.
+ */
+@Service()
+export class ProfileFilterSetting {
+  readonly filter = signal<ProfileFilter>({replies: stored("replies"), boosts: stored("boosts")});
+  readonly key = computed(() => filterKey(this.filter()));
+
+  set(bit: keyof ProfileFilter, on: boolean): void {
+    this.filter.update(filter => ({...filter, [bit]: on}));
+    try { localStorage.setItem(STORAGE + bit, on ? "1" : "0"); } catch { /* this run only */ }
   }
 }

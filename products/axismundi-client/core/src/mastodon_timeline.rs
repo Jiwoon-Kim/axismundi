@@ -246,13 +246,20 @@ pub fn profile(value: &Value) -> Profile {
     }
 }
 
-/// Which of a profile's lists: Mastodon web's Posts (no replies, pinned first), Posts and replies, Media.
+/// Which of a profile's lists, as Mastodon web: Activity, read through its two switches, or Media.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProfileTab {
-    Posts,
-    Replies,
+    Activity,
     Media,
+}
+
+/// What Activity shows besides the account's own top-level posts. The server does the filtering: these only become
+/// `exclude_replies` and `exclude_reblogs`, as Mastodon web's `expandTimelineByParams` sends them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct ProfileFilter {
+    pub replies: bool,
+    pub boosts: bool,
 }
 
 /// `GET /api/v1/accounts/:id`.
@@ -261,16 +268,24 @@ pub fn account(client: &Client, account_id: &str) -> Result<Profile, Error> {
 }
 
 /// `GET /api/v1/accounts/:id/statuses` for a tab, newest first; `max_id` continues below the last page.
-pub fn account_statuses(client: &Client, account_id: &str, tab: ProfileTab, max_id: Option<&str>) -> Result<Page<Status>, Error> {
+pub fn account_statuses(client: &Client, account_id: &str, tab: ProfileTab, filter: ProfileFilter, max_id: Option<&str>) -> Result<Page<Status>, Error> {
+    let (value, next) = client.get_list(&format!("/api/v1/accounts/{}/statuses", id(account_id)?), &statuses_query(tab, filter, max_id)?)?;
+    Ok(Page { items: statuses(&value)?, next })
+}
+
+/// The query for one page of a profile list. Media ignores the switches: Mastodon web reads it with no exclusions.
+fn statuses_query(tab: ProfileTab, filter: ProfileFilter, max_id: Option<&str>) -> Result<Vec<(&'static str, String)>, Error> {
     let mut pairs = vec![("limit", PAGE.to_owned())];
     match tab {
-        ProfileTab::Posts => pairs.push(("exclude_replies", "true".to_owned())),
-        ProfileTab::Replies => {}
+        ProfileTab::Activity => {
+            if !filter.replies { pairs.push(("exclude_replies", "true".to_owned())); }
+            if !filter.boosts { pairs.push(("exclude_reblogs", "true".to_owned())); }
+            pairs.push(("exclude_direct", "true".to_owned()));
+        }
         ProfileTab::Media => pairs.push(("only_media", "true".to_owned())),
     }
     if let Some(max_id) = max_id { pairs.push(("max_id", id(max_id)?.to_owned())); }
-    let (value, next) = client.get_list(&format!("/api/v1/accounts/{}/statuses", id(account_id)?), &pairs)?;
-    Ok(Page { items: statuses(&value)?, next })
+    Ok(pairs)
 }
 
 /// The account's pinned posts (`pinned=true`), shown above Posts.
@@ -418,6 +433,19 @@ pub fn excerpt(status: &Status) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn profile_switches_become_mastodon_web_exclusions() {
+        let names = |tab, replies, boosts| statuses_query(tab, ProfileFilter { replies, boosts }, None).unwrap()
+            .into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+        assert_eq!(names(ProfileTab::Activity, true, true), ["limit", "exclude_direct"], "all activity");
+        assert_eq!(names(ProfileTab::Activity, false, true), ["limit", "exclude_replies", "exclude_direct"]);
+        assert_eq!(names(ProfileTab::Activity, true, false), ["limit", "exclude_reblogs", "exclude_direct"]);
+        assert_eq!(names(ProfileTab::Activity, false, false), ["limit", "exclude_replies", "exclude_reblogs", "exclude_direct"]);
+        assert_eq!(names(ProfileTab::Media, false, false), ["limit", "only_media"], "media ignores the switches");
+        let more = statuses_query(ProfileTab::Activity, ProfileFilter { replies: true, boosts: true }, Some("109")).unwrap();
+        assert_eq!(more.last().unwrap(), &("max_id", "109".to_owned()));
+    }
+
     use super::*;
 
     /// A boost of a remote status with a content warning, sensitive media and a card, in the shape

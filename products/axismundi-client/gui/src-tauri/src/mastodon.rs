@@ -475,7 +475,7 @@ pub async fn mastodon_account(connection_id: u32, id: String, state: tauri::Stat
     run_admin(&state, connection_id, move |client| timeline::account(client, &id)).await
 }
 
-/// One page of a profile's tab. The first page of Posts carries the pinned posts in `pinned`; they are extra, so a
+/// One page of a profile's list. The first page of Activity (whatever its switches) carries the pinned posts in `pinned`; they are extra, so a
 /// failure to read them leaves the page as it is and says so in `pinned_error`.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -491,12 +491,13 @@ pub async fn mastodon_account_statuses(
     connection_id: u32,
     id: String,
     tab: timeline::ProfileTab,
+    filter: timeline::ProfileFilter,
     max_id: Option<String>,
     state: tauri::State<'_, Connection>,
 ) -> Result<ProfilePage, AdminError> {
     run_admin(&state, connection_id, move |client| {
-        let page = timeline::account_statuses(client, &id, tab, max_id.as_deref())?;
-        let (pinned, pinned_error) = if tab == timeline::ProfileTab::Posts && max_id.is_none() {
+        let page = timeline::account_statuses(client, &id, tab, filter, max_id.as_deref())?;
+        let (pinned, pinned_error) = if tab == timeline::ProfileTab::Activity && max_id.is_none() {
             match timeline::pinned(client, &id) {
                 Ok(pinned) => (pinned, None),
                 Err(error) => (Vec::new(), Some(error.to_string())),

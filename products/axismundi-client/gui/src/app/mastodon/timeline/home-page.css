@@ -2,7 +2,8 @@
 .scroller { height: 100%; overflow-y: auto; overflow-anchor: none; }
 /* A reading width, as Mastodon's single column; wider windows do not fill a second pane. */
 .column { max-inline-size: 640px; margin-inline: auto; min-block-size: 100%; border-inline: 1px solid var(--mat-sys-outline-variant); }
-.bar { position: sticky; inset-block-start: 0; z-index: 1; display: flex; align-items: center; gap: 4px; padding: 8px 8px 8px 16px;
+/* Above Material's tab links (z-index 1, later in the page) and the filter popover (2). */
+.bar { position: sticky; inset-block-start: 0; z-index: 3; display: flex; align-items: center; gap: 4px; padding: 8px 8px 8px 16px;
   background: var(--mat-sys-surface); border-block-end: 1px solid var(--mat-sys-outline-variant); }
 .bar h1 { flex: 1; margin: 0; font: var(--mat-sys-title-large); }
 .bar mat-progress-bar { position: absolute; inset-inline: 0; inset-block-end: 0; }

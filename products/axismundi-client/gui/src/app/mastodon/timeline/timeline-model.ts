@@ -67,7 +67,27 @@ export type MastodonProfile = {
   moved: MastodonAuthor | null;
 };
 
-export type ProfileTab = "posts" | "replies" | "media";
+export type ProfileTab = "activity" | "media";
+/** Activity's two switches (Mastodon web's "Show replies", "Show boosts"); the server applies them. */
+export type ProfileFilter = {replies: boolean; boosts: boolean};
+/** One list a profile keeps: a combination of Activity's switches, or Media. Its posts and cursor belong to it alone. */
+export type ProfileListKey = "all" | "posts-and-replies" | "posts-and-boosts" | "posts" | "media";
+
+/** The combination's key and name, as the WordPress feed filters and Mastodon web name the four. */
+export function filterKey(filter: ProfileFilter): Exclude<ProfileListKey, "media"> {
+  return filter.replies ? (filter.boosts ? "all" : "posts-and-replies") : (filter.boosts ? "posts-and-boosts" : "posts");
+}
+
+export const FILTER_LABEL: Record<Exclude<ProfileListKey, "media">, string> = {
+  "all": "All activity",
+  "posts-and-replies": "Posts and replies",
+  "posts-and-boosts": "Posts and boosts",
+  "posts": "Posts",
+};
+
+/** NON-STANDARD default: Mastodon web opens on replies off, but an account that mostly replies (a Lemmy commenter)
+ *  then looks empty. Everything is shown until the reader turns something off on this device. */
+export const DEFAULT_FILTER: ProfileFilter = {replies: true, boosts: true};
 export type MastodonProfilePage = {pinned: MastodonStatus[]; pinnedError: string | null; items: MastodonStatus[]; next: string | null};
 
 export type MastodonCard = {url: string; title: string; description: string; providerName: string; image: string | null;

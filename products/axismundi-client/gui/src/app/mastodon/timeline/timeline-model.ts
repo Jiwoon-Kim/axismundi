@@ -85,9 +85,9 @@ export const FILTER_LABEL: Record<Exclude<ProfileListKey, "media">, string> = {
   "posts": "Posts",
 };
 
-/** NON-STANDARD default: Mastodon web opens on replies off, but an account that mostly replies (a Lemmy commenter)
- *  then looks empty. Everything is shown until the reader turns something off on this device. */
-export const DEFAULT_FILTER: ProfileFilter = {replies: true, boosts: true};
+/** Mastodon web's default (useAccountContext: boosts on, replies off): a profile opens on what the person posted and
+ *  chose to share, not on fragments of other people's threads. Kept per device, for every profile. */
+export const DEFAULT_FILTER: ProfileFilter = {replies: false, boosts: true};
 export type MastodonProfilePage = {pinned: MastodonStatus[]; pinnedError: string | null; items: MastodonStatus[]; next: string | null};
 
 export type MastodonCard = {url: string; title: string; description: string; providerName: string; image: string | null;

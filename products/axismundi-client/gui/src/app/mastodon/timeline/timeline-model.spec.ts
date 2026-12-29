@@ -143,10 +143,10 @@ test("a focus point becomes object-position as Mastodon web reads it (y up), cen
   assert.equal(focusPosition(boost), "25% 0%");
 });
 
-test("the two profile switches name four lists, and the default shows everything", () => {
+test("the two profile switches name four lists, and the default is Mastodon web's", () => {
   assert.equal(filterKey({replies: true, boosts: true}), "all");
   assert.equal(filterKey({replies: true, boosts: false}), "posts-and-replies");
   assert.equal(filterKey({replies: false, boosts: true}), "posts-and-boosts");
   assert.equal(filterKey({replies: false, boosts: false}), "posts");
-  assert.equal(FILTER_LABEL[filterKey(DEFAULT_FILTER)], "All activity");
+  assert.equal(FILTER_LABEL[filterKey(DEFAULT_FILTER)], "Posts and boosts");
 });

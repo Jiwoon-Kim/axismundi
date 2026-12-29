@@ -467,6 +467,27 @@ impl Client {
         Ok((value, next, status))
     }
 
+    /// A JSON write on the instance with the Bearer token (`POST` or `PUT`), and the JSON it answers (`{}` for an
+    /// empty body). Only named operations in this crate call it: the GUI is never given a generic write.
+    pub(crate) fn send(&self, method: &str, path: &str, body: &Value) -> Result<Value, Error> {
+        if !path.starts_with('/') || path.starts_with("//") {
+            return Err(Error::Shape("Mastodon paths are absolute on the instance".into()));
+        }
+        let url = format!("{}{path}", self.secret.base);
+        let bearer = format!("Bearer {}", self.secret.token.access_token);
+        let text = serde_json::to_string(body).map_err(|error| Error::Shape(error.to_string()))?;
+        let request = match method {
+            "POST" => self.agent.post(&url),
+            "PUT" => self.agent.put(&url),
+            _ => return Err(Error::Shape("only POST and PUT are sent".into())),
+        };
+        let response = request.header("Accept", "application/json").header("Content-Type", "application/json")
+            .header("Authorization", &bearer).send(text.as_bytes()).map_err(|error| Error::Transport(error.to_string()))?;
+        let body = crate::http::Client::read(response)?;
+        if body.trim().is_empty() { return Ok(Value::Object(Default::default())); }
+        serde_json::from_str(&body).map_err(|error| Error::Shape(error.to_string()))
+    }
+
     /// The documents the connection page shows as they came: the instance, the account and the
     /// token's grant. Fixed paths only; this is not a general authenticated fetch.
     pub fn documents(&self) -> Result<Value, Error> {

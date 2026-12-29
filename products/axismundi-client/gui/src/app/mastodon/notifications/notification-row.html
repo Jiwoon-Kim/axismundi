@@ -7,13 +7,30 @@
   }{{ l.text }}
 </ng-template>
 
-@if (layout() === "status") {
-  <article class="ungrouped" [class.direct]="direct()">
+@if (layout() === "bare") {
+  <app-mastodon-status [row]="g.status!" [domain]="domain()" [connectionId]="connectionId()" />
+} @else if (layout() === "account") {
+  <!-- Mastodon web's notification-follow: the sentence, then the account row (Account: avatar, name, followers). -->
+  @let a = g.accounts[0]!;
+  @let f = followers(a.followersCount);
+  <article class="ungrouped" [attr.data-kind]="g.kind">
+    <p class="header"><mat-icon aria-hidden="true">{{ icon() }}</mat-icon><span><ng-container [ngTemplateOutlet]="sentence" /></span></p>
+    <a class="account" [routerLink]="profileLink(a.id)" [title]="a.acct">
+      <span class="account-avatar">@if (a.avatar; as avatar) { <app-ap-image [url]="avatar" [connectionId]="connectionId()" /> }</span>
+      <span class="account-text">
+        <span class="account-name"><strong><app-mastodon-text [text]="authorName(a)" [emojis]="a.emojis" [connectionId]="connectionId()" /></strong>
+          <span>&#64;{{ a.acct }}</span></span>
+        <span class="account-details"><strong>{{ f.counter }}</strong>{{ f.text }}</span>
+      </span>
+    </a>
+  </article>
+} @else if (layout() === "status") {
+  <article class="ungrouped" [class.direct]="direct()" [attr.data-kind]="g.kind">
     <p class="header"><mat-icon aria-hidden="true">{{ icon() }}</mat-icon><span><ng-container [ngTemplateOutlet]="sentence" /></span></p>
     <app-mastodon-status [row]="g.status!" [domain]="domain()" [connectionId]="connectionId()" />
   </article>
 } @else if (layout() !== "none") {
-  <article class="group" [class.direct]="direct()">
+  <article class="group" [class.direct]="direct()" [attr.data-kind]="g.kind">
     <div class="icon"><mat-icon aria-hidden="true">{{ icon() }}</mat-icon></div>
     <div class="main">
       @if (layout() === "group" && avatars().length) {

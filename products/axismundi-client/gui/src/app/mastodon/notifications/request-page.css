@@ -1,0 +1,4 @@
+/* Mastodon web's dismissable-banner. */
+.explainer { margin: 16px; padding: 16px; border-radius: var(--mat-sys-corner-large); background: var(--mat-sys-surface-container);
+  font: var(--mat-sys-body-large); }
+.bar h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

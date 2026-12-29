@@ -69,6 +69,8 @@ export const routes: Routes = [
       {path: "", pathMatch: "full", redirectTo: "home"},
       {path: "home", loadComponent: () => import("./mastodon/timeline/home-page").then(m => m.HomePage)},
       {path: "notifications", loadComponent: () => import("./mastodon/notifications/notifications-page").then(m => m.NotificationsPage)},
+      {path: "notifications/requests", loadComponent: () => import("./mastodon/notifications/requests-page").then(m => m.RequestsPage)},
+      {path: "notifications/requests/:id", loadComponent: () => import("./mastodon/notifications/request-page").then(m => m.RequestPage)},
       {path: "statuses/:id", loadComponent: () => import("./mastodon/timeline/thread-page").then(m => m.ThreadPage)},
       {path: "accounts/:id", loadComponent: () => import("./mastodon/timeline/profile-page").then(m => m.ProfilePage)},
       {

@@ -8,6 +8,7 @@
           "bot": false,
           "displayName": "A",
           "emojis": [],
+          "followersCount": 0,
           "id": "1",
           "url": "https://mastodon.social/@a",
           "username": ""
@@ -42,6 +43,7 @@
                 "url": "https://files.example.org/v.png"
               }
             ],
+            "followersCount": 0,
             "id": "2",
             "url": null,
             "username": ""
@@ -131,6 +133,7 @@
             "bot": false,
             "displayName": "Ana",
             "emojis": [],
+            "followersCount": 0,
             "id": "2",
             "url": "https://social.example/@ana",
             "username": "ana"
@@ -152,6 +155,7 @@
             "bot": false,
             "displayName": "Ana",
             "emojis": [],
+            "followersCount": 0,
             "id": "2",
             "url": "https://social.example/@ana",
             "username": "ana"
@@ -199,6 +203,7 @@
             "bot": false,
             "displayName": "Ana",
             "emojis": [],
+            "followersCount": 0,
             "id": "2",
             "url": "https://social.example/@ana",
             "username": "ana"
@@ -209,6 +214,7 @@
             "bot": false,
             "displayName": "",
             "emojis": [],
+            "followersCount": 0,
             "id": "3",
             "url": "https://elsewhere.example/@bo",
             "username": "bo"
@@ -230,6 +236,7 @@
             "bot": false,
             "displayName": "Me",
             "emojis": [],
+            "followersCount": 0,
             "id": "1",
             "url": "https://social.example/@me",
             "username": "me"
@@ -271,6 +278,7 @@
             "bot": false,
             "displayName": "",
             "emojis": [],
+            "followersCount": 0,
             "id": "3",
             "url": "https://elsewhere.example/@bo",
             "username": "bo"
@@ -296,6 +304,7 @@
             "bot": false,
             "displayName": "Reporter",
             "emojis": [],
+            "followersCount": 0,
             "id": "4",
             "url": "https://social.example/@reporter",
             "username": "reporter"
@@ -318,6 +327,7 @@
             "bot": false,
             "displayName": "Spammer",
             "emojis": [],
+            "followersCount": 0,
             "id": "9",
             "url": "https://elsewhere.example/@spammer",
             "username": "spammer"
@@ -335,6 +345,7 @@
             "bot": false,
             "displayName": "Ana",
             "emojis": [],
+            "followersCount": 0,
             "id": "2",
             "url": "https://social.example/@ana",
             "username": "ana"
@@ -354,6 +365,16 @@
       }
     ],
     "next": "41"
+  },
+  "policy": {
+    "forBots": "accept",
+    "forLimitedAccounts": "filter",
+    "forNewAccounts": "accept",
+    "forNotFollowers": "accept",
+    "forNotFollowing": "accept",
+    "forPrivateMentions": "filter",
+    "pendingNotificationsCount": 2,
+    "pendingRequestsCount": 1
   },
   "profile": {
     "acct": "b@example.org",
@@ -387,6 +408,7 @@
       "bot": false,
       "displayName": "B",
       "emojis": [],
+      "followersCount": 0,
       "id": "3",
       "url": "https://new.example/@b",
       "username": ""
@@ -413,6 +435,7 @@
               "url": "https://files.example.org/v.png"
             }
           ],
+          "followersCount": 0,
           "id": "2",
           "url": null,
           "username": ""
@@ -486,6 +509,28 @@
     "expandMedia": "default",
     "expandSpoilers": false
   },
+  "requests": {
+    "items": [
+      {
+        "account": {
+          "acct": "bo@elsewhere.example",
+          "avatar": "https://social.example/avatars/3.png",
+          "bot": false,
+          "displayName": "",
+          "emojis": [],
+          "followersCount": 0,
+          "id": "3",
+          "url": "https://elsewhere.example/@bo",
+          "username": "bo"
+        },
+        "count": 2,
+        "id": "5",
+        "lastStatus": null,
+        "limited": false
+      }
+    ],
+    "next": null
+  },
   "thread": {
     "context": {
       "ancestors": [],
@@ -504,6 +549,7 @@
             "url": "https://files.example.org/v.png"
           }
         ],
+        "followersCount": 0,
         "id": "2",
         "url": null,
         "username": ""
@@ -570,5 +616,9 @@
       "url": "https://example.org/@b/1",
       "visibility": "public"
     }
+  },
+  "unread": {
+    "count": 3,
+    "marker": "44"
   }
 }

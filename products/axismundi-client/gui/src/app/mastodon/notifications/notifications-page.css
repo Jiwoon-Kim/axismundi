@@ -1,3 +1,15 @@
 /* Mastodon web's filter bar: two equal halves under the header. */
 nav { border-block-end: 1px solid var(--mat-sys-outline-variant); }
 nav ::ng-deep .mat-mdc-tab-link { flex: 1; }
+/* Mastodon web's unreadBar: the count at the start, the button at the end, a rule below. */
+.unread-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-block-size: 40px; padding: 2px 8px 2px 16px;
+  font: var(--mat-sys-label-large); border-block-end: 1px solid var(--mat-sys-outline-variant); }
+.unread-bar > span { margin-inline-end: auto; }
+/* Mastodon web's FilteredNotificationsBanner (LinkBanner): an icon, the title and who it is from, as one link. */
+.filtered { display: flex; align-items: center; gap: 16px; margin: 16px 16px 8px; padding: 12px 16px; border-radius: var(--mat-sys-corner-medium);
+  background: var(--mat-sys-surface-container); color: var(--mat-sys-on-surface); text-decoration: none; }
+.filtered:hover { background: var(--mat-sys-surface-container-high); }
+.filtered > span { display: grid; }
+.filtered strong { font: var(--mat-sys-title-small); }
+.filtered span span { font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }
+.merging { margin: 0; padding: 8px 16px; font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); }

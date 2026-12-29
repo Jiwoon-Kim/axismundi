@@ -1,0 +1,28 @@
+<div class="scroller" #scroller (scroll)="scrolled(scroller)">
+  <div class="column">
+    <header class="bar">
+      <button matIconButton type="button" aria-label="Back" matTooltip="Back" (click)="back()"><mat-icon>arrow_back</mat-icon></button>
+      <h1>{{ title() }}</h1>
+      <button matButton type="button" [disabled]="!request() || decided() || feed.busy()" (click)="decide(false)"><mat-icon>close</mat-icon>Dismiss</button>
+      <button matButton="filled" type="button" [disabled]="!request() || decided() || feed.busy()" (click)="decide(true)"><mat-icon>check</mat-icon>Accept</button>
+      @if (loading() || feed.busy()) { <mat-progress-bar mode="indeterminate" /> }
+    </header>
+    @if (request()?.limited) {
+      <p class="explainer">{{ local()
+        ? "Notifications from this account have been filtered because the account has been limited by a moderator."
+        : "Notifications from this account have been filtered because the account or its server has been limited by a moderator." }}</p>
+    }
+    @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+    <div role="feed" [attr.aria-label]="title()" [attr.aria-busy]="loading()">
+      @for (g of items(); track g.key) {
+        <app-mastodon-notification [group]="g" [me]="server.summary()?.me?.id ?? null" [domain]="server.domain()"
+          [connectionId]="server.connectionId()" [ungrouped]="true" />
+      }
+    </div>
+    @if (next()) {
+      <div class="end">
+        <button matButton="outlined" type="button" [disabled]="loading()" (click)="more()">{{ loading() ? "Loading…" : "More" }}</button>
+      </div>
+    }
+  </div>
+</div>

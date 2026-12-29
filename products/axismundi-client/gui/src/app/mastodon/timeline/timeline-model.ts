@@ -13,6 +13,7 @@ export type MastodonAuthor = {
   avatar: string | null;
   url: string | null;
   bot: boolean;
+  followersCount: number;
   /** The custom emoji in `displayName`. */
   emojis: MastodonEmoji[];
 };

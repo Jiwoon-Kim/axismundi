@@ -1,13 +1,40 @@
 :host { display: block; border-block-end: 1px solid var(--mat-sys-outline-variant); }
 :host(.none) { border: 0; }
+/* Mastodon web's notification-group--unread: a 4px brand line along the start edge of the row. */
+:host(.unread) { position: relative; }
+:host(.unread)::before { content: ""; position: absolute; inset: 0; border-inline-start: 4px solid var(--mat-sys-primary);
+  pointer-events: none; z-index: 1; }
 /* Mastodon web's notification-ungrouped: a header line over the post, which keeps its own padding. */
 .ungrouped .header { display: flex; align-items: center; gap: 8px; margin: 0; padding: 16px 16px 0;
   font: var(--mat-sys-label-large); color: var(--mat-sys-on-surface-variant); }
-.ungrouped .header mat-icon { inline-size: 18px; block-size: 18px; font-size: 18px; }
+.ungrouped .header mat-icon { inline-size: 16px; block-size: 16px; font-size: 16px; }
 .ungrouped app-mastodon-status ::ng-deep .status { border-block-end: 0; }
+:host(.legacy) > app-mastodon-status ::ng-deep .status { border-block-end: 0; }
+/* Mastodon web's Account row under a follow: a 46px avatar, the name and handle on one line, the follower count. */
+.account { display: flex; align-items: center; gap: 12px; padding: 12px 16px 16px; color: inherit; text-decoration: none; }
+.account-avatar { position: relative; flex: none; inline-size: 46px; block-size: 46px; border-radius: 50%; overflow: hidden;
+  background: var(--mat-sys-surface-container-highest); }
+.account-text { min-width: 0; display: grid; gap: 2px; }
+.account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--mat-sys-body-large); }
+.account-name > span { margin-inline-start: 4px; color: var(--mat-sys-on-surface-variant); }
+.account-details { font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); }
+.account-details strong { color: var(--mat-sys-on-surface); }
+.account:hover .account-name strong { text-decoration: underline; }
 /* Mastodon web's notification-group: the icon in its own column, beside the avatars, the sentence and the preview. */
 .group { display: flex; gap: 16px; padding: 16px; }
-.icon { flex: none; inline-size: 40px; display: flex; justify-content: flex-end; color: var(--mat-sys-on-surface-variant); }
+.icon { flex: none; inline-size: 40px; display: flex; justify-content: center; color: var(--mat-sys-on-surface-variant); }
+.icon mat-icon { inline-size: 28px; block-size: 28px; font-size: 28px; }
+/* Mastodon web draws these icons filled (its "-fill" SVGs and the active like heart); the rest stay outlined. */
+[data-kind="favourite"] mat-icon, [data-kind="follow"] mat-icon, [data-kind="follow_request"] mat-icon,
+[data-kind="admin.sign_up"] mat-icon, [data-kind="status"] mat-icon, [data-kind="admin.report"] mat-icon,
+[data-kind="severed_relationships"] mat-icon, [data-kind="added_to_collection"] mat-icon,
+[data-kind="collection_update"] mat-icon { font-variation-settings: 'FILL' 1; }
+/* Mastodon web's icon colours (components.scss .notification-group--*) as M3 roles: brand is primary, the like
+   highlight tertiary, the boost green secondary (M3 has no success role), the moderation red error. */
+[data-kind="follow"] .icon, [data-kind="follow_request"] .icon { color: var(--mat-sys-primary); }
+[data-kind="favourite"] .icon { color: var(--mat-sys-tertiary); }
+[data-kind="reblog"] .icon { color: var(--mat-sys-secondary); }
+[data-kind="moderation_warning"] .icon { color: var(--mat-sys-error); }
 .main { flex: 1; min-width: 0; display: grid; gap: 8px; }
 .avatars { display: flex; flex-wrap: wrap; gap: 8px; }
 .avatar { position: relative; display: block; inline-size: 28px; block-size: 28px; overflow: hidden; border-radius: 50%;

@@ -1,0 +1,65 @@
+<div class="scroller" #scroller (scroll)="scrolled(scroller)">
+  <div class="column">
+    <header class="bar">
+      <button matIconButton type="button" aria-label="Back" matTooltip="Back" (click)="back()"><mat-icon>arrow_back</mat-icon></button>
+      <h1>Filtered notifications</h1>
+      <button matIconButton type="button" aria-label="Notification settings" matTooltip="Notification settings" (click)="settings()">
+        <mat-icon>settings</mat-icon></button>
+      @if (feed.loading() === "first" || feed.busy()) { <mat-progress-bar mode="indeterminate" /> }
+    </header>
+
+    <!-- Mastodon web's select row: check all, the batch menu on the selection, Edit / Done. -->
+    <div class="select-row">
+      <mat-checkbox [checked]="allChecked()" [indeterminate]="checked().size > 0 && !allChecked()" aria-label="Select all"
+        (change)="toggleAll()" />
+      <button type="button" class="filter-chip" [class.selected]="checked().size > 0" [matMenuTriggerFor]="batch" #batchTrigger="matMenuTrigger"
+        [disabled]="!checked().size || feed.busy()">
+        {{ checked().size }} selected <mat-icon aria-hidden="true">{{ batchTrigger.menuOpen ? "arrow_drop_up" : "arrow_drop_down" }}</mat-icon></button>
+      <mat-menu #batch="matMenu">
+        <button mat-menu-item type="button" (click)="decideChecked(true)">{{ acceptLabel() }}</button>
+        <button mat-menu-item type="button" (click)="decideChecked(false)">{{ dismissLabel() }}</button>
+      </mat-menu>
+      <span class="spacer"></span>
+      <button matButton type="button" (click)="selecting.set(!selecting())">{{ selecting() ? "Done" : "Edit" }}</button>
+    </div>
+
+    @if (feed.error()) { <p class="error" role="alert">{{ feed.error() }}</p> }
+    @if (feed.loaded() && !feed.items().length) {
+      <p class="empty">All clear! There is nothing here. When you receive new notifications, they will appear here according to your settings.</p>
+    }
+
+    <ul class="requests" aria-label="Filtered notifications">
+      @for (row of feed.items(); track row.id) {
+        <li class="request" [class.selecting]="selecting()">
+          @if (selecting()) {
+            <mat-checkbox [checked]="checked().has(row.id)" [attr.aria-label]="authorName(row.account)" (change)="toggle(row.id)" />
+          }
+          <a class="link" [routerLink]="[row.id]" [title]="row.account.acct" (click)="rowClick($event, row)">
+            <span class="avatar">
+              <span class="pic">@if (row.account.avatar; as avatar) { <app-ap-image [url]="avatar" [connectionId]="server.connectionId()" /> }</span>
+              <span class="counter">{{ capped(row.count) }}</span>
+            </span>
+            <span class="name">
+              <strong><app-mastodon-text [text]="authorName(row.account)" [emojis]="row.account.emojis" [connectionId]="server.connectionId()" /></strong>
+              <span>&#64;{{ row.account.acct }}</span>
+            </span>
+          </a>
+          <button matIconButton type="button" aria-label="Dismiss" matTooltip="Dismiss" [disabled]="feed.busy()" (click)="decide(row, false)">
+            <mat-icon>delete</mat-icon></button>
+          <button matIconButton type="button" aria-label="More" matTooltip="More" [matMenuTriggerFor]="more"><mat-icon>more_horiz</mat-icon></button>
+          <mat-menu #more="matMenu">
+            <a mat-menu-item [routerLink]="[row.id]">View notifications</a>
+            <button mat-menu-item type="button" [disabled]="feed.busy()" (click)="decide(row, true)">Accept</button>
+          </mat-menu>
+        </li>
+      }
+    </ul>
+
+    @if (feed.loaded() && feed.next()) {
+      <div class="end">
+        <button matButton="outlined" type="button" [disabled]="feed.loading() !== null" (click)="feed.more()">
+          {{ feed.loading() === "more" ? "Loading…" : "More" }}</button>
+      </div>
+    }
+  </div>
+</div>

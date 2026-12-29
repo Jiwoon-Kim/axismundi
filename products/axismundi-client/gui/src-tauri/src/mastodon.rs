@@ -453,6 +453,63 @@ pub async fn mastodon_admin_report(connection_id: u32, id: String, state: tauri:
 }
 
 /// One page of the home timeline, newest first; `max_id` continues below the last page.
+/// The unread count and the read marker it was counted from.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Unread {
+    pub count: u64,
+    pub marker: Option<String>,
+}
+
+#[tauri::command]
+pub async fn mastodon_notifications_unread(connection_id: u32, state: tauri::State<'_, Connection>) -> Result<Unread, AdminError> {
+    run_admin(&state, connection_id, |client| Ok(Unread { marker: notices::read_marker(client)?, count: notices::unread_count(client)? })).await
+}
+
+/// "Mark all as read": the account's read marker moves to `last_read_id`.
+#[tauri::command]
+pub async fn mastodon_notifications_mark_read(connection_id: u32, last_read_id: String, state: tauri::State<'_, Connection>) -> Result<Option<String>, AdminError> {
+    run_admin(&state, connection_id, move |client| notices::mark_read(client, &last_read_id)).await
+}
+
+#[tauri::command]
+pub async fn mastodon_notification_policy(connection_id: u32, state: tauri::State<'_, Connection>) -> Result<notices::Policy, AdminError> {
+    run_admin(&state, connection_id, notices::policy).await
+}
+
+#[tauri::command]
+pub async fn mastodon_notification_requests_merged(connection_id: u32, state: tauri::State<'_, Connection>) -> Result<bool, AdminError> {
+    run_admin(&state, connection_id, notices::requests_merged).await
+}
+
+#[tauri::command]
+pub async fn mastodon_set_notification_policy(connection_id: u32, field: notices::PolicyField, value: String,
+    state: tauri::State<'_, Connection>) -> Result<notices::Policy, AdminError> {
+    run_admin(&state, connection_id, move |client| notices::set_policy(client, field, &value)).await
+}
+
+#[tauri::command]
+pub async fn mastodon_notification_requests(connection_id: u32, max_id: Option<String>, state: tauri::State<'_, Connection>) -> Result<notices::RequestPage, AdminError> {
+    run_admin(&state, connection_id, move |client| notices::requests(client, max_id.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn mastodon_notification_request(connection_id: u32, id: String, state: tauri::State<'_, Connection>) -> Result<notices::NotificationRequest, AdminError> {
+    run_admin(&state, connection_id, move |client| notices::request(client, &id)).await
+}
+
+#[tauri::command]
+pub async fn mastodon_decide_notification_requests(connection_id: u32, ids: Vec<String>, accept: bool, state: tauri::State<'_, Connection>) -> Result<(), AdminError> {
+    run_admin(&state, connection_id, move |client| notices::decide_requests(client, &ids, accept)).await
+}
+
+/// The notifications one filtered sender sent.
+#[tauri::command]
+pub async fn mastodon_request_notifications(connection_id: u32, account_id: String, max_id: Option<String>,
+    state: tauri::State<'_, Connection>) -> Result<notices::NotificationPage, AdminError> {
+    run_admin(&state, connection_id, move |client| notices::request_notifications(client, &account_id, max_id.as_deref())).await
+}
+
 /// The signed-in account's notifications, grouped and filtered by the server as Mastodon web asks.
 #[tauri::command]
 pub async fn mastodon_notifications(connection_id: u32, filter: notices::NotificationFilter, max_id: Option<String>,
@@ -704,7 +761,13 @@ mod tests {
         let notifications = notices::NotificationPage {
             items: notices::groups(&notified).unwrap(), next: Some("41".into()) };
         let actual = serde_json::json!({"home": home, "thread": thread, "reading": reading, "profile": profile, "profilePage": profile_page,
-            "notifications": notifications});
+            "notifications": notifications,
+            "requests": notices::RequestPage { items: vec![notices::NotificationRequest {
+                id: "5".into(), account: timeline::author(&notified["accounts"][2]), limited: false, count: 2, last_status: None }], next: None },
+            "unread": Unread { count: 3, marker: Some("44".into()) },
+            "policy": notices::Policy { for_not_following: "accept".into(), for_not_followers: "accept".into(), for_new_accounts: "accept".into(),
+                for_private_mentions: "filter".into(), for_limited_accounts: "filter".into(), for_bots: "accept".into(),
+                pending_requests_count: 1, pending_notifications_count: 2 }});
         if std::env::var_os("AXISMUNDI_UPDATE_FIXTURES").is_some() {
             std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/app/mastodon/mastodon-timeline.fixture.json"),
                 serde_json::to_string_pretty(&actual).unwrap() + "\n").unwrap();

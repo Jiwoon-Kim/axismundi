@@ -5,6 +5,8 @@
         <button matIconButton type="button" aria-label="Mastodon sections" (click)="server.navOpen.set(true)"><mat-icon>menu</mat-icon></button>
       }
       <h1>Notifications</h1>
+      <button matIconButton type="button" aria-label="Notification settings" matTooltip="Notification settings"
+        [disabled]="!feed.policy()" (click)="settings()"><mat-icon>settings</mat-icon></button>
       <button matIconButton type="button" aria-label="Refresh" matTooltip="Refresh" [disabled]="feed.loading() !== null"
         (click)="feed.refresh()"><mat-icon>refresh</mat-icon></button>
       @if (feed.loading() === "first" || feed.loading() === "refresh") { <mat-progress-bar mode="indeterminate" /> }
@@ -17,6 +19,28 @@
       }
     </nav>
     <mat-tab-nav-panel #panel>
+      <!-- Mastodon web's unread bar: the rows shown above the account's read marker, and "Mark all as read". -->
+      @if (feed.marker() !== undefined) {
+        <div class="unread-bar">
+          <span>{{ unreadCount() }} unread</span>
+          @if (unreadCount() > 0) {
+            <button matButton type="button" [disabled]="feed.marking()" (click)="feed.markRead()">
+              <mat-icon>done_all</mat-icon>Mark all as read</button>
+          }
+        </div>
+      }
+      @if (feed.policy(); as policy) {
+        @if (policy.pendingRequestsCount > 0) {
+          <a class="filtered" routerLink="requests">
+            <mat-icon aria-hidden="true">inbox</mat-icon>
+            <span><strong>Filtered notifications</strong><span>{{ pendingFrom(policy.pendingRequestsCount) }}</span></span>
+          </a>
+        }
+      }
+      <!-- NON-STANDARD: Mastodon web shows nothing while accepted requests merge (it waits for a streamed event);
+           here the list is read again when the server says the merge is done, so the wait is said. -->
+      @if (feed.merging()) { <p class="merging" role="status">Adding notifications from accepted requests…</p> }
+      @if (feed.stateError()) { <p class="error" role="alert">{{ feed.stateError() }}</p> }
       @if (feed.error()) { <p class="error" role="alert">{{ feed.error() }}</p> }
 
       @if (feed.loaded() && !feed.items().length) {
@@ -26,7 +50,7 @@
       <div role="feed" aria-label="Notifications" [attr.aria-busy]="feed.loading() !== null">
         @for (g of feed.items(); track g.key) {
           <app-mastodon-notification [attr.data-row]="g.key" [group]="g" [me]="server.summary()?.me?.id ?? null"
-            [domain]="server.domain()" [connectionId]="server.connectionId()" />
+            [domain]="server.domain()" [connectionId]="server.connectionId()" [unread]="feed.unreadRow(g)" />
         }
       </div>
 

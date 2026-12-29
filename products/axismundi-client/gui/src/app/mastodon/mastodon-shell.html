@@ -17,6 +17,10 @@
         [attr.aria-current]="notices.isActive ? 'page' : null">
         <mat-icon matListItemIcon aria-hidden="true">notifications</mat-icon>
         <span matListItemTitle>Notifications</span>
+        <!-- M3 large badge at the trailing edge, as its guidelines place one beside a label. -->
+        @if (inbox.unread()) {
+          <span matListItemMeta class="count"><span aria-hidden="true">{{ capped(inbox.unread()!) }}</span><span class="cdk-visually-hidden">{{ inbox.unread() }} unread</span></span>
+        }
       </a>
       @if (server.summary()?.me?.id; as me) {
         <a mat-list-item [routerLink]="['accounts', me]" routerLinkActive="active" #profile="routerLinkActive"

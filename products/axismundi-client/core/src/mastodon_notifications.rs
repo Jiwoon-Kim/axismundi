@@ -158,6 +158,188 @@ fn group(row: &Value, accounts: &HashMap<String, Value>, statuses: &HashMap<Stri
     }
 }
 
+/// How many groups are newer than the account's read marker, counted by the server as the All list groups them
+/// (`GET /api/v2/notifications/unread_count`; the server caps it at 100 by default).
+pub fn unread_count(client: &Client) -> Result<u64, Error> {
+    let mut pairs: Vec<(&'static str, String)> = GROUPED.iter().map(|kind| ("grouped_types[]", (*kind).to_owned())).collect();
+    pairs.push(("exclude_types[]", "follow_request".to_owned()));
+    let (value, _) = client.get_list("/api/v2/notifications/unread_count", &pairs)?;
+    Ok(count(&value, "count"))
+}
+
+/// The account's read marker for notifications (`GET /api/v1/markers`): the newest notification id it has read.
+/// One per account, so every app signed in to it shares it.
+pub fn read_marker(client: &Client) -> Result<Option<String>, Error> {
+    let (value, _) = client.get_list("/api/v1/markers", &[("timeline[]", "notifications".to_owned())])?;
+    Ok(value.get("notifications").and_then(|marker| some(marker, "last_read_id")))
+}
+
+/// Sets the read marker to `last_read_id` (`POST /api/v1/markers`), as Mastodon web's "Mark all as read", and returns
+/// the marker the server now holds. The server takes the value as given, older or not (Api::V1::MarkersController
+/// `update!`): keeping it moving forward is the caller's part, as Mastodon web sends only a newer id.
+pub fn mark_read(client: &Client, last_read_id: &str) -> Result<Option<String>, Error> {
+    let body = serde_json::json!({"notifications": {"last_read_id": id(last_read_id)?}});
+    let value = client.send("POST", "/api/v1/markers", &body)?;
+    Ok(value.get("notifications").and_then(|marker| some(marker, "last_read_id")))
+}
+
+/// The account's notification policy (`GET /api/v2/notifications/policy`): what happens to notifications from each
+/// kind of sender, and how many wait in the filtered inbox.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Policy {
+    /// `accept`, `filter` or `drop`, for each field Mastodon 5.0.4 has.
+    pub for_not_following: String,
+    pub for_not_followers: String,
+    pub for_new_accounts: String,
+    pub for_private_mentions: String,
+    pub for_limited_accounts: String,
+    pub for_bots: String,
+    pub pending_requests_count: u64,
+    pub pending_notifications_count: u64,
+}
+
+fn policy_from(value: &Value) -> Policy {
+    let summary = value.get("summary").cloned().unwrap_or(Value::Null);
+    Policy {
+        for_not_following: text(value, "for_not_following"),
+        for_not_followers: text(value, "for_not_followers"),
+        for_new_accounts: text(value, "for_new_accounts"),
+        for_private_mentions: text(value, "for_private_mentions"),
+        for_limited_accounts: text(value, "for_limited_accounts"),
+        for_bots: text(value, "for_bots"),
+        pending_requests_count: count(&summary, "pending_requests_count"),
+        pending_notifications_count: count(&summary, "pending_notifications_count"),
+    }
+}
+
+pub fn policy(client: &Client) -> Result<Policy, Error> {
+    Ok(policy_from(&client.get("/api/v2/notifications/policy")?))
+}
+
+/// One field of the policy, as the GUI names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PolicyField { ForNotFollowing, ForNotFollowers, ForNewAccounts, ForPrivateMentions, ForLimitedAccounts, ForBots }
+
+impl PolicyField {
+    fn key(self) -> &'static str {
+        match self {
+            Self::ForNotFollowing => "for_not_following",
+            Self::ForNotFollowers => "for_not_followers",
+            Self::ForNewAccounts => "for_new_accounts",
+            Self::ForPrivateMentions => "for_private_mentions",
+            Self::ForLimitedAccounts => "for_limited_accounts",
+            Self::ForBots => "for_bots",
+        }
+    }
+}
+
+/// Changes one field (`PUT /api/v2/notifications/policy`, as Mastodon web sends it) and returns the policy now held.
+pub fn set_policy(client: &Client, field: PolicyField, value: &str) -> Result<Policy, Error> {
+    if !matches!(value, "accept" | "filter" | "drop") {
+        return Err(Error::Shape("a policy is accept, filter or drop".into()));
+    }
+    let mut body = serde_json::Map::new();
+    body.insert(field.key().to_owned(), Value::String(value.to_owned()));
+    Ok(policy_from(&client.send("PUT", "/api/v2/notifications/policy", &Value::Object(body))?))
+}
+
+/// A sender whose notifications wait in the filtered inbox (`GET /api/v1/notifications/requests`).
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationRequest {
+    pub id: String,
+    pub account: Author,
+    /// The sender is limited by a moderator (Mastodon's account `limited`), which is why it was filtered.
+    pub limited: bool,
+    pub count: u64,
+    pub last_status: Option<Status>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestPage {
+    pub items: Vec<NotificationRequest>,
+    pub next: Option<String>,
+}
+
+/// Whether the notifications of accepted requests have joined the list (`GET /api/v1/notifications/requests/merged`).
+/// The server merges them in a background job; this is false while one is still running for the account.
+pub fn requests_merged(client: &Client) -> Result<bool, Error> {
+    merged_from(&client.get("/api/v1/notifications/requests/merged")?)
+}
+
+fn merged_from(value: &Value) -> Result<bool, Error> {
+    value.get("merged").and_then(Value::as_bool).ok_or_else(|| Error::Shape("expected merged".into()))
+}
+
+pub fn requests(client: &Client, max_id: Option<&str>) -> Result<RequestPage, Error> {
+    let mut pairs = Vec::new();
+    if let Some(max_id) = max_id { pairs.push(("max_id", id(max_id)?.to_owned())); }
+    let (value, next) = client.get_list("/api/v1/notifications/requests", &pairs)?;
+    let rows = value.as_array().ok_or_else(|| Error::Shape("expected a list".into()))?;
+    Ok(RequestPage { items: rows.iter().map(request_from).collect(), next })
+}
+
+fn request_from(value: &Value) -> NotificationRequest {
+    NotificationRequest {
+        id: text(value, "id"),
+        account: value.get("account").map(author).unwrap_or_default(),
+        limited: value.get("account").and_then(|account| account.get("limited")).and_then(Value::as_bool).unwrap_or(false),
+        // A string in Mastodon's serializer (it may be capped as "99+"), a number elsewhere.
+        count: value.get("notifications_count").and_then(|n| n.as_u64().or_else(|| n.as_str().and_then(|s| s.trim_end_matches('+').parse().ok()))).unwrap_or(0),
+        last_status: value.get("last_status").filter(|status| status.is_object()).map(status),
+    }
+}
+
+/// One request, as Mastodon web reads it when its page opens (`GET /api/v1/notifications/requests/:id`).
+pub fn request(client: &Client, request_id: &str) -> Result<NotificationRequest, Error> {
+    Ok(request_from(&client.get(&format!("/api/v1/notifications/requests/{}", id(request_id)?))?))
+}
+
+/// Accepts or dismisses requests, as Mastodon web: one by its own path, several by the batch path.
+pub fn decide_requests(client: &Client, ids: &[String], accept: bool) -> Result<(), Error> {
+    let verb = if accept { "accept" } else { "dismiss" };
+    match ids {
+        [] => Ok(()),
+        [one] => client.send("POST", &format!("/api/v1/notifications/requests/{}/{verb}", id(one)?), &serde_json::json!({})).map(|_| ()),
+        many => {
+            for one in many { id(one)?; }
+            client.send("POST", &format!("/api/v1/notifications/requests/{verb}"), &serde_json::json!({"id": many})).map(|_| ())
+        }
+    }
+}
+
+/// The notifications a filtered sender sent, as Mastodon web reads them for one request
+/// (`GET /api/v1/notifications?account_id=`, ungrouped). Each becomes a group of one.
+pub fn request_notifications(client: &Client, account_id: &str, max_id: Option<&str>) -> Result<NotificationPage, Error> {
+    let mut pairs = vec![("account_id", id(account_id)?.to_owned())];
+    if let Some(max_id) = max_id { pairs.push(("max_id", id(max_id)?.to_owned())); }
+    let (value, next) = client.get_list("/api/v1/notifications", &pairs)?;
+    let rows = value.as_array().ok_or_else(|| Error::Shape("expected a list".into()))?;
+    Ok(NotificationPage { items: rows.iter().map(ungrouped).collect(), next })
+}
+
+/// A v1 notification, which carries its account and status itself, as a group of one.
+pub fn ungrouped(row: &Value) -> NotificationGroup {
+    let mut accounts = HashMap::new();
+    let mut statuses = HashMap::new();
+    if let Some(account) = row.get("account") { accounts.insert(text(account, "id"), account.clone()); }
+    if let Some(status) = row.get("status").filter(|status| status.is_object()) { statuses.insert(text(status, "id"), status.clone()); }
+    let mut shaped = row.clone();
+    if let Some(object) = shaped.as_object_mut() {
+        let key = format!("ungrouped-{}", text(row, "id"));
+        object.insert("group_key".into(), Value::String(key));
+        object.insert("notifications_count".into(), Value::from(1));
+        object.insert("sample_account_ids".into(), serde_json::json!([row.get("account").map(|a| text(a, "id")).unwrap_or_default()]));
+        if let Some(status) = row.get("status").filter(|status| status.is_object()) { object.insert("status_id".into(), Value::String(text(status, "id"))); }
+        object.insert("latest_page_notification_at".into(), row.get("created_at").cloned().unwrap_or(Value::Null));
+        object.insert("page_max_id".into(), row.get("id").cloned().unwrap_or(Value::Null));
+    }
+    group(&shaped, &accounts, &statuses)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,5 +379,35 @@ mod tests {
         assert_eq!((report.target.acct.as_str(), report.category.as_str(), report.status_count), ("spammer@elsewhere.example", "spam", 2));
         // A type this file does not know stays, by its name.
         assert!(rows.iter().any(|row| row.kind == "something_new"));
+    }
+
+    #[test]
+    fn merged_reads_the_flag_and_refuses_another_shape() {
+        assert!(merged_from(&serde_json::json!({"merged": true})).unwrap());
+        assert!(!merged_from(&serde_json::json!({"merged": false})).unwrap());
+        assert!(merged_from(&serde_json::json!({})).is_err());
+    }
+
+    #[test]
+    fn a_v1_notification_becomes_a_group_of_one() {
+        let row = serde_json::json!({"id": "77", "type": "mention", "created_at": "2026-12-29T11:00:00.000Z",
+            "account": sample()["accounts"][1], "status": sample()["statuses"][1]});
+        let group = ungrouped(&row);
+        assert_eq!((group.key.as_str(), group.count, group.page_max_id.as_deref()), ("ungrouped-77", 1, Some("77")));
+        assert_eq!(group.accounts[0].id, "2");
+        assert_eq!(group.status.unwrap().id, "101");
+    }
+
+    #[test]
+    fn a_request_reads_a_capped_count_and_a_policy_its_summary() {
+        let request = request_from(&serde_json::json!({"id": "5", "notifications_count": "99+", "account": sample()["accounts"][2]}));
+        assert_eq!((request.id.as_str(), request.count, request.account.acct.as_str()), ("5", 99, "bo@elsewhere.example"));
+        assert!(!request.limited);
+        let mut account = sample()["accounts"][2].clone();
+        account["limited"] = Value::Bool(true);
+        assert!(request_from(&serde_json::json!({"id": "6", "notifications_count": "1", "account": account})).limited);
+        let policy = policy_from(&serde_json::json!({"for_not_following": "accept", "for_bots": "filter",
+            "summary": {"pending_requests_count": 1, "pending_notifications_count": 3}}));
+        assert_eq!((policy.for_bots.as_str(), policy.pending_requests_count, policy.pending_notifications_count), ("filter", 1, 3));
     }
 }

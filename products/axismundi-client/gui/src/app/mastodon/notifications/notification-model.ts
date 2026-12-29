@@ -40,6 +40,42 @@ export function notificationLayout(group: MastodonNotificationGroup): Notificati
   return GROUP_KINDS.has(group.kind) ? "group" : "plain";
 }
 
+/**
+ * How Mastodon web's older, ungrouped notification (features/notifications/components/notification.jsx) draws a
+ * type, as it still does on a filtered sender's page: a mention is the post alone (`bare`); a follow or a follow
+ * request is a header over the account row (`account`); a like or a boost is a header over the whole post (`status`).
+ * The rest are drawn as the grouped list draws them.
+ */
+export type UngroupedLayout = NotificationLayout | "bare" | "account";
+
+export function ungroupedLayout(group: MastodonNotificationGroup): UngroupedLayout {
+  if (group.kind === "mention") return group.status ? "bare" : "none";
+  if (group.kind === "follow" || group.kind === "follow_request") return group.accounts.length ? "account" : "none";
+  if (group.kind === "favourite" || group.kind === "reblog") return group.status ? "status" : "none";
+  return notificationLayout(group);
+}
+
+/**
+ * Mastodon web's ShortNumber: as is under 1,000, then K, M and B, with one decimal below 10K and 10M, cut, not
+ * rounded (5,936 → 5.9K, 12,345 → 12K).
+ */
+export function shortNumber(n: number): string {
+  const units: [number, string][] = [[1e9, "B"], [1e6, "M"], [1e3, "K"]];
+  for (const [size, unit] of units) {
+    if (n >= size && (unit !== "B" || n < 1e12)) {
+      const digits = (unit === "K" && n < 1e4) || (unit === "M" && n < 1e7) ? 1 : 0;
+      const value = Math.trunc((n / size) * 10 ** digits) / 10 ** digits;
+      return `${value.toLocaleString("en", {maximumFractionDigits: digits})}${unit}`;
+    }
+  }
+  return n.toLocaleString("en");
+}
+
+/** Mastodon web's FollowersCounter: "{counter} Follower" or "{counter} Followers". */
+export function followersText(n: number): {counter: string; text: string} {
+  return {counter: shortNumber(n), text: n === 1 ? " Follower" : " Followers"};
+}
+
 /** The Material Symbol for Mastodon web's icon of each type. */
 export function notificationIcon(group: MastodonNotificationGroup, me: string | null): string {
   switch (group.kind) {
@@ -52,7 +88,7 @@ export function notificationIcon(group: MastodonNotificationGroup, me: string | 
     case "update": case "quoted_update": return "edit";
     case "poll": return "bar_chart";
     case "admin.report": return "flag";
-    case "moderation_warning": return "warning";
+    case "moderation_warning": return "gavel";
     case "severed_relationships": return "heart_broken";
     case "annual_report": return "celebration";
     case "added_to_collection": case "collection_update": return "collections_bookmark";
@@ -140,4 +176,110 @@ export const GROUP_AVATARS = 8;
 /** The filter this device last read, Mastodon's "All" until one is chosen. */
 export function storedFilter(value: string | null): NotificationFilter {
   return value === "mentions" ? "mentions" : "all";
+}
+
+/** `mastodon_notifications_unread`: the server's count of groups above the read marker, and that marker. */
+export type MastodonUnread = {count: number; marker: string | null};
+
+/**
+ * Above the read marker, as Mastodon web marks a row unread (`page_max_id` newer than the marker). No marker on the
+ * account reads as Mastodon's "0": everything is unread.
+ */
+// Snowflake ids order by length, then by digits (as timeline-model's compareIds; kept here so this file imports
+// only types and its spec runs under plain Node).
+function compareIds(a: string, b: string): number {
+  return a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+}
+
+export function isUnread(group: MastodonNotificationGroup, marker: string | null): boolean {
+  return group.pageMaxId !== null && compareIds(group.pageMaxId, marker ?? "0") > 0;
+}
+
+/** Mastodon web's "{count} unread": the rows shown that are above the marker. */
+export function unreadShown(items: readonly MastodonNotificationGroup[], marker: string | null): number {
+  return items.filter(group => isUnread(group, marker)).length;
+}
+
+/** Mastodon web's counters: past 99, "99+". */
+export function capped(count: number): string {
+  return count > 99 ? "99+" : String(count);
+}
+
+export type PolicyValue = "accept" | "filter" | "drop";
+export type PolicyField = "for_not_following" | "for_not_followers" | "for_new_accounts" | "for_private_mentions" | "for_limited_accounts" | "for_bots";
+
+/** `mastodon_notification_policy`: the account's notification policy on the server. */
+export type MastodonNotificationPolicy = {
+  forNotFollowing: PolicyValue;
+  forNotFollowers: PolicyValue;
+  forNewAccounts: PolicyValue;
+  forPrivateMentions: PolicyValue;
+  forLimitedAccounts: PolicyValue;
+  forBots: PolicyValue;
+  pendingRequestsCount: number;
+  pendingNotificationsCount: number;
+};
+
+type PolicyKey = Exclude<keyof MastodonNotificationPolicy, "pendingRequestsCount" | "pendingNotificationsCount">;
+
+/** Mastodon web's policy controls (policy_controls.tsx), in its order and words. */
+export const POLICY_ROWS: {field: PolicyField; key: PolicyKey; title: string; hint: string; ignore: string}[] = [
+  {field: "for_not_following", key: "forNotFollowing", title: "People you don't follow", hint: "Until you manually approve them",
+    ignore: "Ignore notifications from people you don't follow?"},
+  {field: "for_not_followers", key: "forNotFollowers", title: "People not following you",
+    hint: "Including people who have been following you fewer than 3 days", ignore: "Ignore notifications from people not following you?"},
+  {field: "for_new_accounts", key: "forNewAccounts", title: "New accounts", hint: "Created within the past 30 days",
+    ignore: "Ignore notifications from new accounts?"},
+  {field: "for_private_mentions", key: "forPrivateMentions", title: "Unsolicited messages",
+    hint: "Filtered unless it's in reply to your own mention or if you follow the sender", ignore: "Ignore notifications for unsolicited messages?"},
+  {field: "for_limited_accounts", key: "forLimitedAccounts", title: "Moderated accounts", hint: "Limited by server moderators",
+    ignore: "Ignore notifications from moderated accounts?"},
+  {field: "for_bots", key: "forBots", title: "Bots", hint: "Accounts marked as automated", ignore: "Ignore notifications from bots?"},
+];
+
+export const POLICY_OPTIONS: {value: PolicyValue; text: string; meta: string}[] = [
+  {value: "accept", text: "Accept", meta: "Show in notifications"},
+  {value: "filter", text: "Filter", meta: "Send to filtered notifications inbox"},
+  {value: "drop", text: "Ignore", meta: "Send to the void, never to be seen again"},
+];
+
+/** One sender in the filtered inbox (`mastodon_notification_requests`). */
+export type MastodonNotificationRequest = {id: string; account: MastodonAuthor; limited: boolean; count: number; lastStatus: MastodonStatus | null};
+export type MastodonRequestPage = MastodonPage<MastodonNotificationRequest>;
+
+/** "From {count, plural, =0 {no one} one {one person} other {# people}} you may know" */
+export function pendingFrom(count: number): string {
+  return `From ${count === 0 ? "no one" : count === 1 ? "one person" : `${count} people`} you may know`;
+}
+
+/**
+ * Which answer about one piece of server state may still be shown. A read takes a ticket when it is sent; a write
+ * moves the counter when it is sent and again when its answer arrives (and that answer is shown). An answer whose
+ * ticket is no longer the last is dropped: a read sent before a write, or a read overtaken by a later read, cannot
+ * put back what the write replaced.
+ */
+export class Latest {
+  private count = 0;
+  /** A ticket for a read (or a write) being sent now. */
+  take(): number { return ++this.count; }
+  /** Whether the answer for this ticket is still the newest word. */
+  holds(ticket: number): boolean { return ticket === this.count; }
+}
+
+/**
+ * Asks the server whether accepted requests have been merged until it says so, at most `tries` times, `wait` apart.
+ * Mastodon web hears of the merge by streaming (`notifications_merged`) and leaves polling as a TODO; without
+ * streaming this asks `/api/v1/notifications/requests/merged`. Resolves true once merged, false if it never was in
+ * time or `gone()` (another connection, a newer wait) says the answer no longer matters. A failed ask counts as a try.
+ */
+export async function waitMerged(ask: () => Promise<boolean>, sleep: (ms: number) => Promise<void>,
+  gone: () => boolean, tries = 20, wait = 1500): Promise<boolean> {
+  for (let attempt = 0; attempt < tries; attempt++) {
+    if (gone()) return false;
+    const merged = await ask().catch(() => false);
+    if (gone()) return false;
+    if (merged) return true;
+    await sleep(wait);
+  }
+  return false;
 }

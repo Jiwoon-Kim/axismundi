@@ -29,6 +29,8 @@ pub struct Author {
     pub avatar: Option<String>,
     pub url: Option<String>,
     pub bot: bool,
+    /// What Mastodon web's account row shows under the name (a follow notification, a list of accounts).
+    pub followers_count: u64,
     /// The custom emoji in `display_name`.
     pub emojis: Vec<Emoji>,
 }
@@ -294,7 +296,7 @@ pub fn pinned(client: &Client, account_id: &str) -> Result<Vec<Status>, Error> {
     statuses(&value)
 }
 
-pub(crate) fn author(value: &Value) -> Author {
+pub fn author(value: &Value) -> Author {
     Author {
         id: text(value, "id"),
         acct: text(value, "acct"),
@@ -303,6 +305,7 @@ pub(crate) fn author(value: &Value) -> Author {
         avatar: some(value, "avatar"),
         url: some(value, "url"),
         bot: flag(value, "bot"),
+        followers_count: count(value, "followers_count"),
         emojis: emojis(value),
     }
 }

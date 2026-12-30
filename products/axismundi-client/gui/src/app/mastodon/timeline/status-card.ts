@@ -14,7 +14,7 @@ import { HomeFeed } from "./home-feed";
 import { MatDialog } from "@angular/material/dialog";
 import { openMediaViewer } from "../media/media-viewer";
 import { viewerStart } from "../media/media-viewer-model";
-import { type MastodonAuthor, type MastodonMedia, type MastodonStatus, VISIBILITY, replyLine, authorName, counted, focusPosition, handle, mediaState, pollShare,
+import { type MastodonAuthor, type MastodonMedia, type MastodonStatus, VISIBILITY, replyLine, authorName, counted, focusPosition, galleryRatio, handle, mediaState, pollShare,
   profileLink, shortTime, shown } from "./timeline-model";
 
 /**
@@ -49,6 +49,7 @@ export class StatusCard {
   protected readonly visibility = computed(() => VISIBILITY[this.status().visibility] ?? null);
   protected readonly time = computed(() => shortTime(this.status().createdAt, Date.now()));
   protected readonly media = computed(() => this.status().media.slice(0, 4));
+  protected readonly galleryRatio = computed(() => galleryRatio(this.media()));
   protected readonly authorName = authorName;
   protected readonly handle = handle;
   protected readonly pollShare = pollShare;
@@ -114,9 +115,4 @@ export class StatusCard {
     if (url) void openUrl(url).catch(() => {});
   }
 
-  /** The tile's shape: the image's own for one, squares in a grid. */
-  protected ratio(media: MastodonMedia): string | null {
-    if (this.media().length !== 1) return null;
-    return media.width && media.height ? `${media.width} / ${media.height}` : "16 / 9";
-  }
 }

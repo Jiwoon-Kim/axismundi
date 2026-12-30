@@ -74,11 +74,12 @@
       }
 
       @if (mediaState() !== "none") {
-        <div class="media" [attr.data-count]="media().length">
+        <div class="media" [attr.data-count]="media().length" [style.aspect-ratio]="galleryRatio()"
+          [style.--gallery-ratio]="galleryRatio()">
           @for (item of media(); track item.id) {
             <!-- Mastodon web's tile: the blurhash until the image arrives (and in its place while hidden), the image
                  cropped at the focus point, and an ALT badge that shows the description once the media are shown. -->
-            <div class="tile" [style.aspect-ratio]="ratio(item)" [style.--ap-image-position]="focusPosition(item)">
+            <div class="tile" [style.--ap-image-position]="focusPosition(item)">
               <button type="button" class="open" [disabled]="mediaState() === 'hidden'"
                 [attr.aria-label]="mediaState() === 'hidden' ? 'Hidden media' : (item.description || item.kind) + ' — open'"
                 (click)="openMedia($event, item)">

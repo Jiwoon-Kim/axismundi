@@ -1,4 +1,4 @@
-:host { display: block; }
+:host { display: block; container-type: inline-size; }
 .status { padding: 12px 16px; cursor: pointer; border-block-end: 1px solid var(--mat-sys-outline-variant); }
 /* No hover on the whole post, as Mastodon, Threads and Misskey: the feed is read in place, and each part that goes
    somewhere (name, time, media, quote, actions) says so itself. A list of entrances (a Lemmy-style list) may differ. */
@@ -43,12 +43,21 @@
 .content ::ng-deep p { margin: 0 0 8px; }
 .content ::ng-deep p:last-child { margin-block-end: 0; }
 .content ::ng-deep a { color: var(--mat-sys-primary); }
-.media { position: relative; display: grid; gap: 4px; grid-template-columns: 1fr 1fr; border-radius: var(--mat-sys-corner-medium);
-  overflow: hidden; }
-.media[data-count="1"] { grid-template-columns: 1fr; }
-.media[data-count="3"] .tile:first-child { grid-row: span 2; aspect-ratio: auto; }
-.tile { position: relative; aspect-ratio: 1; min-height: 0; max-block-size: 480px; inline-size: 100%; overflow: hidden;
-  background: var(--mat-sys-surface-container-highest); }
+/* Mastodon web's media gallery (components.scss .media-gallery, status/attachments.module.scss): the whole gallery takes
+   its ratio (galleryRatio) and is divided inside it on a 2x2 grid, 2px apart: two side by side at full height, three as
+   one tall on the start side and two stacked, four in a square. At most 460px high (--max-media-height-small), 566px
+   (--max-media-height-large) once the column is wider than 500px: Mastodon's container is the timeline column, and this
+   card spans its column, so the card is the container here. One medium keeps its ratio and narrows to fit the height,
+   at least 120px wide (Mastodon's layout-1); a gallery is at least 64px high, two rows of 64px for three and four. */
+.media { --gallery-max: 460px; position: relative; display: grid; gap: 2px;
+  grid-template: minmax(0, 1fr) minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); inline-size: 100%; min-block-size: 64px;
+  max-block-size: var(--gallery-max); border-radius: var(--mat-sys-corner-medium); overflow: hidden; }
+@container (width > 500px) { .media { --gallery-max: 566px; } }
+.media[data-count="1"] { grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-inline-size: 120px;
+  inline-size: min(100%, var(--gallery-max) * var(--gallery-ratio)); }
+.media[data-count="2"] .tile, .media[data-count="3"] .tile:first-child { grid-row: span 2; }
+.media[data-count="3"], .media[data-count="4"] { min-block-size: calc(64px * 2 + 8px); }
+.tile { position: relative; min-block-size: 0; overflow: hidden; background: var(--mat-sys-surface-container-highest); }
 .tile .open { position: absolute; inset: 0; padding: 0; border: 0; background: none; cursor: zoom-in; }
 .tile .open:disabled { cursor: default; }
 /* The blur stays under the image only until it arrives: a transparent image must not show it through. */

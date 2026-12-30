@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  authorName, focusPosition, filterKey, FILTER_LABEL, DEFAULT_FILTER,
+  authorName, focusPosition, filterKey, galleryRatio, FILTER_LABEL, DEFAULT_FILTER,
   DEFAULT_READING, compareIds, type MastodonHomePage, type MastodonPage, type MastodonReading, type MastodonStatus, type MastodonThread, gapFilled, handle,
   laidOver, mediaHidden, mediaState, pollShare, shortTime, shown, textFolded,
 } from "./timeline-model.ts";
@@ -162,4 +162,14 @@ test("the reply line reads as Mastodon web's prepend, naming only an account alr
   assert.deepEqual(replyLine(reply(row.account.id), known), {text: "Continuing a thread", name: null, link: ["/mastodon/statuses", "500"]});
   assert.deepEqual(replyLine(reply("77"), known), {text: "Replying to ", name: other, link: ["/mastodon/statuses", "500"]});
   assert.deepEqual(replyLine(reply("999"), known), {text: "Replying to thread", name: null, link: null});
+});
+
+test("the gallery takes Mastodon web's shape: one at its own ratio, audio 16:9, several 3:2", () => {
+  const one = (kind: string, width: number | null, height: number | null) => [{kind, width, height}];
+  assert.equal(galleryRatio(one("image", 640, 960)), 640 / 960);
+  assert.equal(galleryRatio(one("image", null, null)), 3 / 2);
+  assert.equal(galleryRatio(one("gifv", 640, 360)), 640 / 360);
+  assert.equal(galleryRatio(one("audio", 640, 640)), 16 / 9);
+  assert.equal(galleryRatio([...one("image", 640, 960), ...one("image", 640, 360)]), 3 / 2);
+  assert.equal(galleryRatio([...one("image", 1, 1), ...one("image", 1, 1), ...one("image", 1, 1), ...one("image", 1, 1)]), 3 / 2);
 });

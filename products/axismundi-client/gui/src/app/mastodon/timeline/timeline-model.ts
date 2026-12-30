@@ -171,6 +171,18 @@ export function mediaState(status: MastodonStatus, folded: boolean, hidden: bool
   return hidden ? "hidden" : "shown";
 }
 
+/**
+ * The media gallery's shape, as Mastodon web sets it (media_gallery.jsx, status/attachments.tsx): one image, video or
+ * GIFV at its own ratio (3:2 without a size), audio 16:9, and two to four media together 3:2, divided inside. The
+ * sizes this client has are the small copy's (`meta.small`, which media_gallery.jsx reads for a single image too).
+ */
+export function galleryRatio(media: readonly Pick<MastodonMedia, "kind" | "width" | "height">[]): number {
+  if (media.length !== 1) return 3 / 2;
+  const [one] = media;
+  if (one!.kind === "audio") return 16 / 9;
+  return one!.width && one!.height ? one!.width / one!.height : 3 / 2;
+}
+
 /** The media start hidden: hide_all always, show_all never, otherwise when the status is sensitive. */
 export function mediaHidden(status: MastodonStatus, reading: MastodonReading): boolean {
   if (!status.media.length) return false;

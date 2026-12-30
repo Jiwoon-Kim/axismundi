@@ -239,6 +239,35 @@ pub const USED_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/v1/preferences"),
     ("GET", "/api/v1/accounts/:id"),
     ("GET", "/api/v1/accounts/:account_id/statuses"),
+    ("GET", "/api/v1/bookmarks"),
+    ("GET", "/api/v1/favourites"),
+    ("GET", "/api/v1/timelines/tag/:id"),
+    // Accounts and following (crate::mastodon_accounts).
+    ("GET", "/api/v1/accounts/:account_id/followers"),
+    ("GET", "/api/v1/accounts/:account_id/following"),
+    ("GET", "/api/v1/accounts/relationships"),
+    ("POST", "/api/v1/accounts/:id/follow"),
+    ("POST", "/api/v1/accounts/:id/unfollow"),
+    // Hashtags (crate::mastodon_tags).
+    ("GET", "/api/v1/tags/:id"),
+    ("POST", "/api/v1/tags/:id/follow"),
+    ("POST", "/api/v1/tags/:id/unfollow"),
+    ("GET", "/api/v1/followed_tags"),
+    // Notifications (crate::mastodon_notifications).
+    ("GET", "/api/v2/notifications"),
+    ("GET", "/api/v2/notifications/unread_count"),
+    ("GET", "/api/v1/markers"),
+    ("POST", "/api/v1/markers"),
+    ("GET", "/api/v2/notifications/policy"),
+    ("PUT", "/api/v2/notifications/policy"),
+    ("GET", "/api/v1/notifications/requests"),
+    ("GET", "/api/v1/notifications/requests/:id"),
+    ("GET", "/api/v1/notifications/requests/merged"),
+    ("POST", "/api/v1/notifications/requests/:id/accept"),
+    ("POST", "/api/v1/notifications/requests/:id/dismiss"),
+    ("POST", "/api/v1/notifications/requests/accept"),
+    ("POST", "/api/v1/notifications/requests/dismiss"),
+    ("GET", "/api/v1/notifications"),
 ];
 
 /// The catalogue, each route marked with whether this app calls it.

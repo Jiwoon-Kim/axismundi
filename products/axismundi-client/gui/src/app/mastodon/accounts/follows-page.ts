@@ -12,6 +12,8 @@ import { MastodonServer } from "../mastodon-server";
 import { shortNumber } from "../notifications/notification-model";
 import { MastodonContent, MastodonText } from "../timeline/mastodon-content";
 import { ProfileStore } from "../timeline/profile-store";
+import { FollowButton } from "./follow-button";
+import { RelationshipStore } from "./relationship-store";
 import { anchorIn, restoreIn } from "../timeline/scroll-anchor";
 import { authorName, handle, profileLink } from "../timeline/timeline-model";
 import {
@@ -27,13 +29,15 @@ import {
  * button comes with the next slice. The list and its place are kept on the profile's entry for going back.
  */
 @Component({
-  imports: [NgTemplateOutlet, RouterLink, MatButton, MatIconButton, MatIcon, MatProgressBar, MatTooltip, ApImageComponent, MastodonContent, MastodonText],
+  imports: [NgTemplateOutlet, RouterLink, MatButton, MatIconButton, MatIcon, MatProgressBar, MatTooltip, ApImageComponent, MastodonContent, MastodonText,
+    FollowButton],
   templateUrl: "./follows-page.html",
   styleUrls: ["../timeline/home-page.css", "./follows-page.css"],
 })
 export class FollowsPage {
   protected readonly server = inject(MastodonServer);
   private readonly store = inject(ProfileStore);
+  private readonly relationships = inject(RelationshipStore);
   private readonly location = inject(Location);
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
@@ -49,11 +53,11 @@ export class FollowsPage {
   /** The signed-in account's own profile entry, for its row when it goes first. */
   private readonly mine = computed(() => {
     const me = this.me();
-    return me && meBelongs(this.which(), this.entry().relationship()) ? this.store.entry(me) : null;
+    return me && meBelongs(this.which(), this.relationships.get(this.entry().id)) ? this.store.entry(me) : null;
   });
   protected readonly block = computed(() => {
     const profile = this.entry().profile();
-    return profile ? listBlock(profile, this.entry().relationship(), this.me(), this.entry().revealed()) : null;
+    return profile ? listBlock(profile, this.relationships.get(this.entry().id), this.me(), this.entry().revealed()) : null;
   });
   protected readonly rows = computed(() => {
     if (this.block()) return [];
@@ -90,7 +94,7 @@ export class FollowsPage {
       const entry = this.entry(), which = this.which();
       untracked(() => {
         this.store.read(entry);
-        this.store.readRelationship(entry);
+        this.relationships.want([entry.id]);
         this.store.loadFollows(entry, which);
         const anchor = entry.followList(which).anchor;
         // Back from a profile: the same row at the same height; a list opened afresh starts at the top.
@@ -126,7 +130,7 @@ export class FollowsPage {
   }
 
   protected followsYou(accountId: string): boolean {
-    return this.badges() && !!this.list().relationships().get(accountId)?.followedBy;
+    return this.badges() && !!this.relationships.get(accountId)?.followedBy;
   }
 
   protected back(): void {

@@ -3,7 +3,7 @@ import { Location } from "@angular/common";
 import { Router, RouterLink } from "@angular/router";
 import { MatButton, MatIconButton } from "@angular/material/button";
 import { MatCheckbox } from "@angular/material/checkbox";
-import { MAT_DIALOG_DATA, MatDialog, MatDialogActions, MatDialogClose, MatDialogContent, MatDialogTitle } from "@angular/material/dialog";
+import { MatDialog } from "@angular/material/dialog";
 import { MatIcon } from "@angular/material/icon";
 import { MatMenu, MatMenuItem, MatMenuTrigger } from "@angular/material/menu";
 import { MatProgressBar } from "@angular/material/progress-bar";
@@ -13,27 +13,9 @@ import { MastodonServer } from "../mastodon-server";
 import { MastodonText } from "../timeline/mastodon-content";
 import { authorName } from "../timeline/timeline-model";
 import { type MastodonNotificationRequest, capped } from "./notification-model";
+import { type Confirm, ConfirmDialog } from "../confirm-dialog";
 import { openPolicyDialog } from "./policy-dialog";
 import { RequestFeed } from "./request-feed";
-
-type Confirm = {title: string; message: string; button: string};
-
-/** Mastodon web's confirmation_modal, for the batch actions. Closes with true to go ahead. */
-@Component({
-  selector: "app-mastodon-confirm-dialog",
-  imports: [MatButton, MatDialogTitle, MatDialogContent, MatDialogActions, MatDialogClose],
-  template: `
-    <h2 mat-dialog-title>{{ data.title }}</h2>
-    <mat-dialog-content><p>{{ data.message }}</p></mat-dialog-content>
-    <mat-dialog-actions align="end">
-      <button matButton mat-dialog-close>Cancel</button>
-      <button matButton [mat-dialog-close]="true">{{ data.button }}</button>
-    </mat-dialog-actions>
-  `,
-})
-export class ConfirmDialog {
-  protected readonly data: Confirm = inject(MAT_DIALOG_DATA);
-}
 
 const plural = (n: number, one: string, other: string) => (n === 1 ? one : other).replace("#", String(n));
 

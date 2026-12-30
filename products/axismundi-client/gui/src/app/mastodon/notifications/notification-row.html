@@ -23,6 +23,9 @@
         <span class="account-details"><strong>{{ f.counter }}</strong>{{ f.text }}</span>
       </span>
     </a>
+    <!-- The older notification's Account row carries the follow button; a follow request's row is answered instead
+         (accept and reject), which is not this button's. -->
+    @if (g.kind === "follow") { <div class="account-action"><app-mastodon-follow-button [account]="a" /></div> }
   </article>
 } @else if (layout() === "status") {
   <article class="ungrouped" [class.direct]="direct()" [attr.data-kind]="g.kind">
@@ -34,11 +37,17 @@
     <div class="icon"><mat-icon aria-hidden="true">{{ icon() }}</mat-icon></div>
     <div class="main">
       @if (layout() === "group" && avatars().length) {
-        <div class="avatars">
-          @for (a of avatars(); track a.id) {
-            <a class="avatar" [routerLink]="profileLink(a.id)" [attr.aria-label]="authorName(a)" [matTooltip]="authorName(a)">
-              @if (a.avatar; as avatar) { <app-ap-image [url]="avatar" [connectionId]="connectionId()" /> }
-            </a>
+        <!-- notification-group__main__header__wrapper: the avatars, and (a follow by one account) its follow button. -->
+        <div class="avatars-line">
+          <div class="avatars">
+            @for (a of avatars(); track a.id) {
+              <a class="avatar" [routerLink]="profileLink(a.id)" [attr.aria-label]="authorName(a)" [matTooltip]="authorName(a)">
+                @if (a.avatar; as avatar) { <app-ap-image [url]="avatar" [connectionId]="connectionId()" /> }
+              </a>
+            }
+          </div>
+          @if (g.kind === "follow" && g.accounts.length === 1) {
+            <app-mastodon-follow-button [account]="g.accounts[0]!" labels="auto" />
           }
         </div>
       }

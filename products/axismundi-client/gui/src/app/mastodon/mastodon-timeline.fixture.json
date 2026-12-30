@@ -16,6 +16,9 @@
           ],
           "followersCount": 12,
           "id": "2",
+          "locked": false,
+          "moved": true,
+          "suspended": false,
           "url": "https://example.org/@b",
           "username": "b"
         },
@@ -37,6 +40,9 @@
           "emojis": [],
           "followersCount": 0,
           "id": "1",
+          "locked": false,
+          "moved": false,
+          "suspended": false,
           "url": "https://mastodon.social/@a",
           "username": ""
         },
@@ -72,6 +78,9 @@
             ],
             "followersCount": 0,
             "id": "2",
+            "locked": false,
+            "moved": false,
+            "suspended": false,
             "url": null,
             "username": ""
           },
@@ -162,6 +171,9 @@
             "emojis": [],
             "followersCount": 0,
             "id": "2",
+            "locked": false,
+            "moved": false,
+            "suspended": false,
             "url": "https://social.example/@ana",
             "username": "ana"
           }
@@ -184,6 +196,9 @@
             "emojis": [],
             "followersCount": 0,
             "id": "2",
+            "locked": false,
+            "moved": false,
+            "suspended": false,
             "url": "https://social.example/@ana",
             "username": "ana"
           },
@@ -232,6 +247,9 @@
             "emojis": [],
             "followersCount": 0,
             "id": "2",
+            "locked": false,
+            "moved": false,
+            "suspended": false,
             "url": "https://social.example/@ana",
             "username": "ana"
           },
@@ -243,6 +261,9 @@
             "emojis": [],
             "followersCount": 0,
             "id": "3",
+            "locked": false,
+            "moved": false,
+            "suspended": false,
             "url": "https://elsewhere.example/@bo",
             "username": "bo"
           }
@@ -265,6 +286,9 @@
             "emojis": [],
             "followersCount": 0,
             "id": "1",
+            "locked": false,
+            "moved": false,
+            "suspended": false,
             "url": "https://social.example/@me",
             "username": "me"
           },
@@ -307,6 +331,9 @@
             "emojis": [],
             "followersCount": 0,
             "id": "3",
+            "locked": false,
+            "moved": false,
+            "suspended": false,
             "url": "https://elsewhere.example/@bo",
             "username": "bo"
           }
@@ -333,6 +360,9 @@
             "emojis": [],
             "followersCount": 0,
             "id": "4",
+            "locked": false,
+            "moved": false,
+            "suspended": false,
             "url": "https://social.example/@reporter",
             "username": "reporter"
           }
@@ -356,6 +386,9 @@
             "emojis": [],
             "followersCount": 0,
             "id": "9",
+            "locked": false,
+            "moved": false,
+            "suspended": false,
             "url": "https://elsewhere.example/@spammer",
             "username": "spammer"
           }
@@ -374,6 +407,9 @@
             "emojis": [],
             "followersCount": 0,
             "id": "2",
+            "locked": false,
+            "moved": false,
+            "suspended": false,
             "url": "https://social.example/@ana",
             "username": "ana"
           }
@@ -429,6 +465,7 @@
     "header": null,
     "hideCollections": false,
     "id": "2",
+    "lastStatusAt": null,
     "limited": false,
     "locked": false,
     "moved": {
@@ -439,6 +476,9 @@
       "emojis": [],
       "followersCount": 0,
       "id": "3",
+      "locked": false,
+      "moved": false,
+      "suspended": false,
       "url": "https://new.example/@b",
       "username": ""
     },
@@ -467,6 +507,9 @@
           ],
           "followersCount": 0,
           "id": "2",
+          "locked": false,
+          "moved": false,
+          "suspended": false,
           "url": null,
           "username": ""
         },
@@ -542,9 +585,11 @@
   "relationships": [
     {
       "blockedBy": false,
+      "blocking": false,
       "followedBy": true,
       "following": true,
       "id": "2",
+      "muting": false,
       "requested": false
     }
   ],
@@ -559,6 +604,9 @@
           "emojis": [],
           "followersCount": 0,
           "id": "3",
+          "locked": false,
+          "moved": false,
+          "suspended": false,
           "url": "https://elsewhere.example/@bo",
           "username": "bo"
         },
@@ -590,6 +638,9 @@
         ],
         "followersCount": 0,
         "id": "2",
+        "locked": false,
+        "moved": false,
+        "suspended": false,
         "url": null,
         "username": ""
       },

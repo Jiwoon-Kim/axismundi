@@ -7,6 +7,7 @@ import { ApImageComponent } from "../../activitypub/ap-image.component";
 import { MastodonText } from "../timeline/mastodon-content";
 import { MastodonQuote } from "../timeline/mastodon-quote";
 import { StatusCard } from "../timeline/status-card";
+import { FollowButton } from "../accounts/follow-button";
 import { authorName, profileLink, shortTime } from "../timeline/timeline-model";
 import {
   GROUP_AVATARS, type MastodonNotificationGroup, followersText, notificationIcon, notificationLabel, notificationLayout, ungroupedLayout,
@@ -20,7 +21,7 @@ import {
  */
 @Component({
   selector: "app-mastodon-notification",
-  imports: [DatePipe, NgTemplateOutlet, RouterLink, MatIcon, MatTooltip, ApImageComponent, MastodonText, MastodonQuote, StatusCard],
+  imports: [DatePipe, NgTemplateOutlet, RouterLink, MatIcon, MatTooltip, ApImageComponent, MastodonText, MastodonQuote, StatusCard, FollowButton],
   templateUrl: "./notification-row.html",
   styleUrl: "./notification-row.css",
   host: {"[class.none]": "layout() === 'none'", "[class.unread]": "unread() && layout() !== 'none'", "[class.legacy]": "ungrouped()"},

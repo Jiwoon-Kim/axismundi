@@ -3,7 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { MastodonServer } from "../mastodon-server";
 import { errorText } from "../admin/admin-model";
 import type { Anchor } from "./scroll-anchor";
-import type { Follows, MastodonAccountPage, MastodonListedAccount, MastodonRelationship } from "../accounts/account-list-model";
+import type { Follows, MastodonAccountPage, MastodonListedAccount } from "../accounts/account-list-model";
+import { RelationshipStore } from "../accounts/relationship-store";
 import { DEFAULT_FILTER, type MastodonProfile, type MastodonProfilePage, type MastodonStatus, type ProfileFilter, type ProfileListKey,
   filterKey } from "./timeline-model";
 
@@ -21,15 +22,13 @@ export class ProfileList {
   anchor: Anchor | null = null;
 }
 
-/** Who follows a profile, or whom it follows, as read so far; with the signed-in account's relationship to each row. */
+/** Who follows a profile, or whom it follows, as read so far. The relationships to its rows are the RelationshipStore's. */
 export class FollowList {
   readonly items = signal<MastodonListedAccount[]>([]);
   readonly next = signal<string | null>(null);
   readonly loading = signal(false);
   readonly loaded = signal(false);
   readonly error = signal("");
-  /** By account id; read once per page. A failed read leaves rows without badges, the list still shows. */
-  readonly relationships = signal<ReadonlyMap<string, MastodonRelationship>>(new Map());
   anchor: Anchor | null = null;
 }
 
@@ -45,9 +44,6 @@ export class ProfileEntry {
     if (!list) this.lists.set(key, list = new ProfileList());
     return list;
   }
-  /** The signed-in account's relationship to this profile; null until read (or when it could not be). */
-  readonly relationship = signal<MastodonRelationship | null>(null);
-  relationshipAsked = false;
   /** Mastodon web's "Show profile anyway" for an account limited by moderators. */
   readonly revealed = signal(false);
   private readonly follows = new Map<Follows, FollowList>();
@@ -69,6 +65,7 @@ const KEPT = 8;
 @Service()
 export class ProfileStore {
   private readonly server = inject(MastodonServer);
+  private readonly relationships = inject(RelationshipStore);
   private readonly entries = new Map<string, ProfileEntry>();
   private loadedFor: number | null = null;
   private generation = 0;
@@ -116,21 +113,10 @@ export class ProfileStore {
     ).finally(() => { if (generation === this.generation) entry.loading.set(false); });
   }
 
-  /** The signed-in account's relationship to the profile, once per entry. */
-  readRelationship(entry: ProfileEntry): void {
-    const connectionId = this.server.connectionId();
-    if (connectionId === null || entry.relationshipAsked) return;
-    entry.relationshipAsked = true;
-    const generation = this.generation;
-    void invoke<MastodonRelationship[]>("mastodon_relationships", {connectionId, ids: [entry.id]}).then(
-      found => { if (generation === this.generation) entry.relationship.set(found.find(row => row.id === entry.id) ?? null); },
-      () => { if (generation === this.generation) entry.relationshipAsked = false; },
-    );
-  }
-
   /**
    * Who follows the profile, or whom it follows: the first page unless it is here, or the next with `more`. Each
-   * page's relationships are asked for in one request after it; if that fails the rows show without them.
+   * page's relationships are asked for in one request after it (the RelationshipStore's); if that fails the rows show
+   * without them.
    */
   loadFollows(entry: ProfileEntry, which: Follows, more = false): void {
     const connectionId = this.server.connectionId(), list = entry.followList(which);
@@ -147,12 +133,7 @@ export class ProfileStore {
         list.items.update(items => [...items, ...fresh]);
         list.next.set(page.next);
         list.loaded.set(true);
-        const ids = fresh.map(row => row.account.id);
-        if (!ids.length) return;
-        void invoke<MastodonRelationship[]>("mastodon_relationships", {connectionId, ids}).then(found => {
-          if (generation !== this.generation) return;
-          list.relationships.update(known => new Map([...known, ...found.map(row => [row.id, row] as const)]));
-        }, () => {});
+        this.relationships.want(fresh.map(row => row.account.id));
       }, error => {
         if (generation === this.generation) list.error.set(errorText(error, which === "followers" ? "followers" : "follows"));
       }).finally(() => { if (generation === this.generation) list.loading.set(false); });

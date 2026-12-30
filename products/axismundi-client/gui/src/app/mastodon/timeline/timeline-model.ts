@@ -14,6 +14,10 @@ export type MastodonAuthor = {
   url: string | null;
   bot: boolean;
   followersCount: number;
+  /** What the follow button reads: a locked account is asked, a suspended one cannot be followed, a moved one no more. */
+  locked: boolean;
+  suspended: boolean;
+  moved: boolean;
   /** The custom emoji in `displayName`. */
   emojis: MastodonEmoji[];
 };

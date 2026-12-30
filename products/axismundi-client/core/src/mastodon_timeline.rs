@@ -31,6 +31,11 @@ pub struct Author {
     pub bot: bool,
     /// What Mastodon web's account row shows under the name (a follow notification, a list of accounts).
     pub followers_count: u64,
+    /// What Mastodon web's follow button reads off the account: a locked account is asked ("Request to follow"),
+    /// a suspended one cannot be followed, a moved one is followed no more.
+    pub locked: bool,
+    pub suspended: bool,
+    pub moved: bool,
     /// The custom emoji in `display_name`.
     pub emojis: Vec<Emoji>,
 }
@@ -318,6 +323,9 @@ pub fn author(value: &Value) -> Author {
         url: some(value, "url"),
         bot: flag(value, "bot"),
         followers_count: count(value, "followers_count"),
+        locked: flag(value, "locked"),
+        suspended: flag(value, "suspended"),
+        moved: value.get("moved").is_some_and(Value::is_object),
         emojis: emojis(value),
     }
 }

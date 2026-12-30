@@ -549,6 +549,20 @@ pub async fn mastodon_relationships(connection_id: u32, ids: Vec<String>, state:
     run_admin(&state, connection_id, move |client| accounts::relationships(client, &ids)).await
 }
 
+/// Follows the account (or asks to, when it is locked); answers the relationship as the server now has it.
+#[tauri::command]
+pub async fn mastodon_follow(connection_id: u32, id: String, state: tauri::State<'_, Connection>)
+    -> Result<accounts::Relationship, AdminError> {
+    run_admin(&state, connection_id, move |client| accounts::follow(client, &id)).await
+}
+
+/// Unfollows the account, or withdraws a request it has not accepted; answers the relationship as it now is.
+#[tauri::command]
+pub async fn mastodon_unfollow(connection_id: u32, id: String, state: tauri::State<'_, Connection>)
+    -> Result<accounts::Relationship, AdminError> {
+    run_admin(&state, connection_id, move |client| accounts::unfollow(client, &id)).await
+}
+
 /// A profile, the signed-in account's or anyone's.
 #[tauri::command]
 pub async fn mastodon_account(connection_id: u32, id: String, state: tauri::State<'_, Connection>) -> Result<timeline::Profile, AdminError> {
@@ -782,7 +796,7 @@ mod tests {
             "unread": Unread { count: 3, marker: Some("44".into()) },
             "follows": accounts::AccountPage { items: vec![accounts::listed(&account)], next: Some("9".into()) },
             "relationships": vec![accounts::Relationship { id: profile.id.clone(), following: true, requested: false, followed_by: true,
-                blocked_by: false }],
+                blocked_by: false, blocking: false, muting: false }],
             "policy": notices::Policy { for_not_following: "accept".into(), for_not_followers: "accept".into(), for_new_accounts: "accept".into(),
                 for_private_mentions: "filter".into(), for_limited_accounts: "filter".into(), for_bots: "accept".into(),
                 pending_requests_count: 1, pending_notifications_count: 2 }});

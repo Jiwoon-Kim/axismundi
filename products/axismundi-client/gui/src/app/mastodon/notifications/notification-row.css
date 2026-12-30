@@ -11,7 +11,10 @@
 .ungrouped app-mastodon-status ::ng-deep .status { border-block-end: 0; }
 :host(.legacy) > app-mastodon-status ::ng-deep .status { border-block-end: 0; }
 /* Mastodon web's Account row under a follow: a 46px avatar, the name and handle on one line, the follower count. */
-.account { display: flex; align-items: center; gap: 12px; padding: 12px 16px 16px; color: inherit; text-decoration: none; }
+.account { display: flex; align-items: center; gap: 12px; padding: 12px 16px 16px; color: inherit; text-decoration: none; min-width: 0; flex: 1; }
+.ungrouped:has(.account-action) { display: grid; grid-template-columns: 1fr auto; }
+.ungrouped:has(.account-action) .header { grid-column: 1 / -1; }
+.account-action { display: flex; align-items: center; padding: 12px 16px 16px 0; }
 .account-avatar { position: relative; flex: none; inline-size: 46px; block-size: 46px; border-radius: 50%; overflow: hidden;
   background: var(--mat-sys-surface-container-highest); }
 .account-text { min-width: 0; display: grid; gap: 2px; }
@@ -36,7 +39,8 @@
 [data-kind="reblog"] .icon { color: var(--mat-sys-secondary); }
 [data-kind="moderation_warning"] .icon { color: var(--mat-sys-error); }
 .main { flex: 1; min-width: 0; display: grid; gap: 8px; }
-.avatars { display: flex; flex-wrap: wrap; gap: 8px; }
+.avatars-line { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.avatars { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .avatar { position: relative; display: block; inline-size: 28px; block-size: 28px; overflow: hidden; border-radius: 50%;
   background: var(--mat-sys-surface-container-highest); }
 .label { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); }

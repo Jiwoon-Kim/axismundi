@@ -15,6 +15,8 @@ import { MastodonServer } from "../mastodon-server";
 import { ProfileFilterSetting, ProfileStore } from "./profile-store";
 import { anchorIn, restoreIn } from "./scroll-anchor";
 import { StatusCard } from "./status-card";
+import { FollowButton } from "../accounts/follow-button";
+import { type Followable, followableProfile } from "../accounts/account-list-model";
 import { FILTER_LABEL, type ProfileListKey, type ProfileTab, accountsIn, authorName, handle, profileLink } from "./timeline-model";
 
 const TABS: {tab: ProfileTab; label: string}[] = [
@@ -30,7 +32,7 @@ const TABS: {tab: ProfileTab; label: string}[] = [
  */
 @Component({
   imports: [DatePipe, RouterLink, MatButton, MatIconButton, MatIcon, MatProgressBar, MatSlideToggle, MatTabNav, MatTabLink, MatTabNavPanel,
-    MatTooltip, ApImageComponent, MastodonContent, MastodonText, StatusCard],
+    MatTooltip, ApImageComponent, MastodonContent, MastodonText, StatusCard, FollowButton],
   host: {"(document:pointerdown)": "outside($event)"},
   templateUrl: "./profile-page.html",
   styleUrls: ["./home-page.css", "./profile-page.css"],
@@ -60,6 +62,11 @@ export class ProfilePage {
   /** For the reply lines: the accounts this list already holds. */
   protected readonly accounts = computed(() => accountsIn([...this.list().pinned(), ...this.list().items()]));
   protected readonly own = computed(() => this.id() === this.server.summary()?.me.id);
+  /** The header's follow button reads the profile; one object per profile, not one per change detection. */
+  protected readonly followable = computed<Followable | null>(() => {
+    const profile = this.entry().profile();
+    return profile ? followableProfile(profile) : null;
+  });
   protected readonly authorName = authorName;
   protected readonly handle = handle;
   protected readonly profileLink = profileLink;

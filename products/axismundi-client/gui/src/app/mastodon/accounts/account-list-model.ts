@@ -15,7 +15,62 @@ export type MastodonListedAccount = {
 
 export type MastodonAccountPage = {items: MastodonListedAccount[]; next: string | null};
 
-export type MastodonRelationship = {id: string; following: boolean; requested: boolean; followedBy: boolean; blockedBy: boolean};
+export type MastodonRelationship = {
+  id: string; following: boolean; requested: boolean; followedBy: boolean; blockedBy: boolean; blocking: boolean; muting: boolean;
+};
+
+/** What the follow button needs of an account: an author, a list row's account, or a profile. */
+export type Followable = {id: string; acct: string; locked: boolean; suspended: boolean; moved: boolean};
+
+export function followableProfile(profile: MastodonProfile): Followable {
+  return {id: profile.id, acct: profile.acct, locked: profile.locked, suspended: profile.suspended, moved: !!profile.moved};
+}
+
+/** What clicking does: nothing (still reading, or not this app's), follow, or unfollow after a confirmation. */
+export type FollowAction = "follow" | "unfollow" | "withdraw" | null;
+
+export type FollowButtonState = {
+  label: string;
+  /** Mastodon web's leading icon, shown with the long label only. */
+  icon: "person_add" | "person_remove" | null;
+  action: FollowAction;
+  disabled: boolean;
+  /** Following or asked: drawn tonal; otherwise filled. */
+  secondary: boolean;
+  /** A moved account no longer followed: no button at all. */
+  hidden: boolean;
+  /** The relationship is not read yet: Mastodon web draws a loading indicator in the button. */
+  reading: boolean;
+};
+
+/**
+ * Mastodon web's useFollowButton (components/follow_button.tsx), signed in and not one's own account: the label,
+ * icon and action for the relationship as the server last gave it.
+ *
+ * NON-STANDARD: Mastodon web unblocks and unmutes from this button. This app has no block or mute yet, so "Unblock"
+ * and "Unmute" show the state but stay disabled.
+ */
+export function followButton(account: Followable, relationship: MastodonRelationship | null, short: boolean, withUnmute: boolean):
+  FollowButtonState {
+  const ask = account.locked ? (short ? "Request" : "Request to follow") : "Follow";
+  const hidden = account.moved && !relationship?.following;
+  const base = {hidden, reading: false, secondary: !!(relationship?.following || relationship?.requested || relationship?.blocking)};
+  const blocked = !!relationship?.blockedBy || account.suspended || account.moved;
+  if (!relationship) return {...base, label: ask, icon: null, action: null, disabled: true, reading: true};
+  if (relationship.muting && withUnmute) return {...base, label: "Unmute", icon: null, action: null, disabled: true};
+  if (relationship.following) return {...base, label: "Unfollow", icon: "person_remove", action: "unfollow", disabled: false};
+  if (relationship.blocking) return {...base, label: "Unblock", icon: null, action: null, disabled: true};
+  if (relationship.requested) return {...base, label: short ? "Cancel" : "Cancel request", icon: null, action: "withdraw", disabled: false};
+  if (relationship.followedBy && !account.locked) return {...base, label: "Follow back", icon: "person_add", action: "follow", disabled: blocked};
+  return {...base, label: ask, icon: "person_add", action: "follow", disabled: blocked};
+}
+
+/** The confirmations Mastodon web asks before an unfollow (confirmations.unfollow) or a withdrawal (withdraw_request). */
+export function followConfirm(action: "unfollow" | "withdraw", acct: string): {title: string; message: string; button: string} {
+  return action === "unfollow"
+    ? {title: `Unfollow @${acct}?`, message: "", button: "Unfollow"}
+    : {title: `Withdraw request to follow @${acct}?`, message: "", button: "Withdraw request"};
+}
 
 /** Mastodon web's titles (followers.title, following.title): the list of who follows {name} is "Following {name}". */
 export const FOLLOWS_TITLE: Record<Follows, string> = {followers: "Following", following: "Followed by"};
@@ -91,6 +146,7 @@ export function listedFromProfile(profile: MastodonProfile): MastodonListedAccou
     account: {
       id: profile.id, acct: profile.acct, username: profile.username, displayName: profile.displayName,
       avatar: profile.avatar, url: profile.url, bot: profile.bot, followersCount: profile.followersCount, emojis: profile.emojis,
+      locked: profile.locked, suspended: profile.suspended, moved: !!profile.moved,
     },
     statusesCount: profile.statusesCount,
     lastStatusAt: profile.lastStatusAt,

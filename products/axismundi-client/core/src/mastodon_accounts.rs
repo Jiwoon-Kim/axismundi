@@ -38,7 +38,8 @@ pub enum Follows {
     Following,
 }
 
-/// The signed-in account's relationship to another (`GET /api/v1/accounts/relationships`), the part the lists read.
+/// The signed-in account's relationship to another (`GET /api/v1/accounts/relationships`, and what follow and
+/// unfollow answer): the part the lists and the follow button read.
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Relationship {
@@ -47,6 +48,8 @@ pub struct Relationship {
     pub requested: bool,
     pub followed_by: bool,
     pub blocked_by: bool,
+    pub blocking: bool,
+    pub muting: bool,
 }
 
 /// `GET /api/v1/accounts/:id/followers` or `.../following`, newest first; `max_id` continues below the last page.
@@ -68,6 +71,25 @@ pub fn relationships(client: &Client, ids: &[String]) -> Result<Vec<Relationship
     Ok(rows.iter().map(relationship).collect())
 }
 
+/// `POST /api/v1/accounts/:id/follow`: follows the account, or asks to when it is locked. The server's answer is
+/// the relationship as it now is (`requested` for a locked or remote account until it accepts).
+pub fn follow(client: &Client, account_id: &str) -> Result<Relationship, Error> {
+    answered(client.send("POST", &format!("/api/v1/accounts/{}/follow", id(account_id)?), &serde_json::json!({}))?)
+}
+
+/// `POST /api/v1/accounts/:id/unfollow`: stops following, or withdraws a request not yet accepted.
+pub fn unfollow(client: &Client, account_id: &str) -> Result<Relationship, Error> {
+    answered(client.send("POST", &format!("/api/v1/accounts/{}/unfollow", id(account_id)?), &serde_json::json!({}))?)
+}
+
+/// A write's answer is a Relationship; anything else is not taken for one.
+fn answered(value: Value) -> Result<Relationship, Error> {
+    if value.get("id").and_then(Value::as_str).is_none_or(str::is_empty) {
+        return Err(Error::Shape("expected a relationship".into()));
+    }
+    Ok(relationship(&value))
+}
+
 pub fn listed(value: &Value) -> ListedAccount {
     ListedAccount {
         account: author(value),
@@ -86,6 +108,8 @@ fn relationship(value: &Value) -> Relationship {
         requested: flag(value, "requested"),
         followed_by: flag(value, "followed_by"),
         blocked_by: flag(value, "blocked_by"),
+        blocking: flag(value, "blocking"),
+        muting: flag(value, "muting"),
     }
 }
 
@@ -117,5 +141,14 @@ mod tests {
     fn a_relationship_reads_the_flags_the_lists_use() {
         let read = relationship(&json!({"id": "7", "following": true, "followed_by": false, "requested": false, "blocked_by": true}));
         assert!(read.following && read.blocked_by && !read.followed_by && !read.requested);
+        assert!(!read.blocking && !read.muting);
+    }
+
+    #[test]
+    fn a_write_answers_a_relationship_or_is_refused() {
+        let read = answered(json!({"id": "7", "following": false, "requested": true})).unwrap();
+        assert!(read.requested && !read.following);
+        assert!(answered(json!({})).is_err());
+        assert!(answered(json!({"error": "Record not found"})).is_err());
     }
 }

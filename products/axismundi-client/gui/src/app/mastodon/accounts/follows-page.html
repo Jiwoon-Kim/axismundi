@@ -38,6 +38,8 @@
                 </span>
                 <span class="handle">{{ handle(a, server.domain()) }}</span>
               </a>
+              <!-- Mastodon web's row offers "Edit" (the profile editor) for one's own account; this app has none yet. -->
+              @if (a.id !== server.summary()?.me?.id) { <app-mastodon-follow-button [account]="a" /> }
             </div>
             <ul class="numbers">
               <li [title]="a.followersCount.toLocaleString()">Followers<strong>{{ shortNumber(a.followersCount) }}</strong></li>

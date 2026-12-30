@@ -30,6 +30,10 @@
           @if (own()) {
             <!-- Editing comes with the write slice; Connections › Current user is the sign-in's diagnostics. -->
             <button matButton="outlined" type="button" disabled>Edit profile</button>
+          } @else {
+            <!-- Mastodon web's account header (account_header/buttons.tsx): the follow button, or, once following,
+                 "Message" and "Unfollow". This app has no compose yet, so only Unfollow (the same button) shows. -->
+            @if (followable(); as account) { <app-mastodon-follow-button [account]="account" labels="long" [withUnmute]="false" /> }
           }
         </div>
         <h2 class="name" dir="auto"><app-mastodon-text [text]="authorName(p)" [emojis]="p.emojis" [connectionId]="server.connectionId()" />

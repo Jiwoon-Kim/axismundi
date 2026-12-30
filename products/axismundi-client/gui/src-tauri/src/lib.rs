@@ -118,6 +118,8 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             mastodon::mastodon_notification_policy,
             mastodon::mastodon_account_follows,
             mastodon::mastodon_relationships,
+            mastodon::mastodon_follow,
+            mastodon::mastodon_unfollow,
             mastodon::mastodon_notification_requests_merged,
             mastodon::mastodon_set_notification_policy,
             mastodon::mastodon_notification_requests,

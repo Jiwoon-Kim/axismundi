@@ -60,8 +60,10 @@
 .tile { position: relative; min-block-size: 0; overflow: hidden; background: var(--mat-sys-surface-container-highest); }
 .tile .open { position: absolute; inset: 0; padding: 0; border: 0; background: none; cursor: zoom-in; }
 .tile .open:disabled { cursor: default; }
-/* The blur stays under the image only until it arrives: a transparent image must not show it through. */
+/* The blur and the tile's neutral background stay under the image only until it arrives: a transparent image sits on
+   the post itself, as Mastodon's (whose tile has no background once loaded). While loading, hidden or failed, they stay. */
 .open:has(img) app-mastodon-blurhash, .card-image:has(img) app-mastodon-blurhash { display: none; }
+.tile:has(.open img) { background: none; }
 .alt { position: absolute; inset-block-end: 8px; inset-inline-start: 8px; padding: 2px 6px; border: 0;
   border-radius: var(--mat-sys-corner-extra-small); font: var(--mat-sys-label-small); font-weight: 700; cursor: pointer;
   color: white; background: rgb(0 0 0 / 65%); }

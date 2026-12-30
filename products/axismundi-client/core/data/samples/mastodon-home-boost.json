@@ -96,6 +96,7 @@
         "url": "https://example.net/@c"
       }
     ],
+    "tags": [{"name": "x", "url": "https://example.org/tags/x"}],
     "emojis": [
       {
         "shortcode": "blobcat",

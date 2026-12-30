@@ -51,7 +51,7 @@
 
       @if (!folded()) {
         <app-mastodon-content class="content" [html]="s.content" [language]="s.language" [emojis]="s.emojis"
-          [mentions]="s.mentions" [quoted]="!!s.quote" [connectionId]="connectionId()" />
+          [mentions]="s.mentions" [tags]="s.tags" [quoted]="!!s.quote" [connectionId]="connectionId()" />
 
         @if (s.poll; as poll) {
           <div class="poll">

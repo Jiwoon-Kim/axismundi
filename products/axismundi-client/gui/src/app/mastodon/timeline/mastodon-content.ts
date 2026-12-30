@@ -1,10 +1,12 @@
-import { Component, ElementRef, effect, inject, input, viewChild } from "@angular/core";
+import { Component, ElementRef, effect, inject, input, signal, viewChild } from "@angular/core";
+import { MatMenu, MatMenuItem, MatMenuTrigger } from "@angular/material/menu";
 import { Router } from "@angular/router";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import DOMPurify from "dompurify";
 import { type MastodonEmoji, emojiParts, keptClasses } from "./mastodon-content-model";
-import { type MastodonMention, profileLink } from "./timeline-model";
+import { browseText, hashtagOf, tagLink, tagName } from "../hashtag/hashtag-model";
+import { type MastodonMention, type MastodonTag, profileLink } from "./timeline-model";
 
 function httpUrl(value: string | null): URL | null {
   const url = value ? URL.parse(value) : null;
@@ -87,12 +89,26 @@ function sanitize(html: string): DocumentFragment {
 /**
  * A Mastodon status's content, a bio or a field value, read as Mastodon web reads it: the server's HTML subset,
  * shortened links (`invisible` / `ellipsis`), the entity's own custom emoji, and mentions matched against the
- * status's `mentions` opening the in-app profile. Other links open outside.
+ * status's `mentions` opening the in-app profile, and hashtags opening Mastodon web's hashtag menu
+ * (components/hashtag_menu.tsx). Other links open outside.
  */
 @Component({
   selector: "app-mastodon-content",
-  template: `<div #body class="content" dir="auto" [attr.lang]="language()" (click)="open($event)" (auxclick)="open($event)"></div>`,
-  styles: `:host { display: block; } .content { overflow-wrap: anywhere; }
+  imports: [MatMenu, MatMenuItem, MatMenuTrigger],
+  template: `<div #body class="content" dir="auto" [attr.lang]="language()" (click)="open($event)" (auxclick)="open($event)"></div>
+    <!-- The menu opens at the clicked link: this box is moved over it first. -->
+    <span class="menu-at" aria-hidden="true" [style.inset-inline-start.px]="menuAt().x" [style.inset-block-start.px]="menuAt().y"
+      [style.inline-size.px]="menuAt().width" [style.block-size.px]="menuAt().height"
+      [matMenuTriggerFor]="tagMenu" [matMenuTriggerRestoreFocus]="false" (menuClosed)="menuClosed()"></span>
+    <mat-menu #tagMenu="matMenu">
+      @if (menuTag(); as name) {
+        <!-- NON-STANDARD: Mastodon web also offers "Browse posts from @name in #tag", Follow hashtag and Mute; those
+             come with the profile's tagged posts and hashtag following. -->
+        <button mat-menu-item type="button" (click)="browse(name)">{{ browseText(name) }}</button>
+      }
+    </mat-menu>`,
+  styles: `:host { display: block; position: relative; } .content { overflow-wrap: anywhere; }
+    .menu-at { position: absolute; pointer-events: none; visibility: hidden; }
     :host ::ng-deep .invisible { font-size: 0; line-height: 0; display: inline-block; inline-size: 0; block-size: 0; overflow: hidden; }
     :host ::ng-deep .ellipsis::after { content: "…"; }
     :host ::ng-deep ${EMOJI_STYLE}`,
@@ -104,10 +120,18 @@ export class MastodonContent {
   readonly emojis = input<readonly MastodonEmoji[]>([]);
   /** The status's mentions; a bio has none, so its mention links open outside. */
   readonly mentions = input<readonly MastodonMention[]>([]);
+  /** The status's hashtags, for the server's spelling of a tag link; a bio has none. */
+  readonly tags = input<readonly MastodonTag[]>([]);
   readonly connectionId = input<number | null>(null);
   /** The status shows its quote, so the "RE: link" fallback line goes, as Mastodon web removes it. */
   readonly quoted = input(false);
   private readonly body = viewChild.required<ElementRef<HTMLDivElement>>("body");
+  private readonly trigger = viewChild.required(MatMenuTrigger);
+  protected readonly menuTag = signal<string | null>(null);
+  protected readonly menuAt = signal({x: 0, y: 0, width: 0, height: 0});
+  protected readonly browseText = browseText;
+  /** The link the menu opened from, to give focus back to. */
+  private menuFrom: HTMLElement | null = null;
 
   constructor() {
     effect(onCleanup => {
@@ -130,6 +154,10 @@ export class MastodonContent {
           if (parts.length !== 1 || !(parts[0] instanceof Text)) node.replaceWith(...parts);
         }
       }
+      // Mastodon web makes a hashtag link a menu button.
+      for (const link of contents.querySelectorAll("a[href]")) {
+        if (hashtagOf(link.textContent ?? "", link.previousSibling?.textContent ?? null)) link.setAttribute("aria-haspopup", "menu");
+      }
       target.replaceChildren(contents);
     });
   }
@@ -138,11 +166,31 @@ export class MastodonContent {
     const anchor = (event.target as Element | null)?.closest("a[href]");
     if (!anchor) return;
     event.preventDefault();
+    const hashtag = hashtagOf(anchor.textContent ?? "", anchor.previousSibling?.textContent ?? null);
+    // A plain click opens the menu; a middle or modified click opens the link, as Mastodon web's MenuTriggerText.
+    if (hashtag && event.type === "click" && event.button === 0 && !event.ctrlKey && !event.metaKey) {
+      const box = anchor.getBoundingClientRect(), host = this.body().nativeElement.parentElement!.getBoundingClientRect();
+      this.menuAt.set({x: box.left - host.left, y: box.top - host.top, width: box.width, height: box.height});
+      this.menuTag.set(tagName(hashtag, this.tags()));
+      this.menuFrom = anchor as HTMLElement;
+      this.trigger().openMenu();
+      return;
+    }
     const url = httpUrl(anchor.getAttribute("href"));
     if (!url) return;
     const mention = this.mentions().find(mention => mention.url === url.href);
     if (mention) void this.router.navigate(profileLink(mention.id));
     else void openUrl(url.href).catch(() => {});
+  }
+
+  protected browse(name: string): void {
+    this.menuFrom = null;
+    void this.router.navigate(tagLink(name));
+  }
+
+  protected menuClosed(): void {
+    if (this.menuFrom?.isConnected) this.menuFrom.focus();
+    this.menuFrom = null;
   }
 }
 

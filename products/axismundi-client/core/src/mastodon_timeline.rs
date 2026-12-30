@@ -96,6 +96,13 @@ pub struct Mention {
     pub url: String,
 }
 
+/// A hashtag the server found in a status: its own name for it, as `GET /api/v1/timelines/tag/:name` takes it.
+#[derive(Clone, Debug, Serialize)]
+pub struct Tag {
+    pub name: String,
+    pub url: String,
+}
+
 /// The link preview Mastodon made for the first link.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -160,6 +167,9 @@ pub struct Status {
     pub media: Vec<Media>,
     /// Accounts the content mentions: their `url` is the href of the mention link in `content`.
     pub mentions: Vec<Mention>,
+    /// The hashtags the server recorded for the status. A body link reads its tag from its own text, as Mastodon
+    /// web does; this list gives the server's spelling of it.
+    pub tags: Vec<Tag>,
     /// The custom emoji in `content` and `spoiler_text`.
     pub emojis: Vec<Emoji>,
     pub card: Option<Card>,
@@ -407,6 +417,9 @@ pub fn status(value: &Value) -> Status {
         mentions: value.get("mentions").and_then(Value::as_array).map(|list| list.iter().map(|mention| Mention {
             id: text(mention, "id"), acct: text(mention, "acct"), url: text(mention, "url"),
         }).collect()).unwrap_or_default(),
+        tags: value.get("tags").and_then(Value::as_array).map(|list| list.iter().map(|tag| Tag {
+            name: text(tag, "name"), url: text(tag, "url"),
+        }).collect()).unwrap_or_default(),
         emojis: emojis(value),
         card: present(value, "card").as_ref().and_then(card),
         poll: present(value, "poll").as_ref().and_then(poll),
@@ -457,6 +470,24 @@ pub fn saved(client: &Client, which: Saved, max_id: Option<&str>) -> Result<crat
     if let Some(max_id) = max_id { pairs.push(("max_id", id(max_id)?.to_owned())); }
     let (value, next) = client.get_list(path, &pairs)?;
     Ok(crate::mastodon_admin::Page { items: statuses(&value)?, next })
+}
+
+/// `GET /api/v1/timelines/tag/:name`, newest first, as Mastodon web's hashtag column reads it (`any`, `all`, `none`
+/// and `local` are column settings, not asked for here). The name sits in the path percent-encoded, so a name with
+/// `/`, `?` or `#` cannot reach another endpoint.
+pub fn hashtag(client: &Client, name: &str, max_id: Option<&str>) -> Result<crate::mastodon_admin::Page<Status>, Error> {
+    let name = name.trim_start_matches(['#', '\u{FF03}']);
+    // A name of dots only would be a dot segment even encoded, and Url::parse folds it into the path above.
+    if name.is_empty() || name.chars().all(|c| c == '.') { return Err(Error::Shape("a hashtag has a name".into())); }
+    let mut pairs = vec![("limit", PAGE.to_owned())];
+    if let Some(max_id) = max_id { pairs.push(("max_id", id(max_id)?.to_owned())); }
+    let (value, next) = client.get_list(&format!("/api/v1/timelines/tag/{}", path_segment(name)), &pairs)?;
+    Ok(crate::mastodon_admin::Page { items: statuses(&value)?, next })
+}
+
+/// Every byte but an ASCII letter, digit, `_`, `-` or `~` percent-encoded, for one path segment.
+fn path_segment(raw: &str) -> String {
+    raw.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"_-~".contains(&byte) { (byte as char).to_string() } else { format!("%{byte:02X}") }).collect()
 }
 
 /// `GET /api/v1/statuses/:id`.
@@ -519,6 +550,7 @@ mod tests {
         assert!(shown.sensitive);
         assert_eq!(excerpt(shown), "Hello @c #x :blobcat:");
         assert_eq!(shown.mentions[0].url, "https://example.net/@c");
+        assert_eq!((shown.tags[0].name.as_str(), shown.tags[0].url.as_str()), ("x", "https://example.org/tags/x"));
         assert_eq!(shown.emojis[0].shortcode, "blobcat");
         let media = &shown.media[0];
         assert_eq!(media.blurhash.as_deref(), Some("LEHV6nWB2yk8pyo0adR*.7kCMdnj"));
@@ -533,6 +565,14 @@ mod tests {
         assert_eq!(shown.card.as_ref().map(|card| card.title.as_str()), Some("Recipe"));
         assert!(shown.quote.is_none(), "a quote not accepted has no status");
         assert!(row.reblog.as_ref().unwrap().reblog.is_none());
+    }
+
+    #[test]
+    fn a_hashtag_stays_one_path_segment() {
+        assert_eq!(path_segment("WordPress"), "WordPress");
+        assert_eq!(path_segment("a/b?c#d"), "a%2Fb%3Fc%23d", "it cannot reach another endpoint or a query");
+        assert_eq!(path_segment("한글"), "%ED%95%9C%EA%B8%80", "a name in any script is its UTF-8 bytes");
+        assert_eq!(path_segment("a.b"), "a%2Eb");
     }
 
     #[test]

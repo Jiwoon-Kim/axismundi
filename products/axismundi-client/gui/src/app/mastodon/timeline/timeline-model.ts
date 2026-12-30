@@ -133,6 +133,8 @@ export type MastodonStatus = {
   bookmarked: boolean;
   media: MastodonMedia[];
   mentions: MastodonMention[];
+  /** The hashtags the server recorded for the status, in its spelling. */
+  tags: MastodonTag[];
   /** The custom emoji in `content` and `spoilerText`. */
   emojis: MastodonEmoji[];
   card: MastodonCard | null;
@@ -178,6 +180,9 @@ export function mediaHidden(status: MastodonStatus, reading: MastodonReading): b
 }
 
 /** The app's address for a profile. */
+/** A hashtag of a status: the name `GET /api/v1/timelines/tag/:name` takes, and its page on the user's server. */
+export type MastodonTag = {name: string; url: string};
+
 export function profileLink(accountId: string): string[] {
   return ["/mastodon/accounts", accountId];
 }

@@ -20,7 +20,7 @@
     <!-- The preview draws no quote of its own (REST nests only the next quote's id), so its "RE:" line stays. -->
     @if (quote.content.trim()) {
       <app-mastodon-content [html]="quote.content" [language]="quote.language" [emojis]="quote.emojis"
-        [mentions]="quote.mentions" [connectionId]="connectionId()" />
+        [mentions]="quote.mentions" [tags]="quote.tags" [connectionId]="connectionId()" />
     }
     @if (quote.poll; as poll) {
       <p class="quote-box">Poll • {{ poll.expired ? "Closed" : "Accepting responses" }}</p>

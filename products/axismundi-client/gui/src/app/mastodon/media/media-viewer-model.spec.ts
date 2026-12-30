@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { backdropColor, viewerStart, wrapIndex, zoomable } from "./media-viewer-model.ts";
+import { backdropColor, fitBox, viewerStart, wrapIndex, zoomable } from "./media-viewer-model.ts";
 import { averageColor } from "../timeline/blurhash.ts";
 import type { MastodonMedia } from "../timeline/timeline-model.ts";
 
@@ -9,19 +9,30 @@ const media = (id: string, kind: string, url: string | null = `https://example.o
   width: 2000, height: 1000, blurhash: null, focus: null, duration: null, colors: null,
 });
 
-test("the viewer lists the status's images and starts at the one clicked", () => {
-  const all = [media("a", "image"), media("v", "video"), media("b", "image"), media("c", "image")];
-  const start = viewerStart(all, all[2]!);
-  assert.deepEqual(start?.items.map(item => item.url), ["https://example.org/a.png", "https://example.org/b.png", "https://example.org/c.png"]);
-  assert.equal(start?.index, 1);
-  assert.equal(start?.items[1]?.description, "b alt");
+test("the viewer lists images, videos and GIFVs in the status's order, without audio, from the one clicked", () => {
+  const all = [media("a", "image"), media("v", "video"), media("s", "audio"), media("g", "gifv"), media("b", "image")];
+  const start = viewerStart(all, all[3]!);
+  assert.deepEqual(start?.items.map(item => [item.kind, item.url]), [
+    ["image", "https://example.org/a.png"], ["video", "https://example.org/v.png"],
+    ["gifv", "https://example.org/g.png"], ["image", "https://example.org/b.png"],
+  ]);
+  assert.equal(start?.index, 2);
+  assert.equal(start?.items[3]?.description, "b alt");
 });
 
-test("a video, or an image with nothing to load, does not open the viewer", () => {
-  const all = [media("a", "image"), media("v", "video"), media("n", "image", null)];
+test("audio, a video without its file, or an image with nothing to load, does not open the viewer", () => {
+  const all = [media("a", "image"), media("s", "audio"), media("v", "video", null), media("n", "image", null)];
   assert.equal(viewerStart(all, all[1]!), null);
-  all[2] = {...all[2]!, previewUrl: null};
   assert.equal(viewerStart(all, all[2]!), null);
+  assert.deepEqual(viewerStart(all, all[0]!)?.items.length, 2);
+  all[3] = {...all[3]!, previewUrl: null};
+  assert.equal(viewerStart(all, all[3]!), null);
+});
+
+test("a video is fitted to the view at its ratio, 16:9 without one", () => {
+  assert.deepEqual(fitBox(1280, 720, 1000, 800), {width: 1000, height: 563});
+  assert.deepEqual(fitBox(720, 1280, 1000, 800), {width: 450, height: 800});
+  assert.deepEqual(fitBox(null, null, 1600, 800), {width: 1422, height: 800});
 });
 
 test("an image with only a preview opens at the preview", () => {

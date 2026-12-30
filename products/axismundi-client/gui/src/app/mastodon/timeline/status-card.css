@@ -74,6 +74,8 @@
 .alt-text:focus-visible { outline: 2px solid var(--mat-sys-primary); outline-offset: 2px; }
 .play { position: absolute; inset: 0; margin: auto; width: 48px; height: 48px; font-size: 48px; color: white;
   filter: drop-shadow(0 0 4px rgb(0 0 0 / 60%)); }
+.badge { position: absolute; inset-block-end: 8px; inset-inline-end: 8px; padding: 3px 8px; border-radius: 999px;
+  font: var(--mat-sys-label-small); font-weight: 700; color: white; background: rgb(0 0 0 / 65%); pointer-events: none; }
 .reveal { position: absolute; inset: 0; margin: auto; inline-size: fit-content; }
 /* Mastodon web's "Hide" (status/attachments.tsx gallerySpoilerButton): one for the gallery, 8px in from the top end
    corner, an extra-small (24px) icon button on half-transparent black, lighter on hover; its touch target stays 48px

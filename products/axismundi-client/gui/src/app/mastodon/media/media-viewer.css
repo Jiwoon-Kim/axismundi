@@ -11,6 +11,9 @@
 .stage img.zoomable { cursor: zoom-in; }
 .stage.zoomed { overflow: auto; place-items: start; }
 .stage.zoomed img { max-inline-size: none; max-block-size: none; margin: auto; cursor: zoom-out; }
+.video { position: relative; max-inline-size: 100%; max-block-size: 100%; }
+.video app-mastodon-video { block-size: 100%; }
+.gifv { display: block; max-inline-size: 100%; max-block-size: 100%; object-fit: contain; cursor: pointer; }
 .placeholder { position: relative; max-inline-size: 100%; max-block-size: 100%; inline-size: min(100%, 80vh); }
 
 .progress { position: absolute; inset-block-start: 0; inset-inline: 0; --mat-progress-bar-active-indicator-color: var(--viewer-on);

@@ -2,7 +2,18 @@
 <div class="viewer" [style.background-color]="backdrop()">
   <!-- A click beside the image closes, as on Mastodon web's backdrop; the image itself shows or hides the controls. -->
   <div #stage class="stage" [class.zoomed]="zoomed()" (click)="close()">
-    @if (src(); as src) {
+    <!-- One pass per index, so stepping between two videos makes a new player (and removes the last, which stops it). -->
+    @for (slide of slide(); track slide.key) {
+    @let shown = slide.item;
+    @if (shown.kind === "video") {
+      <div class="video" [style.inline-size.px]="box().width" [style.block-size.px]="box().height">
+        <app-mastodon-video [url]="shown.url" [poster]="shown.previewUrl" [duration]="shown.duration"
+          [description]="shown.description" [connectionId]="connectionId" [detailed]="true" [start]="start()" />
+      </div>
+    } @else if (shown.kind === "gifv") {
+      <video #gifv class="gifv" [src]="shown.url" [attr.aria-label]="shown.description || 'GIF'" [muted]="true" loop playsinline
+        [autoplay]="!stillGifv" preload="auto" (click)="clickGifv($event, gifv)"></video>
+    } @else if (src(); as src) {
       <img #shown [src]="src" [alt]="image.description ?? ''" [class.zoomable]="zoomable()" (load)="loaded(shown)"
         (click)="toggleNavigation($event)" (dblclick)="toggleZoom($event)" />
     } @else {
@@ -10,6 +21,7 @@
         (click)="$event.stopPropagation()">
         <app-mastodon-blurhash [hash]="image.blurhash" />
       </div>
+    }
     }
   </div>
 
@@ -39,13 +51,13 @@
       @if (image.description) {
         <!-- NON-STANDARD: Mastodon web's modal keeps the description in the image's alt only; it is shown here too, so
              it can be read beside the image (the feed's ALT badge shows it the same way). -->
-        <p class="description" dir="auto" tabindex="0" aria-label="Image description">{{ image.description }}</p>
+        <p class="description" dir="auto" tabindex="0" [attr.aria-label]="noun() + ' description'">{{ image.description }}</p>
       }
       @if (items.length > 1) {
         <ul class="pagination">
           @for (each of items; track $index) {
             <li><button type="button" class="dot" [class.active]="$index === index()"
-              [attr.aria-current]="$index === index() ? 'true' : null" [attr.aria-label]="'Image ' + ($index + 1) + ' of ' + items.length"
+              [attr.aria-current]="$index === index() ? 'true' : null" [attr.aria-label]="'Item ' + ($index + 1) + ' of ' + items.length"
               (click)="go($index)"></button></li>
           }
         </ul>
@@ -54,5 +66,5 @@
            client's cards do not act yet, so the viewer has none. -->
     </div>
   </div>
-  <p class="live" aria-live="polite">{{ items.length > 1 ? "Image " + (index() + 1) + " of " + items.length : "" }}</p>
+  <p class="live" aria-live="polite">{{ items.length > 1 ? noun() + " " + (index() + 1) + " of " + items.length : "" }}</p>
 </div>

@@ -1,9 +1,10 @@
-import { Component, computed, DestroyRef, effect, ElementRef, inject, input, signal, viewChild } from "@angular/core";
+import { afterNextRender, Component, computed, DestroyRef, effect, ElementRef, inject, input, output, signal, viewChild } from "@angular/core";
 import { MatIcon } from "@angular/material/icon";
 import { MatSlider, MatSliderThumb } from "@angular/material/slider";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ApImageComponent } from "../../activitypub/ap-image.component";
 import { formatTime, seekFraction, stepVolume } from "./audio-player-model";
+import type { ViewerStart } from "./media-viewer-model";
 import { playerVolume, setPlayerVolume } from "./player-volume";
 
 /** Mastodon web's HOVER_FADE_DELAY: the controls stay this long after the pointer last moved. */
@@ -14,7 +15,7 @@ const FRAME = 1 / 25;
 /**
  * Mastodon web's video player (features/video/index.tsx) for a status whose one attachment is a video: the video at
  * its own ratio on black, letterboxed, and over its bottom a gradient with the seek bar and a row of play, mute, the
- * volume and, in a detailed status, the time. The controls show while the
+ * volume and, in a detailed status, the time, with "Expand video" at the end in a card. The controls show while the
  * video is paused, while the pointer moves over it (and 4 seconds after) and, NON-STANDARD, while focus is inside, so a
  * keyboard reaches them. A click on the video plays and pauses. The keys are Mastodon's: k or Space plays and pauses,
  * m mutes, j or the left arrow goes back 5 seconds, l or the right arrow forward, "," and "." step
@@ -23,7 +24,9 @@ const FRAME = 1 / 25;
  * Nothing is asked for until Play (preload "none"): the WebView's `<video>` then streams `url` itself. The poster is
  * `preview_url` through the image reader, laid over the video until it has a frame, rather than the element's own
  * `poster`, which would be a direct load. Hiding the media is the gallery's own button, as Mastodon's wrapper.
- * NON-STANDARD, beside Mastodon web: no "Expand video" (the media viewer shows images only), no full screen (the
+ * "Expand video" pauses here and hands the position, and whether it was playing, to the media viewer, which goes on
+ * from there (Mastodon's onOpenVideo): one video never plays in two places.
+ * NON-STANDARD, beside Mastodon web: no full screen (the
  * WebView refuses the element's requestFullscreen, "not granted"; the Tauri window's own full screen is a later step),
  * no picture-in-picture of its own, no hotkey toast, and frames step at 25 per second (the frame rate is not read).
  */
@@ -42,6 +45,11 @@ export class VideoPlayer {
   readonly connectionId = input<number | null>(null);
   /** A detailed status shows the time, as Mastodon's. */
   readonly detailed = input(false);
+  /** In a card: offer "Expand video" (Mastodon's onOpenVideo). */
+  readonly expandable = input(false);
+  /** Handed over from a card: start here, playing if it was (Mastodon's startTime and startPlaying). */
+  readonly start = input<ViewerStart | null>(null);
+  readonly expand = output<ViewerStart>();
 
   private readonly video = viewChild.required<ElementRef<HTMLVideoElement>>("video");
   private readonly seek = viewChild.required<ElementRef<HTMLElement>>("seek");
@@ -62,6 +70,15 @@ export class VideoPlayer {
   private gone = false;
 
   constructor() {
+    afterNextRender(() => {
+      const start = this.start();
+      if (!start) return;
+      const video = this.video().nativeElement;
+      this.request(video);
+      // Before the metadata, this is where playback will begin (the default playback start position).
+      video.currentTime = start.time;
+      if (start.playing) this.play(video);
+    });
     effect(() => {
       const {volume, muted} = this.sound();
       const video = this.video().nativeElement;
@@ -93,13 +110,23 @@ export class VideoPlayer {
 
   protected toggle(): void {
     const video = this.video().nativeElement;
-    if (!this.requested()) {
-      this.requested.set(true);
-      this.failed.set(false);
-      video.src = this.url();
-    }
+    this.request(video);
     if (video.paused) this.play(video);
     else video.pause();
+  }
+
+  private request(video: HTMLVideoElement): void {
+    if (this.requested()) return;
+    this.requested.set(true);
+    this.failed.set(false);
+    video.src = this.url();
+  }
+
+  protected expanded(): void {
+    const video = this.video().nativeElement;
+    const playing = !video.paused;
+    video.pause();
+    this.expand.emit({time: video.currentTime, playing});
   }
 
   /**

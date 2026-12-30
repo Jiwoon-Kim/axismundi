@@ -1,12 +1,14 @@
 import type { MastodonMedia } from "../timeline/timeline-model.ts";
 
 /**
- * What the media viewer shows: images and where to start. The viewer is handed this list, never the status, so the
+ * What the media viewer shows: images, videos and GIFVs, and where to start. The viewer is handed this list, never the status, so the
  * route that opens it decides which media may be opened (a status's warning and sensitive media stay its own
  * decision); another route can later hand the same shape after its own rules.
  */
-export type ViewerImage = {
-  /** The full-size copy, loaded when the image is shown. */
+export type ViewerItem = {
+  /** An image is shown still, a video in the player, a GIFV as a silent loop (Mastodon web's media modal). */
+  kind: ViewerKind;
+  /** The full-size image, or the video's file, loaded when the item is shown. */
   url: string;
   /** The small copy the feed already shows, standing in until the full one arrives. */
   previewUrl: string | null;
@@ -14,26 +16,43 @@ export type ViewerImage = {
   width: number | null;
   height: number | null;
   blurhash: string | null;
+  /** A video's length from the server, shown until the file says its own. */
+  duration: number | null;
 };
 
-export type ViewerData = {items: ViewerImage[]; index: number; connectionId: number | null};
+export type ViewerKind = "image" | "video" | "gifv";
+
+/** Where a video handed over from the card goes on: its position, and whether it was playing (Mastodon's onOpenVideo). */
+export type ViewerStart = {time: number; playing: boolean};
+
+export type ViewerData = {items: ViewerItem[]; index: number; connectionId: number | null; start?: ViewerStart};
 
 /**
- * The status's images for the viewer, starting at the one clicked; null when the clicked media is not an image.
- * NON-STANDARD: Mastodon web's media modal also steps through video and GIFV; those open as before until playback
- * is its own slice, so only images are listed here.
+ * The status's images, videos and GIFVs for the viewer, in the status's own order (the order its author gave), starting
+ * at the one clicked; null when the clicked media cannot be viewed. Audio is not listed: as Mastodon web's media modal,
+ * and as the carousels of other networks, sound does not step with pictures. An image may open at its preview; a video
+ * or GIFV needs its file.
  */
-export function viewerStart(media: readonly MastodonMedia[], clicked: MastodonMedia): {items: ViewerImage[]; index: number} | null {
-  const images = media.filter(item => item.kind === "image" && (item.url || item.previewUrl));
-  const index = images.findIndex(item => item.id === clicked.id);
+export function viewerStart(media: readonly MastodonMedia[], clicked: MastodonMedia): {items: ViewerItem[]; index: number} | null {
+  const viewable = media.filter(item => item.kind === "image" ? item.url || item.previewUrl : (item.kind === "video" || item.kind === "gifv") && item.url);
+  const index = viewable.findIndex(item => item.id === clicked.id);
   if (index < 0) return null;
+  return {index, items: viewable.map(viewerItem)};
+}
+
+/** One medium as the viewer shows it. */
+export function viewerItem(item: MastodonMedia): ViewerItem {
   return {
-    index,
-    items: images.map(item => ({
-      url: (item.url ?? item.previewUrl)!, previewUrl: item.previewUrl, description: item.description,
-      width: item.width, height: item.height, blurhash: item.blurhash,
-    })),
+    kind: item.kind as ViewerKind, url: (item.url ?? item.previewUrl)!, previewUrl: item.previewUrl,
+    description: item.description, width: item.width, height: item.height, blurhash: item.blurhash, duration: item.duration,
   };
+}
+
+/** The largest box of a ratio that fits the view, for a video (whose element would otherwise take the width). */
+export function fitBox(width: number | null, height: number | null, viewWidth: number, viewHeight: number): {width: number; height: number} {
+  const ratio = width && height ? width / height : 16 / 9;
+  const fitted = Math.min(viewWidth, viewHeight * ratio);
+  return {width: Math.round(fitted), height: Math.round(fitted / ratio)};
 }
 
 /** Mastodon web's step: past the last image is the first, before the first is the last. */

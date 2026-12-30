@@ -13,9 +13,10 @@ import { HashtagBar } from "../hashtag/hashtag-bar";
 import { HomeFeed } from "./home-feed";
 import { MatDialog } from "@angular/material/dialog";
 import { openMediaViewer } from "../media/media-viewer";
+import { viewerItem, type ViewerStart, viewerStart } from "../media/media-viewer-model";
+import { formatTime } from "../media/audio-player-model";
 import { AudioPlayer } from "../media/audio-player";
 import { VideoPlayer } from "../media/video-player";
-import { viewerStart } from "../media/media-viewer-model";
 import { type MastodonAuthor, type MastodonMedia, type MastodonStatus, VISIBILITY, replyLine, authorName, counted, focusPosition, galleryRatio, handle, mediaState, pollShare,
   profileLink, shortTime, shown } from "./timeline-model";
 
@@ -111,7 +112,8 @@ export class StatusCard {
 
   protected openMedia(event: Event, media: MastodonMedia): void {
     event.stopPropagation();
-    // An image opens in the viewer with the status's other images (Mastodon web's media modal). The card has already
+    // An image, video or GIFV opens in the viewer with the status's others, in its order (Mastodon web's media modal);
+    // audio opens outside, as it does not step with pictures. The card has already
     // decided the media may be shown: the button is disabled while they are hidden.
     const start = this.mediaState() === "shown" ? viewerStart(this.status().media, media) : null;
     if (start) {
@@ -120,6 +122,16 @@ export class StatusCard {
     }
     const url = media.url ?? media.previewUrl;
     if (url) void openUrl(url).catch(() => {});
+  }
+
+  /** "Expand video": the viewer goes on with the one video where the card stopped (Mastodon's VIDEO modal). */
+  protected expandVideo(video: MastodonMedia, start: ViewerStart): void {
+    openMediaViewer(this.dialogs, {items: [viewerItem(video)], index: 0, connectionId: this.connectionId(), start});
+  }
+
+  /** A video's length on its tile, in whole seconds as Mastodon's (formatTime(Math.floor(duration))). */
+  protected length(seconds: number): string {
+    return formatTime(Math.floor(seconds));
   }
 
   protected openLink(event: Event, url: string | null): void {

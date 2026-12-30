@@ -84,7 +84,8 @@
           } @else if (videoPlayer(); as video) {
             <!-- Mastodon web plays a status's one video where it is (status/attachments.tsx, features/video). -->
             <app-mastodon-video class="tile" [url]="video.url!" [poster]="video.previewUrl" [duration]="video.duration"
-              [description]="video.description" [connectionId]="connectionId()" [detailed]="focus()" />
+              [description]="video.description" [connectionId]="connectionId()" [detailed]="focus()" [expandable]="true"
+              (expand)="expandVideo(video, $event)" />
           } @else {
           @for (item of media(); track item.id) {
             <!-- Mastodon web's tile: the blurhash until the image arrives (and in its place while hidden), the image
@@ -101,6 +102,10 @@
                   <mat-icon class="play" aria-hidden="true">{{ item.kind === "audio" ? "music_note" : "play_circle" }}</mat-icon>
                 }
               </button>
+              @if (mediaState() === "shown" && (item.kind === "gifv" || (item.kind === "video" && item.duration))) {
+                <!-- Mastodon web's tile badges, at the bottom end: "GIF", or a video's length. -->
+                <span class="badge" aria-hidden="true">{{ item.kind === "gifv" ? "GIF" : length(item.duration!) }}</span>
+              }
               @if (mediaState() === "shown" && item.description) {
                 <button #altButton type="button" class="alt" [attr.aria-expanded]="altOpen() === item.id" aria-label="Image description"
                   [attr.aria-controls]="'alt-' + item.id" matTooltip="Image description" (click)="toggleAlt($event, item.id, altButton)"

@@ -34,6 +34,9 @@
         <!-- The WebView could not play the file (a format it lacks, or the server refused): it can still be opened. -->
         <button type="button" class="text" (click)="openOutside()">Can't play · Open</button>
       }
+      @if (expandable()) {
+        <button type="button" aria-label="Expand video" title="Expand video" (click)="expanded()"><mat-icon class="outline">rectangle</mat-icon></button>
+      }
     </div>
   </div>
 </div>

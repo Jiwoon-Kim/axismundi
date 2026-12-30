@@ -76,6 +76,12 @@
       @if (mediaState() !== "none") {
         <div class="media" [attr.data-count]="media().length" [style.aspect-ratio]="galleryRatio()"
           [style.--gallery-ratio]="galleryRatio()">
+          @if (player(); as audio) {
+            <!-- Mastodon web plays an audio attachment where it is (status/attachments.tsx), in the card. -->
+            <app-mastodon-audio class="tile" [url]="audio.url!" [poster]="audio.previewUrl" [colors]="audio.colors"
+              [duration]="audio.duration" [description]="audio.description" [connectionId]="connectionId()"
+              (hide)="setMedia($event, false)" />
+          } @else {
           @for (item of media(); track item.id) {
             <!-- Mastodon web's tile: the blurhash until the image arrives (and in its place while hidden), the image
                  cropped at the focus point, and an ALT badge that shows the description once the media are shown. -->
@@ -102,6 +108,7 @@
                 }
               }
             </div>
+          }
           }
           @if (mediaState() === "hidden") {
             <button matButton="tonal" type="button" class="reveal" (click)="setMedia($event, true)">

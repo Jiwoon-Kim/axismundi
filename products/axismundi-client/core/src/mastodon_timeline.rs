@@ -80,6 +80,17 @@ pub struct Media {
     pub blurhash: Option<String>,
     /// The point to keep in view when the image is cropped (`meta.focus`, -1..1 each way, y up).
     pub focus: Option<Focus>,
+    /// Seconds, for audio and video (`meta.original.duration`): the player's length before the file is asked for.
+    pub duration: Option<f64>,
+    /// An audio player's colours as the server picked them from its cover (`meta.colors`).
+    pub colors: Option<MediaColors>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct MediaColors {
+    pub background: Option<String>,
+    pub foreground: Option<String>,
+    pub accent: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -357,6 +368,13 @@ fn media(value: &Value) -> Media {
             x: focus.get("x")?.as_f64()?.clamp(-1.0, 1.0),
             y: focus.get("y")?.as_f64()?.clamp(-1.0, 1.0),
         })),
+        duration: meta.get("original").and_then(|original| original.get("duration")).and_then(Value::as_f64)
+            .filter(|seconds| seconds.is_finite() && *seconds > 0.0),
+        colors: meta.get("colors").filter(|colors| colors.is_object()).map(|colors| MediaColors {
+            background: some(colors, "background"),
+            foreground: some(colors, "foreground"),
+            accent: some(colors, "accent"),
+        }),
     }
 }
 
@@ -570,6 +588,20 @@ mod tests {
         assert_eq!(shown.card.as_ref().map(|card| card.title.as_str()), Some("Recipe"));
         assert!(shown.quote.is_none(), "a quote not accepted has no status");
         assert!(row.reblog.as_ref().unwrap().reblog.is_none());
+    }
+
+    #[test]
+    fn audio_reads_its_length_and_colours() {
+        let audio = media(&serde_json::json!({
+            "id": "9", "type": "audio", "url": "https://files.example.org/a.mp3", "preview_url": "https://files.example.org/a.png",
+            "meta": {"original": {"duration": 182.5, "bitrate": 128000}, "colors": {"background": "#0a0a0a", "foreground": "#ffffff", "accent": "#ff8800"}},
+        }));
+        assert_eq!(audio.duration, Some(182.5));
+        let colors = audio.colors.expect("meta.colors");
+        assert_eq!((colors.background.as_deref(), colors.foreground.as_deref(), colors.accent.as_deref()),
+            (Some("#0a0a0a"), Some("#ffffff"), Some("#ff8800")));
+        let bare = media(&serde_json::json!({"id": "1", "type": "image", "meta": {"original": {"duration": "x"}, "colors": null}}));
+        assert!(bare.duration.is_none() && bare.colors.is_none());
     }
 
     #[test]

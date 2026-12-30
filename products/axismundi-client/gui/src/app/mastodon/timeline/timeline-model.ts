@@ -38,6 +38,10 @@ export type MastodonMedia = {
   blurhash: string | null;
   /** `meta.focus`: the point to keep in view when cropped, -1..1 each way, y pointing up. */
   focus: {x: number; y: number} | null;
+  /** Seconds, for audio and video (`meta.original.duration`). */
+  duration: number | null;
+  /** An audio player's colours, as the server picked them from its cover (`meta.colors`). */
+  colors: {background: string | null; foreground: string | null; accent: string | null} | null;
 };
 
 /** `object-position` for a cropped image, from Mastodon's focus (web: `x/2+0.5`, `-y/2+0.5`); centre without one. */

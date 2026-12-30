@@ -6,7 +6,7 @@ import type { MastodonMedia } from "../timeline/timeline-model.ts";
 
 const media = (id: string, kind: string, url: string | null = `https://example.org/${id}.png`): MastodonMedia => ({
   id, kind, url, previewUrl: `https://example.org/${id}-small.png`, remoteUrl: null, description: `${id} alt`,
-  width: 2000, height: 1000, blurhash: null, focus: null,
+  width: 2000, height: 1000, blurhash: null, focus: null, duration: null, colors: null,
 });
 
 test("the viewer lists the status's images and starts at the one clicked", () => {

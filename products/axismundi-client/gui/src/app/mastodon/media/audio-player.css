@@ -1,0 +1,43 @@
+/* Mastodon web's .audio-player (styles/mastodon/components.scss): 16:9, the server's cover colours, three equal
+   columns of controls, a 24px seek bar along the top and the button bar along the bottom. */
+:host { display: block; block-size: 100%; }
+.player { position: relative; display: flex; flex-direction: column; box-sizing: border-box; block-size: 100%;
+  overflow: hidden; color: var(--player-foreground); background: var(--player-background); outline: none; }
+.player:focus-visible { outline: 2px solid var(--player-accent); outline-offset: -2px; }
+audio { display: none; }
+button { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 5px; opacity: 0.75; }
+button:hover, button:focus-visible { opacity: 1; }
+button:focus-visible, .seek:focus-visible, .volume:focus-visible { outline: 2px solid var(--player-accent); outline-offset: 0; }
+
+.seek { position: absolute; z-index: 1; inset: 0 0 auto; block-size: 24px; cursor: pointer; touch-action: none; }
+.seek::before, .buffer, .played { position: absolute; inset-block-start: 0; inset-inline-start: 0; block-size: 4px; }
+.seek::before { content: ""; inset-inline-end: 0; background: currentColor; opacity: 0.15; }
+.buffer { background: currentColor; opacity: 0.2; }
+.played { background: var(--player-accent); }
+.handle { position: absolute; inset-block-start: -4px; inline-size: 12px; block-size: 12px; margin-inline-start: -6px;
+  border-radius: 50%; background: var(--player-accent); opacity: 0; }
+.seek:hover .handle, .seek:focus-visible .handle { opacity: 1; }
+
+.controls { display: grid; grid-template-columns: 1fr 1fr 1fr; flex: 1; min-block-size: 0; align-items: center; justify-items: center; }
+/* Mastodon's player icons are the filled Material Symbols (play_arrow-fill, pause-fill, volume_up-fill, replay_5-fill …). */
+mat-icon { font-variation-settings: "FILL" 1; }
+.controls mat-icon { inline-size: 48px; block-size: 48px; font-size: 48px; filter: drop-shadow(0 0 4px rgb(0 0 0 / 50%)); }
+/* The cover in Mastodon's visualizer: a 96/124 square of the column, at most 200px, under 45% of the background. */
+.cover { position: relative; display: grid; place-items: center; inline-size: min(100%, 200px); aspect-ratio: 1; }
+.rings { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; }
+.rings circle { fill: var(--player-accent); opacity: 0.5; }
+.disc { position: absolute; inset: 11.3%; overflow: hidden; border-radius: 50%; }
+.disc::after { content: ""; position: absolute; inset: 0; background: var(--player-background); opacity: 0.45; }
+.cover .play { position: relative; }
+
+/* Mastodon's .video-player__controls inside the audio player: over the bottom of the player, so the controls keep the
+   whole 16:9 height, hidden until the pointer moves over it (a 0.1s fade). */
+.bar { position: absolute; z-index: 1; inset: auto 0 0; display: flex; align-items: center; gap: 4px; padding: 10px 15px 4px;
+  opacity: 0; pointer-events: none; }
+.bar.active, .player:focus-within .bar { opacity: 1; pointer-events: auto; }
+@media (prefers-reduced-motion: no-preference) { .bar { transition: opacity 0.1s ease; } }
+.bar-button mat-icon { inline-size: 24px; block-size: 24px; font-size: 24px; }
+.bar-button.text { font: var(--mat-sys-label-large); }
+.volume { inline-size: 64px; accent-color: var(--player-accent); }
+.time { font: var(--mat-sys-label-medium); font-variant-numeric: tabular-nums; opacity: 0.75; white-space: nowrap; }
+.spacer { flex: 1; }

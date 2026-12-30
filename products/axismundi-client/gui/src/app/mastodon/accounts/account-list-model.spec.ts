@@ -103,3 +103,15 @@ test("the follow button reads the relationship as Mastodon web's useFollowButton
   assert.deepEqual(followConfirm("unfollow", "bob@x.org"), {title: "Unfollow @bob@x.org?", message: "", button: "Unfollow"});
   assert.equal(followConfirm("withdraw", "bob").title, "Withdraw request to follow @bob?");
 });
+
+test("only the server's following moving changes the counts", async () => {
+  const {followCountChange} = await import("./account-list-model.ts");
+  const rel = (extra: Partial<MastodonRelationship>): MastodonRelationship =>
+    ({id: "9", following: false, requested: false, followedBy: false, blockedBy: false, blocking: false, muting: false, ...extra});
+  assert.equal(followCountChange(rel({}), rel({following: true})), 1);
+  assert.equal(followCountChange(rel({following: true}), rel({})), -1);
+  assert.equal(followCountChange(rel({}), rel({requested: true})), 0, "a request is not a follower yet");
+  assert.equal(followCountChange(rel({requested: true}), rel({})), 0, "nor is withdrawing it");
+  assert.equal(followCountChange(rel({following: true}), rel({following: true})), 0);
+  assert.equal(followCountChange(null, rel({following: true})), 0, "no known state before: nothing to move from");
+});

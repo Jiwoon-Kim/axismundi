@@ -37,6 +37,8 @@ export class ProfileEntry {
   readonly profile = signal<MastodonProfile | null>(null);
   readonly error = signal("");
   readonly loading = signal(false);
+  /** A follow or unfollow of this account answered while its profile was on its way: that answer may predate it. */
+  recount = false;
   /** Made on first use, so a combination never opened costs nothing. */
   private readonly lists = new Map<ProfileListKey, ProfileList>();
   list(key: ProfileListKey): ProfileList {
@@ -47,6 +49,10 @@ export class ProfileEntry {
   /** Mastodon web's "Show profile anyway" for an account limited by moderators. */
   readonly revealed = signal(false);
   private readonly follows = new Map<Follows, FollowList>();
+  /** The list if it was ever opened; nothing is made. */
+  peekFollowList(which: Follows): FollowList | undefined {
+    return this.follows.get(which);
+  }
   followList(which: Follows): FollowList {
     let list = this.follows.get(which);
     if (!list) this.follows.set(which, list = new FollowList());
@@ -75,6 +81,30 @@ export class ProfileStore {
       const id = this.server.connectionId();
       untracked(() => this.settle(id));
     });
+    this.relationships.onFollowChange((accountId, change) => this.count(accountId, change));
+  }
+
+  /**
+   * A follow or unfollow from any screen, shown at once in what is kept (Mastodon web's accounts reducer): the
+   * account's followers on its profile and on its rows in every kept list, and the signed-in account's following.
+   * A profile read again later brings the server's own count.
+   */
+  private count(accountId: string, change: 1 | -1): void {
+    const by = (n: number) => Math.max(0, n + change);
+    const me = this.server.summary()?.me.id;
+    for (const entry of this.entries.values()) {
+      if (entry.loading() && (entry.id === accountId || entry.id === me)) entry.recount = true;
+      const profile = entry.profile();
+      if (profile?.id === accountId) entry.profile.set({...profile, followersCount: by(profile.followersCount)});
+      else if (profile && profile.id === me) entry.profile.set({...profile, followingCount: by(profile.followingCount)});
+      for (const which of ["followers", "following"] as const) {
+        const list = entry.peekFollowList(which);
+        if (list?.items().some(row => row.account.id === accountId)) {
+          list.items.update(items => items.map(row => row.account.id !== accountId ? row
+            : {...row, account: {...row.account, followersCount: by(row.account.followersCount)}}));
+        }
+      }
+    }
   }
 
   private settle(id: number | null): void {
@@ -107,10 +137,16 @@ export class ProfileStore {
     const generation = this.generation;
     entry.loading.set(true);
     entry.error.set("");
+    entry.recount = false;
     void invoke<MastodonProfile>("mastodon_account", {connectionId, id: entry.id}).then(
-      profile => { if (generation === this.generation) entry.profile.set(profile); },
+      profile => { if (generation === this.generation && !entry.recount) entry.profile.set(profile); },
       error => { if (generation === this.generation) entry.error.set(errorText(error, "this profile")); },
-    ).finally(() => { if (generation === this.generation) entry.loading.set(false); });
+    ).finally(() => {
+      if (generation !== this.generation) return;
+      entry.loading.set(false);
+      // Its counts may be from before the follow: read it again, now that the server has it.
+      if (entry.recount) this.read(entry);
+    });
   }
 
   /**

@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import { MastodonServer } from "../mastodon-server";
 import { errorText } from "../admin/admin-model";
-import type { MastodonRelationship } from "./account-list-model";
+import { type MastodonRelationship, followCountChange } from "./account-list-model";
 
 /**
  * The signed-in account's relationships to other accounts on the shown Mastodon connection, one per account id, for
@@ -73,6 +73,13 @@ export class RelationshipStore {
     });
   }
 
+  private readonly listeners: ((accountId: string, change: 1 | -1) => void)[] = [];
+
+  /** Told when a write's answer makes the signed-in account a follower of the account (1) or no longer one (-1). */
+  onFollowChange(listener: (accountId: string, change: 1 | -1) => void): void {
+    this.listeners.push(listener);
+  }
+
   /** Accounts whose relationship came from a write since the last connection change. */
   private readonly answered = new Set<string>();
 
@@ -98,9 +105,11 @@ export class RelationshipStore {
     this.writing.update(ids => new Set([...ids, accountId]));
     void invoke<MastodonRelationship>(command, {connectionId, id: accountId}).then(answer => {
       if (generation !== this.generation) return;
+      const change = followCountChange(this.get(answer.id), answer);
       this.answered.add(answer.id);
       this.asked.add(answer.id);
       this.put([answer]);
+      if (change !== 0) for (const listener of this.listeners) listener(answer.id, change);
     }, error => {
       if (generation !== this.generation) return;
       // Mastodon web's alert for a failed action; the button keeps the relationship it had.

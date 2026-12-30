@@ -65,6 +65,19 @@ export function followButton(account: Followable, relationship: MastodonRelation
   return {...base, label: ask, icon: "person_add", action: "follow", disabled: blocked};
 }
 
+/**
+ * How a write's answer moves the counts on screen (Mastodon web's accounts reducer): the account's followers and the
+ * signed-in account's following, by one, never below 0.
+ *
+ * NON-STANDARD: Mastodon web counts a follow that was neither followed nor asked before, so a request to a locked
+ * account adds one follower until it is withdrawn. Here only the server's `following` moving counts: a request not
+ * yet accepted is not a follower.
+ */
+export function followCountChange(before: MastodonRelationship | null, after: MastodonRelationship): -1 | 0 | 1 {
+  if (!before) return 0;
+  return before.following === after.following ? 0 : after.following ? 1 : -1;
+}
+
 /** The confirmations Mastodon web asks before an unfollow (confirmations.unfollow) or a withdrawal (withdraw_request). */
 export function followConfirm(action: "unfollow" | "withdraw", acct: string): {title: string; message: string; button: string} {
   return action === "unfollow"

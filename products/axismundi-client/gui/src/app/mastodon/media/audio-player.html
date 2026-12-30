@@ -37,8 +37,10 @@
     <button type="button" class="bar-button" [attr.aria-label]="sound().muted ? 'Unmute' : 'Mute'"
       [title]="sound().muted ? 'Unmute' : 'Mute'" (click)="toggleMute()">
       <mat-icon>{{ sound().muted || sound().volume === 0 ? "volume_off" : "volume_up" }}</mat-icon></button>
-    <input type="range" class="volume" min="0" max="1" step="0.05" aria-label="Volume"
-      [value]="sound().muted ? 0 : sound().volume" (input)="setVolume($any($event.target).value)" />
+    <mat-slider class="volume" min="0" max="1" step="0.05">
+      <input matSliderThumb aria-label="Volume" [value]="sound().muted ? 0 : sound().volume"
+        (input)="setVolume($any($event.target).value)" />
+    </mat-slider>
     <span class="time" aria-hidden="true">{{ time() }}</span>
     <span class="spacer"></span>
     @if (failed()) {

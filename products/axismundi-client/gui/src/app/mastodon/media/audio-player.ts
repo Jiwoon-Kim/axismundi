@@ -1,5 +1,6 @@
 import { Component, computed, DestroyRef, effect, ElementRef, inject, input, output, signal, viewChild } from "@angular/core";
 import { MatIcon } from "@angular/material/icon";
+import { MatSlider, MatSliderThumb } from "@angular/material/slider";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ApImageComponent } from "../../activitypub/ap-image.component";
 import { formatTime, frequencyBands, PLAYER_KEY, type PlayerVolume, readVolume, seekFraction, type Spring, springStep, stepVolume } from "./audio-player-model";
@@ -44,7 +45,7 @@ type Colors = {background: string | null; foreground: string | null; accent: str
   selector: "app-mastodon-audio",
   templateUrl: "./audio-player.html",
   styleUrl: "./audio-player.css",
-  imports: [MatIcon, ApImageComponent],
+  imports: [MatIcon, MatSlider, MatSliderThumb, ApImageComponent],
   host: {"(click)": "$event.stopPropagation()"},
 })
 export class AudioPlayer {

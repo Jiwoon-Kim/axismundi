@@ -38,6 +38,22 @@ mat-icon { font-variation-settings: "FILL" 1; }
 @media (prefers-reduced-motion: no-preference) { .bar { transition: opacity 0.1s ease; } }
 .bar-button mat-icon { inline-size: 24px; block-size: 24px; font-size: 24px; }
 .bar-button.text { font: var(--mat-sys-label-large); }
-.volume { inline-size: 64px; accent-color: var(--player-accent); }
+/* The volume is Material's slider sized and coloured as Mastodon's volume bar (.video-player__volume): 50px of 4px
+   track, the accent for the played part and the rest the foreground at 15%, a 12px handle with a soft shadow
+   (1px 2px 6px), no halo on hover. Keyboard focus keeps a faint accent halo, so it stays visible. */
+.volume { inline-size: 50px; min-inline-size: 50px; margin: 0 16px 0 6px;
+  --mat-slider-active-track-height: 4px;
+  --mat-slider-inactive-track-height: 4px;
+  --mat-slider-handle-height: 12px;
+  --mat-slider-handle-width: 12px;
+  --mat-slider-handle-elevation: 1px 2px 6px rgb(0 0 0 / 40%);
+  --mat-slider-active-track-color: var(--player-accent);
+  --mat-slider-handle-color: var(--player-accent);
+  --mat-slider-focus-handle-color: var(--player-accent);
+  --mat-slider-hover-handle-color: var(--player-accent);
+  --mat-slider-inactive-track-color: color-mix(in srgb, var(--player-foreground) 15%, transparent);
+  --mat-slider-ripple-color: transparent;
+  --mat-slider-hover-state-layer-color: transparent;
+  --mat-slider-focus-state-layer-color: color-mix(in srgb, var(--player-accent) 20%, transparent); }
 .time { font: var(--mat-sys-label-medium); font-variant-numeric: tabular-nums; opacity: 0.75; white-space: nowrap; }
 .spacer { flex: 1; }

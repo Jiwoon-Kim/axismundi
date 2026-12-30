@@ -95,7 +95,8 @@ export class ProfilePage {
   protected scrolled(): void {
     const scroller = this.scroller().nativeElement;
     this.list().anchor = anchorIn(scroller);
-    if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 1200) this.store.load(this.entry(), this.key(), true);
+    // After a failed page, scrolling does not ask again for the same cursor: "Try again" does.
+    if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 1200 && !this.list().error()) this.store.load(this.entry(), this.key(), true);
   }
 
   /** The switches' panel. A change shows that combination's own list at once (its posts, if it was read). */

@@ -77,6 +77,7 @@ export class HomePage {
     // Kept as the reader moves: by the time the page is destroyed its rows are no longer laid out.
     this.feed.anchor = this.current();
     if (scroller.scrollTop < 8 && this.feed.added()) this.feed.added.set(null);
-    if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 1200) this.feed.more();
+    // After a failed page, scrolling does not ask again for the same cursor: "Try again" does.
+    if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 1200 && !this.feed.error()) this.feed.more();
   }
 }

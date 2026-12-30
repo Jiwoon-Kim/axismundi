@@ -63,6 +63,7 @@ export class NotificationsPage {
     const scroller = this.scroller().nativeElement;
     // Kept as the reader moves: by the time the page is destroyed its rows are no longer laid out.
     this.feed.anchor = anchorIn(scroller);
-    if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 1200) this.feed.more();
+    // After a failed page, scrolling does not ask again for the same cursor: "Try again" does.
+    if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 1200 && !this.feed.error()) this.feed.more();
   }
 }

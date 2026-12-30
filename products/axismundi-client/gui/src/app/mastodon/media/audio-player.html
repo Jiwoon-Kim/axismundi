@@ -1,7 +1,7 @@
 <div class="player" role="group" tabindex="0" [attr.aria-label]="description() || 'Audio'"
   [style.--player-background]="background()" [style.--player-foreground]="foreground()" [style.--player-accent]="accent()"
   (keydown)="key($event)" (mouseenter)="wake()" (mousemove)="wake()" (mouseleave)="rest()" (touchend)="wake()">
-  <audio #audio [attr.preload]="requested() ? 'auto' : 'none'" (play)="played(audio)" (pause)="played(audio)"
+  <audio #audio [attr.preload]="requested() ? 'auto' : 'none'" (play)="played(audio)" (playing)="playing()" (pause)="played(audio)"
     (ended)="played(audio)" (timeupdate)="timed(audio)" (progress)="timed(audio)" (loadedmetadata)="timed(audio)"
     (durationchange)="timed(audio)" (error)="error()"></audio>
 
@@ -17,10 +17,11 @@
     <button type="button" class="skip" aria-label="Back 5 seconds" title="Back 5 seconds" (click)="seekBy(-5)">
       <mat-icon>replay_5</mat-icon></button>
     <div class="cover">
-      <!-- Mastodon's visualizer at rest (features/audio/visualizer.tsx): three accent circles at half opacity, r=50 of
-           124, offset around the cover; they show whether or not the sound is analysed. -->
+      <!-- Mastodon's visualizer (features/audio/visualizer.tsx): three accent circles at half opacity, r = 50 of 124 at
+           rest, offset around the cover; they move only while the sound is analysed. -->
       <svg class="rings" viewBox="0 0 124 124" aria-hidden="true">
-        <circle cx="57" cy="62.5" r="50" /><circle cx="65" cy="57.5" r="50" /><circle cx="63" cy="66.5" r="50" />
+        <circle cx="57" cy="62.5" [attr.r]="rings()[0]" /><circle cx="65" cy="57.5" [attr.r]="rings()[1]" />
+        <circle cx="63" cy="66.5" [attr.r]="rings()[2]" />
       </svg>
       @if (poster(); as poster) {
         <div class="disc"><app-ap-image [url]="poster" alt="" [connectionId]="connectionId()" /></div>

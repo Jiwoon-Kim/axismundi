@@ -34,3 +34,32 @@ export function seekFraction(x: number, left: number, width: number, rtl: boolea
   const fraction = Math.min(1, Math.max(0, (x - left) / width));
   return rtl ? 1 - fraction : fraction;
 }
+
+/**
+ * Mastodon web's visualizer bands (hooks/useAudioVisualizer.ts): of an analyser's float frequency data (dB), bins
+ * 100..600, each clamped to -100..-10 dB and read as sqrt(1 - |dB|/100) (silence, -Infinity, is 0), averaged over
+ * `count` equal chunks.
+ */
+export function frequencyBands(data: ArrayLike<number>, count: number): number[] {
+  const values = Array.from(data).slice(100, 600)
+    .map((value) => value === -Infinity ? 0 : Math.sqrt(1 - (Math.max(-100, Math.min(-10, value)) * -1) / 100));
+  const size = Math.ceil(values.length / count);
+  return Array.from({length: count}, (_, i) => size ? values.slice(i * size, (i + 1) * size).reduce((sum, value) => sum + value, 0) / size : 0);
+}
+
+export type Spring = {value: number; velocity: number};
+
+/**
+ * One step of react-spring's "wobbly" spring (tension 180, friction 12, mass 1), which Mastodon's visualizer circles
+ * follow toward their radius; `seconds` is the frame's length, cut to 1/15 so a stalled frame does not fling it.
+ */
+export function springStep(spring: Spring, target: number, seconds: number): Spring {
+  let {value, velocity} = spring;
+  const total = Math.min(seconds, 1 / 15), step = 1 / 240;
+  for (let done = 0; done < total; done += step) {
+    const dt = Math.min(step, total - done);
+    velocity += (-180 * (value - target) - 12 * velocity) * dt;
+    value += velocity * dt;
+  }
+  return {value, velocity};
+}

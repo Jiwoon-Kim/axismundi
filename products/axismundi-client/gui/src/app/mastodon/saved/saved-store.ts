@@ -17,6 +17,8 @@ export class SavedList {
   readonly refreshed = signal(0);
   /** A Refresh on its way (the rows shown are the old ones meanwhile). */
   readonly refreshing = signal(false);
+  /** Which read the shown error is about, for "Try again" to ask for the same one. */
+  failed: "first" | "more" | "refresh" | null = null;
   anchor: Anchor | null = null;
 }
 
@@ -67,6 +69,7 @@ export class SavedStore {
     list.loading.set(true);
     list.refreshing.set(true);
     list.error.set("");
+    list.failed = null;
     void invoke<MastodonSavedPage>("mastodon_saved", {connectionId, which, maxId: null}).then(page => {
       if (generation !== this.generation) return;
       list.items.set(page.items);
@@ -75,7 +78,7 @@ export class SavedStore {
       list.anchor = null;
       list.refreshed.update(n => n + 1);
     }, error => {
-      if (generation === this.generation) list.error.set(errorText(error, which === "bookmarks" ? "your saved posts" : "your liked posts"));
+      if (generation === this.generation) { list.error.set(errorText(error, which === "bookmarks" ? "your saved posts" : "your liked posts")); list.failed = "refresh"; }
     }).finally(() => {
       if (generation !== this.generation) return;
       list.loading.set(false);
@@ -91,6 +94,7 @@ export class SavedStore {
     const generation = this.generation;
     list.loading.set(true);
     list.error.set("");
+    list.failed = null;
     void invoke<MastodonSavedPage>("mastodon_saved", {connectionId, which, maxId: more ? list.next() : null}).then(page => {
       if (generation !== this.generation) return;
       const known = new Set(list.items().map(row => row.id));
@@ -98,7 +102,7 @@ export class SavedStore {
       list.next.set(page.next);
       list.loaded.set(true);
     }, error => {
-      if (generation === this.generation) list.error.set(errorText(error, which === "bookmarks" ? "your saved posts" : "your liked posts"));
+      if (generation === this.generation) { list.error.set(errorText(error, which === "bookmarks" ? "your saved posts" : "your liked posts")); list.failed = more ? "more" : "first"; }
     }).finally(() => { if (generation === this.generation) list.loading.set(false); });
   }
 }

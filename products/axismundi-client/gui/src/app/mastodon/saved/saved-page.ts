@@ -48,10 +48,14 @@ export class SavedPage {
         }, {injector: this.injector});
       });
     });
-    // A refreshed list is a new list: its top.
+    // A refresh answered while this page shows the list makes a new list: its top. The count stays with the kept
+    // list, so one seen when the page (or another list) opens is an old refresh, and the place read to stays.
+    let seen: {list: unknown; count: number} | null = null;
     effect(() => {
-      if (!this.list().refreshed()) return;
-      untracked(() => afterNextRender(() => { this.scroller().nativeElement.scrollTop = 0; }, {injector: this.injector}));
+      const list = this.list(), count = list.refreshed();
+      const fresh = seen?.list === list && seen.count !== count;
+      seen = {list, count};
+      if (fresh) untracked(() => afterNextRender(() => { this.scroller().nativeElement.scrollTop = 0; }, {injector: this.injector}));
     });
   }
 
@@ -70,7 +74,10 @@ export class SavedPage {
     this.store.load(this.which(), true);
   }
 
+  /** The read that failed, again: the first page, a Refresh, or the next page. */
   protected retry(): void {
-    this.store.load(this.which(), this.list().loaded());
+    const failed = this.list().failed;
+    if (failed === "refresh") this.store.refresh(this.which());
+    else this.store.load(this.which(), failed === "more");
   }
 }

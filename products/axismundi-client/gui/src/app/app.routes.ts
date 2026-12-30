@@ -72,6 +72,8 @@ export const routes: Routes = [
       {path: "notifications/requests", loadComponent: () => import("./mastodon/notifications/requests-page").then(m => m.RequestsPage)},
       {path: "notifications/requests/:id", loadComponent: () => import("./mastodon/notifications/request-page").then(m => m.RequestPage)},
       {path: "statuses/:id", loadComponent: () => import("./mastodon/timeline/thread-page").then(m => m.ThreadPage)},
+      {path: "bookmarks", data: {which: "bookmarks"}, loadComponent: () => import("./mastodon/saved/saved-page").then(m => m.SavedPage)},
+      {path: "favourites", data: {which: "favourites"}, loadComponent: () => import("./mastodon/saved/saved-page").then(m => m.SavedPage)},
       {path: "accounts/:id", loadComponent: () => import("./mastodon/timeline/profile-page").then(m => m.ProfilePage)},
       {path: "accounts/:id/followers", data: {which: "followers"},
         loadComponent: () => import("./mastodon/accounts/follows-page").then(m => m.FollowsPage)},

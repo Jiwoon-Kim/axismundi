@@ -618,6 +618,135 @@
     ],
     "next": null
   },
+  "saved": {
+    "items": [
+      {
+        "account": {
+          "acct": "a",
+          "avatar": "https://files.mastodon.social/a.png",
+          "bot": false,
+          "displayName": "A",
+          "emojis": [],
+          "followersCount": 0,
+          "id": "1",
+          "locked": false,
+          "moved": false,
+          "suspended": false,
+          "url": "https://mastodon.social/@a",
+          "username": ""
+        },
+        "bookmarked": false,
+        "card": null,
+        "content": "",
+        "createdAt": "2026-12-29T10:00:00.000Z",
+        "editedAt": null,
+        "emojis": [],
+        "favourited": false,
+        "favouritesCount": 0,
+        "id": "200",
+        "inReplyToAccountId": null,
+        "inReplyToId": null,
+        "language": null,
+        "media": [],
+        "mentions": [],
+        "poll": null,
+        "quote": null,
+        "quotesCount": 0,
+        "reblog": {
+          "account": {
+            "acct": "b@example.org",
+            "avatar": "https://files.mastodon.social/b.png",
+            "bot": true,
+            "displayName": "B :verified:",
+            "emojis": [
+              {
+                "shortcode": "verified",
+                "staticUrl": "https://files.example.org/v.png",
+                "url": "https://files.example.org/v.png"
+              }
+            ],
+            "followersCount": 0,
+            "id": "2",
+            "locked": false,
+            "moved": false,
+            "suspended": false,
+            "url": null,
+            "username": ""
+          },
+          "bookmarked": false,
+          "card": {
+            "blurhash": null,
+            "description": "",
+            "image": null,
+            "providerName": "Example",
+            "title": "Recipe",
+            "url": "https://example.org/r"
+          },
+          "content": "<p>Hello <span class=\"h-card\"><a href=\"https://example.net/@c\" class=\"u-url mention\">@<span>c</span></a></span> <a href=\"https://example.org/tags/x\">#x</a> :blobcat:</p>",
+          "createdAt": "2026-12-29T09:00:00.000Z",
+          "editedAt": null,
+          "emojis": [
+            {
+              "shortcode": "blobcat",
+              "staticUrl": "https://files.example.org/blobcat-static.png",
+              "url": "https://files.example.org/blobcat.gif"
+            }
+          ],
+          "favourited": false,
+          "favouritesCount": 7,
+          "id": "100",
+          "inReplyToAccountId": null,
+          "inReplyToId": null,
+          "language": "en",
+          "media": [
+            {
+              "blurhash": "LEHV6nWB2yk8pyo0adR*.7kCMdnj",
+              "description": "Soup",
+              "focus": {
+                "x": -0.5,
+                "y": 1.0
+              },
+              "height": 480,
+              "id": "9",
+              "kind": "image",
+              "previewUrl": "https://files.mastodon.social/s.jpg",
+              "remoteUrl": "https://example.org/o.jpg",
+              "url": "https://files.mastodon.social/o.jpg",
+              "width": 640
+            }
+          ],
+          "mentions": [
+            {
+              "acct": "c@example.net",
+              "id": "5",
+              "url": "https://example.net/@c"
+            }
+          ],
+          "poll": null,
+          "quote": null,
+          "quotesCount": 0,
+          "reblog": null,
+          "reblogged": true,
+          "reblogsCount": 5,
+          "repliesCount": 2,
+          "sensitive": true,
+          "spoilerText": "Food",
+          "uri": "https://example.org/users/b/statuses/1",
+          "url": "https://example.org/@b/1",
+          "visibility": "public"
+        },
+        "reblogged": false,
+        "reblogsCount": 0,
+        "repliesCount": 0,
+        "sensitive": false,
+        "spoilerText": "",
+        "uri": "https://mastodon.social/users/a/statuses/200/activity",
+        "url": null,
+        "visibility": "public"
+      }
+    ],
+    "next": "77"
+  },
   "thread": {
     "context": {
       "ancestors": [],

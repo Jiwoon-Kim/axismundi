@@ -29,6 +29,16 @@
           <span matListItemTitle>Profile</span>
         </a>
       }
+      <a mat-list-item routerLink="bookmarks" routerLinkActive="active" #saved="routerLinkActive" [attr.aria-current]="saved.isActive ? 'page' : null">
+        <mat-icon matListItemIcon aria-hidden="true">bookmark</mat-icon>
+        <span matListItemTitle>Saved Posts</span>
+      </a>
+      <!-- NON-STANDARD: Mastodon web keeps Liked Posts in the account menu, which this app does not have; it sits here
+           beside Saved Posts until there is one. -->
+      <a mat-list-item routerLink="favourites" routerLinkActive="active" #liked="routerLinkActive" [attr.aria-current]="liked.isActive ? 'page' : null">
+        <mat-icon matListItemIcon aria-hidden="true">favorite</mat-icon>
+        <span matListItemTitle>Liked Posts</span>
+      </a>
     </mat-nav-list>
     @if (server.open().length) {
       <mat-nav-list aria-label="Administration" (click)="server.navOpen.set(false)">

@@ -440,6 +440,25 @@ pub fn home(client: &Client, max_id: Option<&str>) -> Result<HomePage, Error> {
     Ok(HomePage { items: statuses(&value)?, next, partial: status == 206 })
 }
 
+/// The signed-in account's own lists of posts, as Mastodon web's Saved Posts (`/bookmarks`) and Liked Posts
+/// (`/favourites`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Saved {
+    Bookmarks,
+    Favourites,
+}
+
+/// `GET /api/v1/bookmarks` or `GET /api/v1/favourites`, the most recently saved or liked first. The cursor the Link
+/// header gives is the bookmark's or favourite's own id, not a status id: `max_id` passes it back as it came.
+pub fn saved(client: &Client, which: Saved, max_id: Option<&str>) -> Result<crate::mastodon_admin::Page<Status>, Error> {
+    let path = match which { Saved::Bookmarks => "/api/v1/bookmarks", Saved::Favourites => "/api/v1/favourites" };
+    let mut pairs = vec![("limit", PAGE.to_owned())];
+    if let Some(max_id) = max_id { pairs.push(("max_id", id(max_id)?.to_owned())); }
+    let (value, next) = client.get_list(path, &pairs)?;
+    Ok(crate::mastodon_admin::Page { items: statuses(&value)?, next })
+}
+
 /// `GET /api/v1/statuses/:id`.
 pub fn one(client: &Client, status_id: &str) -> Result<Status, Error> {
     Ok(status(&client.get(&format!("/api/v1/statuses/{}", id(status_id)?))?))

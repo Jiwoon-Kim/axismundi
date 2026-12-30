@@ -523,6 +523,13 @@ pub async fn mastodon_home(connection_id: u32, max_id: Option<String>, state: ta
     run_admin(&state, connection_id, move |client| timeline::home(client, max_id.as_deref())).await
 }
 
+/// The signed-in account's bookmarks or favourites, a page at a time.
+#[tauri::command]
+pub async fn mastodon_saved(connection_id: u32, which: timeline::Saved, max_id: Option<String>, state: tauri::State<'_, Connection>)
+    -> Result<admin_api::Page<timeline::Status>, AdminError> {
+    run_admin(&state, connection_id, move |client| timeline::saved(client, which, max_id.as_deref())).await
+}
+
 /// A status opened from a timeline: the status itself, read again, and the thread around it.
 #[derive(serde::Serialize)]
 pub struct Thread {
@@ -789,7 +796,8 @@ mod tests {
         let notified: serde_json::Value = serde_json::from_str(include_str!("../../../core/data/samples/mastodon-notifications.json")).unwrap();
         let notifications = notices::NotificationPage {
             items: notices::groups(&notified).unwrap(), next: Some("41".into()) };
-        let actual = serde_json::json!({"home": home, "thread": thread, "reading": reading, "profile": profile, "profilePage": profile_page,
+        let saved = admin_api::Page { items: vec![timeline::status(&row)], next: Some("77".into()) };
+        let actual = serde_json::json!({"home": home, "saved": saved, "thread": thread, "reading": reading, "profile": profile, "profilePage": profile_page,
             "notifications": notifications,
             "requests": notices::RequestPage { items: vec![notices::NotificationRequest {
                 id: "5".into(), account: timeline::author(&notified["accounts"][2]), limited: false, count: 2, last_status: None }], next: None },

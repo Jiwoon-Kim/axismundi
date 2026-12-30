@@ -1,0 +1,58 @@
+@let image = item();
+<div class="viewer" [style.background-color]="backdrop()">
+  <!-- A click beside the image closes, as on Mastodon web's backdrop; the image itself shows or hides the controls. -->
+  <div #stage class="stage" [class.zoomed]="zoomed()" (click)="close()">
+    @if (src(); as src) {
+      <img #shown [src]="src" [alt]="image.description ?? ''" [class.zoomable]="zoomable()" (load)="loaded(shown)"
+        (click)="toggleNavigation($event)" (dblclick)="toggleZoom($event)" />
+    } @else {
+      <div class="placeholder" [style.aspect-ratio]="image.width && image.height ? image.width + ' / ' + image.height : '1'"
+        (click)="$event.stopPropagation()">
+        <app-mastodon-blurhash [hash]="image.blurhash" />
+      </div>
+    }
+  </div>
+
+  @if (loading()) { <mat-progress-bar class="progress" mode="indeterminate" aria-label="Loading the full-size image" /> }
+
+  <div class="navigation" [class.hidden]="navigationHidden()" [inert]="navigationHidden()">
+    <div class="buttons">
+      @if (zoomable()) {
+        <button matIconButton type="button" [attr.aria-label]="zoomed() ? 'Zoom to fit' : 'Zoom to actual size'"
+          [matTooltip]="zoomed() ? 'Zoom to fit' : 'Zoom to actual size'" (click)="toggleZoom($event)">
+          <mat-icon>{{ zoomed() ? "fit_screen" : "zoom_in" }}</mat-icon></button>
+      }
+      <button matIconButton type="button" aria-label="Close" matTooltip="Close" (click)="close()"><mat-icon>close</mat-icon></button>
+    </div>
+
+    @if (items.length > 1) {
+      <button matIconButton type="button" class="step previous" aria-label="Previous" (click)="step(-1)">
+        <mat-icon>chevron_left</mat-icon></button>
+      <button matIconButton type="button" class="step next" aria-label="Next" (click)="step(1)">
+        <mat-icon>chevron_right</mat-icon></button>
+    }
+
+    <div class="overlay">
+      @if (failed()) {
+        <p class="note" role="status">The full-size image could not be loaded{{ src() ? "; this is the preview" : "" }}.</p>
+      }
+      @if (image.description) {
+        <!-- NON-STANDARD: Mastodon web's modal keeps the description in the image's alt only; it is shown here too, so
+             it can be read beside the image (the feed's ALT badge shows it the same way). -->
+        <p class="description" dir="auto" tabindex="0" aria-label="Image description">{{ image.description }}</p>
+      }
+      @if (items.length > 1) {
+        <ul class="pagination">
+          @for (each of items; track $index) {
+            <li><button type="button" class="dot" [class.active]="$index === index()"
+              [attr.aria-current]="$index === index() ? 'true' : null" [attr.aria-label]="'Image ' + ($index + 1) + ' of ' + items.length"
+              (click)="go($index)"></button></li>
+          }
+        </ul>
+      }
+      <!-- NON-STANDARD: Mastodon web puts the status's actions (reply, boost, favourite, open) under the image; this
+           client's cards do not act yet, so the viewer has none. -->
+    </div>
+  </div>
+  <p class="live" aria-live="polite">{{ items.length > 1 ? "Image " + (index() + 1) + " of " + items.length : "" }}</p>
+</div>

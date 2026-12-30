@@ -31,6 +31,17 @@
   ));
 }
 .files-lightbox-backdrop { background: rgb(0 0 0 / 0.6); }
+// Mastodon media viewer: the whole window; the viewer draws its own backdrop colour (media-viewer.css).
+.mastodon-media-viewer {
+  @include mat.dialog-overrides((
+    container-shape: 0,
+    container-color: transparent,
+    container-elevation-shadow: none,
+    container-max-width: 100vw,
+    container-small-max-width: 100vw,
+  ));
+}
+.mastodon-media-viewer-backdrop { background: transparent; }
 .search-with-filters {
   @include mat.dialog-overrides((
     container-shape: 8px,

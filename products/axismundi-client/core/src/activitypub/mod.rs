@@ -9,7 +9,7 @@ use crate::{
 
 mod context;
 mod images;
-pub use images::read_public_image;
+pub use images::{read_full_public_image, read_public_image};
 pub mod actor_cache;
 pub mod likes;
 pub mod drafts;

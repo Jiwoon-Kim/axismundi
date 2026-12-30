@@ -1406,7 +1406,7 @@ pub async fn read_ap_draft<R: tauri::Runtime>(app: tauri::AppHandle<R>, key: Str
 
 #[tauri::command]
 pub async fn read_ap_image(
-    url: String, follow_redirects: Option<bool>, connection_id: Option<u32>, state: tauri::State<'_, Connection>,
+    url: String, follow_redirects: Option<bool>, connection_id: Option<u32>, full: Option<bool>, state: tauri::State<'_, Connection>,
 ) -> Result<tauri::ipc::Response, String> {
     // Only the server of the connection showing this document may be on a private network. Other
     // signed-in servers are not exempt, and a document read without a connection exempts nothing.
@@ -1415,7 +1415,10 @@ pub async fn read_ap_image(
         None => Vec::new(),
     };
     tauri::async_runtime::spawn_blocking(move || {
-        axismundi_client_core::activitypub::read_public_image(&url, follow_redirects.unwrap_or(false), &trusted)
+        // `full`: an image the reader opened on purpose (a media viewer) may be larger than one shown inline.
+        let read = if full.unwrap_or(false) { axismundi_client_core::activitypub::read_full_public_image }
+            else { axismundi_client_core::activitypub::read_public_image };
+        read(&url, follow_redirects.unwrap_or(false), &trusted)
             .map(tauri::ipc::Response::new).map_err(|error| failure("Image", &error))
     }).await.map_err(|_| "Image request did not complete.")?
 }

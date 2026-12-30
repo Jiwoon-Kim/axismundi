@@ -11,6 +11,8 @@ use crate::{
 };
 
 const LIMIT: u64 = 2 * 1024 * 1024;
+/// A full-size image a reader opened on purpose (a media viewer): larger than an inline one, still bounded.
+pub const FULL_LIMIT: u64 = 16 * 1024 * 1024;
 
 /// Public image bytes only. No authentication, cookies, or persistent cache.
 ///
@@ -24,6 +26,16 @@ pub fn read_public_image(url: &str, follow_redirects: bool, trusted_origins: &[S
         return Err(Error::Shape("Image URL must use HTTPS".into()));
     }
     fetch_image(&address, if follow_redirects { 3 } else { 0 }, trusted_origins)
+}
+
+/// As `read_public_image`, for a full-size image the reader opened: up to `FULL_LIMIT` instead of the inline limit.
+/// The same checks apply to every hop.
+pub fn read_full_public_image(url: &str, follow_redirects: bool, trusted_origins: &[String]) -> Result<Vec<u8>, Error> {
+    let address = checked_http_url(url)?;
+    if address.scheme() != "https" {
+        return Err(Error::Shape("Image URL must use HTTPS".into()));
+    }
+    fetch_image_up_to(&address, if follow_redirects { 3 } else { 0 }, trusted_origins, FULL_LIMIT)
 }
 
 /// Resolves as usual, then keeps only public addresses unless the origin is trusted.
@@ -111,6 +123,10 @@ fn image_agent(trusted_origins: &[String]) -> ureq::Agent {
 }
 
 fn fetch_image(address: &url::Url, max_hops: u8, trusted_origins: &[String]) -> Result<Vec<u8>, Error> {
+    fetch_image_up_to(address, max_hops, trusted_origins, LIMIT)
+}
+
+fn fetch_image_up_to(address: &url::Url, max_hops: u8, trusted_origins: &[String], limit: u64) -> Result<Vec<u8>, Error> {
     let agent = image_agent(trusted_origins);
     let mut current = address.clone();
     let mut hops = 0;
@@ -166,7 +182,7 @@ fn fetch_image(address: &url::Url, max_hops: u8, trusted_origins: &[String]) -> 
     let bytes = response
         .body_mut()
         .with_config()
-        .limit(LIMIT)
+        .limit(limit)
         .read_to_vec()
         .map_err(|_| Error::Shape("Image is too large or could not be read".into()))?;
     if !raster_matches(&mime, &bytes) {
@@ -263,6 +279,35 @@ mod tests {
         });
         assert!(fetch_image(&url, 0, &[url.origin().ascii_serialization()]).is_err());
         server.join().unwrap();
+    }
+
+    /// An image opened on purpose may pass the inline limit, up to its own.
+    #[test]
+    fn a_full_image_reads_past_the_inline_limit_up_to_its_own() {
+        use std::{
+            io::{BufRead, BufReader, Write},
+            net::TcpListener,
+        };
+        for (size, read) in [(LIMIT + 1, true), (FULL_LIMIT + 1, false)] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = url::Url::parse(&format!("http://{}/image", listener.local_addr().unwrap())).unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(&stream);
+                let mut line = String::new();
+                while reader.read_line(&mut line).unwrap() > 0 && line != "\r\n" {
+                    line.clear();
+                }
+                drop(reader);
+                write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: image/gif\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n").unwrap();
+                let mut bytes = vec![0; size as usize];
+                bytes[..6].copy_from_slice(b"GIF89a");
+                let _ = stream.write_all(&bytes);
+            });
+            let result = fetch_image_up_to(&url, 0, &[url.origin().ascii_serialization()], FULL_LIMIT);
+            assert_eq!(result.map(|bytes| bytes.len() as u64).ok(), read.then_some(size), "{size} bytes");
+            server.join().unwrap();
+        }
     }
 
     #[test]

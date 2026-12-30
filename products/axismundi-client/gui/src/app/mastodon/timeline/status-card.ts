@@ -11,6 +11,9 @@ import { MastodonBlurhash } from "./mastodon-blurhash";
 import { MastodonQuote } from "./mastodon-quote";
 import { HashtagBar } from "../hashtag/hashtag-bar";
 import { HomeFeed } from "./home-feed";
+import { MatDialog } from "@angular/material/dialog";
+import { openMediaViewer } from "../media/media-viewer";
+import { viewerStart } from "../media/media-viewer-model";
 import { type MastodonAuthor, type MastodonMedia, type MastodonStatus, VISIBILITY, replyLine, authorName, counted, focusPosition, handle, mediaState, pollShare,
   profileLink, shortTime, shown } from "./timeline-model";
 
@@ -38,6 +41,7 @@ export class StatusCard {
   protected readonly reply = computed(() => this.showThread() ? replyLine(this.status(), this.accounts()) : null);
   protected readonly feed = inject(HomeFeed);
   private readonly router = inject(Router);
+  private readonly dialogs = inject(MatDialog);
   protected readonly status = computed(() => shown(this.row()));
   protected readonly folded = computed(() => this.feed.folded(this.status()));
   protected readonly hidden = computed(() => this.feed.hidden(this.status()));
@@ -94,6 +98,13 @@ export class StatusCard {
 
   protected openMedia(event: Event, media: MastodonMedia): void {
     event.stopPropagation();
+    // An image opens in the viewer with the status's other images (Mastodon web's media modal). The card has already
+    // decided the media may be shown: the button is disabled while they are hidden.
+    const start = this.mediaState() === "shown" ? viewerStart(this.status().media, media) : null;
+    if (start) {
+      openMediaViewer(this.dialogs, {...start, connectionId: this.connectionId()});
+      return;
+    }
     const url = media.url ?? media.previewUrl;
     if (url) void openUrl(url).catch(() => {});
   }

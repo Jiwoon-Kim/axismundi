@@ -1,0 +1,42 @@
+/* NON-STANDARD for Material 3, which has no media viewer; the layout is Mastodon web's media modal. The stage is dark
+   in either theme, as Mastodon's (`data-color-scheme='dark'`), so its controls use fixed light colours. */
+:host { display: block; block-size: 100%; }
+.viewer { --viewer-on: #fff; position: relative; block-size: 100%; overflow: hidden; color: var(--viewer-on);
+  background: rgb(0 0 0 / 0.9); }
+.viewer .mat-mdc-icon-button { --mat-icon-button-icon-color: var(--viewer-on); --mat-icon-button-state-layer-color: var(--viewer-on); }
+
+/* One track the size of the window, so a fitted image is bounded by it; a zoomed one overflows and scrolls. */
+.stage { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; }
+.stage img { display: block; max-inline-size: 100%; max-block-size: 100%; inline-size: auto; block-size: auto; object-fit: contain; }
+.stage img.zoomable { cursor: zoom-in; }
+.stage.zoomed { overflow: auto; place-items: start; }
+.stage.zoomed img { max-inline-size: none; max-block-size: none; margin: auto; cursor: zoom-out; }
+.placeholder { position: relative; max-inline-size: 100%; max-block-size: 100%; inline-size: min(100%, 80vh); }
+
+.progress { position: absolute; inset-block-start: 0; inset-inline: 0; --mat-progress-bar-active-indicator-color: var(--viewer-on);
+  --mat-progress-bar-track-color: rgb(255 255 255 / 0.2); }
+
+/* Mastodon web fades the backdrop and the controls; not for a reader who asked the system for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .viewer { transition: background-color 0.5s; }
+  .navigation { transition: opacity 0.3s; }
+}
+.navigation.hidden { opacity: 0; pointer-events: none; }
+.buttons { position: absolute; inset-block-start: 8px; inset-inline-end: 8px; display: flex; gap: 4px; }
+.step { position: absolute; inset-block-start: 50%; translate: 0 -50%; background: rgb(0 0 0 / 0.4); }
+.step.previous { inset-inline-start: 8px; }
+.step.next { inset-inline-end: 8px; }
+:host-context([dir="rtl"]) .step mat-icon { scale: -1 1; }
+
+.overlay { position: absolute; inset-block-end: 16px; inset-inline: 0; margin-inline: auto; max-inline-size: 600px;
+  display: grid; justify-items: center; gap: 8px; padding-inline: 16px; pointer-events: none; }
+.overlay > * { pointer-events: auto; }
+.description, .note { margin: 0; max-block-size: 8lh; overflow: auto; padding: 8px 12px; border-radius: 8px;
+  background: rgb(0 0 0 / 0.6); font: var(--mat-sys-body-medium); white-space: pre-line; overflow-wrap: anywhere; }
+.pagination { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; }
+/* Mastodon web's page dots: 8px, with a 24px target around each. */
+.dot { inline-size: 24px; block-size: 24px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; }
+.dot::before { content: ""; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--viewer-on); opacity: 0.4; }
+.dot.active::before { opacity: 1; }
+.dot:focus-visible { outline: 2px solid var(--viewer-on); outline-offset: -2px; border-radius: 50%; }
+.live { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }

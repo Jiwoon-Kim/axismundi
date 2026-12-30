@@ -28,6 +28,13 @@ function toSrgb(value: number): number {
 const signPow = (value: number, exp: number) => Math.sign(value) * Math.pow(Math.abs(value), exp);
 
 /** True when `hash` has a BlurHash's shape (size flag, then 4 + 2 per component). */
+/** The hash's average colour (its DC component, sRGB), as Mastodon web's `getAverageFromBlurhash`; null if malformed. */
+export function averageColor(hash: string): {r: number; g: number; b: number} | null {
+  if (!isBlurhash(hash)) return null;
+  const value = decode83(hash.slice(2, 6));
+  return {r: value >> 16, g: (value >> 8) & 255, b: value & 255};
+}
+
 export function isBlurhash(hash: string): boolean {
   if (hash.length < 6) return false;
   try {

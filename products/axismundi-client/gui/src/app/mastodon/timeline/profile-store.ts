@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { MastodonServer } from "../mastodon-server";
 import { errorText } from "../admin/admin-model";
 import type { Anchor } from "./scroll-anchor";
+import type { Follows, MastodonAccountPage, MastodonListedAccount, MastodonRelationship } from "../accounts/account-list-model";
 import { DEFAULT_FILTER, type MastodonProfile, type MastodonProfilePage, type MastodonStatus, type ProfileFilter, type ProfileListKey,
   filterKey } from "./timeline-model";
 
@@ -20,6 +21,18 @@ export class ProfileList {
   anchor: Anchor | null = null;
 }
 
+/** Who follows a profile, or whom it follows, as read so far; with the signed-in account's relationship to each row. */
+export class FollowList {
+  readonly items = signal<MastodonListedAccount[]>([]);
+  readonly next = signal<string | null>(null);
+  readonly loading = signal(false);
+  readonly loaded = signal(false);
+  readonly error = signal("");
+  /** By account id; read once per page. A failed read leaves rows without badges, the list still shows. */
+  readonly relationships = signal<ReadonlyMap<string, MastodonRelationship>>(new Map());
+  anchor: Anchor | null = null;
+}
+
 /** A profile as read, with its tabs. */
 export class ProfileEntry {
   readonly profile = signal<MastodonProfile | null>(null);
@@ -30,6 +43,17 @@ export class ProfileEntry {
   list(key: ProfileListKey): ProfileList {
     let list = this.lists.get(key);
     if (!list) this.lists.set(key, list = new ProfileList());
+    return list;
+  }
+  /** The signed-in account's relationship to this profile; null until read (or when it could not be). */
+  readonly relationship = signal<MastodonRelationship | null>(null);
+  relationshipAsked = false;
+  /** Mastodon web's "Show profile anyway" for an account limited by moderators. */
+  readonly revealed = signal(false);
+  private readonly follows = new Map<Follows, FollowList>();
+  followList(which: Follows): FollowList {
+    let list = this.follows.get(which);
+    if (!list) this.follows.set(which, list = new FollowList());
     return list;
   }
   constructor(readonly id: string) {}
@@ -90,6 +114,48 @@ export class ProfileStore {
       profile => { if (generation === this.generation) entry.profile.set(profile); },
       error => { if (generation === this.generation) entry.error.set(errorText(error, "this profile")); },
     ).finally(() => { if (generation === this.generation) entry.loading.set(false); });
+  }
+
+  /** The signed-in account's relationship to the profile, once per entry. */
+  readRelationship(entry: ProfileEntry): void {
+    const connectionId = this.server.connectionId();
+    if (connectionId === null || entry.relationshipAsked) return;
+    entry.relationshipAsked = true;
+    const generation = this.generation;
+    void invoke<MastodonRelationship[]>("mastodon_relationships", {connectionId, ids: [entry.id]}).then(
+      found => { if (generation === this.generation) entry.relationship.set(found.find(row => row.id === entry.id) ?? null); },
+      () => { if (generation === this.generation) entry.relationshipAsked = false; },
+    );
+  }
+
+  /**
+   * Who follows the profile, or whom it follows: the first page unless it is here, or the next with `more`. Each
+   * page's relationships are asked for in one request after it; if that fails the rows show without them.
+   */
+  loadFollows(entry: ProfileEntry, which: Follows, more = false): void {
+    const connectionId = this.server.connectionId(), list = entry.followList(which);
+    if (connectionId === null || list.loading()) return;
+    if (more ? list.next() === null : list.loaded()) return;
+    const generation = this.generation;
+    list.loading.set(true);
+    list.error.set("");
+    void invoke<MastodonAccountPage>("mastodon_account_follows", {connectionId, id: entry.id, which, maxId: more ? list.next() : null})
+      .then(page => {
+        if (generation !== this.generation) return;
+        const known = new Set(list.items().map(row => row.account.id));
+        const fresh = page.items.filter(row => !known.has(row.account.id));
+        list.items.update(items => [...items, ...fresh]);
+        list.next.set(page.next);
+        list.loaded.set(true);
+        const ids = fresh.map(row => row.account.id);
+        if (!ids.length) return;
+        void invoke<MastodonRelationship[]>("mastodon_relationships", {connectionId, ids}).then(found => {
+          if (generation !== this.generation) return;
+          list.relationships.update(known => new Map([...known, ...found.map(row => [row.id, row] as const)]));
+        }, () => {});
+      }, error => {
+        if (generation === this.generation) list.error.set(errorText(error, which === "followers" ? "followers" : "follows"));
+      }).finally(() => { if (generation === this.generation) list.loading.set(false); });
   }
 
   /** The first page of a list unless it is here, or the next page with `more`. */

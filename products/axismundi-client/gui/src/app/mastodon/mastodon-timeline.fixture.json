@@ -1,4 +1,31 @@
 {
+  "follows": {
+    "items": [
+      {
+        "account": {
+          "acct": "b@example.org",
+          "avatar": "https://files.mastodon.social/b.png",
+          "bot": false,
+          "displayName": ":soup: B",
+          "emojis": [
+            {
+              "shortcode": "soup",
+              "staticUrl": "https://files.example.org/soup.png",
+              "url": "https://files.example.org/soup.png"
+            }
+          ],
+          "followersCount": 12,
+          "id": "2",
+          "url": "https://example.org/@b",
+          "username": "b"
+        },
+        "lastStatusAt": null,
+        "statusesCount": 40,
+        "verified": "<a href=\"https://example.org\" rel=\"me\">example.org</a>"
+      }
+    ],
+    "next": "9"
+  },
   "home": {
     "items": [
       {
@@ -400,7 +427,9 @@
     "followingCount": 3,
     "group": false,
     "header": null,
+    "hideCollections": false,
     "id": "2",
+    "limited": false,
     "locked": false,
     "moved": {
       "acct": "b@new.example",
@@ -415,6 +444,7 @@
     },
     "note": "<p>Cooks <a href=\"https://example.org/tags/soup\" class=\"mention hashtag\">#soup</a></p>",
     "statusesCount": 40,
+    "suspended": false,
     "url": "https://example.org/@b",
     "username": "b"
   },
@@ -509,6 +539,15 @@
     "expandMedia": "default",
     "expandSpoilers": false
   },
+  "relationships": [
+    {
+      "blockedBy": false,
+      "followedBy": true,
+      "following": true,
+      "id": "2",
+      "requested": false
+    }
+  ],
   "requests": {
     "items": [
       {

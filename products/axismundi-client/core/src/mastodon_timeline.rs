@@ -209,6 +209,14 @@ pub struct Profile {
     pub emojis: Vec<Emoji>,
     /// The account it moved to, if it did.
     pub moved: Option<Author>,
+    /// Suspended by its server: Mastodon web shows "Account suspended" in place of its lists.
+    pub suspended: bool,
+    /// Limited by this server's moderators: Mastodon web hides its lists until "Show profile anyway".
+    pub limited: bool,
+    /// The account chose not to show whom it follows and who follows it.
+    pub hide_collections: bool,
+    /// The day of its last post (`YYYY-MM-DD`), what an account list's "Last active" reads.
+    pub last_status_at: Option<String>,
 }
 
 /// A profile field: its value is HTML (a link, usually).
@@ -245,6 +253,10 @@ pub fn profile(value: &Value) -> Profile {
         }).collect()).unwrap_or_default(),
         emojis: emojis(value),
         moved: present(value, "moved").as_ref().map(author),
+        suspended: flag(value, "suspended"),
+        limited: flag(value, "limited"),
+        hide_collections: flag(value, "hide_collections"),
+        last_status_at: some(value, "last_status_at"),
     }
 }
 

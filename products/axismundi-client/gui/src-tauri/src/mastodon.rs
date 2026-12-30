@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axismundi_client_core::mastodon::{self, Instance, Me, Secret};
+use axismundi_client_core::mastodon_accounts as accounts;
 use axismundi_client_core::mastodon_admin as admin_api;
 use axismundi_client_core::mastodon_notifications as notices;
 use axismundi_client_core::mastodon_timeline as timeline;
@@ -534,6 +535,20 @@ pub async fn mastodon_thread(connection_id: u32, id: String, state: tauri::State
     run_admin(&state, connection_id, move |client| Ok(Thread { status: timeline::one(client, &id)?, context: timeline::context(client, &id)? })).await
 }
 
+/// Who follows an account, or whom it follows: one page, `max_id` from the page before.
+#[tauri::command]
+pub async fn mastodon_account_follows(connection_id: u32, id: String, which: accounts::Follows, max_id: Option<String>,
+    state: tauri::State<'_, Connection>) -> Result<accounts::AccountPage, AdminError> {
+    run_admin(&state, connection_id, move |client| accounts::follows(client, &id, which, max_id.as_deref())).await
+}
+
+/// The signed-in account's relationships to these accounts, in one request.
+#[tauri::command]
+pub async fn mastodon_relationships(connection_id: u32, ids: Vec<String>, state: tauri::State<'_, Connection>)
+    -> Result<Vec<accounts::Relationship>, AdminError> {
+    run_admin(&state, connection_id, move |client| accounts::relationships(client, &ids)).await
+}
+
 /// A profile, the signed-in account's or anyone's.
 #[tauri::command]
 pub async fn mastodon_account(connection_id: u32, id: String, state: tauri::State<'_, Connection>) -> Result<timeline::Profile, AdminError> {
@@ -765,6 +780,9 @@ mod tests {
             "requests": notices::RequestPage { items: vec![notices::NotificationRequest {
                 id: "5".into(), account: timeline::author(&notified["accounts"][2]), limited: false, count: 2, last_status: None }], next: None },
             "unread": Unread { count: 3, marker: Some("44".into()) },
+            "follows": accounts::AccountPage { items: vec![accounts::listed(&account)], next: Some("9".into()) },
+            "relationships": vec![accounts::Relationship { id: profile.id.clone(), following: true, requested: false, followed_by: true,
+                blocked_by: false }],
             "policy": notices::Policy { for_not_following: "accept".into(), for_not_followers: "accept".into(), for_new_accounts: "accept".into(),
                 for_private_mentions: "filter".into(), for_limited_accounts: "filter".into(), for_bots: "accept".into(),
                 pending_requests_count: 1, pending_notifications_count: 2 }});

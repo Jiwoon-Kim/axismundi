@@ -67,8 +67,9 @@
         </p>
         <p class="counts">
           <span><strong>{{ p.statusesCount }}</strong> Posts</span>
-          <span><strong>{{ p.followingCount }}</strong> Following</span>
-          <span><strong>{{ p.followersCount }}</strong> Followers</span>
+          <!-- Mastodon web's account header: both counts open the lists. -->
+          <a [routerLink]="[...profileLink(p.id), 'following']"><strong>{{ p.followingCount }}</strong> Following</a>
+          <a [routerLink]="[...profileLink(p.id), 'followers']"><strong>{{ p.followersCount }}</strong> Followers</a>
         </p>
       </section>
 

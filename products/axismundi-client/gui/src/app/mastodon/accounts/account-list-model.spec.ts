@@ -1,0 +1,70 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  type MastodonAccountPage, type MastodonListedAccount, type MastodonRelationship, accountsTotal, lastActive, listBlock,
+  listedFromProfile, meBelongs, remoteDomain, withMeFirst,
+} from "./account-list-model.ts";
+import type { MastodonProfile } from "../timeline/timeline-model.ts";
+
+const fixture: {follows: MastodonAccountPage; relationships: MastodonRelationship[]; profile: MastodonProfile} =
+  JSON.parse(readFileSync(new URL("../mastodon-timeline.fixture.json", import.meta.url), "utf8"));
+
+test("a list page and relationships come in the shape the rows read", () => {
+  const row = fixture.follows.items[0]!;
+  assert.equal(typeof row.account.followersCount, "number");
+  assert.equal(typeof row.statusesCount, "number");
+  assert.ok(row.verified === null || row.verified.includes("<a"));
+  assert.equal(fixture.follows.next, "9");
+  const rel = fixture.relationships[0]!;
+  assert.deepEqual(Object.keys(rel).sort(), ["blockedBy", "followedBy", "following", "id", "requested"]);
+  assert.equal(typeof fixture.profile.hideCollections, "boolean");
+  assert.equal(typeof fixture.profile.limited, "boolean");
+});
+
+test("the total and the remote domain read as Mastodon web's", () => {
+  assert.equal(accountsTotal(1), "1 account");
+  assert.equal(accountsTotal(44), "44 accounts");
+  assert.equal(remoteDomain("bob"), null);
+  assert.equal(remoteDomain("bob@example.org"), "example.org");
+});
+
+test("the signed-in account is taken out of the list and put first where it belongs", () => {
+  const row = (id: string) => ({...fixture.follows.items[0]!, account: {...fixture.follows.items[0]!.account, id}}) as MastodonListedAccount;
+  const me = row("1");
+  assert.deepEqual(withMeFirst([row("2"), me, row("3")], "1", me).map(r => r.account.id), ["1", "2", "3"]);
+  // The relationship (or one's own profile) could not be read: the server's row for the signed-in account stays.
+  assert.deepEqual(withMeFirst([row("2"), me], "1", null).map(r => r.account.id), ["2", "1"]);
+  const rel = (following: boolean, followedBy: boolean) => ({id: "9", following, requested: false, followedBy, blockedBy: false});
+  assert.equal(meBelongs("followers", rel(true, false)), true);
+  assert.equal(meBelongs("followers", rel(false, true)), false);
+  assert.equal(meBelongs("following", rel(false, true)), true);
+  assert.equal(meBelongs("following", null), false);
+  const mine = listedFromProfile(fixture.profile);
+  assert.equal(mine.account.id, fixture.profile.id);
+  assert.equal(mine.statusesCount, fixture.profile.statusesCount);
+});
+
+test("what keeps a list from showing, in Mastodon web's order", () => {
+  const p = (extra: Partial<MastodonProfile>) => ({...fixture.profile, id: "9", suspended: false, limited: false, ...extra});
+  const rel = (extra: Partial<MastodonRelationship>) => ({id: "9", following: false, requested: false, followedBy: false, blockedBy: false, ...extra});
+  assert.equal(listBlock(p({suspended: true, limited: true}), rel({blockedBy: true}), "1", false), "suspended");
+  assert.equal(listBlock(p({limited: true}), rel({blockedBy: true}), "1", false), "hidden");
+  assert.equal(listBlock(p({limited: true}), rel({following: true}), "1", false), null);
+  assert.equal(listBlock(p({limited: true}), rel({requested: true}), "1", false), null);
+  assert.equal(listBlock(p({limited: true}), null, "9", false), null, "one's own profile");
+  assert.equal(listBlock(p({limited: true}), null, "1", true), null, "shown anyway");
+  assert.equal(listBlock(p({}), rel({blockedBy: true}), "1", false), "blocked");
+  assert.equal(listBlock(p({}), null, "1", false), null);
+});
+
+test("last active reads a date as Mastodon web's long relative time", () => {
+  const now = Date.parse("2026-12-30T09:00:00Z");
+  assert.equal(lastActive(null, now), "-");
+  assert.equal(lastActive("2026-12-30", now), "today");
+  assert.equal(lastActive("2026-12-29", now), "1 day ago");
+  assert.equal(lastActive("2026-12-23", now), "7 days ago");
+  assert.match(lastActive("2026-12-20", now), /^Dec 2\d$/);
+  assert.match(lastActive("2025-03-04", now), /2025/);
+  assert.equal(lastActive("2027-01-05", now), "today", "a future date reads as now");
+});

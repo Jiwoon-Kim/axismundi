@@ -66,6 +66,10 @@ export type MastodonProfile = {
   /** The custom emoji in the display name, the bio and the fields. */
   emojis: MastodonEmoji[];
   moved: MastodonAuthor | null;
+  suspended: boolean;
+  limited: boolean;
+  hideCollections: boolean;
+  lastStatusAt: string | null;
 };
 
 export type ProfileTab = "activity" | "media";

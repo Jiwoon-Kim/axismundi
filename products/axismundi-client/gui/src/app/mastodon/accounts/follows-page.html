@@ -1,0 +1,103 @@
+<div class="scroller" #scroller (scroll)="scrolled()">
+  <div class="column">
+    @let p = entry().profile();
+    @let l = list();
+    <header class="bar">
+      <button matIconButton type="button" aria-label="Back" matTooltip="Back" (click)="back()"><mat-icon>arrow_back</mat-icon></button>
+      <h1>{{ title[which()] }} @if (p) { <app-mastodon-text [text]="authorName(p)" [emojis]="p.emojis" [connectionId]="server.connectionId()" /> }</h1>
+      @if (entry().loading() || l.loading()) { <mat-progress-bar mode="indeterminate" /> }
+    </header>
+
+    @if (entry().error()) {
+      <div class="failed" role="alert">
+        <p class="error">{{ entry().error() }}</p>
+        <button matButton="outlined" type="button" (click)="retry()">Try again</button>
+      </div>
+    }
+
+    @if (p) {
+      @let total = which() === "followers" ? p.followersCount : p.followingCount;
+      @if (total) { <h2 class="subtitle">{{ accountsTotal(total) }}</h2> }
+      @if (p.id === server.summary()?.me?.id && p.hideCollections) {
+        <!-- Mastodon web links to its own profile editor; this app has none yet, so the place is named only. -->
+        <p class="callout">This is only visible to you. To show this list to others, go to Edit profile &gt; Profile display settings &gt;
+          Show ‘Followers’ and ‘Following’.</p>
+      }
+
+      <div role="feed" [attr.aria-label]="title[which()] + ' ' + authorName(p)" [attr.aria-busy]="l.loading()">
+        @for (row of rows(); track row.account.id) {
+          @let a = row.account;
+          <article class="account" [attr.data-row]="a.id" [attr.aria-label]="authorName(a)">
+            <div class="lockup">
+              <a class="avatar" [routerLink]="profileLink(a.id)" tabindex="-1" aria-hidden="true">
+                @if (a.avatar; as avatar) { <app-ap-image [url]="avatar" [alt]="''" [connectionId]="server.connectionId()" /> }
+              </a>
+              <a class="who" [routerLink]="profileLink(a.id)">
+                <span class="name"><app-mastodon-text [text]="authorName(a)" [emojis]="a.emojis" [connectionId]="server.connectionId()" />
+                  @if (followsYou(a.id)) { <span class="badge"><mat-icon aria-hidden="true">person</mat-icon>Follows you</span> }
+                </span>
+                <span class="handle">{{ handle(a, server.domain()) }}</span>
+              </a>
+            </div>
+            <ul class="numbers">
+              <li [title]="a.followersCount.toLocaleString()">Followers<strong>{{ shortNumber(a.followersCount) }}</strong></li>
+              <li [title]="row.statusesCount.toLocaleString()">Posts<strong>{{ shortNumber(row.statusesCount) }}</strong></li>
+              <li>Last active<strong>{{ lastActive(row.lastStatusAt) }}</strong></li>
+              @if (row.verified; as link) {
+                <li class="verified"><mat-icon aria-label="Verified link">verified</mat-icon>
+                  <app-mastodon-content [html]="link" [emojis]="a.emojis" [connectionId]="server.connectionId()" /></li>
+              }
+            </ul>
+          </article>
+        }
+      </div>
+
+      @switch (block()) {
+        @case ("suspended") { <p class="empty">Account suspended</p> }
+        @case ("hidden") {
+          <div class="limited">
+            <p>This profile or server has been hidden by the moderators of {{ server.domain() }}.</p>
+            <button matButton="outlined" type="button" (click)="reveal()">Show profile anyway</button>
+          </div>
+        }
+        @case ("blocked") { <p class="empty">Profile unavailable</p> }
+        @default {
+          @if (l.loaded() && !rows().length) {
+            @if (p.hideCollections) {
+              <p class="empty">This user has chosen to not make this information available</p>
+            } @else if (remoteDomain(p.acct); as domain) {
+              <ng-container *ngTemplateOutlet="remote; context: {domain}" />
+            } @else {
+              <p class="empty">{{ emptyText[which()] }}</p>
+            }
+          }
+          @if (othersHidden()) { <p class="empty">{{ hiddenOthers[which()] }}</p> }
+        }
+      }
+
+      @if (l.error()) {
+        <div class="failed" role="alert">
+          <p class="error">{{ l.error() }}</p>
+          <button matButton="outlined" type="button" (click)="retry()">Try again</button>
+        </div>
+      }
+      <div class="end">
+        @if (l.loading()) {
+          <mat-progress-bar mode="indeterminate" />
+        } @else if (l.next() && !l.error() && !block()) {
+          <button matButton="outlined" type="button" (click)="more()">More</button>
+        } @else if (l.loaded() && rows().length && !block() && remoteDomain(p.acct); as domain) {
+          <ng-container *ngTemplateOutlet="remote; context: {domain}" />
+        }
+      </div>
+    }
+  </div>
+</div>
+
+<!-- Mastodon web's TimelineHint for a remote account: the server knows only part of its follows. -->
+<ng-template #remote let-domain="domain">
+  <div class="hint">
+    <p>{{ remoteText[which()].message }}</p>
+    <a href="" (click)="$event.preventDefault(); openLink(entry().profile()?.url ?? null)">{{ remoteText[which()].label }} <strong>{{ domain }}</strong></a>
+  </div>
+</ng-template>

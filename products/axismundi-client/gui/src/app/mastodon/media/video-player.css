@@ -1,0 +1,54 @@
+/* Mastodon web's .video-player (styles/mastodon/components.scss): the video on black at its own ratio, the controls
+   over its bottom on a gradient (85% to 45% to clear), a 24px seek bar whose 4px track sits 14px down, white at 35%
+   for the track, 20% for what is buffered, white for what is played, 12px handles. */
+:host { display: block; block-size: 100%; }
+.player { position: relative; display: flex; box-sizing: border-box; block-size: 100%; overflow: hidden;
+  color: #fff; background: #000; outline: none; }
+.player:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+video { display: block; inline-size: 100%; block-size: 100%; object-fit: contain; }
+.poster { position: absolute; inset: 0; cursor: pointer; }
+.poster app-ap-image { --ap-image-position: 50% 50%; }
+.poster ::ng-deep img { object-fit: contain; }
+mat-icon { font-variation-settings: "FILL" 1; }
+
+.controls { position: absolute; inset: auto 0 0; z-index: 1; padding: 0 15px;
+  background: linear-gradient(0deg, rgb(0 0 0 / 85%) 0, rgb(0 0 0 / 45%) 60%, transparent);
+  opacity: 0; pointer-events: none; }
+.controls.active, .player:focus-within .controls { opacity: 1; pointer-events: auto; }
+@media (prefers-reduced-motion: no-preference) { .controls { transition: opacity 0.1s ease; } }
+
+.seek { position: relative; block-size: 24px; cursor: pointer; touch-action: none; }
+.seek::before, .buffer, .played { position: absolute; inset-block-start: 14px; inset-inline-start: 0; block-size: 4px;
+  border-radius: 4px; }
+.seek::before { content: ""; inset-inline-end: 0; background: rgb(255 255 255 / 35%); }
+.buffer { background: rgb(255 255 255 / 20%); }
+.played { background: #fff; }
+.handle { position: absolute; inset-block-start: 10px; inline-size: 12px; block-size: 12px; margin-inline-start: -6px;
+  border-radius: 50%; background: #fff; box-shadow: 1px 2px 6px rgb(0 0 0 / 40%); opacity: 0; }
+.seek:hover .handle, .seek:focus-visible .handle { opacity: 1; }
+.seek:focus-visible { outline: 2px solid #fff; outline-offset: 0; }
+
+.buttons { display: flex; align-items: center; gap: 5px; margin: 0 -5px; padding-block-end: 8px; }
+button { border: 0; background: transparent; color: rgb(255 255 255 / 75%); cursor: pointer; padding: 5px;
+  display: inline-flex; align-items: center; }
+button:hover, button:focus-visible { color: #fff; }
+button:focus-visible { outline: 2px solid #fff; outline-offset: 0; }
+button mat-icon { inline-size: 24px; block-size: 24px; font-size: 24px; }
+button.text { font: var(--mat-sys-label-large); font-weight: 700; }
+.time { margin: 0 5px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.spacer { flex: 1; }
+/* As the audio player's volume: Mastodon's 50px bar of 4px track and a 12px handle, here white as Mastodon's video. */
+.volume { inline-size: 50px; min-inline-size: 50px; margin: 0 16px 0 6px;
+  --mat-slider-active-track-height: 4px;
+  --mat-slider-inactive-track-height: 4px;
+  --mat-slider-handle-height: 12px;
+  --mat-slider-handle-width: 12px;
+  --mat-slider-handle-elevation: 1px 2px 6px rgb(0 0 0 / 40%);
+  --mat-slider-active-track-color: #fff;
+  --mat-slider-handle-color: #fff;
+  --mat-slider-focus-handle-color: #fff;
+  --mat-slider-hover-handle-color: #fff;
+  --mat-slider-inactive-track-color: rgb(255 255 255 / 35%);
+  --mat-slider-ripple-color: transparent;
+  --mat-slider-hover-state-layer-color: transparent;
+  --mat-slider-focus-state-layer-color: rgb(255 255 255 / 20%); }

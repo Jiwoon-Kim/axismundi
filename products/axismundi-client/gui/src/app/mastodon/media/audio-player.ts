@@ -3,16 +3,12 @@ import { MatIcon } from "@angular/material/icon";
 import { MatSlider, MatSliderThumb } from "@angular/material/slider";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ApImageComponent } from "../../activitypub/ap-image.component";
-import { formatTime, frequencyBands, PLAYER_KEY, type PlayerVolume, readVolume, seekFraction, type Spring, springStep, stepVolume } from "./audio-player-model";
+import { formatTime, frequencyBands, type PlayerVolume, seekFraction, type Spring, springStep, stepVolume } from "./audio-player-model";
+import { playerVolume, setPlayerVolume } from "./player-volume";
 
 /** Mastodon web's HOVER_FADE_DELAY: the bottom bar stays this long after the pointer last moved. */
 const HOVER_FADE_DELAY = 4000;
 
-/** One volume for every player of the route: a change shows at once in the players already on screen, and is kept. */
-let shared: ReturnType<typeof signal<PlayerVolume>> | undefined;
-function sharedSound() {
-  return shared ??= signal<PlayerVolume>(readVolume(localStorage.getItem(PLAYER_KEY)));
-}
 
 /** The sound graph of one player: the element's output through an analyser, and a gain for the volume (Mastodon's). */
 type Graph = {context: AudioContext; analyser: AnalyserNode; gain: GainNode; source?: MediaElementAudioSourceNode};
@@ -68,7 +64,7 @@ export class AudioPlayer {
   private readonly loadedDuration = signal<number | null>(null);
   protected readonly length = computed(() => this.loadedDuration() ?? this.duration() ?? 0);
   protected readonly buffered = signal(0);
-  protected readonly sound = sharedSound().asReadonly();
+  protected readonly sound = playerVolume();
   protected readonly progress = computed(() => this.length() ? Math.min(100, this.current() / this.length() * 100) : 0);
   protected readonly time = computed(() => `${formatTime(this.current())} / ${formatTime(this.length())}`);
   // Mastodon web's defaults when the server sent no colours: white on black.
@@ -284,8 +280,7 @@ export class AudioPlayer {
   }
 
   private setSound(sound: PlayerVolume): void {
-    sharedSound().set(sound);
-    localStorage.setItem(PLAYER_KEY, JSON.stringify(sound));
+    setPlayerVolume(sound);
   }
 
   private applySound(audio: HTMLAudioElement): void {

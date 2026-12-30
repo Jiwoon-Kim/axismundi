@@ -1,0 +1,39 @@
+<div class="player" tabindex="0" role="group" [attr.aria-label]="description() || 'Video'"
+  (keydown)="key($event)" (mouseenter)="wake()" (mousemove)="wake()" (mouseleave)="rest()" (touchend)="wake()">
+  <video #video preload="none" playsinline [attr.aria-label]="description() || null" [title]="description() ?? ''"
+    (click)="toggle()" (play)="played(video)" (pause)="played(video)" (ended)="played(video)"
+    (loadeddata)="framed.set(true); timed(video)" (timeupdate)="timed(video)" (progress)="timed(video)"
+    (durationchange)="timed(video)" (error)="error()"></video>
+
+  @if (!framed() && poster(); as poster) {
+    <!-- The poster through the image reader until the video has a frame; a click on it plays, as on the video. -->
+    <div class="poster" (click)="toggle()"><app-ap-image [url]="poster" alt="" [connectionId]="connectionId()" /></div>
+  }
+
+  <div class="controls" [class.active]="paused() || hovered()">
+    <div #seek class="seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" [attr.aria-valuemax]="length()"
+      [attr.aria-valuenow]="current()" [attr.aria-valuetext]="time()" (pointerdown)="seekTo($event)">
+      <div class="buffer" [style.inline-size.%]="buffered()"></div>
+      <div class="played" [style.inline-size.%]="progress()"></div>
+      <span class="handle" [style.inset-inline-start.%]="progress()"></span>
+    </div>
+    <div class="buttons">
+      <button type="button" [attr.aria-label]="paused() ? 'Play' : 'Pause'" [title]="paused() ? 'Play' : 'Pause'" (click)="toggle()">
+        <mat-icon>{{ paused() ? "play_arrow" : "pause" }}</mat-icon></button>
+      <button type="button" [attr.aria-label]="sound().muted ? 'Unmute' : 'Mute'" [title]="sound().muted ? 'Unmute' : 'Mute'"
+        (click)="toggleMute()"><mat-icon>{{ sound().muted || sound().volume === 0 ? "volume_off" : "volume_up" }}</mat-icon></button>
+      <mat-slider class="volume" min="0" max="1" step="0.05">
+        <input matSliderThumb aria-label="Volume" [value]="sound().muted ? 0 : sound().volume"
+          (input)="setVolume($any($event.target).value)" />
+      </mat-slider>
+      @if (detailed()) {
+        <span class="time" aria-hidden="true">{{ time() }}</span>
+      }
+      <span class="spacer"></span>
+      @if (failed()) {
+        <!-- The WebView could not play the file (a format it lacks, or the server refused): it can still be opened. -->
+        <button type="button" class="text" (click)="openOutside()">Can't play · Open</button>
+      }
+    </div>
+  </div>
+</div>

@@ -14,6 +14,7 @@ import { HomeFeed } from "./home-feed";
 import { MatDialog } from "@angular/material/dialog";
 import { openMediaViewer } from "../media/media-viewer";
 import { AudioPlayer } from "../media/audio-player";
+import { VideoPlayer } from "../media/video-player";
 import { viewerStart } from "../media/media-viewer-model";
 import { type MastodonAuthor, type MastodonMedia, type MastodonStatus, VISIBILITY, replyLine, authorName, counted, focusPosition, galleryRatio, handle, mediaState, pollShare,
   profileLink, shortTime, shown } from "./timeline-model";
@@ -25,7 +26,7 @@ import { type MastodonAuthor, type MastodonMedia, type MastodonStatus, VISIBILIT
  */
 @Component({
   selector: "app-mastodon-status",
-  imports: [DatePipe, RouterLink, MatButton, MatIconButton, MatIcon, MatTooltip, ApImageComponent, MastodonBlurhash, AudioPlayer, MastodonContent, MastodonQuote, MastodonText, HashtagBar],
+  imports: [DatePipe, RouterLink, MatButton, MatIconButton, MatIcon, MatTooltip, ApImageComponent, MastodonBlurhash, AudioPlayer, VideoPlayer, MastodonContent, MastodonQuote, MastodonText, HashtagBar],
   templateUrl: "./status-card.html",
   styleUrl: "./status-card.css",
 })
@@ -47,6 +48,11 @@ export class StatusCard {
   protected readonly folded = computed(() => this.feed.folded(this.status()));
   protected readonly hidden = computed(() => this.feed.hidden(this.status()));
   protected readonly mediaState = computed(() => mediaState(this.status(), this.folded(), this.hidden()));
+  /** A status's one video, shown, with a file to play: the card plays it (Mastodon web's Video); a GIFV is a tile. */
+  protected readonly videoPlayer = computed(() => {
+    const media = this.media();
+    return this.mediaState() === "shown" && media.length === 1 && media[0]!.kind === "video" && media[0]!.url ? media[0]! : null;
+  });
   /** A shown audio attachment with a file to play: the card plays it (Mastodon web's Audio), the rest open outside. */
   protected readonly player = computed(() => {
     const media = this.media();

@@ -81,6 +81,10 @@
             <app-mastodon-audio class="tile" [url]="audio.url!" [poster]="audio.previewUrl" [colors]="audio.colors"
               [duration]="audio.duration" [description]="audio.description" [connectionId]="connectionId()"
               (hide)="setMedia($event, false)" />
+          } @else if (videoPlayer(); as video) {
+            <!-- Mastodon web plays a status's one video where it is (status/attachments.tsx, features/video). -->
+            <app-mastodon-video class="tile" [url]="video.url!" [poster]="video.previewUrl" [duration]="video.duration"
+              [description]="video.description" [connectionId]="connectionId()" [detailed]="focus()" />
           } @else {
           @for (item of media(); track item.id) {
             <!-- Mastodon web's tile: the blurhash until the image arrives (and in its place while hidden), the image

@@ -195,7 +195,8 @@ fn fetch_image_up_to(address: &url::Url, max_hops: u8, trusted_origins: &[String
 
 fn raster_matches(mime: &str, bytes: &[u8]) -> bool {
     match mime {
-        "image/png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        // An animated PNG is a PNG (same signature); some servers send it as image/apng.
+        "image/png" | "image/apng" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
         "image/jpeg" => bytes.starts_with(b"\xff\xd8\xff"),
         "image/gif" => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
         "image/webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
@@ -374,5 +375,7 @@ mod tests {
         ));
         assert!(!raster_matches("image/svg+xml", b"<svg/>"));
         assert!(raster_matches("image/gif", b"GIF89a"));
+        assert!(raster_matches("image/apng", b"\x89PNG\r\n\x1a\n"));
+        assert!(!raster_matches("image/apng", b"GIF89a"));
     }
 }

@@ -14,6 +14,12 @@ function httpUrl(value: string | null): URL | null {
   return url && ["http:", "https:"].includes(url.protocol) && !url.username && !url.password ? url : null;
 }
 
+/** The reader asked the system for less motion, or to save data: emoji stay still. */
+function stillPreferred(): boolean {
+  const connection = (navigator as Navigator & {connection?: {saveData?: boolean}}).connection;
+  return matchMedia("(prefers-reduced-motion: reduce)").matches || connection?.saveData === true;
+}
+
 /** Blob URLs made for one render, revoked together; loads that finish after it are dropped. */
 class Loads {
   disposed = false;
@@ -21,19 +27,32 @@ class Loads {
   private readonly pending = new Map<string, Promise<ArrayBuffer>>();
   constructor(private readonly connectionId: number | null) {}
 
-  /** The shortcode as text until its image arrives, and after a failure. */
+  /**
+   * The shortcode as text until its image arrives, and after a failure. The image is the emoji's own `url`, animated if
+   * it is; its `static_url` only when the reader asked the system for less motion or to save data, or when `url` cannot
+   * be read (as Mastodon web falls back to it on an error).
+   * NON-STANDARD: Mastodon web shows `static_url` unless the account's "auto_play" setting (off by default) is on, and
+   * animates an emoji only while the pointer is over it; this client animates by default.
+   */
   emoji(emoji: MastodonEmoji): HTMLElement {
     const code = `:${emoji.shortcode}:`;
     const label = document.createElement("span");
     label.textContent = code;
-    const url = httpUrl(emoji.staticUrl);
-    if (!url || url.protocol !== "https:") return label;
-    let request = this.pending.get(url.href);
-    if (!request) {
-      // The shared remote-image loader: no credentials, raster and size checks. It decides nothing about emoji.
-      request = invoke<ArrayBuffer>("read_ap_image", {url: url.href, followRedirects: false, connectionId: this.connectionId});
-      this.pending.set(url.href, request);
-    }
+    const still = httpUrl(emoji.staticUrl), moving = httpUrl(emoji.url);
+    const candidates = [...(stillPreferred() ? [still] : [moving, still])]
+      .filter((url): url is URL => !!url && url.protocol === "https:")
+      .filter((url, index, all) => all.findIndex(other => other.href === url.href) === index);
+    if (!candidates.length) return label;
+    const read = (url: URL) => {
+      let request = this.pending.get(url.href);
+      if (!request) {
+        // The shared remote-image loader: no credentials, raster and size checks. It decides nothing about emoji.
+        request = invoke<ArrayBuffer>("read_ap_image", {url: url.href, followRedirects: false, connectionId: this.connectionId});
+        this.pending.set(url.href, request);
+      }
+      return request;
+    };
+    const request = candidates.slice(1).reduce((first, next) => first.catch(() => read(next)), read(candidates[0]!));
     void request.then(bytes => {
       if (this.disposed) return;
       const img = document.createElement("img");

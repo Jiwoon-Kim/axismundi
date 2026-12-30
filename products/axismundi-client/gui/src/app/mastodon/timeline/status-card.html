@@ -125,6 +125,8 @@
         </button>
       }
 
+      @if (!folded()) { <app-mastodon-hashtag-bar class="tags" [tags]="s.tags" /> }
+
       <!-- Mastodon web's action bar: reply, boost, like with counts, then the rest at the end. Counts only until
            the write actions come; "open on its server" stands where Share is. -->
       <footer class="actions">

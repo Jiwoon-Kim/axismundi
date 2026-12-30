@@ -9,6 +9,7 @@ import { MastodonContent, MastodonText } from "./mastodon-content";
 import { ApImageComponent } from "../../activitypub/ap-image.component";
 import { MastodonBlurhash } from "./mastodon-blurhash";
 import { MastodonQuote } from "./mastodon-quote";
+import { HashtagBar } from "../hashtag/hashtag-bar";
 import { HomeFeed } from "./home-feed";
 import { type MastodonAuthor, type MastodonMedia, type MastodonStatus, VISIBILITY, replyLine, authorName, counted, focusPosition, handle, mediaState, pollShare,
   profileLink, shortTime, shown } from "./timeline-model";
@@ -20,7 +21,7 @@ import { type MastodonAuthor, type MastodonMedia, type MastodonStatus, VISIBILIT
  */
 @Component({
   selector: "app-mastodon-status",
-  imports: [DatePipe, RouterLink, MatButton, MatIconButton, MatIcon, MatTooltip, ApImageComponent, MastodonBlurhash, MastodonContent, MastodonQuote, MastodonText],
+  imports: [DatePipe, RouterLink, MatButton, MatIconButton, MatIcon, MatTooltip, ApImageComponent, MastodonBlurhash, MastodonContent, MastodonQuote, MastodonText, HashtagBar],
   templateUrl: "./status-card.html",
   styleUrl: "./status-card.css",
 })

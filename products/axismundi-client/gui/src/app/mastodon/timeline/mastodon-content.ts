@@ -1,11 +1,12 @@
 import { Component, ElementRef, effect, inject, input, signal, viewChild } from "@angular/core";
-import { MatMenu, MatMenuItem, MatMenuTrigger } from "@angular/material/menu";
+import { MatMenuTrigger } from "@angular/material/menu";
+import { HashtagMenu } from "../hashtag/hashtag-menu";
 import { Router } from "@angular/router";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import DOMPurify from "dompurify";
 import { type MastodonEmoji, emojiParts, keptClasses } from "./mastodon-content-model";
-import { browseText, hashtagOf, tagLink, tagName } from "../hashtag/hashtag-model";
+import { hashtagOf, tagName } from "../hashtag/hashtag-model";
 import { type MastodonMention, type MastodonTag, profileLink } from "./timeline-model";
 
 function httpUrl(value: string | null): URL | null {
@@ -94,19 +95,13 @@ function sanitize(html: string): DocumentFragment {
  */
 @Component({
   selector: "app-mastodon-content",
-  imports: [MatMenu, MatMenuItem, MatMenuTrigger],
+  imports: [MatMenuTrigger, HashtagMenu],
   template: `<div #body class="content" dir="auto" [attr.lang]="language()" (click)="open($event)" (auxclick)="open($event)"></div>
     <!-- The menu opens at the clicked link: this box is moved over it first. -->
     <span class="menu-at" aria-hidden="true" [style.inset-inline-start.px]="menuAt().x" [style.inset-block-start.px]="menuAt().y"
       [style.inline-size.px]="menuAt().width" [style.block-size.px]="menuAt().height"
-      [matMenuTriggerFor]="tagMenu" [matMenuTriggerRestoreFocus]="false" (menuClosed)="menuClosed()"></span>
-    <mat-menu #tagMenu="matMenu">
-      @if (menuTag(); as name) {
-        <!-- NON-STANDARD: Mastodon web also offers "Browse posts from @name in #tag", Follow hashtag and Mute; those
-             come with the profile's tagged posts and hashtag following. -->
-        <button mat-menu-item type="button" (click)="browse(name)">{{ browseText(name) }}</button>
-      }
-    </mat-menu>`,
+      [matMenuTriggerFor]="tagMenu.panel()" [matMenuTriggerRestoreFocus]="false" (menuClosed)="menuClosed()"></span>
+    <app-mastodon-hashtag-menu #tagMenu [name]="menuTag()" />`,
   styles: `:host { display: block; position: relative; } .content { overflow-wrap: anywhere; }
     .menu-at { position: absolute; pointer-events: none; visibility: hidden; }
     :host ::ng-deep .invisible { font-size: 0; line-height: 0; display: inline-block; inline-size: 0; block-size: 0; overflow: hidden; }
@@ -129,7 +124,6 @@ export class MastodonContent {
   private readonly trigger = viewChild.required(MatMenuTrigger);
   protected readonly menuTag = signal<string | null>(null);
   protected readonly menuAt = signal({x: 0, y: 0, width: 0, height: 0});
-  protected readonly browseText = browseText;
   /** The link the menu opened from, to give focus back to. */
   private menuFrom: HTMLElement | null = null;
 
@@ -181,11 +175,6 @@ export class MastodonContent {
     const mention = this.mentions().find(mention => mention.url === url.href);
     if (mention) void this.router.navigate(profileLink(mention.id));
     else void openUrl(url.href).catch(() => {});
-  }
-
-  protected browse(name: string): void {
-    this.menuFrom = null;
-    void this.router.navigate(tagLink(name));
   }
 
   protected menuClosed(): void {

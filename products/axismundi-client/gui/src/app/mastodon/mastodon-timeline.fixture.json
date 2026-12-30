@@ -1,4 +1,15 @@
 {
+  "followedTags": {
+    "items": [
+      {
+        "following": true,
+        "id": "7",
+        "name": "WordPress",
+        "url": "https://example.org/tags/wordpress"
+      }
+    ],
+    "next": "12"
+  },
   "follows": {
     "items": [
       {
@@ -904,6 +915,12 @@
       }
     ],
     "next": "77"
+  },
+  "tag": {
+    "following": true,
+    "id": "7",
+    "name": "WordPress",
+    "url": "https://example.org/tags/wordpress"
   },
   "thread": {
     "context": {

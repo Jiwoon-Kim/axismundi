@@ -476,13 +476,18 @@ pub fn saved(client: &Client, which: Saved, max_id: Option<&str>) -> Result<crat
 /// and `local` are column settings, not asked for here). The name sits in the path percent-encoded, so a name with
 /// `/`, `?` or `#` cannot reach another endpoint.
 pub fn hashtag(client: &Client, name: &str, max_id: Option<&str>) -> Result<crate::mastodon_admin::Page<Status>, Error> {
-    let name = name.trim_start_matches(['#', '\u{FF03}']);
-    // A name of dots only would be a dot segment even encoded, and Url::parse folds it into the path above.
-    if name.is_empty() || name.chars().all(|c| c == '.') { return Err(Error::Shape("a hashtag has a name".into())); }
     let mut pairs = vec![("limit", PAGE.to_owned())];
     if let Some(max_id) = max_id { pairs.push(("max_id", id(max_id)?.to_owned())); }
-    let (value, next) = client.get_list(&format!("/api/v1/timelines/tag/{}", path_segment(name)), &pairs)?;
+    let (value, next) = client.get_list(&format!("/api/v1/timelines/tag/{}", tag_segment(name)?), &pairs)?;
     Ok(crate::mastodon_admin::Page { items: statuses(&value)?, next })
+}
+
+/// A tag name as one path segment: a leading `#` dropped, the rest percent-encoded. A name of dots only is refused:
+/// it would be a dot segment even encoded, and Url::parse folds it into the path above.
+pub(crate) fn tag_segment(name: &str) -> Result<String, Error> {
+    let name = name.trim_start_matches(['#', '\u{FF03}']);
+    if name.is_empty() || name.chars().all(|c| c == '.') { return Err(Error::Shape("a hashtag has a name".into())); }
+    Ok(path_segment(name))
 }
 
 /// Every byte but an ASCII letter, digit, `_`, `-` or `~` percent-encoded, for one path segment.
@@ -573,6 +578,8 @@ mod tests {
         assert_eq!(path_segment("a/b?c#d"), "a%2Fb%3Fc%23d", "it cannot reach another endpoint or a query");
         assert_eq!(path_segment("한글"), "%ED%95%9C%EA%B8%80", "a name in any script is its UTF-8 bytes");
         assert_eq!(path_segment("a.b"), "a%2Eb");
+        assert!(tag_segment("..").is_err() && tag_segment("#").is_err() && tag_segment("%2E%2E").is_ok());
+        assert_eq!(tag_segment("#WordPress").unwrap(), "WordPress");
     }
 
     #[test]

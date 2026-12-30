@@ -16,6 +16,7 @@ use axismundi_client_core::mastodon::{self, Instance, Me, Secret};
 use axismundi_client_core::mastodon_accounts as accounts;
 use axismundi_client_core::mastodon_admin as admin_api;
 use axismundi_client_core::mastodon_notifications as notices;
+use axismundi_client_core::mastodon_tags as tags;
 use axismundi_client_core::mastodon_timeline as timeline;
 use axismundi_client_core::oauth::{self, Redirect};
 use serde::Serialize;
@@ -563,6 +564,26 @@ pub async fn mastodon_relationships(connection_id: u32, ids: Vec<String>, state:
     run_admin(&state, connection_id, move |client| accounts::relationships(client, &ids)).await
 }
 
+/// A hashtag and whether the signed-in account follows it.
+#[tauri::command]
+pub async fn mastodon_tag(connection_id: u32, name: String, state: tauri::State<'_, Connection>) -> Result<tags::Hashtag, AdminError> {
+    run_admin(&state, connection_id, move |client| tags::tag(client, &name)).await
+}
+
+/// Follows or unfollows a hashtag; answers the tag as the server now has it.
+#[tauri::command]
+pub async fn mastodon_tag_follow(connection_id: u32, name: String, follow: bool, state: tauri::State<'_, Connection>)
+    -> Result<tags::Hashtag, AdminError> {
+    run_admin(&state, connection_id, move |client| tags::follow(client, &name, follow)).await
+}
+
+/// The hashtags the signed-in account follows, a page at a time.
+#[tauri::command]
+pub async fn mastodon_followed_tags(connection_id: u32, max_id: Option<String>, state: tauri::State<'_, Connection>)
+    -> Result<admin_api::Page<tags::Hashtag>, AdminError> {
+    run_admin(&state, connection_id, move |client| tags::followed(client, max_id.as_deref())).await
+}
+
 /// Follows the account (or asks to, when it is locked); answers the relationship as the server now has it.
 #[tauri::command]
 pub async fn mastodon_follow(connection_id: u32, id: String, state: tauri::State<'_, Connection>)
@@ -805,7 +826,10 @@ mod tests {
             items: notices::groups(&notified).unwrap(), next: Some("41".into()) };
         let saved = admin_api::Page { items: vec![timeline::status(&row)], next: Some("77".into()) };
         let hashtag = admin_api::Page { items: vec![timeline::status(&row)], next: Some("88".into()) };
-        let actual = serde_json::json!({"home": home, "saved": saved, "hashtag": hashtag, "thread": thread, "reading": reading, "profile": profile, "profilePage": profile_page,
+        let tag = tags::hashtag(&serde_json::json!({"id": "7", "name": "WordPress", "url": "https://example.org/tags/wordpress",
+            "history": [], "following": true}));
+        let followed_tags = admin_api::Page { items: vec![tag.clone()], next: Some("12".into()) };
+        let actual = serde_json::json!({"home": home, "saved": saved, "hashtag": hashtag, "tag": tag, "followedTags": followed_tags, "thread": thread, "reading": reading, "profile": profile, "profilePage": profile_page,
             "notifications": notifications,
             "requests": notices::RequestPage { items: vec![notices::NotificationRequest {
                 id: "5".into(), account: timeline::author(&notified["accounts"][2]), limited: false, count: 2, last_status: None }], next: None },

@@ -25,6 +25,24 @@ export function tagName(name: string, tags: readonly MastodonTag[]): string {
   return tags.find(tag => collator.compare(tag.name.normalize("NFKC"), wanted) === 0)?.name ?? name;
 }
 
+/** A tag as `GET /api/v1/tags/:name` answers it: its display name, and whether the signed-in account follows it. */
+export type MastodonHashtag = {id: string; name: string; url: string; following: boolean};
+
+export type MastodonHashtagPage = {items: MastodonHashtag[]; next: string | null};
+
+/** One key for one tag: the server folds case and compatibility forms in tag names. */
+export function tagKey(name: string): string {
+  return name.replace(/^[#＃]/, "").normalize("NFKC").toLowerCase();
+}
+
+/**
+ * The followed list after a follow or an unfollow the server answered, as Mastodon web's reducer keeps it: an
+ * unfollowed tag leaves at once; a followed one is not placed here (Mastodon web reads the list again).
+ */
+export function afterFollow(list: readonly MastodonHashtag[], answer: MastodonHashtag): MastodonHashtag[] {
+  return answer.following ? [...list] : list.filter(tag => tag.id !== answer.id && tagKey(tag.name) !== tagKey(answer.name));
+}
+
 export function tagLink(name: string): string[] {
   return ["/mastodon/tags", name];
 }
@@ -36,3 +54,12 @@ export const HASHTAG_EMPTY = "There is nothing in this hashtag yet.";
 export function browseText(name: string): string {
   return `Browse posts in #${name}`;
 }
+
+/** Mastodon web's labels (components/hashtag_menu.tsx, features/hashtag_timeline, navigation_panel). */
+export const TAG_TEXT = {
+  follow: "Follow hashtag",
+  unfollow: "Unfollow hashtag",
+  followShort: "Follow",
+  options: "Hashtag options",
+  followed: "Followed Hashtags",
+};

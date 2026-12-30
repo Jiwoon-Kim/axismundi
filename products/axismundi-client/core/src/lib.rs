@@ -12,6 +12,7 @@ pub mod mastodon;
 pub mod mastodon_accounts;
 pub mod mastodon_admin;
 pub mod mastodon_notifications;
+pub mod mastodon_tags;
 pub mod mastodon_timeline;
 pub mod oauth;
 pub mod wordpress;

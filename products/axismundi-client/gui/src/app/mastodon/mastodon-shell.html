@@ -40,6 +40,23 @@
         <span matListItemTitle>Liked Posts</span>
       </a>
     </mat-nav-list>
+    <!-- Mastodon web's "Followed Hashtags" section (navigation_panel, ListSection): shown once the account follows a
+         tag, folded or open as last left for this account. NON-STANDARD: Mastodon web lists five and a "View all"
+         page; that page is not here yet, so every followed tag (the first page the server gives) is listed. -->
+    @if (tags.followed().length) {
+      <section class="followed" aria-labelledby="followed-tags">
+        <button type="button" id="followed-tags" class="section-title" [attr.aria-expanded]="tagsOpen()" (click)="toggleTags()">
+          <span>{{ text.followed }}</span><mat-icon aria-hidden="true">{{ tagsOpen() ? "expand_less" : "expand_more" }}</mat-icon></button>
+        @if (tagsOpen()) {
+          <mat-nav-list [attr.aria-label]="text.followed" (click)="server.navOpen.set(false)">
+            @for (tag of tags.followed(); track tag.id) {
+              <a mat-list-item [routerLink]="tagLink(tag.name)" routerLinkActive="active" #followedTag="routerLinkActive"
+                [attr.aria-current]="followedTag.isActive ? 'page' : null"><span matListItemTitle>#{{ tag.name }}</span></a>
+            }
+          </mat-nav-list>
+        }
+      </section>
+    }
     @if (server.open().length) {
       <mat-nav-list aria-label="Administration" (click)="server.navOpen.set(false)">
         <h2 matSubheader>Administration</h2>

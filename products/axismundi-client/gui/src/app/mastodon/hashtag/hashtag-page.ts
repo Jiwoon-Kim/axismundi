@@ -3,13 +3,15 @@ import { toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute } from "@angular/router";
 import { MatButton, MatIconButton } from "@angular/material/button";
 import { MatIcon } from "@angular/material/icon";
+import { MatMenu, MatMenuItem, MatMenuTrigger } from "@angular/material/menu";
 import { MatProgressBar } from "@angular/material/progress-bar";
 import { MatTooltip } from "@angular/material/tooltip";
 import { MastodonServer } from "../mastodon-server";
 import { anchorIn, restoreIn } from "../timeline/scroll-anchor";
 import { StatusCard } from "../timeline/status-card";
 import { accountsIn } from "../timeline/timeline-model";
-import { HASHTAG_EMPTY } from "./hashtag-model";
+import { HASHTAG_EMPTY, TAG_TEXT } from "./hashtag-model";
+import { TagStore } from "./tag-store";
 import { HashtagStore } from "./hashtag-store";
 
 /**
@@ -18,7 +20,7 @@ import { HashtagStore } from "./hashtag-store";
  */
 @Component({
   selector: "app-mastodon-hashtag-page",
-  imports: [MatButton, MatIconButton, MatIcon, MatProgressBar, MatTooltip, StatusCard],
+  imports: [MatButton, MatIconButton, MatIcon, MatMenu, MatMenuItem, MatMenuTrigger, MatProgressBar, MatTooltip, StatusCard],
   templateUrl: "./hashtag-page.html",
   styleUrls: ["../timeline/home-page.css", "../timeline/profile-page.css"],
 })
@@ -31,11 +33,20 @@ export class HashtagPage {
   /** The tag as it was opened: Mastodon web titles the column with it. */
   protected readonly which = computed(() => this.params()?.get("name") ?? "");
   protected readonly empty = HASHTAG_EMPTY;
+  protected readonly tags = inject(TagStore);
+  protected readonly text = TAG_TEXT;
+  /** The tag as the server last answered, for the header's buttons; nothing until it has. */
+  protected readonly tag = computed(() => this.tags.state(this.which())?.tag ?? null);
   protected readonly list = computed(() => { this.server.connectionId(); return this.store.list(this.which()); });
   /** For the reply lines: the accounts the list already holds. */
   protected readonly accounts = computed(() => accountsIn(this.list().items()));
 
   constructor() {
+    // Mastodon web reads the tag when the column opens; another connection on the same tag reads it again.
+    effect(() => {
+      const name = this.which(), connectionId = this.server.connectionId();
+      if (connectionId !== null) untracked(() => this.tags.read(name));
+    });
     effect(() => {
       const which = this.which(), list = this.list();
       untracked(() => {

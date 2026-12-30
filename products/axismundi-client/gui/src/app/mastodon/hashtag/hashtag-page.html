@@ -6,6 +6,23 @@
         <button matIconButton type="button" aria-label="Mastodon sections" (click)="server.navOpen.set(true)"><mat-icon>menu</mat-icon></button>
       }
       <h1>#{{ which() }}</h1>
+      <!-- Mastodon web's HashtagColumnHeaderButtons: "Follow" while the account does not follow the tag ("Follow hashtag"
+           on a narrow screen), and the options menu holding Unfollow. NON-STANDARD: its "Feature on profile" item is
+           not here, so the menu shows only when it has Follow or Unfollow in it. -->
+      @if (tag(); as t) {
+        @if (!t.following) {
+          <button matButton="filled" type="button" [disabled]="tags.isWriting(which())" (click)="tags.follow(t.name, true)">
+            <mat-icon>add</mat-icon>{{ server.large() ? text.followShort : text.follow }}</button>
+        }
+        @if (t.following || !server.large()) {
+          <button matIconButton type="button" [attr.aria-label]="text.options" [matTooltip]="text.options" [matMenuTriggerFor]="options">
+            <mat-icon>tune</mat-icon></button>
+          <mat-menu #options="matMenu">
+            <button mat-menu-item type="button" [disabled]="tags.isWriting(which())" (click)="tags.follow(t.name, !t.following)">
+              {{ t.following ? text.unfollow : text.follow }}</button>
+          </mat-menu>
+        }
+      }
       <button matIconButton type="button" aria-label="Refresh" matTooltip="Refresh" [disabled]="l.loading()" (click)="refresh()">
         <mat-icon>refresh</mat-icon></button>
       @if (l.loading() && (!l.items().length || l.refreshing())) { <mat-progress-bar mode="indeterminate" /> }

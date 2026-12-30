@@ -73,8 +73,15 @@
 .play { position: absolute; inset: 0; margin: auto; width: 48px; height: 48px; font-size: 48px; color: white;
   filter: drop-shadow(0 0 4px rgb(0 0 0 / 60%)); }
 .reveal { position: absolute; inset: 0; margin: auto; inline-size: fit-content; }
-.conceal { position: absolute; inset-block-start: 4px; inset-inline-start: 4px;
-  background: color-mix(in srgb, var(--mat-sys-surface) 70%, transparent); }
+/* Mastodon web's "Hide" (status/attachments.tsx gallerySpoilerButton): one for the gallery, 8px in from the top end
+   corner, an extra-small (24px) icon button on half-transparent black, lighter on hover; its touch target stays 48px
+   (Mastodon's expandHitArea). Fixed light-on-dark colours, as Mastodon's "media" colour, since it sits on the image. */
+.conceal { position: absolute; z-index: 1; inset-block-start: 8px; inset-inline-end: 8px;
+  --mat-icon-button-state-layer-size: 24px; --mat-icon-button-icon-size: 16px; --mat-icon-button-icon-color: #fff;
+  --mat-icon-button-state-layer-color: #fff; inline-size: 24px; block-size: 24px; padding: 0; background: rgb(0 0 0 / 50%);
+  display: inline-flex; align-items: center; justify-content: center; }
+.conceal:hover { background: rgb(0 0 0 / 40%); }
+.conceal mat-icon { inline-size: 16px; block-size: 16px; font-size: 16px; margin: 0; }
 .link-card { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: stretch; padding: 0; text-align: start;
   font: inherit; color: inherit; cursor: pointer; overflow: hidden; border: 1px solid var(--mat-sys-outline-variant);
   border-radius: var(--mat-sys-corner-medium); background: none; }

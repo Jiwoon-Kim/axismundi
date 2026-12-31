@@ -1,5 +1,5 @@
 import { Service } from "@angular/core";
-import { type UnicodeEmoji, type UnicodeGroupName, UNICODE_GROUPS, groupItems } from "./unicode-catalogue-model";
+import { type UnicodeEmoji, type UnicodeGroupName, UNICODE_EMOJI_VERSION, UNICODE_GROUPS, groupItems } from "./unicode-catalogue-model";
 
 /**
  * Reads the bundled catalogue's group files, once each per run, shared by every picker. They are the app's own
@@ -13,7 +13,7 @@ export class UnicodeCatalogue {
     let loading = this.groups.get(name);
     if (!loading) {
       const file = UNICODE_GROUPS.find(group => group.name === name)!.file;
-      loading = fetch(`/assets/emoji/unicode/rgi-18.0/${file}`).then(response => {
+      loading = fetch(`/assets/emoji/unicode/rgi-${UNICODE_EMOJI_VERSION}/${file}`).then(response => {
         if (!response.ok) throw new Error(`The ${name} emoji could not be read.`);
         return response.json();
       }).then(groupItems);

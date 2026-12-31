@@ -3,6 +3,9 @@
  * for any emoji picker. Nothing here knows a server: what a picked emoji becomes is the caller's.
  */
 
+/** The Unicode Emoji version of the bundled catalogue (assets/emoji/unicode/rgi-<version>). */
+export const UNICODE_EMOJI_VERSION = "18.0";
+
 /** The emoji-test.txt groups in file order, each with its file and the reaction picker's Material Symbol. */
 export const UNICODE_GROUPS = [
   {name: "Smileys & Emotion", file: "smileys-and-emotion.json", icon: "sentiment_satisfied"},

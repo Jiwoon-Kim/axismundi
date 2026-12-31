@@ -1,0 +1,14 @@
+Noto Color Emoji 2.057 (Unicode 18.0), the COLRv1 font, as WOFF2.
+
+Source: https://github.com/googlefonts/noto-emoji, release v2026-09-24-unicode18_0 ("2D - v2.057"),
+  commit e20cbc2bbec1926686be9f9bee7d1d2cfa1fea0e, file 2D/fonts/Noto-COLRv1.ttf
+Input SHA-256: B8E25EA68DB82F9E4D0AEE921F4420BE2BE39887BD5C893A2AD98710531F9D0C
+Processing: scripts/build-noto-emoji-font.py -- pyftsubset with all glyphs, names and layout features kept, WOFF2
+  conversion only, no Unicode subsetting. The same script writes src/emoji-font.css.
+Output SHA-256: 863FE0E6629920D70A588144282983EB16B2BE0F96D98A2DA2680D11E3A1B359
+Checked by: src/app/emoji/emoji-font.spec.ts, and the script's --check
+License: SIL Open Font License 1.1; see OFL.txt (the LICENSE file beside the font upstream). The internal family
+  remains Noto Color Emoji.
+
+Not the emoji plugin's file: that one is Noto 2.051 converted with other options. When the plugin moves to 2.057
+the client may copy it instead, with a byte-for-byte check.

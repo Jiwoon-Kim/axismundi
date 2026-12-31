@@ -7,4 +7,4 @@ mat-radio-button { min-width: 0; }
 p { color: var(--mat-sys-on-surface-variant); margin: 4px 0; }
 .swatches { display: inline-flex; gap: 3px; margin-inline-end: 4px; }
 .swatch { inline-size: 12px; block-size: 12px; border-radius: 50%; border: 1px solid var(--mat-sys-outline); }
-.flag-preview { margin: 8px 0 0; font: var(--mat-sys-headline-small); letter-spacing: 4px; color: var(--mat-sys-on-surface); }
+.emoji-preview { margin: 8px 0 0; font: var(--mat-sys-headline-small); letter-spacing: 4px; color: var(--mat-sys-on-surface); }

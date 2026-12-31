@@ -129,17 +129,27 @@ html {
       primary: mat.$azure-palette,
       tertiary: mat.$blue-palette,
     ),
-    // The flag face goes before the text font when Appearance asks for it; an unknown family name is skipped, so
-    // with it off the stack is Roboto Flex as before (and the flag file is never fetched).
+    // The Noto face goes before the text font when Appearance asks for it; an unknown family name is skipped, so
+    // with it off the stack is Roboto Flex as before (and the font file is never fetched).
     typography: (
-      plain-family: (var(--ax-emoji-flags), 'Roboto Flex'),
-      brand-family: (var(--ax-emoji-flags), 'Roboto Flex'),
+      plain-family: (var(--ax-emoji-font), 'Roboto Flex'),
+      brand-family: (var(--ax-emoji-font), 'Roboto Flex'),
     ),
     density: 0,
   ));
-  --ax-emoji-flags: ax-emoji-flags-system;
+  --ax-emoji-font: ax-emoji-font-system;
 }
-html[data-emoji-flags='noto'] { --ax-emoji-flags: 'Axismundi Noto Flags'; }
+html[data-emoji-font='noto'] { --ax-emoji-font: 'Axismundi Noto Color Emoji'; }
+/* With Noto, text-default characters the face covers (digits, "#", "(c)", "TM", arrows, ...) keep their plain form
+   in the text font unless VS16 asks for emoji: the face's range has to include them for keycaps and VS16 sequences
+   (emoji-font.css). On every element and with !important, because the `font` shorthand, which the Material
+   typography and this app's components set everywhere, resets font-variant-emoji to normal (measured 2026-12-31:
+   inherited from html it read normal on body, headings, buttons and textareas). It also reaches areas with a font of
+   their own; in WebView2 a monospace run of text-default symbols and VS16 sequences, and Material Symbols ligatures,
+   drew the same with and without it (measured 2026-12-31). */
+html[data-emoji-font='noto'] *, html[data-emoji-font='noto'] *::before, html[data-emoji-font='noto'] *::after {
+  font-variant-emoji: unicode !important;
+}
 
 html[data-brightness='light'] { color-scheme: light; }
 html[data-brightness='dark'] { color-scheme: dark; }

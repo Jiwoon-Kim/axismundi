@@ -1,3 +1,6 @@
+/* The bundled Noto Color Emoji face, generated with its range (scripts/build-noto-emoji-font.py). */
+@import './emoji-font.css';
+
 @font-face {
   font-family: 'Roboto Flex';
   src: url('/assets/fonts/roboto-flex/axismundi-roboto-flex.woff2') format('woff2');
@@ -16,15 +19,6 @@
   font-display: swap;
 }
 
-/* Flag emoji drawn from the bundled Noto Color Emoji subset, when Appearance turns it on: the face is first in the
-   text stack (material-theme.scss, --ax-emoji-flags) only then, and covers only the regional indicators, the black
-   flag and the tag characters, so the rest of the text and every other emoji keep their own fonts. */
-@font-face {
-  font-family: 'Axismundi Noto Flags';
-  src: url('/assets/fonts/noto-color-emoji-flags/axismundi-noto-colrv1-flags.woff2') format('woff2');
-  unicode-range: U+1F1E6-1F1FF, U+1F3F4, U+E0020-E007F;
-  font-display: swap;
-}
 
 @font-face {
   font-family: 'Material Symbols Outlined';

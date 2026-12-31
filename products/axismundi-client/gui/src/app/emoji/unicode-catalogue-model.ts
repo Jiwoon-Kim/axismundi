@@ -17,8 +17,8 @@ export const UNICODE_GROUPS = [
 ] as const;
 export type UnicodeGroupName = typeof UNICODE_GROUPS[number]["name"];
 
-/** One catalogue entry: the fully-qualified sequence, its CLDR short name and keywords. */
-export type UnicodeEmoji = {emoji: string; name: string; keywords: string[]};
+/** One catalogue entry: the fully-qualified sequence, its CLDR short name, keywords and emoji-test.txt subgroup. */
+export type UnicodeEmoji = {emoji: string; name: string; keywords: string[]; subgroup: string};
 
 /** Whether a sequence carries a Fitzpatrick modifier (U+1F3FB..U+1F3FF), by code point. */
 export function hasSkinTone(text: string): boolean {
@@ -34,11 +34,47 @@ export function groupItems(file: unknown): UnicodeEmoji[] {
   const items = (file as {items?: unknown} | null)?.items;
   if (!Array.isArray(items)) return [];
   return items.flatMap(item => {
-    const entry = item as {emoji?: unknown; name?: unknown; keywords?: unknown};
+    const entry = item as {emoji?: unknown; name?: unknown; keywords?: unknown; subgroup?: unknown};
     if (typeof entry.emoji !== "string" || !entry.emoji || hasSkinTone(entry.emoji)) return [];
     const keywords = Array.isArray(entry.keywords) ? entry.keywords.filter((k): k is string => typeof k === "string") : [];
-    return [{emoji: entry.emoji, name: typeof entry.name === "string" ? entry.name : "", keywords}];
+    return [{emoji: entry.emoji, name: typeof entry.name === "string" ? entry.name : "", keywords,
+      subgroup: typeof entry.subgroup === "string" ? entry.subgroup : ""}];
   });
+}
+
+/** Subgroup names that read badly when only their hyphens are turned into spaces. */
+const SUBGROUP_LABELS: Readonly<Record<string, string>> = {
+  "flag": "Flags",
+  "country-flag": "Country and region flags",
+  "subdivision-flag": "Subdivision flags",
+  "av-symbol": "Audio and video",
+  "alphanum": "Letters and numbers",
+  "other-symbol": "Other symbols",
+  "other-object": "Other objects",
+  "place-other": "Other places",
+  "plant-other": "Other plants",
+};
+
+/**
+ * A subgroup's heading: emoji-test.txt's name with its hyphens as spaces and a capital first letter ("face-smiling"
+ * reads "Face smiling"), or the wording above where that reads badly. The words are this app's; the subgroups and
+ * their order are the catalogue's.
+ */
+export function subgroupLabel(subgroup: string): string {
+  const label = SUBGROUP_LABELS[subgroup] ?? subgroup.replaceAll("-", " ");
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+/** A group's items cut into runs of one subgroup, in catalogue order (the file is already in that order). */
+export type SubgroupRun = {subgroup: string; label: string; items: UnicodeEmoji[]};
+export function subgroupRuns(items: readonly UnicodeEmoji[]): SubgroupRun[] {
+  const runs: SubgroupRun[] = [];
+  for (const item of items) {
+    const last = runs.at(-1);
+    if (last && last.subgroup === item.subgroup) last.items.push(item);
+    else runs.push({subgroup: item.subgroup, label: subgroupLabel(item.subgroup), items: [item]});
+  }
+  return runs;
 }
 
 /**

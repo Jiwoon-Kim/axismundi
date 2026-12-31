@@ -76,11 +76,14 @@
               <span>{{ group.name }}</span><mat-icon aria-hidden="true" class="chevron">expand_more</mat-icon></button>
           </h3>
           @if (isOpen(id)) {
-            <div class="grid">
-              @for (item of unicode()[group.name] ?? []; track item.emoji) {
-                <ng-container *ngTemplateOutlet="tile; context: {$implicit: {kind: 'unicode', item: item}}" />
-              }
-            </div>
+            @for (run of unicode()[group.name] ?? []; track run.subgroup) {
+              <h4 class="subcategory plain">{{ run.label }}</h4>
+              <div class="grid">
+                @for (item of run.items; track item.emoji) {
+                  <ng-container *ngTemplateOutlet="tile; context: {$implicit: {kind: 'unicode', item: item}}" />
+                }
+              </div>
+            }
           }
         </section>
       }

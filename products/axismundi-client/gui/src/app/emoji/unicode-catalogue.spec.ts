@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
-import { UNICODE_GROUPS, groupItems, hasSkinTone, searchUnicode } from "./unicode-catalogue-model.ts";
+import { UNICODE_GROUPS, groupItems, hasSkinTone, searchUnicode, subgroupLabel, subgroupRuns } from "./unicode-catalogue-model.ts";
 
 const COPY = new URL("../../assets/emoji/unicode/", import.meta.url);
 const SOURCE = new URL("../../../../../wordpress/plugins/axismundi-emoji/assets/unicode/catalogue/", import.meta.url);
@@ -33,8 +33,21 @@ test("a group's items leave out toned variants and keep every other sequence who
   const smileys = groupItems(group("smileys-and-emotion.json"));
   assert.ok(smileys.some(item => item.name === "cracking face"), "Emoji 18.0 is there");
   assert.ok(!people.some(item => item.name.startsWith("leftwards thumb sign:")), "an 18.0 toned variant is left out too");
-  assert.deepEqual(groupItems({items: [{emoji: ""}, {name: "x"}, {emoji: "A", keywords: ["k", 3]}]}), [{emoji: "A", name: "", keywords: ["k"]}]);
+  assert.deepEqual(groupItems({items: [{emoji: ""}, {name: "x"}, {emoji: "A", keywords: ["k", 3]}]}), [{emoji: "A", name: "", keywords: ["k"], subgroup: ""}]);
   assert.deepEqual(groupItems(null), []);
+});
+
+test("a group's subgroups, as headings, in the catalogue's order", () => {
+  const runs = subgroupRuns(groupItems(group("flags.json")));
+  assert.deepEqual(runs.map(r => [r.subgroup, r.label, r.items.length]),
+    [["flag", "Flags", 8], ["country-flag", "Country and region flags", 259], ["subdivision-flag", "Subdivision flags", 3]]);
+  assert.deepEqual(subgroupRuns(groupItems(group("smileys-and-emotion.json"))).slice(0, 2).map(r => r.label), ["Face smiling", "Face affection"]);
+  for (const {file} of UNICODE_GROUPS) {
+    const names = subgroupRuns(groupItems(group(file))).map(r => r.subgroup);
+    assert.equal(new Set(names).size, names.length, `${file}: each subgroup is one run`);
+  }
+  assert.equal(subgroupLabel("arts & crafts"), "Arts & crafts");
+  assert.equal(subgroupLabel("av-symbol"), "Audio and video");
 });
 
 test("the search: a name starting with the query, then a word or keyword, then anywhere", () => {

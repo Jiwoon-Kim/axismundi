@@ -5,7 +5,7 @@ import { MatIcon } from "@angular/material/icon";
 import { MastodonText } from "../timeline/mastodon-content";
 import { MastodonServer } from "../mastodon-server";
 import { UnicodeCatalogue } from "../../emoji/unicode-catalogue";
-import { type UnicodeEmoji, type UnicodeGroupName, UNICODE_GROUPS, searchUnicode } from "../../emoji/unicode-catalogue-model";
+import { type SubgroupRun, type UnicodeEmoji, type UnicodeGroupName, UNICODE_GROUPS, searchUnicode, subgroupRuns } from "../../emoji/unicode-catalogue-model";
 import { CustomEmojis } from "./custom-emojis";
 import { type MastodonCustomEmoji, RECENT_SHOWN, customGroups, searchEmojis } from "./emoji-picker-model";
 
@@ -20,7 +20,8 @@ export type EmojiPick = {pick: PickerEmoji; keepOpen: boolean};
  * the reaction picker's `mood` reads as Smileys), then the nine Unicode groups in emoji-test.txt order with the
  * reaction picker's Material Symbols; and one scrolling page. Recent and Custom emoji
  * are open; the server's categories are collapsible groups inside Custom emoji only, so the strip is the same on
- * every server. Unicode groups start closed and read their file the first time they open; a jump opens a closed one
+ * every server. A Unicode group shows its emoji-test.txt subgroups as plain headings, which neither fold nor get a
+ * jump; search results have none. Unicode groups start closed and read their file the first time they open; a jump opens a closed one
  * first. Searching replaces the page with one list, custom first. The arrow keys move between tiles.
  * NON-STANDARD: Mastodon web's picker has its own layout (emoji-mart) and a skin tone choice; neither is here.
  */
@@ -42,7 +43,8 @@ export class EmojiPicker {
   /** Open sections: every custom group, and the Unicode groups opened so far. */
   private readonly closed = signal<ReadonlySet<string>>(new Set());
   private readonly opened = signal<ReadonlySet<string>>(new Set());
-  protected readonly unicode = signal<Partial<Record<UnicodeGroupName, UnicodeEmoji[]>>>({});
+  /** Each opened Unicode group, cut into its subgroups (headings only: they do not fold and have no jump). */
+  protected readonly unicode = signal<Partial<Record<UnicodeGroupName, SubgroupRun[]>>>({});
   protected readonly failure = signal("");
   private readonly everything = signal<UnicodeEmoji[] | null>(null);
   private readonly search = viewChild<ElementRef<HTMLInputElement>>("search");
@@ -59,7 +61,7 @@ export class EmojiPicker {
     for (const value of this.emojis.recent()) {
       // A custom emoji no longer on this server drops out, as in the plugin.
       if (value.startsWith(":")) { const emoji = byCode.get(value); if (emoji) tiles.push({kind: "custom", emoji}); }
-      else tiles.push({kind: "unicode", item: {emoji: value, name: "", keywords: []}});
+      else tiles.push({kind: "unicode", item: {emoji: value, name: "", keywords: [], subgroup: ""}});
     }
     return tiles.slice(0, RECENT_SHOWN);
   });
@@ -113,7 +115,7 @@ export class EmojiPicker {
     this.failure.set("");
     try {
       const items = await this.catalogue.group(name);
-      this.unicode.update(groups => ({...groups, [name]: items}));
+      this.unicode.update(groups => ({...groups, [name]: subgroupRuns(items)}));
       this.opened.update(set => new Set([...set, id]));
     } catch {
       this.failure.set("Emoji could not be loaded.");

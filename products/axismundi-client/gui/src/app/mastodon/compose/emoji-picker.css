@@ -35,6 +35,9 @@
 .category { position: sticky; top: 0; z-index: 1; padding-block: 4px; background: var(--mat-sys-surface-container); }
 .subcategory { text-transform: none; letter-spacing: 0; }
 .subsection + .subsection { margin-block-start: 8px; }
+/* A Unicode subgroup: a plain label between grids, indented as the custom groups' toggles are. */
+.subcategory.plain { padding-inline-start: 8px; margin-block: 8px 4px; }
+.grid + .subcategory.plain { margin-block-start: 12px; }
 .toggle { inline-size: 100%; display: flex; align-items: center; justify-content: space-between; padding: 0; border: 0;
   background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; text-align: start; cursor: pointer; }
 .subcategory .toggle { padding-inline-start: 8px; }

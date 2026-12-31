@@ -41,6 +41,7 @@ textarea { flex: none; field-sizing: content; min-block-size: calc(3lh + 24px); 
 .hints p.error { color: var(--mat-sys-error); }
 .hints mat-icon { flex: none; width: 18px; height: 18px; font-size: 18px; }
 .foot { display: flex; align-items: center; justify-content: flex-end; gap: 16px; }
+.foot .emoji { margin-inline: -8px auto; }
 .counter { display: inline-flex; align-items: center; gap: 4px; font: var(--mat-sys-label-large); font-variant-numeric: tabular-nums;
   color: var(--mat-sys-on-surface-variant); }
 .counter.over { color: var(--mat-sys-error); }

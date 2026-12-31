@@ -1,0 +1,56 @@
+/* The Axismundi emoji plugin's picker (assets/editor/picker.css) in this app's M3 tokens: a 24rem panel no taller than
+   26rem with 8px padding; the search joined to the top edge; a strip of 32px jumps, 48px high, with a 3px indicator;
+   one scrolling page of sections, uppercase headings that stay at the top while their grid scrolls; 40px tiles
+   holding 28px emoji. The menu panel itself is sized in material-theme.scss. */
+:host { display: block; }
+.picker { display: flex; flex-direction: column; inline-size: min(24rem, calc(100vw - 2rem));
+  max-block-size: min(26rem, calc(100dvh - 6rem)); box-sizing: border-box; padding: 8px; color: var(--mat-sys-on-surface); }
+.search { position: relative; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px; flex: none;
+  block-size: 40px; box-sizing: border-box; padding: 0 12px; margin: -8px -8px 0;
+  background: color-mix(in srgb, currentColor 6%, transparent); color: var(--mat-sys-on-surface-variant); }
+.search mat-icon { inline-size: 20px; block-size: 20px; font-size: 20px; }
+.search input { min-inline-size: 0; border: 0; outline: none; background: none; color: var(--mat-sys-on-surface);
+  font: var(--mat-sys-body-large); line-height: 20px; }
+/* Along the field's bottom edge, so appearing never moves the strip below it. */
+.loading { position: absolute; inset-inline: 0; inset-block-end: 0; block-size: 2px;
+  background: linear-gradient(90deg, transparent, var(--mat-sys-primary), transparent) no-repeat; background-size: 50% 100%;
+  animation: progress 1s linear infinite; }
+@keyframes progress { from { background-position: -50% 0; } to { background-position: 150% 0; } }
+.strip { display: flex; flex: none; justify-content: center; overflow-x: auto; scrollbar-width: thin; padding-block-end: 1px;
+  background: linear-gradient(var(--mat-sys-outline-variant), var(--mat-sys-outline-variant)) left bottom / 100% 1px no-repeat; }
+.jump { position: relative; flex: 0 0 32px; display: inline-flex; align-items: center; justify-content: center; block-size: 48px;
+  padding: 0; border: 0; border-radius: 0; background: none; color: var(--mat-sys-on-surface-variant); cursor: pointer; }
+.jump::after { content: ""; position: absolute; inset-inline: 0; inset-block-end: 0; block-size: 3px;
+  border-start-start-radius: 3px; border-start-end-radius: 3px; }
+.jump.active { color: var(--mat-sys-primary); }
+.jump.active::after { background: var(--mat-sys-primary); }
+.jump:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.jump mat-icon { inline-size: 20px; block-size: 20px; font-size: 20px; }
+.jump:focus-visible, .tile:focus-visible, .toggle:focus-visible { outline: 2px solid var(--mat-sys-primary); outline-offset: -2px; }
+.page { flex: 1 1 auto; min-block-size: 0; min-inline-size: 0; overflow: hidden auto; overscroll-behavior: contain; }
+.page > section + section { margin-block-start: 12px; }
+.category, .subcategory { margin: 0 0 4px; font: var(--mat-sys-label-small); font-weight: 600; letter-spacing: 0.04em;
+  text-transform: uppercase; color: var(--mat-sys-on-surface-variant); }
+/* Only top-level headings stick, opaque on the menu's surface, so emoji do not show sliding under the words. */
+.category { position: sticky; top: 0; z-index: 1; padding-block: 4px; background: var(--mat-sys-surface-container); }
+.subcategory { text-transform: none; letter-spacing: 0; }
+.subsection + .subsection { margin-block-start: 8px; }
+.toggle { inline-size: 100%; display: flex; align-items: center; justify-content: space-between; padding: 0; border: 0;
+  background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; text-align: start; cursor: pointer; }
+.subcategory .toggle { padding-inline-start: 8px; }
+.chevron { inline-size: 16px; block-size: 16px; font-size: 16px; transition: transform 120ms ease; }
+.toggle[aria-expanded="true"] .chevron { transform: rotate(180deg); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, 40px); gap: 4px; }
+.tile { display: flex; align-items: center; justify-content: center; inline-size: 40px; block-size: 40px; padding: 0; border: 0;
+  border-radius: var(--mat-sys-corner-extra-small); background: none; cursor: pointer; overflow: hidden;
+  /* A custom emoji's image is 1.25em (EMOJI_STYLE): 28px. Before it arrives the shortcode is small, so it fits. */
+  font-size: 22.4px; color: var(--mat-sys-on-surface-variant); }
+.tile:hover, .tile:focus-visible { background: color-mix(in srgb, var(--mat-sys-on-surface) 8%, transparent); }
+.tile app-mastodon-text { display: inline-flex; line-height: 1; pointer-events: none; }
+.tile ::ng-deep app-mastodon-text > span { font: var(--mat-sys-label-small); overflow-wrap: anywhere; }
+.tile ::ng-deep .custom-emoji { vertical-align: middle; margin: 0; }
+/* A 28px box whichever font draws the sequence (the app's text stack, so the flag setting applies). */
+.glyph { display: block; inline-size: 28px; block-size: 28px; overflow: visible; font-size: 22px; line-height: 28px;
+  text-align: center; white-space: nowrap; color: var(--mat-sys-on-surface); }
+.empty { margin: 8px 0; font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); }
+@media (prefers-reduced-motion: reduce) { .chevron, .loading { transition: none; animation: none; } }

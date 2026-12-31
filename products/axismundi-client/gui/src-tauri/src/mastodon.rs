@@ -605,6 +605,13 @@ pub async fn mastodon_compose_setup(connection_id: u32, state: tauri::State<'_, 
     run_admin(&state, connection_id, compose::setup).await
 }
 
+/// The server's custom emoji for the composer's picker.
+#[tauri::command]
+pub async fn mastodon_custom_emojis(connection_id: u32, state: tauri::State<'_, Connection>)
+    -> Result<Vec<compose::CustomEmoji>, AdminError> {
+    run_admin(&state, connection_id, compose::custom_emojis).await
+}
+
 /// Writes a new status; `idempotency_key` stays the same when the same post is sent again. Answers the new status.
 #[tauri::command]
 pub async fn mastodon_post_status(connection_id: u32, status: compose::NewStatus, idempotency_key: String,
@@ -859,7 +866,10 @@ mod tests {
         let followed_tags = admin_api::Page { items: vec![tag.clone()], next: Some("12".into()) };
         let setup = compose::setup_from(&serde_json::json!({"configuration": {"statuses": {"max_characters": 500,
             "characters_reserved_per_url": 23}}}), &serde_json::json!([{"code": "ko", "name": "Korean"}]));
-        let actual = serde_json::json!({"composeSetup": setup, "home": home, "saved": saved, "hashtag": hashtag, "tag": tag, "followedTags": followed_tags, "thread": thread, "reading": reading, "profile": profile, "profilePage": profile_page,
+        let custom_emojis = compose::custom_emojis_from(&serde_json::json!([{"shortcode": "blobcat",
+            "url": "https://files.example.org/blobcat.gif", "static_url": "https://files.example.org/blobcat.png",
+            "visible_in_picker": true, "category": "Blobs"}]));
+        let actual = serde_json::json!({"composeSetup": setup, "customEmojis": custom_emojis, "home": home, "saved": saved, "hashtag": hashtag, "tag": tag, "followedTags": followed_tags, "thread": thread, "reading": reading, "profile": profile, "profilePage": profile_page,
             "notifications": notifications,
             "requests": notices::RequestPage { items: vec![notices::NotificationRequest {
                 id: "5".into(), account: timeline::author(&notified["accounts"][2]), limited: false, count: 2, last_status: None }], next: None },

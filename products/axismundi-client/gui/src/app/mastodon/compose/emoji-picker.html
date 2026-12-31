@@ -1,0 +1,102 @@
+<!-- Clicks stay inside: the menu closes on a click in its panel, and only a pick (without Ctrl) closes it here. -->
+<div class="picker" role="dialog" aria-label="Emoji" (click)="$event.stopPropagation()">
+  <div class="search">
+    <mat-icon aria-hidden="true">search</mat-icon>
+    <input #search type="search" placeholder="Search emoji" aria-label="Search emoji" [value]="query()"
+      (input)="query.set($any($event.target).value)" (keydown)="searchKey($event)" />
+    @if (searching()) { <span class="loading" role="progressbar" aria-label="Searching emoji"></span> }
+  </div>
+
+  @if (!filtering()) {
+    <div class="strip" role="toolbar" aria-label="Jump to emoji category">
+      <ng-container *ngTemplateOutlet="jumpButton; context: {id: 'recent', icon: 'history', label: 'Recent'}" />
+      <ng-container *ngTemplateOutlet="jumpButton; context: {id: 'custom', icon: 'star', label: 'Custom emoji'}" />
+      @for (group of groups; track group.name) {
+        <ng-container *ngTemplateOutlet="jumpButton; context: {id: 'uni:' + group.name, icon: group.icon, label: group.name}" />
+      }
+    </div>
+  }
+  @if (failure()) { <p class="empty" role="alert">{{ failure() }}</p> }
+
+  <div #page class="page" (scroll)="scrolled()" (keydown)="tileKey($event)">
+    @if (filtering()) {
+      <section data-section="results" aria-labelledby="emoji-results">
+        <h3 class="category" id="emoji-results">Results</h3>
+        @if (results().length) {
+          <div class="grid">
+            @for (item of results(); track $index) { <ng-container *ngTemplateOutlet="tile; context: {$implicit: item}" /> }
+          </div>
+        } @else if (!searching()) { <p class="empty">No emoji found.</p> }
+      </section>
+    } @else {
+      <!-- Recent and Custom emoji do not collapse: they are small, and why the picker was opened. -->
+      <section data-section="recent" data-jump="recent" aria-labelledby="emoji-recent">
+        <h3 class="category" id="emoji-recent">Recent</h3>
+        @if (recent().length) {
+          <div class="grid">
+            @for (item of recent(); track $index) { <ng-container *ngTemplateOutlet="tile; context: {$implicit: item}" /> }
+          </div>
+        } @else { <p class="empty">Emoji you use will appear here.</p> }
+      </section>
+
+      <section data-section="custom" data-jump="custom" aria-labelledby="emoji-custom">
+        <h3 class="category" id="emoji-custom">Custom emoji</h3>
+        @switch (emojis.list().state) {
+          @case ("ready") {
+            @for (group of customGroups(); track group.id) {
+              <section class="subsection" [attr.data-section]="group.id">
+                <h4 class="subcategory">
+                  <button type="button" class="toggle" [attr.aria-expanded]="isOpen(group.id)" (click)="toggle(group.id)">
+                    <span>{{ group.title }}</span><mat-icon aria-hidden="true" class="chevron">expand_more</mat-icon></button>
+                </h4>
+                @if (isOpen(group.id)) {
+                  <div class="grid">
+                    @for (emoji of group.emojis; track emoji.shortcode) {
+                      <ng-container *ngTemplateOutlet="tile; context: {$implicit: {kind: 'custom', emoji: emoji}}" />
+                    }
+                  </div>
+                }
+              </section>
+            } @empty { <p class="empty">This server has no custom emoji.</p> }
+          }
+          @case ("error") {
+            @let list = emojis.list();
+            <p class="empty" role="alert">{{ list.state === "error" ? list.message : "" }}</p>
+            <button matButton type="button" (click)="emojis.load()">Try again</button>
+          }
+          @default { <p class="empty" role="status">Loading custom emoji…</p> }
+        }
+      </section>
+
+      @for (group of groups; track group.name) {
+        @let id = "uni:" + group.name;
+        <section [attr.data-section]="id" [attr.data-jump]="id">
+          <h3 class="category">
+            <button type="button" class="toggle" [attr.aria-expanded]="isOpen(id)" (click)="toggle(id)">
+              <span>{{ group.name }}</span><mat-icon aria-hidden="true" class="chevron">expand_more</mat-icon></button>
+          </h3>
+          @if (isOpen(id)) {
+            <div class="grid">
+              @for (item of unicode()[group.name] ?? []; track item.emoji) {
+                <ng-container *ngTemplateOutlet="tile; context: {$implicit: {kind: 'unicode', item: item}}" />
+              }
+            </div>
+          }
+        </section>
+      }
+    }
+  </div>
+</div>
+
+<ng-template #jumpButton let-id="id" let-icon="icon" let-label="label">
+  <button type="button" class="jump" [class.active]="active() === id" [attr.aria-current]="active() === id ? 'true' : null"
+    [attr.aria-label]="label" [title]="label" (click)="jump(id)"><mat-icon aria-hidden="true">{{ icon }}</mat-icon></button>
+</ng-template>
+
+<ng-template #tile let-item>
+  <button type="button" class="tile" [attr.aria-label]="label(item)" [title]="label(item)" (click)="pick(item, $event)">
+    @if (item.kind === "custom") {
+      <app-mastodon-text aria-hidden="true" [text]="':' + item.emoji.shortcode + ':'" [emojis]="[item.emoji]" [connectionId]="connectionId()" />
+    } @else { <span class="glyph" aria-hidden="true">{{ item.item.emoji }}</span> }
+  </button>
+</ng-template>

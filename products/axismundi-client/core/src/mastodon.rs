@@ -250,6 +250,7 @@ pub const USED_ROUTES: &[(&str, &str)] = &[
     // Writing (crate::mastodon_compose).
     ("POST", "/api/v1/statuses"),
     ("GET", "/api/v1/instance/languages"),
+    ("GET", "/api/v1/custom_emojis"),
     // Accounts and following (crate::mastodon_accounts).
     ("GET", "/api/v1/accounts/:account_id/followers"),
     ("GET", "/api/v1/accounts/:account_id/following"),

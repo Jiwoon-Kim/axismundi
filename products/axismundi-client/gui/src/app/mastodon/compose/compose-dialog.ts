@@ -4,6 +4,7 @@ import { type MatDialog, type MatDialogRef } from "@angular/material/dialog";
 import { MatIcon } from "@angular/material/icon";
 import { MatDivider } from "@angular/material/divider";
 import { MatMenu, MatMenuItem, MatMenuTrigger } from "@angular/material/menu";
+import { EmojiPicker, type EmojiPick } from "./emoji-picker";
 import { MatTooltip } from "@angular/material/tooltip";
 import { MastodonText } from "../timeline/mastodon-content";
 import { ApImageComponent } from "../../activitypub/ap-image.component";
@@ -20,14 +21,15 @@ import { Composer } from "./composer";
  * minimize and close; the visibility and language buttons; the replied post and the content warning above the text;
  * hints; the counter and Publish.
  *
- * NON-STANDARD: Mastodon web's toolbar also has "Who can quote", and its footer media, emoji and poll buttons; none
- * of those is written by this app yet, so they are not shown. Its text also suggests mentions, hashtags and emoji as
+ * NON-STANDARD: Mastodon web's toolbar also has "Who can quote", and its footer media and poll buttons; none of those
+ * is written by this app yet, so they are not shown. Its emoji picker is laid out as the
+ * Axismundi emoji plugin's here (emoji-picker.ts). Its text also suggests mentions, hashtags and emoji as
  * they are typed; that is not here either.
  */
 @Component({
   selector: "app-mastodon-compose-dialog",
   imports: [MatButton, MatIconButton, MatIcon, MatDivider, MatMenu, MatMenuItem, MatMenuTrigger, MatTooltip, MastodonText,
-    ApImageComponent],
+    ApImageComponent, EmojiPicker],
   templateUrl: "./compose-dialog.html",
   styleUrl: "./compose-dialog.css",
   host: {"(keydown.escape)": "escape($event)"},
@@ -69,10 +71,39 @@ export class ComposeDialog {
     return this.composer.setup()?.languages.find(language => language.code === code)?.name ?? code ?? "";
   });
 
+  private pickedSinceOpen = false;
+
   constructor() {
+    // After an insertion the caret goes after it (Mastodon web's caretPosition), once the text shows the new value.
+    effect(() => {
+      const request = this.composer.caretRequest();
+      if (!request) return;
+      setTimeout(() => this.textarea().nativeElement.setSelectionRange(request.at, request.at));
+    });
     effect(() => {
       if (!this.composer.focusRequest()) return;
       untracked(() => queueMicrotask(() => this.textarea().nativeElement.focus({preventScroll: true})));
+    });
+  }
+
+  /** Mastodon web's onEmojiPick: at the caret; the picker closes unless Ctrl or Cmd was held. */
+  protected emojiPicked(pick: EmojiPick, trigger: MatMenuTrigger): void {
+    const text = this.textarea().nativeElement;
+    const at = text.selectionStart ?? text.value.length;
+    if (pick.pick.kind === "custom") this.composer.insertShortcode(pick.pick.emoji.shortcode, at);
+    else this.composer.insertGlyph(pick.pick.item.emoji, at);
+    this.pickedSinceOpen = true;
+    if (!pick.keepOpen) trigger.closeMenu();
+  }
+
+  /** Closed after a pick, the writing goes on in the text; closed without one, focus goes back to the button. */
+  protected emojiClosed(): void {
+    if (!this.pickedSinceOpen) return;
+    this.pickedSinceOpen = false;
+    setTimeout(() => {
+      const text = this.textarea().nativeElement, at = this.composer.caretRequest()?.at ?? text.value.length;
+      text.focus({preventScroll: true});
+      text.setSelectionRange(at, at);
     });
   }
 

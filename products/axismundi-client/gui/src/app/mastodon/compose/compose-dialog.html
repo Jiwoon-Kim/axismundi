@@ -94,6 +94,13 @@
   </div>
 
   <footer class="foot">
+    <!-- Mastodon web's EmojiPickerButton: custom and Unicode emoji (emoji-picker.ts). -->
+    <button matIconButton type="button" class="emoji" [matMenuTriggerFor]="emojiMenu" #emojiTrigger="matMenuTrigger"
+      (menuOpened)="emojiPicker.open()" (menuClosed)="emojiClosed()" aria-label="Insert emoji" matTooltip="Insert emoji">
+      <mat-icon aria-hidden="true">mood</mat-icon></button>
+    <mat-menu #emojiMenu="matMenu" class="mastodon-emoji-menu" yPosition="above">
+      <app-mastodon-emoji-picker #emojiPicker (picked)="emojiPicked($event, emojiTrigger)" />
+    </mat-menu>
     @let c = count();
     <span class="counter" [class.over]="c.current > c.max">
       @if (c.current > c.max) { <mat-icon aria-hidden="true">error</mat-icon> }{{ c.current }}/{{ c.max }}</span>

@@ -8,6 +8,7 @@ import { MastodonServer } from "../mastodon-server";
 import { errorText } from "../admin/admin-model";
 import { ConfirmDialog, type Confirm } from "../confirm-dialog";
 import { HomeFeed } from "../timeline/home-feed";
+import { insertGlyph, insertShortcode } from "./emoji-picker-model";
 import type { MastodonStatus } from "../timeline/timeline-model";
 import {
   type Draft, type MastodonComposeSetup, type Visibility, changed, composeErrors, newDraft, newStatus, replyDraft, visibilityOf,
@@ -40,6 +41,8 @@ export class Composer {
   readonly setup = signal<MastodonComposeSetup | null>(null);
   /** Set to move focus into the text (Mastodon web's requestComposerFocus); the dialog clears it. */
   readonly focusRequest = signal(0);
+  /** Where the caret goes after an insertion (Mastodon web's caretPosition), with a count so the same place repeats. */
+  readonly caretRequest = signal<{at: number; n: number} | null>(null);
   readonly changed = computed(() => changed(this.draft(), this.initialText));
   private dialog: MatDialogRef<unknown> | null = null;
   private loadedFor: number | null = null;
@@ -107,6 +110,20 @@ export class Composer {
     this.key = crypto.randomUUID();
     if (change.text !== undefined) this.errors.set([]);
     else if (change.spoilerText) this.errors.update(errors => errors.filter(error => error !== "empty"));
+  }
+
+  /** Mastodon web's insertEmojiCompose: a custom emoji's shortcode at the caret, the caret after it. */
+  insertShortcode(shortcode: string, position: number): void {
+    const inserted = insertShortcode(this.draft().text, position, shortcode);
+    this.edit({text: inserted.text});
+    this.caretRequest.update(request => ({at: inserted.caret, n: (request?.n ?? 0) + 1}));
+  }
+
+  /** Mastodon web's insertEmojiCompose for a Unicode emoji: the sequence at the caret, the caret after it. */
+  insertGlyph(glyph: string, position: number): void {
+    const inserted = insertGlyph(this.draft().text, position, glyph);
+    this.edit({text: inserted.text});
+    this.caretRequest.update(request => ({at: inserted.caret, n: (request?.n ?? 0) + 1}));
   }
 
   /** As Mastodon web's changeComposeVisibility: another post, so another idempotency key. */

@@ -1,0 +1,5 @@
+Copies of products/wordpress/plugins/axismundi-emoji/assets/unicode/catalogue/rgi-17.0/*.json and its LICENSE:
+the Unicode Emoji 17.0 RGI catalogue, one file per emoji-test.txt group, written by that plugin's
+scripts/build-unicode-emoji-catalogue.py. The client's emoji picker reads them; see that plugin for how they are made.
+
+Checked by: src/app/emoji/unicode-catalogue.spec.ts (every file byte-identical to the plugin's copy).

@@ -9,6 +9,14 @@
     ],
     "maxCharacters": 500
   },
+  "customEmojis": [
+    {
+      "category": "Blobs",
+      "shortcode": "blobcat",
+      "staticUrl": "https://files.example.org/blobcat.png",
+      "url": "https://files.example.org/blobcat.gif"
+    }
+  ],
   "followedTags": {
     "items": [
       {

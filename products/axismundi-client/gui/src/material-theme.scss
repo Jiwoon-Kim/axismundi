@@ -96,6 +96,10 @@
 .mastodon-compose-menu .two-line { height: auto; min-height: 56px; }
 .mastodon-compose-menu .item-title, .mastodon-compose-menu .item-hint { display: block; }
 .mastodon-compose-menu .item-hint { font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }
+// The composer's custom emoji picker (compose/emoji-picker.css): the panel takes the picker's own size, no padding,
+// and lets the picker's page do the scrolling.
+.mat-mdc-menu-panel.mastodon-emoji-menu { max-width: none; overflow: hidden; }
+.mastodon-emoji-menu .mat-mdc-menu-content { padding: 0; }
 // Mastodon web's languageMenu: 280px wide, 400px high, the search above the list.
 .mastodon-compose-menu.languages { width: 280px; max-height: min(400px, 60dvh); }
 .mastodon-compose-menu .language-search { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px;

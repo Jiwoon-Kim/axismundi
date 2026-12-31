@@ -52,6 +52,38 @@ pub fn setup_from(instance: &Value, languages: &Value) -> Setup {
     }
 }
 
+/// One of the server's own custom emoji, as `GET /api/v1/custom_emojis` lists them for the picker.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomEmoji {
+    pub shortcode: String,
+    pub url: String,
+    /// The first frame of an animated emoji.
+    pub static_url: String,
+    /// The admin's grouping; none for an emoji in no category (Mastodon web's "Custom").
+    pub category: Option<String>,
+}
+
+/// `GET /api/v1/custom_emojis`: the server's enabled local emoji that are visible in the picker (`CustomEmoji.listed`).
+pub fn custom_emojis(client: &Client) -> Result<Vec<CustomEmoji>, Error> {
+    Ok(custom_emojis_from(&client.get("/api/v1/custom_emojis")?))
+}
+
+/// Keeps what can be written and drawn: a shortcode Mastodon accepts (`[A-Za-z0-9_]`, two or more), an image, once
+/// each, and not one the server marked hidden from the picker.
+pub fn custom_emojis_from(value: &Value) -> Vec<CustomEmoji> {
+    let mut seen = std::collections::HashSet::new();
+    value.as_array().map(|list| list.iter().filter_map(|entry| {
+        if entry.get("visible_in_picker").and_then(Value::as_bool) == Some(false) { return None; }
+        let text = |key: &str| entry.get(key).and_then(Value::as_str).filter(|value| !value.is_empty()).map(str::to_owned);
+        let shortcode = text("shortcode").filter(|code| code.len() >= 2 && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))?;
+        let url = text("url")?;
+        if !seen.insert(shortcode.clone()) { return None; }
+        Some(CustomEmoji { static_url: text("static_url").unwrap_or_else(|| url.clone()), url, shortcode,
+            category: text("category") })
+    }).collect()).unwrap_or_default()
+}
+
 /// A new status as the composer has it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -109,6 +141,26 @@ mod tests {
     fn new(status: &str, spoiler: &str, visibility: &str) -> NewStatus {
         NewStatus { status: status.into(), spoiler_text: spoiler.into(), visibility: visibility.into(),
             language: Some("ko".into()), in_reply_to_id: None }
+    }
+
+    #[test]
+    fn custom_emoji_keep_writable_shortcodes_once_and_leave_hidden_ones_out() {
+        let listed = custom_emojis_from(&serde_json::json!([
+            {"shortcode": "blobcat", "url": "https://f.example/a.gif", "static_url": "https://f.example/a.png", "category": "Blobs"},
+            {"shortcode": "plain", "url": "https://f.example/p.png", "category": ""},
+            {"shortcode": "hidden", "url": "https://f.example/h.png", "visible_in_picker": false},
+            {"shortcode": "bad code", "url": "https://f.example/b.png"},
+            {"shortcode": "x", "url": "https://f.example/x.png"},
+            {"shortcode": "noimage"},
+            {"shortcode": "blobcat", "url": "https://f.example/again.png"},
+        ]));
+        assert_eq!(listed, vec![
+            CustomEmoji { shortcode: "blobcat".into(), url: "https://f.example/a.gif".into(),
+                static_url: "https://f.example/a.png".into(), category: Some("Blobs".into()) },
+            CustomEmoji { shortcode: "plain".into(), url: "https://f.example/p.png".into(),
+                static_url: "https://f.example/p.png".into(), category: None },
+        ]);
+        assert!(custom_emojis_from(&serde_json::json!({"error": "x"})).is_empty());
     }
 
     #[test]

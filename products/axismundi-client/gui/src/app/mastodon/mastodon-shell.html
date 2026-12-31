@@ -8,6 +8,11 @@
         <span class="kind">Mastodon</span>
       </div>
     </div>
+    <!-- Mastodon web's navigation header "New post" (navigation_panel/header.tsx), as the M3 drawer's extended FAB. -->
+    <div class="new-post">
+      <button matFab extended type="button" (click)="server.navOpen.set(false); composer.openNew()">
+        <mat-icon aria-hidden="true">edit</mat-icon>New post</button>
+    </div>
     <mat-nav-list aria-label="Reading" (click)="server.navOpen.set(false)">
       <a mat-list-item routerLink="home" routerLinkActive="active" #home="routerLinkActive" [attr.aria-current]="home.isActive ? 'page' : null">
         <mat-icon matListItemIcon aria-hidden="true">home</mat-icon>
@@ -76,5 +81,13 @@
     }
     <!-- A role without management shows nothing here, as Mastodon web shows no management links to it. -->
   </mat-sidenav>
-  <mat-sidenav-content><router-outlet /></mat-sidenav-content>
+  <mat-sidenav-content>
+    <router-outlet />
+    <!-- Mastodon web's floating "New post" button where the panel is hidden (trigger.tsx, FloatingActionButton). -->
+    @if (!server.large() && composer.display() === "hidden") {
+      <button matFab extended type="button" class="new-post-fab" (click)="composer.openNew()">
+        <mat-icon aria-hidden="true">edit</mat-icon>New post</button>
+    }
+  </mat-sidenav-content>
 </mat-sidenav-container>
+<app-mastodon-compose-bar />

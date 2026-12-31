@@ -20,6 +20,7 @@ import { VideoPlayer } from "../media/video-player";
 import { MastodonServer } from "../mastodon-server";
 import { boostButton } from "./interaction-model";
 import { InteractionStore } from "./interaction-store";
+import { Composer } from "../compose/composer";
 import { type MastodonAuthor, type MastodonMedia, type MastodonStatus, VISIBILITY, replyLine, authorName, counted, focusPosition, galleryRatio, handle, mediaState, pollShare,
   profileLink, shortTime, shown } from "./timeline-model";
 
@@ -48,6 +49,7 @@ export class StatusCard {
   protected readonly feed = inject(HomeFeed);
   private readonly router = inject(Router);
   private readonly dialogs = inject(MatDialog);
+  private readonly composer = inject(Composer);
   protected readonly interactions = inject(InteractionStore);
   private readonly server = inject(MastodonServer);
   /** The status shown, with this account's likes and boosts as the shared store has them (every screen agrees). */
@@ -139,6 +141,12 @@ export class StatusCard {
   /** A video's length on its tile, in whole seconds as Mastodon's (formatTime(Math.floor(duration))). */
   protected length(seconds: number): string {
     return formatTime(Math.floor(seconds));
+  }
+
+  /** Mastodon web's reply button: the composer, replying to the post shown (a boost's post, not the boost). */
+  protected replyTo(event: Event): void {
+    event.stopPropagation();
+    void this.composer.openReply(this.status());
   }
 
   protected like(event: Event): void {

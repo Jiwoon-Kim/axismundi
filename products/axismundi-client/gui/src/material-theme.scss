@@ -66,6 +66,47 @@
     max-height: 100dvh;
   }
 }
+// Mastodon composer (mastodon/compose/compose-dialog.ts): an M3 basic dialog, up to 560px wide; a full-screen dialog
+// in a compact window (under 600px, M3) or a short one (under 500px, Mastodon web's NARROW_HEIGHT), which takes the
+// whole window with no corner.
+.cdk-overlay-pane.mastodon-compose-dialog {
+  @include mat.dialog-overrides((
+    container-min-width: 0,
+    container-max-width: none,
+    container-small-max-width: none,
+  ));
+  // Mastodon web's floating composer (trigger.module.scss): as tall as its contents, from 270px up to the window
+  // less its margins; past that the form's body scrolls.
+  // NON-STANDARD: Mastodon caps the width at 500px; this keeps the M3 basic dialog's 560px, as the app's other
+  // dialogs, and a narrow or low window turns it full screen anyway.
+  width: min(560px, calc(100vw - 48px));
+  min-height: min(270px, calc(100dvh - 48px));
+  max-height: calc(100dvh - 48px);
+
+  @media (width < 600px), (height < 500px) {
+    @include mat.dialog-overrides((container-shape: 0));
+    width: 100vw;
+    height: 100dvh;
+    max-height: none;
+    max-height: 100dvh;
+  }
+}
+.mastodon-compose-menu .menu-title { margin: 0; padding: 8px 16px 4px; font: var(--mat-sys-title-small);
+  color: var(--mat-sys-on-surface-variant); }
+.mastodon-compose-menu .two-line { height: auto; min-height: 56px; }
+.mastodon-compose-menu .item-title, .mastodon-compose-menu .item-hint { display: block; }
+.mastodon-compose-menu .item-hint { font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }
+// Mastodon web's languageMenu: 280px wide, 400px high, the search above the list.
+.mastodon-compose-menu.languages { width: 280px; max-height: min(400px, 60dvh); }
+.mastodon-compose-menu .language-search { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px;
+  margin: 0 8px 8px; padding: 0 12px; min-height: 40px; border: 1px solid var(--mat-sys-outline);
+  border-radius: var(--mat-sys-corner-extra-small); background: var(--mat-sys-surface-container); color: var(--mat-sys-on-surface-variant);
+  &:focus-within { border-color: var(--mat-sys-primary); box-shadow: inset 0 0 0 1px var(--mat-sys-primary); }
+  input { flex: 1 1 auto; min-width: 0; border: 0; outline: none; background: none; color: var(--mat-sys-on-surface);
+    font: var(--mat-sys-body-large); }
+}
+.mastodon-compose-menu .language-none { margin: 0; padding: 8px 16px; font: var(--mat-sys-body-medium);
+  color: var(--mat-sys-on-surface-variant); }
 .list-compose {
   @include mat.fab-overrides((
     extended-container-elevation-shadow: var(--mat-sys-level3),

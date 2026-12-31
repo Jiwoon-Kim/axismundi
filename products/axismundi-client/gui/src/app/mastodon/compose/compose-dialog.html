@@ -1,0 +1,102 @@
+<form class="compose" [class.direct]="direct()" (submit)="$event.preventDefault(); composer.submit()">
+  <header class="head">
+    <h2 id="mastodon-compose-title">{{ title() }}</h2>
+    <button matIconButton type="button" (click)="composer.minimize()" aria-label="Minimize composer" matTooltip="Minimize composer">
+      <mat-icon aria-hidden="true">remove</mat-icon></button>
+    <button matIconButton type="button" (click)="composer.close()" aria-label="Close" matTooltip="Close">
+      <mat-icon aria-hidden="true">close</mat-icon></button>
+  </header>
+
+  <div class="toolbar">
+    @if (direct()) {
+      <p class="direct-hint">Visible to mentions, including people you reply to. Not encrypted.</p>
+    } @else {
+      <button matButton="tonal" type="button" class="chip" [matMenuTriggerFor]="visibilityMenu">
+        {{ visibilityText(draft().visibility) }}<mat-icon iconPositionEnd aria-hidden="true">arrow_drop_down</mat-icon></button>
+    }
+    <button matButton="tonal" type="button" class="chip language" [matMenuTriggerFor]="languageMenu"
+      [attr.aria-label]="'Change language, ' + languageName()" matTooltip="Change language" (menuOpened)="languageOpened()">
+      <mat-icon aria-hidden="true">translate</mat-icon>{{ (draft().language ?? "").toUpperCase() }}</button>
+  </div>
+
+  <!-- Mastodon web's visibility menu (compose/components/visibility.tsx): two radios, the search box, then a private message. -->
+  <mat-menu #visibilityMenu="matMenu" class="mastodon-compose-menu">
+    <p class="menu-title" aria-hidden="true">Visibility</p>
+    @let v = draft().visibility;
+    <button mat-menu-item role="menuitemradio" [attr.aria-checked]="v === 'public' || v === 'unlisted'" (click)="choose('public', $event)">
+      <mat-icon aria-hidden="true">{{ v === 'public' || v === 'unlisted' ? "radio_button_checked" : "radio_button_unchecked" }}</mat-icon>
+      <span>Public</span></button>
+    <button mat-menu-item role="menuitemradio" [attr.aria-checked]="v === 'private'" (click)="choose('private', $event)">
+      <mat-icon aria-hidden="true">{{ v === 'private' ? "radio_button_checked" : "radio_button_unchecked" }}</mat-icon>
+      <span>Followers (+ mentions)</span></button>
+    <mat-divider />
+    <button mat-menu-item role="menuitemcheckbox" class="two-line" [attr.aria-checked]="v === 'unlisted' || v === 'private'"
+      [disabled]="v === 'private'" (click)="choose('unlisted', $event)">
+      <mat-icon aria-hidden="true">{{ v === 'unlisted' || v === 'private' ? "check_box" : "check_box_outline_blank" }}</mat-icon>
+      <span><span class="item-title">Hide from search results</span><span class="item-hint">Also applies to discovery feeds</span></span></button>
+    <mat-divider />
+    <button mat-menu-item (click)="composer.setVisibility('direct')">
+      <mat-icon aria-hidden="true">chat</mat-icon>
+      <span>{{ draft().replyTo ? "Reply privately instead" : "Convert to private message" }}</span></button>
+  </mat-menu>
+
+  <!-- NON-STANDARD: Mastodon web's language menu has a search box; this lists the server's languages, the current and the
+       account's own first. -->
+  <!-- Mastodon web's LanguageDropdown (compose/components/language.tsx): a search, then each language as its own name
+       and its name. A pick closes the menu. -->
+  <mat-menu #languageMenu="matMenu" class="mastodon-compose-menu languages" xPosition="before">
+    <div class="language-search" (click)="$event.stopPropagation()">
+      <mat-icon aria-hidden="true">search</mat-icon>
+      <input #languageSearch type="search" placeholder="Search languages..." aria-label="Search languages"
+        [value]="languageQuery()" (input)="languageQuery.set($any($event.target).value)" (keydown)="languageKey($event)" />
+    </div>
+    @for (language of languageResults(); track language.code) {
+      <button mat-menu-item role="menuitemradio" [attr.aria-checked]="language.code === draft().language"
+        (click)="composer.setLanguage(language.code)">
+        <span><strong [attr.lang]="language.code">{{ language.localName }}</strong> ({{ language.name }})</span></button>
+    } @empty {
+      <p class="language-none">No languages found</p>
+    }
+  </mat-menu>
+
+  <div class="body">
+    @if (draft().replyTo; as reply) {
+      <!-- Mastodon web's ComposeReply. NON-STANDARD: the time beside the name is left out, and the text is read as plain text. -->
+      <figure class="reply">
+        <figcaption>
+          <span class="avatar" aria-hidden="true">@if (reply.account.avatar; as avatar) { <app-ap-image [url]="avatar" [connectionId]="connectionId()" /> }</span>
+          <app-mastodon-text class="name" [text]="authorName(reply.account)" [emojis]="reply.account.emojis" [connectionId]="connectionId()" />
+        </figcaption>
+        <blockquote dir="auto" [attr.lang]="reply.language" [attr.cite]="reply.uri">{{ replyText() }}</blockquote>
+      </figure>
+    }
+    <!-- Mastodon web's ComposeSensitiveField: always there; a warning written makes the post sensitive. -->
+    <label class="cw" [class.filled]="!!draft().spoilerText">
+      <mat-icon aria-hidden="true">{{ cwFocused() || draft().spoilerText ? "visibility_off" : "add" }}</mat-icon>
+      <input type="text" placeholder="Add content warning…" aria-label="Content warning" [value]="draft().spoilerText"
+        (input)="composer.edit({spoilerText: $any($event.target).value})" (keydown)="cwKey($event)"
+        (focus)="cwFocused.set(true)" (blur)="cwFocused.set(false)" dir="auto" [attr.lang]="draft().language" />
+    </label>
+    <textarea #text dir="auto" [attr.lang]="draft().language" aria-label="Post text" aria-describedby="mastodon-compose-hints"
+      [attr.aria-invalid]="composer.errors().length > 0" aria-required="true"
+      [placeholder]="direct() ? 'Add your recipients and your message.' : 'What would you like to say?'"
+      [value]="draft().text" [disabled]="composer.submitting()"
+      (input)="composer.edit({text: $any($event.target).value})"></textarea>
+  </div>
+
+  <div id="mastodon-compose-hints" class="hints" aria-live="polite">
+    @if (composer.errors().includes("empty")) { <p class="error"><mat-icon aria-hidden="true">error</mat-icon>Post can't be blank</p> }
+    @if (composer.errors().includes("too-long")) { <p class="error"><mat-icon aria-hidden="true">error</mat-icon>Post exceeds character maximum</p> }
+    @if (followersReply(); as acct) {
+      <p class="hint"><mat-icon aria-hidden="true">info</mat-icon>You're replying to a followers-only post. People not following
+        &#64;{{ acct }} might see your reply without the context of what you’re replying to.</p>
+    }
+  </div>
+
+  <footer class="foot">
+    @let c = count();
+    <span class="counter" [class.over]="c.current > c.max">
+      @if (c.current > c.max) { <mat-icon aria-hidden="true">error</mat-icon> }{{ c.current }}/{{ c.max }}</span>
+    <button matButton="filled" type="submit" [disabled]="composer.submitting()">{{ composer.submitting() ? "Publishing…" : publish() }}</button>
+  </footer>
+</form>

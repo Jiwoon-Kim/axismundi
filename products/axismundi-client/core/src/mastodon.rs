@@ -247,6 +247,9 @@ pub const USED_ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/v1/statuses/:status_id/unfavourite"),
     ("POST", "/api/v1/statuses/:status_id/reblog"),
     ("POST", "/api/v1/statuses/:status_id/unreblog"),
+    // Writing (crate::mastodon_compose).
+    ("POST", "/api/v1/statuses"),
+    ("GET", "/api/v1/instance/languages"),
     // Accounts and following (crate::mastodon_accounts).
     ("GET", "/api/v1/accounts/:account_id/followers"),
     ("GET", "/api/v1/accounts/:account_id/following"),
@@ -504,6 +507,11 @@ impl Client {
     /// A JSON write on the instance with the Bearer token (`POST` or `PUT`), and the JSON it answers (`{}` for an
     /// empty body). Only named operations in this crate call it: the GUI is never given a generic write.
     pub(crate) fn send(&self, method: &str, path: &str, body: &Value) -> Result<Value, Error> {
+        self.send_with(method, path, body, &[])
+    }
+
+    /// As `send`, with more request headers (a new status's `Idempotency-Key`).
+    pub(crate) fn send_with(&self, method: &str, path: &str, body: &Value, headers: &[(&str, &str)]) -> Result<Value, Error> {
         if !path.starts_with('/') || path.starts_with("//") {
             return Err(Error::Shape("Mastodon paths are absolute on the instance".into()));
         }
@@ -515,8 +523,10 @@ impl Client {
             "PUT" => self.agent.put(&url),
             _ => return Err(Error::Shape("only POST and PUT are sent".into())),
         };
-        let response = request.header("Accept", "application/json").header("Content-Type", "application/json")
-            .header("Authorization", &bearer).send(text.as_bytes()).map_err(|error| Error::Transport(error.to_string()))?;
+        let mut request = request.header("Accept", "application/json").header("Content-Type", "application/json")
+            .header("Authorization", &bearer);
+        for (name, value) in headers { request = request.header(*name, *value); }
+        let response = request.send(text.as_bytes()).map_err(|error| Error::Transport(error.to_string()))?;
         let body = crate::http::Client::read(response)?;
         if body.trim().is_empty() { return Ok(Value::Object(Default::default())); }
         serde_json::from_str(&body).map_err(|error| Error::Shape(error.to_string()))

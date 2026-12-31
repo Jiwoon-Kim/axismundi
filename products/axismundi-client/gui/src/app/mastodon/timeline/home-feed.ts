@@ -4,7 +4,7 @@ import { readStatuses } from "./interaction-store";
 import { MastodonServer } from "../mastodon-server";
 import { errorText } from "../admin/admin-model";
 import {
-  DEFAULT_READING, type MastodonHomePage, type MastodonReading, type MastodonStatus, gapFilled, laidOver, mediaHidden, textFolded,
+  DEFAULT_READING, homeTakes, type MastodonHomePage, type MastodonReading, type MastodonStatus, gapFilled, laidOver, mediaHidden, textFolded,
 } from "./timeline-model";
 import type { Anchor } from "./scroll-anchor";
 
@@ -49,6 +49,16 @@ export class HomeFeed {
       const id = this.connectionId();
       untracked(() => { if (id !== this.loadedFor) this.reset(id); });
     });
+  }
+
+  /**
+   * A post the signed-in account just published, put on top as Mastodon web's submitCompose does (insertIfOnline:
+   * not a private message, and only into a timeline already loaded). NON-STANDARD: Mastodon web also asks that its
+   * streaming connection be up; this app has none, so a loaded, complete feed is enough.
+   */
+  published(status: MastodonStatus): void {
+    if (!homeTakes(status, this.items(), this.loaded() && !this.partial())) return;
+    this.items.update(items => [status, ...items]);
   }
 
   /** The first page, unless this connection's timeline is already here. */

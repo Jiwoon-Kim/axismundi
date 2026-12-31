@@ -145,12 +145,12 @@
       @if (!folded()) { <app-mastodon-hashtag-bar class="tags" [tags]="s.tags" /> }
 
       <!-- Mastodon web's action bar (components/status/action_bar.tsx): reply, boost and like with counts, then the
-           rest at the end; "open on its server" stands where Share is. Boost and like act; reply counts only until
-           writing comes. NON-STANDARD: boost acts at once, as Mastodon web's "quick boosting" setting does, rather
+           rest at the end; "open on its server" stands where Share is. NON-STANDARD: boost acts at once, as Mastodon web's "quick boosting" setting does, rather
            than opening its "Boost or quote" menu (off by default there), since quoting is not in this app yet; and
            neither button plays Mastodon's heart-pop or boost-spin animation. -->
       <footer class="actions">
-        <span class="act reply" [attr.aria-label]="counted(s.repliesCount, 'reply', 'replies')"><mat-icon aria-hidden="true">chat_bubble_outline</mat-icon><span class="count">{{ s.repliesCount }}</span></span>
+        <button type="button" class="act reply" [attr.aria-label]="'Reply, ' + counted(s.repliesCount, 'reply', 'replies')"
+          matTooltip="Reply" (click)="replyTo($event)"><mat-icon aria-hidden="true">chat_bubble_outline</mat-icon><span class="count">{{ s.repliesCount }}</span></button>
         @let b = boost();
         <button type="button" class="act" [attr.aria-pressed]="s.reblogged" [disabled]="b.disabled"
           [attr.aria-busy]="interactions.boosting(s.id)" [attr.aria-label]="b.label + ', ' + counted(s.reblogsCount, 'boost', 'boosts')"

@@ -173,3 +173,14 @@ test("the gallery takes Mastodon web's shape: one at its own ratio, audio 16:9, 
   assert.equal(galleryRatio([...one("image", 640, 960), ...one("image", 640, 360)]), 3 / 2);
   assert.equal(galleryRatio([...one("image", 1, 1), ...one("image", 1, 1), ...one("image", 1, 1), ...one("image", 1, 1)]), 3 / 2);
 });
+
+test("a post just published goes on top of a loaded, complete Home, never a private message, and once", async () => {
+  const { homeTakes } = await import("./timeline-model.ts");
+  const rows = [{id: "5"}];
+  assert.equal(homeTakes({id: "9", visibility: "public"}, rows, true), true);
+  assert.equal(homeTakes({id: "9", visibility: "private"}, rows, true), true, "followers-only is in the author's Home");
+  assert.equal(homeTakes({id: "9", visibility: "direct"}, rows, true), false, "a private message is not");
+  assert.equal(homeTakes({id: "9", visibility: "public"}, rows, false), false, "a partial or unloaded feed takes nothing");
+  assert.equal(homeTakes({id: "9", visibility: "public"}, [], true), false);
+  assert.equal(homeTakes({id: "5", visibility: "public"}, rows, true), false, "not twice");
+});

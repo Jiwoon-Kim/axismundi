@@ -1,0 +1,47 @@
+/* M3 dialog layout (styleguide surface: basic and full-screen dialogs) holding Mastodon web's composer form
+   (features/compose/styles.module.scss): header, toolbar, the body (reply, warning, text), hints, footer. The panel's
+   size, shape and the switch to full screen are global (material-theme.scss, .mastodon-compose-dialog). The text
+   starts three lines high and grows with what is written; once the panel is at its tallest, the body scrolls. In a
+   full-screen dialog the text fills the height instead. */
+:host { display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; }
+.compose { display: flex; flex-direction: column; flex: 1 1 auto; min-block-size: 0; gap: 8px; padding: 8px 24px 16px;
+  color: var(--mat-sys-on-surface); }
+.compose.direct { background: color-mix(in srgb, var(--mat-sys-primary) 6%, transparent); }
+.head { display: flex; align-items: center; gap: 4px; min-block-size: 48px; margin-inline-end: -12px; }
+.head h2 { flex: 1 1 auto; margin: 0; font: var(--mat-sys-headline-small); }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.toolbar .chip { --mat-button-tonal-container-height: 32px; --mat-button-tonal-horizontal-padding: 12px; }
+.toolbar .language { margin-inline-start: auto; }
+.direct-hint { flex: 1 1 12em; margin: 0; font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }
+.body { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-block-size: 0; overflow: hidden auto;
+  overscroll-behavior-y: contain; scrollbar-width: thin; margin-inline: -4px; padding: 4px; }
+/* The warning and the text are two fields, each with its own outline (Mastodon's sensitiveWrapper and textarea). */
+.cw, textarea { box-sizing: border-box; border: 1px solid var(--mat-sys-outline-variant); border-radius: var(--mat-sys-corner-small);
+  transition: border-color 100ms ease-out; }
+.cw:hover, textarea:hover { border-color: var(--mat-sys-on-surface); }
+.cw:focus-within, textarea:focus { border-color: var(--mat-sys-primary); box-shadow: inset 0 0 0 1px var(--mat-sys-primary); }
+.reply { margin: 0; padding: 4px 4px 0; }
+.reply figcaption { display: flex; align-items: center; gap: 8px; font: var(--mat-sys-title-small); }
+/* The image fills its positioned box (ap-image: display contents, the img absolute). */
+.reply .avatar { position: relative; display: block; flex: none; inline-size: 20px; block-size: 20px; border-radius: 4px;
+  overflow: hidden; background: var(--mat-sys-surface-container-highest); }
+.reply blockquote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 4px 0 0;
+  font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); }
+.cw { flex: none; display: flex; align-items: center; gap: 8px; min-block-size: 40px; padding: 4px 12px;
+  color: var(--mat-sys-on-surface-variant); cursor: text; }
+.cw.filled, .cw:focus-within { color: var(--mat-sys-on-surface); }
+.cw mat-icon { flex: none; width: 20px; height: 20px; font-size: 20px; }
+.cw input { flex: 1 1 auto; min-inline-size: 0; border: 0; background: none; color: inherit; font: var(--mat-sys-body-large); outline: none; }
+.cw input::placeholder, textarea::placeholder { color: var(--mat-sys-on-surface-variant); }
+textarea { flex: none; field-sizing: content; min-block-size: calc(3lh + 24px); inline-size: 100%; padding: 12px;
+  background: none; color: inherit; font: var(--mat-sys-body-large); resize: none; outline: none; }
+@media (width < 600px), (height < 500px) { textarea { flex: 1 0 auto; } }
+.hints:empty { display: none; }
+.hints p { display: flex; align-items: flex-start; gap: 8px; margin: 0; font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }
+.hints p.error { color: var(--mat-sys-error); }
+.hints mat-icon { flex: none; width: 18px; height: 18px; font-size: 18px; }
+.foot { display: flex; align-items: center; justify-content: flex-end; gap: 16px; }
+.counter { display: inline-flex; align-items: center; gap: 4px; font: var(--mat-sys-label-large); font-variant-numeric: tabular-nums;
+  color: var(--mat-sys-on-surface-variant); }
+.counter.over { color: var(--mat-sys-error); }
+.counter mat-icon { width: 18px; height: 18px; font-size: 18px; }

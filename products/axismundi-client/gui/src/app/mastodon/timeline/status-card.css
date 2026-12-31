@@ -105,8 +105,8 @@
 /* Mastodon web's action bar (components/status/styles.module.scss .actions, components/button "sm" "ghost"): the
    buttons side by side with no gap, each a pill at least 32px high with 8px each side and 4px about its count; at
    70% until hovered or pressed. NON-STANDARD: Mastodon's ghost button inverts a pressed one into a solid pill; here
-   only a hover fills the pill, and a pressed one takes the primary colour, Like's heart filled (FILL 1). Reply is
-   drawn the same, its icon pulled to the content's edge (Mastodon's clipPadding), but it is not a button yet. Like ends the start group (margin-inline-end: auto); the rest go to the end. */
+   only a hover fills the pill, and a pressed one takes the primary colour, Like's heart filled (FILL 1). Reply's
+   icon is pulled to the content's edge (Mastodon's clipPadding). Like ends the start group (margin-inline-end: auto); the rest go to the end. */
 .actions { display: flex; align-items: center; min-block-size: 32px; font: var(--mat-sys-label-large);
   font-variant-numeric: tabular-nums; color: var(--mat-sys-on-surface); }
 .actions mat-icon { width: 20px; height: 20px; font-size: 20px; }

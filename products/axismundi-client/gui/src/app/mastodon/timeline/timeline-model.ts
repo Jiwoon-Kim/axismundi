@@ -284,6 +284,15 @@ function merged(current: MastodonStatus[], gaps: ReadonlySet<string>, page: Mast
   return {items, gaps: next};
 }
 
+/**
+ * Whether a post just published goes on top of Home (Mastodon web's insertIfOnline): not a private message, into a
+ * timeline loaded and complete, once.
+ */
+export function homeTakes(status: Pick<MastodonStatus, "id" | "visibility">, items: readonly Pick<MastodonStatus, "id">[],
+  complete: boolean): boolean {
+  return status.visibility !== "direct" && complete && items.length > 0 && !items.some(row => row.id === status.id);
+}
+
 /** A refreshed first page laid over the list already read; what is being read stays where it is (the page keeps it). */
 export function laidOver(current: MastodonStatus[], fresh: MastodonStatus[], gaps: ReadonlySet<string> = new Set()):
   {items: MastodonStatus[]; gaps: Set<string>} {

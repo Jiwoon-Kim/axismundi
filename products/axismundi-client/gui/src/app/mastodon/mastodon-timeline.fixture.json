@@ -1,4 +1,14 @@
 {
+  "composeSetup": {
+    "charactersReservedPerUrl": 23,
+    "languages": [
+      {
+        "code": "ko",
+        "name": "Korean"
+      }
+    ],
+    "maxCharacters": 500
+  },
   "followedTags": {
     "items": [
       {

@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use axismundi_client_core::mastodon::{self, Instance, Me, Secret};
 use axismundi_client_core::mastodon_accounts as accounts;
 use axismundi_client_core::mastodon_admin as admin_api;
+use axismundi_client_core::mastodon_compose as compose;
 use axismundi_client_core::mastodon_notifications as notices;
 use axismundi_client_core::mastodon_tags as tags;
 use axismundi_client_core::mastodon_timeline as timeline;
@@ -598,6 +599,19 @@ pub async fn mastodon_reblog(connection_id: u32, id: String, on: bool, visibilit
     run_admin(&state, connection_id, move |client| timeline::reblog(client, &id, on, visibility.as_deref())).await
 }
 
+/// The server's length limit, how a link counts, and the languages a post can carry, for the composer.
+#[tauri::command]
+pub async fn mastodon_compose_setup(connection_id: u32, state: tauri::State<'_, Connection>) -> Result<compose::Setup, AdminError> {
+    run_admin(&state, connection_id, compose::setup).await
+}
+
+/// Writes a new status; `idempotency_key` stays the same when the same post is sent again. Answers the new status.
+#[tauri::command]
+pub async fn mastodon_post_status(connection_id: u32, status: compose::NewStatus, idempotency_key: String,
+    state: tauri::State<'_, Connection>) -> Result<timeline::Status, AdminError> {
+    run_admin(&state, connection_id, move |client| compose::post(client, &status, &idempotency_key)).await
+}
+
 /// Follows the account (or asks to, when it is locked); answers the relationship as the server now has it.
 #[tauri::command]
 pub async fn mastodon_follow(connection_id: u32, id: String, state: tauri::State<'_, Connection>)
@@ -843,7 +857,9 @@ mod tests {
         let tag = tags::hashtag(&serde_json::json!({"id": "7", "name": "WordPress", "url": "https://example.org/tags/wordpress",
             "history": [], "following": true}));
         let followed_tags = admin_api::Page { items: vec![tag.clone()], next: Some("12".into()) };
-        let actual = serde_json::json!({"home": home, "saved": saved, "hashtag": hashtag, "tag": tag, "followedTags": followed_tags, "thread": thread, "reading": reading, "profile": profile, "profilePage": profile_page,
+        let setup = compose::setup_from(&serde_json::json!({"configuration": {"statuses": {"max_characters": 500,
+            "characters_reserved_per_url": 23}}}), &serde_json::json!([{"code": "ko", "name": "Korean"}]));
+        let actual = serde_json::json!({"composeSetup": setup, "home": home, "saved": saved, "hashtag": hashtag, "tag": tag, "followedTags": followed_tags, "thread": thread, "reading": reading, "profile": profile, "profilePage": profile_page,
             "notifications": notifications,
             "requests": notices::RequestPage { items: vec![notices::NotificationRequest {
                 id: "5".into(), account: timeline::author(&notified["accounts"][2]), limited: false, count: 2, last_status: None }], next: None },

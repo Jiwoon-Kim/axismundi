@@ -1,5 +1,6 @@
 import { Service, computed, effect, inject, signal, untracked } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
+import { readStatuses } from "./interaction-store";
 import { MastodonServer } from "../mastodon-server";
 import { errorText } from "../admin/admin-model";
 import type { Anchor } from "./scroll-anchor";
@@ -185,7 +186,7 @@ export class ProfileStore {
     list.error.set("");
     const tab = key === "media" ? "media" : "activity";
     const filter: ProfileFilter = {replies: key === "all" || key === "posts-and-replies", boosts: key === "all" || key === "posts-and-boosts"};
-    void invoke<MastodonProfilePage>("mastodon_account_statuses", {connectionId, id: entry.id, tab, filter, maxId: more ? list.next() : null})
+    void readStatuses(invoke<MastodonProfilePage>("mastodon_account_statuses", {connectionId, id: entry.id, tab, filter, maxId: more ? list.next() : null}))
       .then(page => {
         if (generation !== this.generation) return;
         if (!more) {

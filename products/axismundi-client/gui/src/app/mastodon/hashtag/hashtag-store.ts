@@ -1,5 +1,6 @@
 import { Service, effect, inject, untracked } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
+import { readStatuses } from "../timeline/interaction-store";
 import { MastodonServer } from "../mastodon-server";
 import { errorText } from "../admin/admin-model";
 import { SavedList } from "../saved/saved-store";
@@ -54,7 +55,7 @@ export class HashtagStore {
     list.refreshing.set(true);
     list.error.set("");
     list.failed = null;
-    void invoke<MastodonSavedPage>("mastodon_hashtag", {connectionId, name, maxId: null}).then(page => {
+    void readStatuses(invoke<MastodonSavedPage>("mastodon_hashtag", {connectionId, name, maxId: null})).then(page => {
       if (generation !== this.generation) return;
       list.items.set(page.items);
       list.next.set(page.next);
@@ -79,7 +80,7 @@ export class HashtagStore {
     list.loading.set(true);
     list.error.set("");
     list.failed = null;
-    void invoke<MastodonSavedPage>("mastodon_hashtag", {connectionId, name, maxId: more ? list.next() : null}).then(page => {
+    void readStatuses(invoke<MastodonSavedPage>("mastodon_hashtag", {connectionId, name, maxId: more ? list.next() : null})).then(page => {
       if (generation !== this.generation) return;
       const known = new Set(list.items().map(row => row.id));
       list.items.update(items => [...items, ...page.items.filter(row => !known.has(row.id))]);

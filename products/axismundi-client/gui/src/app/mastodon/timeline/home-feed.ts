@@ -1,5 +1,6 @@
 import { Service, computed, effect, inject, signal, untracked } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
+import { readStatuses } from "./interaction-store";
 import { MastodonServer } from "../mastodon-server";
 import { errorText } from "../admin/admin-model";
 import {
@@ -161,7 +162,7 @@ export class HomeFeed {
 
   private request(id: number, maxId: string | null, apply: (page: MastodonHomePage) => void, generation: number): void {
     this.error.set("");
-    void invoke<MastodonHomePage>("mastodon_home", {connectionId: id, maxId}).then(page => {
+    void readStatuses(invoke<MastodonHomePage>("mastodon_home", {connectionId: id, maxId})).then(page => {
       if (generation !== this.generation) return;
       // Mastodon web keeps nothing from a 206: the feed is rebuilt and read again from the top.
       this.partial.set(page.partial);

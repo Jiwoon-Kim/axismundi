@@ -518,6 +518,46 @@ pub fn one(client: &Client, status_id: &str) -> Result<Status, Error> {
     Ok(status(&client.get(&format!("/api/v1/statuses/{}", id(status_id)?))?))
 }
 
+/// `POST /api/v1/statuses/:id/favourite` or `unfavourite`: likes the status or takes the like back. The answer is the
+/// status as the server now has it, the signed-in account's `favourited` and the count included.
+pub fn favourite(client: &Client, status_id: &str, on: bool) -> Result<Status, Error> {
+    let verb = if on { "favourite" } else { "unfavourite" };
+    answered(client.send("POST", &format!("/api/v1/statuses/{}/{verb}", id(status_id)?), &serde_json::json!({}))?)
+}
+
+/// `POST /api/v1/statuses/:id/reblog` or `unreblog`: boosts the status or takes the boost back.
+///
+/// A boost is sent with the status's own visibility, as Mastodon web does (without one the server would use the
+/// account's default, which may be narrower than the post). The server answers a boost with the new boost wrapped
+/// around the status, and an unboost with the status itself; either way the status is what comes back here.
+pub fn reblog(client: &Client, status_id: &str, on: bool, visibility: Option<&str>) -> Result<Status, Error> {
+    let path = format!("/api/v1/statuses/{}/{}", id(status_id)?, if on { "reblog" } else { "unreblog" });
+    let value = client.send("POST", &path, &reblog_body(on, visibility)?)?;
+    reblog_answer(on, value)
+}
+
+fn reblog_body(on: bool, visibility: Option<&str>) -> Result<Value, Error> {
+    match visibility {
+        Some(visibility) if !on => Err(Error::Shape(format!("an unboost takes no visibility ({visibility})"))),
+        Some(visibility @ ("public" | "unlisted" | "private")) => Ok(serde_json::json!({"visibility": visibility})),
+        Some(other) => Err(Error::Shape(format!("{other} is not a visibility a boost can have"))),
+        None => Ok(serde_json::json!({})),
+    }
+}
+
+/// A boost's answer is the new boost, the status in its `reblog`; an unboost's is the status.
+fn reblog_answer(on: bool, value: Value) -> Result<Status, Error> {
+    answered(if on { value.get("reblog").cloned().unwrap_or(Value::Null) } else { value })
+}
+
+/// A write's answer is a status; anything else is not taken for one.
+fn answered(value: Value) -> Result<Status, Error> {
+    if value.get("id").and_then(Value::as_str).is_none_or(str::is_empty) {
+        return Err(Error::Shape("expected a status".into()));
+    }
+    Ok(status(&value))
+}
+
 /// `GET /api/v1/statuses/:id/context`.
 pub fn context(client: &Client, status_id: &str) -> Result<Context, Error> {
     let value = client.get(&format!("/api/v1/statuses/{}/context", id(status_id)?))?;
@@ -588,6 +628,25 @@ mod tests {
         assert_eq!(shown.card.as_ref().map(|card| card.title.as_str()), Some("Recipe"));
         assert!(shown.quote.is_none(), "a quote not accepted has no status");
         assert!(row.reblog.as_ref().unwrap().reblog.is_none());
+    }
+
+    #[test]
+    fn a_boost_answers_the_status_inside_it_and_an_unboost_the_status() {
+        let original = serde_json::json!({"id": "9", "reblogged": true, "reblogs_count": 3});
+        let boosted = reblog_answer(true, serde_json::json!({"id": "20", "reblog": original.clone()})).unwrap();
+        assert_eq!((boosted.id.as_str(), boosted.reblogged, boosted.reblogs_count), ("9", true, 3));
+        let undone = reblog_answer(false, serde_json::json!({"id": "9", "reblogged": false, "reblogs_count": 2})).unwrap();
+        assert_eq!((undone.id.as_str(), undone.reblogged), ("9", false));
+        assert!(reblog_answer(true, original).is_err(), "a boost without the status inside is not taken");
+        assert!(answered(serde_json::json!({"error": "Record not found"})).is_err());
+    }
+
+    #[test]
+    fn a_boost_keeps_the_status_visibility_and_refuses_others() {
+        assert_eq!(reblog_body(true, Some("unlisted")).unwrap(), serde_json::json!({"visibility": "unlisted"}));
+        assert_eq!(reblog_body(true, None).unwrap(), serde_json::json!({}));
+        assert!(reblog_body(true, Some("direct")).is_err());
+        assert!(reblog_body(false, Some("public")).is_err());
     }
 
     #[test]

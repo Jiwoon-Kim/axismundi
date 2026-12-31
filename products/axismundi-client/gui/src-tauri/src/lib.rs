@@ -125,6 +125,8 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             mastodon::mastodon_tag_follow,
             mastodon::mastodon_followed_tags,
             mastodon::mastodon_unfollow,
+            mastodon::mastodon_favourite,
+            mastodon::mastodon_reblog,
             mastodon::mastodon_notification_requests_merged,
             mastodon::mastodon_set_notification_policy,
             mastodon::mastodon_notification_requests,

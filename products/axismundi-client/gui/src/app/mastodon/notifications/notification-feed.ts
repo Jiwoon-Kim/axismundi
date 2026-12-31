@@ -1,5 +1,6 @@
 import { Service, computed, effect, inject, signal, untracked } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
+import { readStatuses } from "../timeline/interaction-store";
 import { MastodonServer } from "../mastodon-server";
 import { errorText } from "../admin/admin-model";
 import type { Anchor } from "../timeline/scroll-anchor";
@@ -244,7 +245,7 @@ export class NotificationFeed {
   private request(id: number, maxId: string | null, apply: (page: MastodonNotificationPage) => void): void {
     const generation = this.generation;
     this.error.set("");
-    void invoke<MastodonNotificationPage>("mastodon_notifications", {connectionId: id, filter: this.filter(), maxId}).then(page => {
+    void readStatuses(invoke<MastodonNotificationPage>("mastodon_notifications", {connectionId: id, filter: this.filter(), maxId})).then(page => {
       if (generation === this.generation) apply(page);
     }, error => {
       if (generation === this.generation) this.error.set(errorText(error, "notifications"));

@@ -584,6 +584,20 @@ pub async fn mastodon_followed_tags(connection_id: u32, max_id: Option<String>, 
     run_admin(&state, connection_id, move |client| tags::followed(client, max_id.as_deref())).await
 }
 
+/// Likes the status (`on`) or takes the like back; answers the status as the server now has it.
+#[tauri::command]
+pub async fn mastodon_favourite(connection_id: u32, id: String, on: bool, state: tauri::State<'_, Connection>)
+    -> Result<timeline::Status, AdminError> {
+    run_admin(&state, connection_id, move |client| timeline::favourite(client, &id, on)).await
+}
+
+/// Boosts the status (`on`, with its own visibility) or takes the boost back; answers the status as it now is.
+#[tauri::command]
+pub async fn mastodon_reblog(connection_id: u32, id: String, on: bool, visibility: Option<String>, state: tauri::State<'_, Connection>)
+    -> Result<timeline::Status, AdminError> {
+    run_admin(&state, connection_id, move |client| timeline::reblog(client, &id, on, visibility.as_deref())).await
+}
+
 /// Follows the account (or asks to, when it is locked); answers the relationship as the server now has it.
 #[tauri::command]
 pub async fn mastodon_follow(connection_id: u32, id: String, state: tauri::State<'_, Connection>)

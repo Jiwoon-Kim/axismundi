@@ -242,6 +242,11 @@ pub const USED_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/v1/bookmarks"),
     ("GET", "/api/v1/favourites"),
     ("GET", "/api/v1/timelines/tag/:id"),
+    // Acting on a status (crate::mastodon_timeline).
+    ("POST", "/api/v1/statuses/:status_id/favourite"),
+    ("POST", "/api/v1/statuses/:status_id/unfavourite"),
+    ("POST", "/api/v1/statuses/:status_id/reblog"),
+    ("POST", "/api/v1/statuses/:status_id/unreblog"),
     // Accounts and following (crate::mastodon_accounts).
     ("GET", "/api/v1/accounts/:account_id/followers"),
     ("GET", "/api/v1/accounts/:account_id/following"),

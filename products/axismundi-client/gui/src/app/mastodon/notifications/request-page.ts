@@ -6,6 +6,7 @@ import { MatIcon } from "@angular/material/icon";
 import { MatProgressBar } from "@angular/material/progress-bar";
 import { MatTooltip } from "@angular/material/tooltip";
 import { invoke } from "@tauri-apps/api/core";
+import { readStatuses } from "../timeline/interaction-store";
 import { errorText } from "../admin/admin-model";
 import { MastodonServer } from "../mastodon-server";
 import { authorName } from "../timeline/timeline-model";
@@ -75,7 +76,7 @@ export class RequestPage {
     if (connectionId === null || !accountId) return;
     const generation = this.generation;
     this.loading.set(true);
-    void invoke<MastodonNotificationPage>("mastodon_request_notifications", {connectionId, accountId, maxId}).then(page => {
+    void readStatuses(invoke<MastodonNotificationPage>("mastodon_request_notifications", {connectionId, accountId, maxId})).then(page => {
       if (!this.current(generation, connectionId)) return;
       const known = new Set(this.items().map(row => row.key));
       this.items.update(items => [...items, ...page.items.filter(row => !known.has(row.key))]);

@@ -144,14 +144,23 @@
 
       @if (!folded()) { <app-mastodon-hashtag-bar class="tags" [tags]="s.tags" /> }
 
-      <!-- Mastodon web's action bar: reply, boost, like with counts, then the rest at the end. Counts only until
-           the write actions come; "open on its server" stands where Share is. -->
+      <!-- Mastodon web's action bar (components/status/action_bar.tsx): reply, boost and like with counts, then the
+           rest at the end; "open on its server" stands where Share is. Boost and like act; reply counts only until
+           writing comes. NON-STANDARD: boost acts at once, as Mastodon web's "quick boosting" setting does, rather
+           than opening its "Boost or quote" menu (off by default there), since quoting is not in this app yet; and
+           neither button plays Mastodon's heart-pop or boost-spin animation. -->
       <footer class="actions">
         <span [attr.aria-label]="counted(s.repliesCount, 'reply', 'replies')"><mat-icon aria-hidden="true">chat_bubble_outline</mat-icon>{{ s.repliesCount }}</span>
-        <span [class.on]="s.reblogged" [attr.aria-label]="counted(s.reblogsCount, 'boost', 'boosts') + (s.reblogged ? ', boosted by you' : '')">
-          <mat-icon aria-hidden="true">repeat</mat-icon>{{ s.reblogsCount }}</span>
-        <span class="like" [class.on]="s.favourited" [attr.aria-label]="counted(s.favouritesCount, 'like', 'likes') + (s.favourited ? ', yours included' : '')">
-          <mat-icon aria-hidden="true">{{ s.favourited ? "favorite" : "favorite_border" }}</mat-icon>{{ s.favouritesCount }}</span>
+        @let b = boost();
+        <button type="button" class="act" [class.on]="s.reblogged" [attr.aria-pressed]="s.reblogged" [disabled]="b.disabled"
+          [attr.aria-busy]="interactions.boosting(s.id)" [attr.aria-label]="b.label + ', ' + counted(s.reblogsCount, 'boost', 'boosts')"
+          [matTooltip]="b.hint ?? b.label" (click)="reblog($event)">
+          <mat-icon aria-hidden="true">repeat</mat-icon>{{ s.reblogsCount }}</button>
+        <button type="button" class="act like" [class.on]="s.favourited" [attr.aria-pressed]="s.favourited"
+          [attr.aria-busy]="interactions.liking(s.id)"
+          [attr.aria-label]="(s.favourited ? 'Unlike' : 'Like') + ', ' + counted(s.favouritesCount, 'like', 'likes')"
+          [matTooltip]="s.favourited ? 'Unlike' : 'Like'" (click)="like($event)">
+          <mat-icon aria-hidden="true">{{ s.favourited ? "favorite" : "favorite_border" }}</mat-icon>{{ s.favouritesCount }}</button>
         @if (s.url; as url) {
           <button matIconButton type="button" class="original" aria-label="Open on its server" matTooltip="Open on its server"
             (click)="openLink($event, url)"><mat-icon>open_in_new</mat-icon></button>

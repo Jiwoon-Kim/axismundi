@@ -3,6 +3,7 @@ import { Location } from "@angular/common";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router } from "@angular/router";
 import { invoke } from "@tauri-apps/api/core";
+import { readStatuses } from "./interaction-store";
 import { MatIconButton } from "@angular/material/button";
 import { MatIcon } from "@angular/material/icon";
 import { MatProgressBar } from "@angular/material/progress-bar";
@@ -52,7 +53,7 @@ export class ThreadPage {
     this.error.set("");
     if (connectionId === null || !id) { this.loading.set(false); return; }
     this.loading.set(true);
-    void invoke<MastodonThread>("mastodon_thread", {connectionId, id}).then(thread => {
+    void readStatuses(invoke<MastodonThread>("mastodon_thread", {connectionId, id})).then(thread => {
       if (generation !== this.generation) return;
       this.thread.set(thread);
       // The status itself at the top of the view, with what led to it above (scroll up to read it).

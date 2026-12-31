@@ -17,6 +17,9 @@ import { viewerItem, type ViewerStart, viewerStart } from "../media/media-viewer
 import { formatTime } from "../media/audio-player-model";
 import { AudioPlayer } from "../media/audio-player";
 import { VideoPlayer } from "../media/video-player";
+import { MastodonServer } from "../mastodon-server";
+import { boostButton } from "./interaction-model";
+import { InteractionStore } from "./interaction-store";
 import { type MastodonAuthor, type MastodonMedia, type MastodonStatus, VISIBILITY, replyLine, authorName, counted, focusPosition, galleryRatio, handle, mediaState, pollShare,
   profileLink, shortTime, shown } from "./timeline-model";
 
@@ -45,7 +48,11 @@ export class StatusCard {
   protected readonly feed = inject(HomeFeed);
   private readonly router = inject(Router);
   private readonly dialogs = inject(MatDialog);
-  protected readonly status = computed(() => shown(this.row()));
+  protected readonly interactions = inject(InteractionStore);
+  private readonly server = inject(MastodonServer);
+  /** The status shown, with this account's likes and boosts as the shared store has them (every screen agrees). */
+  protected readonly status = computed(() => this.interactions.apply(shown(this.row())));
+  protected readonly boost = computed(() => boostButton(this.status(), this.server.summary()?.me?.id ?? null));
   protected readonly folded = computed(() => this.feed.folded(this.status()));
   protected readonly hidden = computed(() => this.feed.hidden(this.status()));
   protected readonly mediaState = computed(() => mediaState(this.status(), this.folded(), this.hidden()));
@@ -132,6 +139,16 @@ export class StatusCard {
   /** A video's length on its tile, in whole seconds as Mastodon's (formatTime(Math.floor(duration))). */
   protected length(seconds: number): string {
     return formatTime(Math.floor(seconds));
+  }
+
+  protected like(event: Event): void {
+    event.stopPropagation();
+    this.interactions.toggleLike(this.status());
+  }
+
+  protected reblog(event: Event): void {
+    event.stopPropagation();
+    if (!this.boost().disabled) this.interactions.toggleBoost(this.status());
   }
 
   protected openLink(event: Event, url: string | null): void {

@@ -1,5 +1,6 @@
 import { Service, effect, inject, signal, untracked } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
+import { readStatuses } from "../timeline/interaction-store";
 import { MastodonServer } from "../mastodon-server";
 import { errorText } from "../admin/admin-model";
 import type { Anchor } from "../timeline/scroll-anchor";
@@ -70,7 +71,7 @@ export class SavedStore {
     list.refreshing.set(true);
     list.error.set("");
     list.failed = null;
-    void invoke<MastodonSavedPage>("mastodon_saved", {connectionId, which, maxId: null}).then(page => {
+    void readStatuses(invoke<MastodonSavedPage>("mastodon_saved", {connectionId, which, maxId: null})).then(page => {
       if (generation !== this.generation) return;
       list.items.set(page.items);
       list.next.set(page.next);
@@ -95,7 +96,7 @@ export class SavedStore {
     list.loading.set(true);
     list.error.set("");
     list.failed = null;
-    void invoke<MastodonSavedPage>("mastodon_saved", {connectionId, which, maxId: more ? list.next() : null}).then(page => {
+    void readStatuses(invoke<MastodonSavedPage>("mastodon_saved", {connectionId, which, maxId: more ? list.next() : null})).then(page => {
       if (generation !== this.generation) return;
       const known = new Set(list.items().map(row => row.id));
       list.items.update(items => [...items, ...page.items.filter(row => !known.has(row.id))]);

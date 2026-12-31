@@ -106,6 +106,13 @@
   color: var(--mat-sys-on-surface-variant); }
 .actions > span { display: inline-flex; align-items: center; gap: 6px; }
 .actions mat-icon { width: 20px; height: 20px; font-size: 20px; }
+/* A ghost button the size of its icon and count, as Mastodon web's; a 40px target around it. */
+.actions .act { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0;
+  background: none; color: inherit; font: inherit; cursor: pointer; }
+.actions .act::before { content: ""; position: absolute; inset: -8px -10px; border-radius: var(--mat-sys-corner-full); }
+.actions .act:hover:not(:disabled)::before { background: color-mix(in srgb, currentColor 8%, transparent); }
+.actions .act:focus-visible { outline: 2px solid var(--mat-sys-primary); outline-offset: 4px; border-radius: 4px; }
+.actions .act:disabled { cursor: default; opacity: 0.38; }
 .actions .on { color: var(--mat-sys-primary); }
 .actions .original { margin-inline-start: auto; }
 .detail-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin: 0 -16px;

@@ -47,7 +47,10 @@
 .tile { display: flex; align-items: center; justify-content: center; inline-size: 40px; block-size: 40px; padding: 0; border: 0;
   border-radius: var(--mat-sys-corner-extra-small); background: none; cursor: pointer; overflow: hidden;
   /* A custom emoji's image is 1.25em (EMOJI_STYLE): 28px. Before it arrives the shortcode is small, so it fits. */
-  font-size: 22.4px; color: var(--mat-sys-on-surface-variant); }
+  font-size: 22.4px; color: var(--mat-sys-on-surface-variant);
+  /* A button takes the UA's font, not its parent's: without this a Unicode tile is drawn by the system font even when
+     Appearance puts Noto in the app's text stack. */
+  font-family: var(--mat-sys-body-large-font); }
 .tile:hover, .tile:focus-visible { background: color-mix(in srgb, var(--mat-sys-on-surface) 8%, transparent); }
 .tile app-mastodon-text { display: inline-flex; line-height: 1; pointer-events: none; }
 .tile ::ng-deep app-mastodon-text > span { font: var(--mat-sys-label-small); overflow-wrap: anywhere; }

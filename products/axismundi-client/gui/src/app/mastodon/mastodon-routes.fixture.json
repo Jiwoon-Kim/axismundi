@@ -7,10 +7,10 @@
       "path": "/.well-known/oauth-authorization-server"
     },
     {
-      "action": "api/v1/accounts/statuses#index",
+      "action": "api/v1/accounts/follower_accounts#index",
       "inApp": true,
       "method": "GET",
-      "path": "/api/v1/accounts/:account_id/statuses"
+      "path": "/api/v1/accounts/:account_id/followers"
     },
     {
       "action": "api/v1/admin/accounts#index",

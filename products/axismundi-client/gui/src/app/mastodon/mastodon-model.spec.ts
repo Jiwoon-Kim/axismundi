@@ -39,7 +39,7 @@ const catalogue: MastodonCatalogue = JSON.parse(readFileSync(new URL("mastodon-r
 test("the route catalogue marks what this app calls", () => {
   assert.equal(catalogue.version, "5.0.4");
   assert.deepEqual(routeRows(catalogue, "", "in-app").map(route => route.path),
-    ["/.well-known/oauth-authorization-server", "/api/v1/accounts/:account_id/statuses"]);
+    ["/.well-known/oauth-authorization-server", "/api/v1/accounts/:account_id/followers"]);
   assert.deepEqual(routeRows(catalogue, "admin", "not-in-app").map(route => route.path), ["/api/v1/admin/accounts"]);
   assert.equal(routeRows(catalogue, "post", "all").length, 1, "a filter matches a method too");
   assert.ok(isAdminRoute(routeRows(catalogue, "admin", "all")[0]!));

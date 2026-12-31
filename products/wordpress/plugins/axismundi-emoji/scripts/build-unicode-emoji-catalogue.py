@@ -3,19 +3,19 @@
 
 Outputs, under assets/unicode/catalogue/:
 
-  rgi-17.0.json           every fully-qualified RGI sequence: the search index
-  rgi-17.0/<group>.json   the same entries split by Unicode group: the browse path,
+  rgi-18.0.json           every fully-qualified RGI sequence: the search index
+  rgi-18.0/<group>.json   the same entries split by Unicode group: the browse path,
                           so opening one category never downloads the other eight
 
 Generated, never hand-edited; takes --check (AGENTS.md "Generated files").
 
-The input is the same emoji-test.txt the flags font subset is built from
-(scripts/build-noto-color-emoji-flags.py), so the catalogue and the font agree on what
-Emoji 17.0 is. Its SHA-256 is pinned below: a different file is refused rather than
-silently producing a different catalogue.
+The input is Unicode's emoji-test.txt 18.0. Its SHA-256 is pinned below: a different file
+is refused rather than silently producing a different catalogue. The flags font subset
+(scripts/build-noto-color-emoji-flags.py) was built from 17.0; 18.0 selects the same 262
+flag sequences, in the same order, so the font was not rebuilt (assets/fonts/noto-color-emoji/source.txt).
 
-  python scripts/build-unicode-emoji-catalogue.py D:/axismundi-assets/noto-emoji/sources/emoji-test-17.0.txt
-  python scripts/build-unicode-emoji-catalogue.py D:/.../emoji-test-17.0.txt --check
+  python scripts/build-unicode-emoji-catalogue.py D:/axismundi-assets/noto-emoji/sources/emoji-test-18.0.txt
+  python scripts/build-unicode-emoji-catalogue.py D:/.../emoji-test-18.0.txt --check
 
 Moved from axismundi-activities (build-unicode-emoji-catalogue.ps1) when Emoji became the
 owner of Unicode emoji data. Entry shape is unchanged.
@@ -32,9 +32,9 @@ from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parent.parent
 OUT_DIR = PLUGIN / "assets" / "unicode" / "catalogue"
-VERSION = "17.0"
-SOURCE_URL = "https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt"
-SOURCE_SHA256 = "1d8a944f88d7952f7ef7c5167fef3c67995bcae24543949710231b03a201acda"
+VERSION = "18.0"
+SOURCE_URL = "https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt"
+SOURCE_SHA256 = "8f3735cda1f92a779d78af67cf86066bb1f07143dc22f2ac29394d9bc57ab21a"
 
 LINE = re.compile(r"^([0-9A-F ]+)\s*;\s*fully-qualified\s*#\s*(\S+)\s+E([0-9.]+)\s+(.+)$")
 

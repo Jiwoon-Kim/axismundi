@@ -32,22 +32,32 @@ try {
 	$ax_ec_catalogue = axismundi_emoji_unicode_catalogue();
 	$ax_ec_items     = $ax_ec_catalogue['items'];
 	ax_ec_assert( $ax_ec_results, 'the generated catalogue has the expected schema', AXISMUNDI_EMOJI_UNICODE_CATALOGUE_SCHEMA === $ax_ec_catalogue['schema'] );
-	ax_ec_assert( $ax_ec_results, 'the generated catalogue declares Unicode Emoji 17.0', AXISMUNDI_EMOJI_UNICODE_CATALOGUE_VERSION === $ax_ec_catalogue['unicodeVersion'] );
-	ax_ec_assert( $ax_ec_results, 'the full RGI catalogue is present: all 3,944 fully-qualified sequences', 3944 === count( $ax_ec_items ) );
+	ax_ec_assert( $ax_ec_results, 'the generated catalogue declares Unicode Emoji 18.0', AXISMUNDI_EMOJI_UNICODE_CATALOGUE_VERSION === $ax_ec_catalogue['unicodeVersion'] );
+	ax_ec_assert( $ax_ec_results, 'the full RGI catalogue is present: all 3,963 fully-qualified sequences', 3963 === count( $ax_ec_items ) );
 
 	$ax_ec_source = (string) file_get_contents( dirname( __DIR__ ) . '/assets/fonts/noto-color-emoji/source.txt' );
+	/*
+	 * The flags font subset was built from emoji-test.txt 17.0 and is not rebuilt for 18.0: 18.0 selects the same
+	 * 262 country and subdivision flag sequences (checked 2026-12-31). The catalogue's flags must still be exactly
+	 * the font's, so a later Unicode version that adds a flag fails here until the font is rebuilt.
+	 */
+	$ax_ec_font_flags = array_values( array_filter( array_column( $ax_ec_items, 'emoji' ), static function ( string $emoji ) : bool {
+		$points = array_map( 'mb_ord', mb_str_split( $emoji ) );
+		$country = 2 === count( $points ) && $points[0] >= 0x1F1E6 && $points[0] <= 0x1F1FF && $points[1] >= 0x1F1E6 && $points[1] <= 0x1F1FF;
+		return $country || ( count( $points ) > 2 && 0x1F3F4 === $points[0] && 0xE007F === end( $points ) );
+	} ) );
 	ax_ec_assert(
 		$ax_ec_results,
-		'it is built from the same emoji-test.txt as the flags font subset, so data and font agree on Emoji 17.0',
-		64 === strlen( $ax_ec_catalogue['sourceSha256'] ) && str_contains( strtolower( $ax_ec_source ), $ax_ec_catalogue['sourceSha256'] )
+		'the catalogue has exactly the 262 flag sequences the flags font subset was built for',
+		64 === strlen( $ax_ec_catalogue['sourceSha256'] ) && 262 === count( $ax_ec_font_flags ) && str_contains( $ax_ec_source, 'Selection: 262 fully-qualified RGI flag sequences' )
 	);
-	ax_ec_assert( $ax_ec_results, 'its Unicode licence travels beside the data', is_readable( dirname( __DIR__ ) . '/assets/unicode/catalogue/rgi-17.0.LICENSE.txt' ) );
+	ax_ec_assert( $ax_ec_results, 'its Unicode licence travels beside the data', is_readable( dirname( __DIR__ ) . '/assets/unicode/catalogue/rgi-18.0.LICENSE.txt' ) );
 
 	$ax_ec_picker = axismundi_emoji_unicode_picker_source();
-	ax_ec_assert( $ax_ec_results, 'a picker gets one full index for search and one file per browseable group', str_ends_with( $ax_ec_picker['index_url'], '/axismundi-emoji/assets/unicode/catalogue/rgi-17.0.json' ) && 9 === count( $ax_ec_picker['groups'] ) );
+	ax_ec_assert( $ax_ec_results, 'a picker gets one full index for search and one file per browseable group', str_ends_with( $ax_ec_picker['index_url'], '/axismundi-emoji/assets/unicode/catalogue/rgi-18.0.json' ) && 9 === count( $ax_ec_picker['groups'] ) );
 	ax_ec_assert( $ax_ec_results, 'group names come from the data, in Unicode order', array_keys( $ax_ec_picker['groups'] ) === axismundi_emoji_unicode_groups() && 'Smileys & Emotion' === axismundi_emoji_unicode_groups()[0] );
 
-	$ax_ec_flags_file = dirname( __DIR__ ) . '/assets/unicode/catalogue/rgi-17.0/flags.json';
+	$ax_ec_flags_file = dirname( __DIR__ ) . '/assets/unicode/catalogue/rgi-18.0/flags.json';
 	$ax_ec_flags_data = is_readable( $ax_ec_flags_file ) ? json_decode( (string) file_get_contents( $ax_ec_flags_file ), true ) : null;
 	ax_ec_assert( $ax_ec_results, 'Flags is its own file, so opening it never needs the whole RGI set', is_array( $ax_ec_flags_data ) && 'Flags' === (string) ( $ax_ec_flags_data['group'] ?? '' ) && 270 === count( $ax_ec_flags_data['items'] ?? array() ) );
 

@@ -10,6 +10,7 @@ License: SIL Open Font License 1.1; see OFL.txt.
 File: axismundi-noto-colrv1-flags.woff2
 Input: axismundi-noto-colrv1.woff2 (above; Output SHA-256 CAC0E9358D0D1F036AC4160321D7BF73AA85B51BCF88A75A1EA078F0A480657D)
 Selection: 262 fully-qualified RGI flag sequences (country pairs and subdivision tag sequences) from Unicode emoji-test.txt 17.0, dated 2025-08-04, SHA-256 1D8A944F88D7952F7EF7C5167FEF3C67995BCAE24543949710231B03A201ACDA
+Checked 2026-12-31: emoji-test.txt 18.0 (SHA-256 8F3735CDA1F92A779D78AF67CF86066BB1F07143DC22F2AC29394D9BC57AB21A) selects the same 262 sequences in the same order, so this subset was not rebuilt; the Unicode catalogue is 18.0.
 Processing: scripts/build-noto-color-emoji-flags.py -- pyftsubset with the selected text, all layout features and names, notdef glyph, WOFF2; every selected sequence verified to shape to one glyph with HarfBuzz
 Output SHA-256: E75981A2F2C74DAE6C2538FC9ADDA92C3033AABE27763B15C89FBE4C04204562
 License: SIL Open Font License 1.1; see OFL.txt. The internal family remains Noto Color Emoji.

@@ -20,7 +20,7 @@
 defined( 'ABSPATH' ) || exit;
 
 const AXISMUNDI_EMOJI_UNICODE_CATALOGUE_SCHEMA  = 1;
-const AXISMUNDI_EMOJI_UNICODE_CATALOGUE_VERSION = '17.0';
+const AXISMUNDI_EMOJI_UNICODE_CATALOGUE_VERSION = '18.0';
 const AXISMUNDI_EMOJI_UNICODE_CATALOGUE_DIR     = 'assets/unicode/catalogue';
 
 /** Absolute path to the full generated index. */

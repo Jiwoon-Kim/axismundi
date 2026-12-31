@@ -200,7 +200,7 @@ try {
 	ax_uni_assert( $ax_uni_results, 'in passive mode: it probes and classifies but never observes React\'s DOM', str_contains( $ax_uni_passive, 'window.axismundiEmojiUnicodeConfig = ' ) && str_contains( $ax_uni_passive, '"observe":false' ) );
 	ax_uni_assert( $ax_uni_results, 'with the same stylesheet, so picker tiles get the same font faces', wp_style_is( AXISMUNDI_EMOJI_UNICODE_STYLE_HANDLE, 'enqueued' ) );
 	$ax_uni_picker_before = implode( '', (array) wp_scripts()->get_data( AXISMUNDI_EMOJI_PICKER_HANDLE, 'before' ) );
-	ax_uni_assert( $ax_uni_results, 'the picker receives group file URLs, not the catalogue itself', str_contains( $ax_uni_picker_before, 'window.axismundiEmojiUnicodeSource = ' ) && str_contains( $ax_uni_picker_before, 'rgi-17.0\/flags.json' ) === false && str_contains( $ax_uni_picker_before, 'rgi-17.0/flags.json' ) && strlen( $ax_uni_picker_before ) < 4000 );
+	ax_uni_assert( $ax_uni_results, 'the picker receives group file URLs, not the catalogue itself', str_contains( $ax_uni_picker_before, 'window.axismundiEmojiUnicodeSource = ' ) && str_contains( $ax_uni_picker_before, 'rgi-18.0\/flags.json' ) === false && str_contains( $ax_uni_picker_before, 'rgi-18.0/flags.json' ) && strlen( $ax_uni_picker_before ) < 4000 );
 	axismundi_emoji_enqueue_picker();
 	ax_uni_assert( $ax_uni_results, 'asking twice adds the source once', 1 === substr_count( implode( '', (array) wp_scripts()->get_data( AXISMUNDI_EMOJI_PICKER_HANDLE, 'before' ) ), 'axismundiEmojiUnicodeSource' ) );
 	$ax_uni_js_passive = (string) file_get_contents( $ax_uni_root . '/assets/unicode/adapter.js' );

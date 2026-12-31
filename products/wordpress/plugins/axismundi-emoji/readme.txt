@@ -29,7 +29,7 @@ Choose the behaviour under Emojis › Settings (see below). WordPress's own imag
 
 = Emoji picker =
 
-One toolbar button in the block editor opens a picker with recent emoji, this site's custom emoji, and the Unicode 17.0 RGI set grouped by category. Choosing a custom emoji inserts its `:shortcode:`; choosing a Unicode emoji inserts the character itself. Nothing but text is saved.
+One toolbar button in the block editor opens a picker with recent emoji, this site's custom emoji, and the Unicode 18.0 RGI set grouped by category. Choosing a custom emoji inserts its `:shortcode:`; choosing a Unicode emoji inserts the character itself. Nothing but text is saved.
 
 The design is recorded in `docs/AXISMUNDI-EMOJI-ARCHITECTURE.md` and `docs/AXISMUNDI-EMOJI-UNICODE.md` at the repository root.
 
@@ -55,9 +55,12 @@ The plugin's own Unicode fallback makes no external requests: the fonts and the 
 == Bundled fonts and data ==
 
 * Noto Color Emoji, COLRv1, googlefonts/noto-emoji v2.051 (commit 8998f5dd683424a73e2314a8c1f1e359c19e8742), converted to WOFF2 without glyph changes, and a flags-only subset of it. SIL Open Font License 1.1. License, provenance, and SHA-256 checksums are in `assets/fonts/noto-color-emoji/` (`OFL.txt`, `source.txt`, `manifest.json`). The fonts are also offered in the Font Library as an "Axismundi Emoji" collection.
-* Unicode Emoji 17.0 RGI catalogue, derived from Unicode's `emoji-test.txt`. Unicode License; see `assets/unicode/catalogue/rgi-17.0.LICENSE.txt`.
+* Unicode Emoji 18.0 RGI catalogue, derived from Unicode's `emoji-test.txt`. Unicode License; see `assets/unicode/catalogue/rgi-18.0.LICENSE.txt`.
 
 == Changelog ==
+
+= 0.3.3 =
+* The Unicode emoji catalogue moves to Emoji 18.0: nine new emoji (and the toned thumb signs) and three renamed flags. The bundled flags font is unchanged, because 18.0 has the same flags.
 
 = 0.3.2 =
 * Correct custom emoji federation representation in outbound content.

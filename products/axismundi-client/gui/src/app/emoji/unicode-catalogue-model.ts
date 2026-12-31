@@ -1,5 +1,5 @@
 /**
- * The Unicode Emoji 17.0 RGI catalogue the app bundles (assets/emoji/unicode, copied from the Axismundi emoji plugin),
+ * The Unicode Emoji 18.0 RGI catalogue the app bundles (assets/emoji/unicode, copied from the Axismundi emoji plugin),
  * for any emoji picker. Nothing here knows a server: what a picked emoji becomes is the caller's.
  */
 

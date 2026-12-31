@@ -13,7 +13,7 @@ export class UnicodeCatalogue {
     let loading = this.groups.get(name);
     if (!loading) {
       const file = UNICODE_GROUPS.find(group => group.name === name)!.file;
-      loading = fetch(`/assets/emoji/unicode/rgi-17.0/${file}`).then(response => {
+      loading = fetch(`/assets/emoji/unicode/rgi-18.0/${file}`).then(response => {
         if (!response.ok) throw new Error(`The ${name} emoji could not be read.`);
         return response.json();
       }).then(groupItems);

@@ -1,6 +1,9 @@
 <div class="ax-map" role="region" [attr.aria-label]="label()">
   <div #canvas class="ax-map-canvas"></div>
-  @if (loading()) { <p class="ax-map-note" role="status">Loading the map…</p> }
-  @if (failure()) { <p class="ax-map-note" role="alert">{{ failure() }}</p> }
-  @if (basemapProblem()) { <p class="ax-map-note" role="status">{{ basemapProblem() }}</p> }
+  <div class="ax-map-notes">
+    @if (loading()) { <p class="ax-map-note" role="status">Loading the map…</p> }
+    @if (failure()) { <p class="ax-map-note" role="alert">{{ failure() }}</p> }
+    @if (workerProblem() && !failure()) { <p class="ax-map-note" role="status">{{ workerProblem() }}</p> }
+    @if (basemapProblem()) { <p class="ax-map-note" role="status">{{ basemapProblem() }}</p> }
+  </div>
 </div>

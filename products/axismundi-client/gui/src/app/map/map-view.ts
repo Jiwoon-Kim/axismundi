@@ -1,7 +1,7 @@
 import { afterNextRender, Component, DestroyRef, effect, ElementRef, inject, input, model, signal, viewChild,
   ViewEncapsulation } from "@angular/core";
 import type { GeoJSONSource, Map as MapLibreMap, MapLayerMouseEvent, Popup, StyleSpecification } from "maplibre-gl";
-import { layerFeatures, pointBounds, type Basemap, type MapLayer, type MapTone } from "./map-model";
+import { layerChanges, layerFeatures, pointBounds, type Basemap, type MapLayer, type MapTone } from "./map-model";
 
 type MapLibre = typeof import("maplibre-gl");
 
@@ -29,6 +29,17 @@ function workerUrl(): string {
 
 /** How long the overlay's own sources may stay unloaded before the worker is taken to be missing. */
 const WORKER_TIMEOUT = 15_000;
+/**
+ * Whether an error is the style request itself failing. An AJAXError names the URL it fetched; other errors raised
+ * while a style loads are not the basemap's.
+ */
+function styleRequestFailed(error: {message: string}, styleUrl: string): boolean {
+  const url = (error as {url?: unknown}).url;
+  return typeof url === "string" ? url.startsWith(styleUrl) : error.message.includes(styleUrl);
+}
+
+/** How long a basemap style may take to load before the points are drawn without it. */
+const STYLE_TIMEOUT = 12_000;
 
 /**
  * Colors for points and popups. They follow the tone of the map they are drawn on, not the app theme: a light map
@@ -62,6 +73,8 @@ export class MapView {
   protected readonly loading = signal(true);
   protected readonly failure = signal("");
   protected readonly basemapProblem = signal("");
+  /** Cleared as soon as a point source loads: a slow worker is not a dead one. */
+  protected readonly workerProblem = signal("");
   private readonly container = viewChild.required<ElementRef<HTMLElement>>("canvas");
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private lib: MapLibre | null = null;
@@ -70,15 +83,20 @@ export class MapView {
   private overlayReady = signal(false);
   private fitted = false;
   private watchdog: ReturnType<typeof setTimeout> | undefined;
+  private styleTimer: ReturnType<typeof setTimeout> | undefined;
   private styleLoaded = false;
+  /** A point source finished loading at least once on the current style: the worker answers. */
+  private pointsLoaded = false;
   private readonly bound = new Set<string>();
+  /** Layer ids whose source and circle layers are on the current style. */
+  private readonly shown = new Set<string>();
   private shownBasemap: Basemap | undefined;
   private shownTone: MapTone | undefined;
 
   constructor() {
     const destroyRef = inject(DestroyRef);
     afterNextRender(() => { void this.start(destroyRef); });
-    destroyRef.onDestroy(() => { clearTimeout(this.watchdog); this.map?.remove(); this.map = null; });
+    destroyRef.onDestroy(() => { clearTimeout(this.watchdog); clearTimeout(this.styleTimer); this.map?.remove(); this.map = null; });
 
     effect(() => {
       const basemap = this.basemap();
@@ -118,7 +136,13 @@ export class MapView {
     }
     this.map = map;
     map.addControl(new this.lib.NavigationControl({showCompass: false}), "top-right");
-    map.on("style.load", () => { this.styleLoaded = true; this.addOverlay(); });
+    this.awaitStyle();
+    map.on("style.load", () => { this.styleLoaded = true; clearTimeout(this.styleTimer); this.addOverlay(); });
+    map.on("sourcedata", event => {
+      if (!event.sourceId?.startsWith("ax-") || !map.getSource(event.sourceId) || !map.isSourceLoaded(event.sourceId)) return;
+      this.pointsLoaded = true;
+      this.workerProblem.set("");
+    });
     map.on("error", event => this.onError(event.error, (event as {sourceId?: string}).sourceId));
     map.on("click", event => {
       if (!map.queryRenderedFeatures(event.point, {layers: this.pointLayers()}).length) this.selected.set(null);
@@ -140,8 +164,29 @@ export class MapView {
     this.shownTone = this.tone();
     this.basemapProblem.set("");
     this.overlayReady.set(false);
-    this.styleLoaded = false;
     this.map?.setStyle(this.styleFor(basemap), {diff: false});
+    this.awaitStyle();
+  }
+
+  /**
+   * A style request can stall without an error, and until a style loads there is nowhere to draw the points. Past
+   * the limit the basemap is dropped, as if it had failed.
+   */
+  private awaitStyle(): void {
+    this.styleLoaded = false;
+    clearTimeout(this.styleTimer);
+    if (!this.shownBasemap) return;
+    this.styleTimer = setTimeout(() => {
+      if (!this.styleLoaded && this.shownBasemap) this.dropBasemap(`${this.shownBasemap.label} did not respond`);
+    }, STYLE_TIMEOUT);
+  }
+
+  private dropBasemap(reason: string): void {
+    this.basemapProblem.set(`${reason}, so the map is shown without a basemap.`);
+    this.shownBasemap = null;
+    this.overlayReady.set(false);
+    this.map?.setStyle(this.styleFor(null), {diff: false});
+    this.awaitStyle();
   }
 
   /**
@@ -154,11 +199,11 @@ export class MapView {
     if (/worker/i.test(message) || (/webgl/i.test(message) && !this.overlayReady())) { this.fail(error); return; }
     const basemap = this.shownBasemap;
     if (!basemap) { console.error(error); return; }
-    if (!this.styleLoaded) {
-      this.basemapProblem.set(`${basemap.label} could not be loaded, so the map is shown without a basemap. ${error.message}`);
-      this.shownBasemap = null;
-      this.styleLoaded = false;
-      this.map?.setStyle(this.styleFor(null), {diff: false});
+    if (!this.styleLoaded && styleRequestFailed(error, basemap.url)) {
+      this.dropBasemap(`${basemap.label} could not be loaded (${error.message})`);
+    } else if (!this.styleLoaded) {
+      // Not the style itself (an overlay call made while the style loads): the style time limit still applies.
+      console.error(error);
     } else if (sourceId && !sourceId.startsWith("ax-")) {
       if (!this.basemapProblem()) this.basemapProblem.set(`Some ${basemap.label} tiles could not be loaded.`);
     } else {
@@ -178,51 +223,70 @@ export class MapView {
       .filter(id => this.map?.getLayer(id));
   }
 
+  /** Runs on every style load: a new style starts with none of the overlay. */
   private addOverlay(): void {
-    const map = this.map;
-    if (!map) return;
+    if (!this.map) return;
     this.loading.set(false);
-    const {point: primary, outline, selected} = PALETTE[this.shownTone ?? this.tone()];
     this.host.nativeElement.dataset["tone"] = this.shownTone ?? this.tone();
-    for (const layer of this.layers()) {
-      const source = `ax-${layer.id}`;
-      if (map.getSource(source)) continue;
-      map.addSource(source, {type: "geojson", data: layerFeatures(layer, this.selected())});
-      const color = ["case", ["get", "selected"], selected, primary] as unknown as string;
-      // An ambiguous position is a ring: the station is somewhere around here, not on this spot.
-      map.addLayer({id: `ax-${layer.id}-approximate`, type: "circle", source, filter: ["==", ["get", "approximate"], true],
-        paint: {"circle-radius": ["case", ["get", "selected"], 11, 8] as unknown as number, "circle-color": "rgba(0,0,0,0)",
-          "circle-stroke-color": color, "circle-stroke-width": 2.5}});
-      map.addLayer({id: `ax-${layer.id}-points`, type: "circle", source, filter: ["!=", ["get", "approximate"], true],
-        paint: {"circle-radius": ["case", ["get", "selected"], 8, 5.5] as unknown as number, "circle-color": color,
-          "circle-stroke-color": outline, "circle-stroke-width": 1.5}});
-      for (const id of [`ax-${layer.id}-points`, `ax-${layer.id}-approximate`]) {
-        // Layer handlers outlive setStyle, so a basemap switch must not bind them again.
-        if (this.bound.has(id)) continue;
-        this.bound.add(id);
-        map.on("click", id, (event: MapLayerMouseEvent) => {
-          const key = event.features?.[0]?.properties?.["key"];
-          if (typeof key === "string") this.selected.set(key);
-        });
-        map.on("mouseenter", id, () => { map.getCanvas().style.cursor = "pointer"; });
-        map.on("mouseleave", id, () => { map.getCanvas().style.cursor = ""; });
-      }
-    }
+    this.shown.clear();
+    this.pointsLoaded = false;
+    this.sync(this.layers());
     this.overlayReady.set(true);
     this.watch();
   }
 
+  /** Adds the layers the caller now passes and removes the ones it no longer does. */
+  private sync(layers: readonly MapLayer[]): void {
+    const map = this.map;
+    if (!map) return;
+    const {add, remove} = layerChanges(this.shown, layers);
+    for (const id of remove) {
+      for (const layer of [`ax-${id}-points`, `ax-${id}-approximate`]) if (map.getLayer(layer)) map.removeLayer(layer);
+      if (map.getSource(`ax-${id}`)) map.removeSource(`ax-${id}`);
+      this.shown.delete(id);
+    }
+    for (const layer of add) this.addLayer(layer);
+  }
+
+  private addLayer(layer: MapLayer): void {
+    const map = this.map;
+    if (!map) return;
+    const {point: primary, outline, selected} = PALETTE[this.shownTone ?? this.tone()];
+    const source = `ax-${layer.id}`;
+    map.addSource(source, {type: "geojson", data: layerFeatures(layer, this.selected())});
+    this.shown.add(layer.id);
+    const color = ["case", ["get", "selected"], selected, primary] as unknown as string;
+    // An ambiguous position is a ring: the station is somewhere around here, not on this spot.
+    map.addLayer({id: `ax-${layer.id}-approximate`, type: "circle", source, filter: ["==", ["get", "approximate"], true],
+      paint: {"circle-radius": ["case", ["get", "selected"], 11, 8] as unknown as number, "circle-color": "rgba(0,0,0,0)",
+        "circle-stroke-color": color, "circle-stroke-width": 2.5}});
+    map.addLayer({id: `ax-${layer.id}-points`, type: "circle", source, filter: ["!=", ["get", "approximate"], true],
+      paint: {"circle-radius": ["case", ["get", "selected"], 8, 5.5] as unknown as number, "circle-color": color,
+        "circle-stroke-color": outline, "circle-stroke-width": 1.5}});
+    for (const id of [`ax-${layer.id}-points`, `ax-${layer.id}-approximate`]) {
+      // Layer handlers outlive setStyle, so a basemap switch must not bind them again.
+      if (this.bound.has(id)) continue;
+      this.bound.add(id);
+      map.on("click", id, (event: MapLayerMouseEvent) => {
+        const key = event.features?.[0]?.properties?.["key"];
+        if (typeof key === "string") this.selected.set(key);
+      });
+      map.on("mouseenter", id, () => { map.getCanvas().style.cursor = "pointer"; });
+      map.on("mouseleave", id, () => { map.getCanvas().style.cursor = ""; });
+    }
+  }
+
   /**
    * A worker that never loads (a missing file, a refused module) may raise no error at all: the points just never
-   * appear. Our own sources need nothing from the network, so one still unloaded after a while means the worker.
+   * appear. Our own sources need nothing from the network, so none of them having loaded once after a while means
+   * the worker. Loading in progress is not checked: a slow `setData()` is not a failure.
    */
   private watch(): void {
     clearTimeout(this.watchdog);
     this.watchdog = setTimeout(() => {
       const map = this.map;
-      if (!map || this.failure()) return;
-      const stuck = this.layers().map(layer => `ax-${layer.id}`).filter(id => map.getSource(id) && !map.isSourceLoaded(id));
-      if (stuck.length) this.failure.set("The map could not draw the points: its worker did not respond. The lists still work.");
+      if (!map || this.failure() || this.pointsLoaded || !this.shown.size) return;
+      this.workerProblem.set("The map has not drawn the points yet: its worker is not responding. The lists still work.");
     }, WORKER_TIMEOUT);
   }
 
@@ -230,6 +294,7 @@ export class MapView {
     const map = this.map;
     const lib = this.lib;
     if (!map || !lib) return;
+    this.sync(layers);
     for (const layer of layers) {
       (map.getSource(`ax-${layer.id}`) as GeoJSONSource | undefined)?.setData(layerFeatures(layer, selected));
     }

@@ -4,7 +4,8 @@ ax-map-view { display: block; }
 /* Two classes: maplibre-gl.css is linked after the app styles and its `.maplibregl-map { position: relative }`,
    on this same element, would otherwise win and collapse it to 0px (measured in the packaged app). */
 .ax-map .ax-map-canvas { position: absolute; inset: 0; }
-.ax-map-note { position: absolute; inset-inline: 12px; inset-block-end: 12px; margin: 0; padding: 8px 12px;
+.ax-map-notes { position: absolute; inset-inline: 12px; inset-block-end: 40px; display: grid; gap: 6px; pointer-events: none; }
+.ax-map-note { margin: 0; padding: 8px 12px;
   border-radius: var(--mat-sys-corner-small); background: var(--mat-sys-surface-container-highest);
   color: var(--mat-sys-on-surface); font: var(--mat-sys-body-medium); }
 /* The popup follows the map's tone, not the app theme. */

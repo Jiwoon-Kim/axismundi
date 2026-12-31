@@ -63,3 +63,9 @@ export function pointBounds(layers: readonly MapLayer[]): [[number, number], [nu
   }
   return west === Infinity ? null : [[west, south], [east, north]];
 }
+
+/** Which layers to add to the map and which to take off, from the ids on it and the layers wanted now. */
+export function layerChanges(shown: ReadonlySet<string>, wanted: readonly MapLayer[]): {add: MapLayer[]; remove: string[]} {
+  const ids = new Set(wanted.map(layer => layer.id));
+  return {add: wanted.filter(layer => !shown.has(layer.id)), remove: [...shown].filter(id => !ids.has(id))};
+}

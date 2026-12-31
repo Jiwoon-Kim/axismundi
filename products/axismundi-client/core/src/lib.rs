@@ -5,6 +5,7 @@
 use std::fmt;
 
 pub mod activitypub;
+pub mod aprs_is;
 pub mod discovery;
 pub mod http;
 pub mod jmap;

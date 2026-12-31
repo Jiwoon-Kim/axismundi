@@ -51,6 +51,7 @@ export class AppComponent {
     // One destination for the site; its sections (Media now, Posts later) live inside it.
     ...(this.connection.connected()?.wordpress ? [{path: "/wordpress", label: "WordPress", icon: "language", svgIcon: "wordpress"}] : []),
     ...(this.connection.connected()?.mastodon ? [{path: "/mastodon", label: "Mastodon", icon: "forum", svgIcon: "mastodon"}] : []),
+    {path: "/radio", label: "Radio", icon: "cell_tower"},
   ]);
 
   constructor() {

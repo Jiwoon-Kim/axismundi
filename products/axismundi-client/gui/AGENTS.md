@@ -55,6 +55,8 @@ Where the upstream file is ambiguous, this project decides:
   own policy before they render.
 - **Material 3** through `src/material-theme.scss`. Accessibility is part of done: AXE clean and
   WCAG AA, as the upstream rules require.
+- **Form controls follow the existing Angular Material patterns** (`mat-form-field`, `mat-select`,
+  …). Use a native control only for a specific reason, and say why. Convention: nothing checks it.
 
 ## Verify
 

@@ -10,6 +10,7 @@ const offered = (available: (connection: ConnectionService) => boolean): CanActi
   () => available(inject(ConnectionService)) || inject(Router).parseUrl("/settings");
 
 export const routes: Routes = [
+  {path: "radio", loadComponent: () => import("./radio/radio-page").then(m => m.RadioPage)},
   {
     path: "",
     pathMatch: "full",

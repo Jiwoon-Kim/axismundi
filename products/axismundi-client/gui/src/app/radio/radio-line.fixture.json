@@ -1,0 +1,73 @@
+{
+  "line": {
+    "line": {
+      "packet": {
+        "destination": "APRS",
+        "info": "!4903.50N/07201.75W-Test",
+        "kind": {
+          "ambiguous": false,
+          "comment": "Test",
+          "compressed": false,
+          "coords": {
+            "latitude": 49.05833333333333,
+            "longitude": -72.02916666666667
+          },
+          "messaging": false,
+          "symbol": "-",
+          "symbolTable": "/",
+          "timestamp": null,
+          "type": "position"
+        },
+        "lossy": false,
+        "path": [
+          "TCPIP*",
+          "qAC",
+          "T2TEST"
+        ],
+        "raw": "TEST1>APRS,TCPIP*,qAC,T2TEST:!4903.50N/07201.75W-Test",
+        "source": "TEST1",
+        "truncated": false
+      },
+      "type": "packet"
+    },
+    "sessionId": "test"
+  },
+  "regions": [
+    {
+      "host": "asia.aprs2.net",
+      "label": "Asia",
+      "region": "asia"
+    },
+    {
+      "host": "euro.aprs2.net",
+      "label": "Europe / Africa",
+      "region": "europe"
+    },
+    {
+      "host": "noam.aprs2.net",
+      "label": "North America",
+      "region": "northAmerica"
+    },
+    {
+      "host": "soam.aprs2.net",
+      "label": "South America",
+      "region": "southAmerica"
+    },
+    {
+      "host": "aunz.aprs2.net",
+      "label": "Oceania",
+      "region": "oceania"
+    },
+    {
+      "host": "rotate.aprs2.net",
+      "label": "Worldwide (automatic server selection)",
+      "region": "worldwide"
+    }
+  ],
+  "status": {
+    "server": "T2TEST",
+    "sessionId": "test",
+    "state": "loggedIn",
+    "verified": false
+  }
+}

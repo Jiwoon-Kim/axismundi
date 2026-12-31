@@ -5,6 +5,7 @@ mod files;
 mod files_preview;
 mod mail;
 mod mail_push;
+mod radio;
 mod saved;
 mod mastodon;
 mod stalwart;
@@ -20,6 +21,7 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
     builder
         .plugin(tauri_plugin_opener::init())
         .manage(connection::Connection::default())
+        .manage(radio::Radio::default())
         .manage(mail::OpenedAttachments::default())
         .manage(compose_files::ComposeFiles::default())
         .manage(files_preview::Previews::default())
@@ -54,6 +56,7 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             }
         })
         .invoke_handler(tauri::generate_handler![
+            radio::radio_regions, radio::radio_start, radio::radio_stop, radio::radio_set_filter,
             files::files_list,
             files::files_get,
             files::files_mutate,

@@ -104,15 +104,19 @@
         @if (l.pinnedError()) { <p class="pinned-failed">Pinned posts could not be read.</p> }
         <div role="feed" [attr.aria-label]="authorName(p) + ' posts'" [attr.aria-busy]="l.loading()">
           @for (row of l.pinned(); track row.id) {
-            <div class="pinned" [attr.data-row]="'pin-' + row.id">
-              <p class="pin-label"><mat-icon aria-hidden="true">push_pin</mat-icon>Pinned</p>
-              <app-mastodon-status [row]="row" [domain]="server.domain()" [connectionId]="server.connectionId()" [showThread]="true"
-                [accounts]="accounts()" />
-            </div>
+            @if (!server.hides(row, "account")) {
+              <div class="pinned" [attr.data-row]="'pin-' + row.id">
+                <p class="pin-label"><mat-icon aria-hidden="true">push_pin</mat-icon>Pinned</p>
+                <app-mastodon-status [row]="row" context="account" [domain]="server.domain()" [connectionId]="server.connectionId()" [showThread]="true"
+                  [accounts]="accounts()" />
+              </div>
+            }
           }
           @for (row of l.items(); track row.id) {
-            <app-mastodon-status [attr.data-row]="row.id" [row]="row" [domain]="server.domain()" [connectionId]="server.connectionId()"
-              [showThread]="true" [accounts]="accounts()" />
+            @if (!server.hides(row, "account")) {
+              <app-mastodon-status [attr.data-row]="row.id" [row]="row" context="account" [domain]="server.domain()" [connectionId]="server.connectionId()"
+                [showThread]="true" [accounts]="accounts()" />
+            }
           }
         </div>
         @if (l.loaded() && !l.items().length && !l.pinned().length) {

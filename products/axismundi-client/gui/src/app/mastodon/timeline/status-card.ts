@@ -20,6 +20,8 @@ import { VideoPlayer } from "../media/video-player";
 import { MastodonServer } from "../mastodon-server";
 import { boostButton } from "./interaction-model";
 import { InteractionStore } from "./interaction-store";
+import { type StatusContext, filterList, filterTitles, filterVerdict } from "./filter-model";
+import { filterClock } from "./filter-clock";
 import { Composer } from "../compose/composer";
 import { type MastodonAuthor, type MastodonMedia, type MastodonStatus, VISIBILITY, replyLine, authorName, counted, focusPosition, galleryRatio, handle, mediaState, pollShare,
   profileLink, shortTime, shown } from "./timeline-model";
@@ -41,6 +43,8 @@ export class StatusCard {
   readonly connectionId = input<number | null>(null);
   /** The status a thread is about: larger text, the full date, no link to itself. */
   readonly focus = input(false);
+  /** Where the status is read: which of the account's filters apply, and whether a hiding one warns instead. */
+  readonly context = input.required<StatusContext>();
   /** Mastodon web's `showThread`: Home and profile timelines draw the reply line; elsewhere it is not drawn. */
   readonly showThread = input(false);
   /** Accounts the list already holds, for the reply line's name (no request is made for it). */
@@ -56,7 +60,20 @@ export class StatusCard {
   protected readonly status = computed(() => this.interactions.apply(shown(this.row())));
   protected readonly boost = computed(() => boostButton(this.status(), this.server.summary()?.me?.id ?? null));
   protected readonly folded = computed(() => this.feed.folded(this.status()));
-  protected readonly hidden = computed(() => this.feed.hidden(this.status()));
+  /** The account's filters on this status, in this place (the list has already left out one they hide). */
+  private readonly filterNow = filterClock(this.row);
+  protected readonly verdict = computed(() => filterVerdict(this.row(), this.context(), this.server.summary()?.me?.id ?? null, this.filterNow()));
+  /** "Show post" past a matched filter: this card only, as Mastodon web's useToggle, and not kept. */
+  protected readonly filterOpen = signal(false);
+  protected readonly concealed = computed(() => this.verdict().action !== null && !this.filterOpen());
+  protected readonly filterList = filterList;
+  protected readonly filterTitles = filterTitles;
+  /**
+   * "Show" past a blurring filter: this card only, as Mastodon web's filterMediaDisabled toggle. It is not the feed's
+   * per-status media choice, so media opened elsewhere (a thread, where the filter may not apply) stay blurred here.
+   */
+  private readonly filterMediaOpen = signal(false);
+  protected readonly hidden = computed(() => this.verdict().media.length ? !this.filterMediaOpen() : this.feed.hidden(this.status()));
   protected readonly mediaState = computed(() => mediaState(this.status(), this.folded(), this.hidden()));
   /** A status's one video, shown, with a file to play: the card plays it (Mastodon web's Video); a GIFV is a tile. */
   protected readonly videoPlayer = computed(() => {
@@ -90,6 +107,11 @@ export class StatusCard {
     void this.router.navigate(["/mastodon/statuses", this.status().id]);
   }
 
+  protected toggleFilter(event: Event): void {
+    event.stopPropagation();
+    this.filterOpen.update(open => !open);
+  }
+
   protected toggleText(event: Event): void {
     event.stopPropagation();
     this.feed.setText(this.status(), this.folded());
@@ -116,7 +138,8 @@ export class StatusCard {
 
   protected setMedia(event: Event, open: boolean): void {
     event.stopPropagation();
-    this.feed.setMedia(this.status(), open);
+    if (this.verdict().media.length) this.filterMediaOpen.set(open);
+    else this.feed.setMedia(this.status(), open);
   }
 
   protected openMedia(event: Event, media: MastodonMedia): void {

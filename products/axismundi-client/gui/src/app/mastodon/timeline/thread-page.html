@@ -13,14 +13,18 @@
 
     @if (thread(); as t) {
       @for (row of t.context.ancestors; track row.id) {
-        <app-mastodon-status class="ancestor" [row]="row" [domain]="server.domain()" [connectionId]="server.connectionId()" />
+        @if (!server.hides(row, "thread")) {
+          <app-mastodon-status class="ancestor" [row]="row" context="thread" [domain]="server.domain()" [connectionId]="server.connectionId()" />
+        }
       }
-      <app-mastodon-status class="focus-row" [row]="t.status" [focus]="true" [domain]="server.domain()"
+      <app-mastodon-status class="focus-row" [row]="t.status" context="detailed" [focus]="true" [domain]="server.domain()"
         [connectionId]="server.connectionId()" />
       @if (t.context.descendants.length) {
         @for (row of t.context.descendants; track row.id) {
-          <app-mastodon-status [class.nested]="row.inReplyToId !== t.status.id" [row]="row" [domain]="server.domain()"
-            [connectionId]="server.connectionId()" />
+          @if (!server.hides(row, "thread")) {
+            <app-mastodon-status [class.nested]="row.inReplyToId !== t.status.id" [row]="row" context="thread" [domain]="server.domain()"
+              [connectionId]="server.connectionId()" />
+          }
         }
       } @else {
         <p class="status-line">Nothing else has been added to the conversation yet.</p>

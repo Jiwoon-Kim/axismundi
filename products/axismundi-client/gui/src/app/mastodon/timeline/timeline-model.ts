@@ -114,6 +114,13 @@ export type MastodonPoll = {
   emojis: MastodonEmoji[];
 };
 
+/** A matched filter (`FilterResult`), its filter without the keywords. */
+export type MastodonFilterResult = {
+  filter: {id: string; title: string; context: string[]; expiresAt: string | null; filterAction: string};
+  keywordMatches: string[];
+  statusMatches: string[];
+};
+
 export type MastodonStatus = {
   id: string;
   createdAt: string;
@@ -145,6 +152,8 @@ export type MastodonStatus = {
   poll: MastodonPoll | null;
   quote: MastodonStatus | null;
   reblog: MastodonStatus | null;
+  /** The signed-in account's filters this status matches; the server only reports them (filter-model.ts). */
+  filtered: MastodonFilterResult[];
 };
 
 export type MastodonPage<T> = {items: T[]; next: string | null};

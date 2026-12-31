@@ -4,6 +4,8 @@ import { BreakpointObserver } from "@angular/cdk/layout";
 import { map } from "rxjs";
 import { ConnectionService } from "../connection.service";
 import { areas } from "./admin/admin-model";
+import { type StatusContext, filterHides } from "./timeline/filter-model";
+import type { MastodonStatus } from "./timeline/timeline-model";
 
 /**
  * The Mastodon API server of the connection shown in the app, for the /mastodon destination: its summary from sign-in
@@ -35,4 +37,9 @@ export class MastodonServer {
   readonly twoPanes = toSignal(inject(BreakpointObserver).observe("(min-width: 840px)").pipe(map(state => state.matches)),
     {requireSync: true});
   readonly navOpen = signal(false);
+
+  /** Whether the signed-in account's filters take the status out of a list read in this place. */
+  hides(row: MastodonStatus, context: StatusContext): boolean {
+    return filterHides(row, context, this.summary()?.me?.id ?? null);
+  }
 }

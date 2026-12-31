@@ -13,7 +13,7 @@
 
     <div role="feed" [attr.aria-label]="text().title" [attr.aria-busy]="l.loading()">
       @for (row of l.items(); track row.id) {
-        <app-mastodon-status [attr.data-row]="row.id" [row]="row" [domain]="server.domain()" [connectionId]="server.connectionId()"
+        <app-mastodon-status [attr.data-row]="row.id" [row]="row" [context]="context()" [domain]="server.domain()" [connectionId]="server.connectionId()"
           [showThread]="true" [accounts]="accounts()" />
       }
     </div>

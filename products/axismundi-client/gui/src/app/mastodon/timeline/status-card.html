@@ -40,109 +40,121 @@
   <div class="body">
     <div class="main">
 
-      @if (s.spoilerText.trim()) {
-        <div class="warning">
-          <p dir="auto" [attr.lang]="s.language"><app-mastodon-text [text]="s.spoilerText" [emojis]="s.emojis"
-            [connectionId]="connectionId()" /></p>
-          <button matButton type="button" [attr.aria-expanded]="!folded()" (click)="toggleText($event)">
-            {{ folded() ? "Show more" : "Show less" }}</button>
+      @let f = verdict();
+      @if (f.action) {
+        <!-- Mastodon web's StatusWarning: a matched filter covers the post, its content warning included, until shown. -->
+        <div class="warning filter">
+          <p>Matches filter “{{ filterList(f.titles) }}”</p>
+          <button matButton type="button" [attr.aria-expanded]="filterOpen()" (click)="toggleFilter($event)">
+            {{ filterOpen() ? "Hide post" : "Show post" }}</button>
         </div>
       }
 
-      @if (!folded()) {
-        <app-mastodon-content class="content" [html]="s.content" [language]="s.language" [emojis]="s.emojis"
-          [mentions]="s.mentions" [tags]="s.tags" [quoted]="!!s.quote" [connectionId]="connectionId()" />
-
-        @if (s.poll; as poll) {
-          <div class="poll">
-            @for (option of poll.options; track $index) {
-              @let share = pollShare(poll, option.votesCount);
-              <div class="option">
-                <span class="bar" [style.inline-size.%]="share ?? 0"></span>
-                <span class="option-title" dir="auto"><app-mastodon-text [text]="option.title" [emojis]="poll.emojis"
-                  [connectionId]="connectionId()" /></span>
-                @if (share !== null) { <span class="share">{{ share }}%</span> }
-              </div>
-            }
-            <p class="poll-meta">{{ poll.votesCount }} votes ·
-              {{ poll.expired ? "Closed" : (poll.expiresAt ? "Ends " + (poll.expiresAt | date: "short") : "Open") }}
-              @if (poll.multiple) { · Several choices }</p>
+      @if (!concealed()) {
+        @if (s.spoilerText.trim()) {
+          <div class="warning">
+            <p dir="auto" [attr.lang]="s.language"><app-mastodon-text [text]="s.spoilerText" [emojis]="s.emojis"
+              [connectionId]="connectionId()" /></p>
+            <button matButton type="button" [attr.aria-expanded]="!folded()" (click)="toggleText($event)">
+              {{ folded() ? "Show more" : "Show less" }}</button>
           </div>
         }
 
-        @if (s.quote; as quote) { <app-mastodon-quote [quote]="quote" [connectionId]="connectionId()" /> }
-      }
+        @if (!folded()) {
+          <app-mastodon-content class="content" [html]="s.content" [language]="s.language" [emojis]="s.emojis"
+            [mentions]="s.mentions" [tags]="s.tags" [quoted]="!!s.quote" [connectionId]="connectionId()" />
 
-      @if (mediaState() !== "none") {
-        <div class="media" [attr.data-count]="media().length" [style.aspect-ratio]="galleryRatio()"
-          [style.--gallery-ratio]="galleryRatio()">
-          @if (player(); as audio) {
-            <!-- Mastodon web plays an audio attachment where it is (status/attachments.tsx), in the card. -->
-            <app-mastodon-audio class="tile" [url]="audio.url!" [poster]="audio.previewUrl" [colors]="audio.colors"
-              [duration]="audio.duration" [description]="audio.description" [connectionId]="connectionId()"
-              (hide)="setMedia($event, false)" />
-          } @else if (videoPlayer(); as video) {
-            <!-- Mastodon web plays a status's one video where it is (status/attachments.tsx, features/video). -->
-            <app-mastodon-video class="tile" [url]="video.url!" [poster]="video.previewUrl" [duration]="video.duration"
-              [description]="video.description" [connectionId]="connectionId()" [detailed]="focus()" [expandable]="true"
-              (expand)="expandVideo(video, $event)" />
-          } @else {
-          @for (item of media(); track item.id) {
-            <!-- Mastodon web's tile: the blurhash until the image arrives (and in its place while hidden), the image
-                 cropped at the focus point, and an ALT badge that shows the description once the media are shown. -->
-            <div class="tile" [style.--ap-image-position]="focusPosition(item)">
-              <button type="button" class="open" [disabled]="mediaState() === 'hidden'"
-                [attr.aria-label]="mediaState() === 'hidden' ? 'Hidden media' : (item.description || item.kind) + ' — open'"
-                (click)="openMedia($event, item)">
-                <app-mastodon-blurhash [hash]="item.blurhash" />
-                @if (mediaState() === "shown" && item.previewUrl) {
-                  <app-ap-image [url]="item.previewUrl" [alt]="item.description ?? ''" [connectionId]="connectionId()" />
-                }
-                @if (mediaState() === "shown" && (item.kind === "video" || item.kind === "gifv" || item.kind === "audio")) {
-                  <mat-icon class="play" aria-hidden="true">{{ item.kind === "audio" ? "music_note" : "play_circle" }}</mat-icon>
-                }
-              </button>
-              @if (mediaState() === "shown" && (item.kind === "gifv" || (item.kind === "video" && item.duration))) {
-                <!-- Mastodon web's tile badges, at the bottom end: "GIF", or a video's length. -->
-                <span class="badge" aria-hidden="true">{{ item.kind === "gifv" ? "GIF" : length(item.duration!) }}</span>
+          @if (s.poll; as poll) {
+            <div class="poll">
+              @for (option of poll.options; track $index) {
+                @let share = pollShare(poll, option.votesCount);
+                <div class="option">
+                  <span class="bar" [style.inline-size.%]="share ?? 0"></span>
+                  <span class="option-title" dir="auto"><app-mastodon-text [text]="option.title" [emojis]="poll.emojis"
+                    [connectionId]="connectionId()" /></span>
+                  @if (share !== null) { <span class="share">{{ share }}%</span> }
+                </div>
               }
-              @if (mediaState() === "shown" && item.description) {
-                <button #altButton type="button" class="alt" [attr.aria-expanded]="altOpen() === item.id" aria-label="Image description"
-                  [attr.aria-controls]="'alt-' + item.id" matTooltip="Image description" (click)="toggleAlt($event, item.id, altButton)"
-                  (keydown.escape)="closeAlt($event, altButton)">ALT</button>
-                @if (altOpen() === item.id) {
-                  <!-- Focused when opened, so a long description scrolls by keyboard; Escape gives focus back to ALT. -->
-                  <div class="alt-text" [id]="'alt-' + item.id" role="note" dir="auto" tabindex="-1" (click)="$event.stopPropagation()"
-                    (keydown.escape)="closeAlt($event, altButton)">{{ item.description }}</div>
-                }
-              }
+              <p class="poll-meta">{{ poll.votesCount }} votes ·
+                {{ poll.expired ? "Closed" : (poll.expiresAt ? "Ends " + (poll.expiresAt | date: "short") : "Open") }}
+                @if (poll.multiple) { · Several choices }</p>
             </div>
           }
-          }
-          @if (mediaState() === "hidden") {
-            <button matButton="tonal" type="button" class="reveal" (click)="setMedia($event, true)">
-              <mat-icon>visibility</mat-icon>{{ s.sensitive ? "Sensitive media · Show" : "Media hidden · Show" }}</button>
-          } @else {
-            <button matIconButton type="button" class="conceal" aria-label="Hide media" matTooltip="Hide media"
-              (click)="setMedia($event, false)"><mat-icon>visibility_off</mat-icon></button>
-          }
-        </div>
-      }
 
-      @if (s.card && !s.media.length && !folded()) {
-        <button type="button" class="link-card" (click)="openLink($event, s.card.url)">
-          @if (s.card.image; as image) {
-            <span class="card-image"><app-mastodon-blurhash [hash]="s.card.blurhash" /><app-ap-image [url]="image" [connectionId]="connectionId()" /></span>
-          }
-          <span class="card-text">
-            <span class="card-provider">{{ s.card.providerName || s.card.url }}</span>
-            <span class="card-title" dir="auto">{{ s.card.title || s.card.url }}</span>
-            @if (s.card.description) { <span class="card-description" dir="auto">{{ s.card.description }}</span> }
-          </span>
-        </button>
-      }
+          @if (s.quote; as quote) { <app-mastodon-quote [quote]="quote" [context]="context()" [connectionId]="connectionId()" /> }
+        }
 
-      @if (!folded()) { <app-mastodon-hashtag-bar class="tags" [tags]="s.tags" /> }
+        @if (mediaState() !== "none") {
+          <div class="media" [attr.data-count]="media().length" [style.aspect-ratio]="galleryRatio()"
+            [style.--gallery-ratio]="galleryRatio()">
+            @if (player(); as audio) {
+              <!-- Mastodon web plays an audio attachment where it is (status/attachments.tsx), in the card. -->
+              <app-mastodon-audio class="tile" [url]="audio.url!" [poster]="audio.previewUrl" [colors]="audio.colors"
+                [duration]="audio.duration" [description]="audio.description" [connectionId]="connectionId()"
+                (hide)="setMedia($event, false)" />
+            } @else if (videoPlayer(); as video) {
+              <!-- Mastodon web plays a status's one video where it is (status/attachments.tsx, features/video). -->
+              <app-mastodon-video class="tile" [url]="video.url!" [poster]="video.previewUrl" [duration]="video.duration"
+                [description]="video.description" [connectionId]="connectionId()" [detailed]="focus()" [expandable]="true"
+                (expand)="expandVideo(video, $event)" />
+            } @else {
+            @for (item of media(); track item.id) {
+              <!-- Mastodon web's tile: the blurhash until the image arrives (and in its place while hidden), the image
+                   cropped at the focus point, and an ALT badge that shows the description once the media are shown. -->
+              <div class="tile" [style.--ap-image-position]="focusPosition(item)">
+                <button type="button" class="open" [disabled]="mediaState() === 'hidden'"
+                  [attr.aria-label]="mediaState() === 'hidden' ? 'Hidden media' : (item.description || item.kind) + ' — open'"
+                  (click)="openMedia($event, item)">
+                  <app-mastodon-blurhash [hash]="item.blurhash" />
+                  @if (mediaState() === "shown" && item.previewUrl) {
+                    <app-ap-image [url]="item.previewUrl" [alt]="item.description ?? ''" [connectionId]="connectionId()" />
+                  }
+                  @if (mediaState() === "shown" && (item.kind === "video" || item.kind === "gifv" || item.kind === "audio")) {
+                    <mat-icon class="play" aria-hidden="true">{{ item.kind === "audio" ? "music_note" : "play_circle" }}</mat-icon>
+                  }
+                </button>
+                @if (mediaState() === "shown" && (item.kind === "gifv" || (item.kind === "video" && item.duration))) {
+                  <!-- Mastodon web's tile badges, at the bottom end: "GIF", or a video's length. -->
+                  <span class="badge" aria-hidden="true">{{ item.kind === "gifv" ? "GIF" : length(item.duration!) }}</span>
+                }
+                @if (mediaState() === "shown" && item.description) {
+                  <button #altButton type="button" class="alt" [attr.aria-expanded]="altOpen() === item.id" aria-label="Image description"
+                    [attr.aria-controls]="'alt-' + item.id" matTooltip="Image description" (click)="toggleAlt($event, item.id, altButton)"
+                    (keydown.escape)="closeAlt($event, altButton)">ALT</button>
+                  @if (altOpen() === item.id) {
+                    <!-- Focused when opened, so a long description scrolls by keyboard; Escape gives focus back to ALT. -->
+                    <div class="alt-text" [id]="'alt-' + item.id" role="note" dir="auto" tabindex="-1" (click)="$event.stopPropagation()"
+                      (keydown.escape)="closeAlt($event, altButton)">{{ item.description }}</div>
+                  }
+                }
+              </div>
+            }
+            }
+            @if (mediaState() === "hidden") {
+              <button matButton="tonal" type="button" class="reveal" (click)="setMedia($event, true)">
+                <mat-icon>visibility</mat-icon>{{ f.media.length ? "Matches filter “" + filterTitles(f.media) + "” · Show" : s.sensitive ? "Sensitive media · Show" : "Media hidden · Show" }}</button>
+            } @else {
+              <button matIconButton type="button" class="conceal" aria-label="Hide media" matTooltip="Hide media"
+                (click)="setMedia($event, false)"><mat-icon>visibility_off</mat-icon></button>
+            }
+          </div>
+        }
+
+        @if (s.card && !s.media.length && !folded()) {
+          <button type="button" class="link-card" (click)="openLink($event, s.card.url)">
+            @if (s.card.image; as image) {
+              <span class="card-image"><app-mastodon-blurhash [hash]="s.card.blurhash" /><app-ap-image [url]="image" [connectionId]="connectionId()" /></span>
+            }
+            <span class="card-text">
+              <span class="card-provider">{{ s.card.providerName || s.card.url }}</span>
+              <span class="card-title" dir="auto">{{ s.card.title || s.card.url }}</span>
+              @if (s.card.description) { <span class="card-description" dir="auto">{{ s.card.description }}</span> }
+            </span>
+          </button>
+        }
+
+        @if (!folded()) { <app-mastodon-hashtag-bar class="tags" [tags]="s.tags" /> }
+      }
 
       <!-- Mastodon web's action bar (components/status/action_bar.tsx): reply, boost and like with counts, then the
            rest at the end; "open on its server" stands where Share is. NON-STANDARD: boost acts at once, as Mastodon web's "quick boosting" setting does, rather

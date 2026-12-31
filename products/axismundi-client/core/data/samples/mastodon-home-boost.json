@@ -104,6 +104,72 @@
         "static_url": "https://files.example.org/blobcat-static.png",
         "visible_in_picker": true
       }
+    ],
+    "filtered": [
+      {
+        "filter": {
+          "id": "12",
+          "title": "Food",
+          "context": [
+            "home",
+            "public"
+          ],
+          "expires_at": null,
+          "filter_action": "warn"
+        },
+        "keyword_matches": [
+          "recipe"
+        ],
+        "status_matches": []
+      },
+      {
+        "filter": {
+          "id": "13",
+          "title": "Pictures",
+          "context": [
+            "home"
+          ],
+          "expires_at": "2026-01-01T00:00:00.000Z",
+          "filter_action": "blur"
+        },
+        "keyword_matches": [],
+        "status_matches": [
+          "9"
+        ]
+      }
     ]
-  }
+  },
+  "filtered": [
+    {
+      "filter": {
+        "id": "12",
+        "title": "Food",
+        "context": [
+          "home",
+          "public"
+        ],
+        "expires_at": null,
+        "filter_action": "warn"
+      },
+      "keyword_matches": [
+        "recipe"
+      ],
+      "status_matches": []
+    },
+    {
+      "filter": {
+        "id": "13",
+        "title": "Pictures",
+        "context": [
+          "home"
+        ],
+        "expires_at": "2026-01-01T00:00:00.000Z",
+        "filter_action": "blur"
+      },
+      "keyword_matches": [],
+      "status_matches": [
+        "9"
+      ]
+    }
+  ]
 }

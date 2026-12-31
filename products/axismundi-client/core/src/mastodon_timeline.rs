@@ -189,6 +189,31 @@ pub struct Status {
     pub quote: Option<Box<Status>>,
     /// Set when this row is a boost: `account` boosted it, and this is what was boosted.
     pub reblog: Option<Box<Status>>,
+    /// The signed-in account's filters this status matches. The server only reports them: it does not drop the
+    /// status, so hiding, warning and blurring are the reader's to do (Mastodon web's selectors/filters.ts).
+    pub filtered: Vec<FilterResult>,
+}
+
+/// One matched filter (`FilterResult`): the filter as it stands, and what of the status matched it.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilterResult {
+    pub filter: Filter,
+    pub keyword_matches: Vec<String>,
+    pub status_matches: Vec<String>,
+}
+
+/// A filter as a `FilterResult` carries it, without its keywords.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Filter {
+    pub id: String,
+    pub title: String,
+    /// Where it applies: home, notifications, public, thread, account.
+    pub context: Vec<String>,
+    pub expires_at: Option<String>,
+    /// hide, warn or blur.
+    pub filter_action: String,
 }
 
 /// The thread around a status (`GET /api/v1/statuses/:id/context`).
@@ -444,7 +469,34 @@ pub fn status(value: &Value) -> Status {
         // A quote is `{state, quoted_status}`; only an accepted one carries the status.
         quote: present(value, "quote").and_then(|quote| present(&quote, "quoted_status")).map(|quoted| Box::new(status(&quoted))),
         reblog: present(value, "reblog").map(|reblog| Box::new(status(&reblog))),
+        filtered: value.get("filtered").and_then(Value::as_array).map(|list| list.iter().filter_map(filter_result).collect())
+            .unwrap_or_default(),
     }
+}
+
+fn strings(value: &Value, key: &str) -> Vec<String> {
+    value.get(key).and_then(Value::as_array)
+        .map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default()
+}
+
+/// A result without a filter id is dropped: nothing could say which filter it was.
+fn filter_result(value: &Value) -> Option<FilterResult> {
+    let filter = value.get("filter")?;
+    let id = text(filter, "id");
+    if id.is_empty() { return None; }
+    let action = text(filter, "filter_action");
+    Some(FilterResult {
+        filter: Filter {
+            id,
+            title: text(filter, "title"),
+            context: strings(filter, "context"),
+            expires_at: some(filter, "expires_at"),
+            // Mastodon has sent filter_action since 4.0; before it, a v2 filter that was not irreversible warned.
+            filter_action: if action.is_empty() { "warn".into() } else { action },
+        },
+        keyword_matches: strings(value, "keyword_matches"),
+        status_matches: strings(value, "status_matches"),
+    })
 }
 
 fn statuses(value: &Value) -> Result<Vec<Status>, Error> {
@@ -628,6 +680,24 @@ mod tests {
         assert_eq!(shown.card.as_ref().map(|card| card.title.as_str()), Some("Recipe"));
         assert!(shown.quote.is_none(), "a quote not accepted has no status");
         assert!(row.reblog.as_ref().unwrap().reblog.is_none());
+    }
+
+    #[test]
+    fn filter_results_keep_the_filter_and_what_matched() {
+        let shown = status(&boost()).reblog.unwrap();
+        let [food, pictures] = &shown.filtered[..] else { panic!("two results: {:?}", shown.filtered) };
+        assert_eq!((food.filter.id.as_str(), food.filter.title.as_str(), food.filter.filter_action.as_str()), ("12", "Food", "warn"));
+        assert_eq!(food.filter.context, ["home", "public"]);
+        assert_eq!(food.keyword_matches, ["recipe"]);
+        assert_eq!(pictures.filter.expires_at.as_deref(), Some("2026-01-01T00:00:00.000Z"));
+        assert_eq!(pictures.status_matches, ["9"]);
+        let old = status(&serde_json::json!({"filtered": [
+            {"filter": {"id": "1", "title": "Old", "context": ["home"]}},
+            {"filter": {"title": "No id"}},
+        ]}));
+        assert_eq!(old.filtered.len(), 1, "a result with no filter id is dropped");
+        assert_eq!(old.filtered[0].filter.filter_action, "warn", "a filter from before filter_action warns");
+        assert!(status(&serde_json::json!({})).filtered.is_empty(), "signed out, the server sends none");
     }
 
     #[test]

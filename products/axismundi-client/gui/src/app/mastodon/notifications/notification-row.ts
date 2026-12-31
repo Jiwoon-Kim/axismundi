@@ -1,4 +1,4 @@
-import { Component, computed, input } from "@angular/core";
+import { Component, computed, inject, input } from "@angular/core";
 import { DatePipe, NgTemplateOutlet } from "@angular/common";
 import { RouterLink } from "@angular/router";
 import { MatIcon } from "@angular/material/icon";
@@ -7,6 +7,7 @@ import { ApImageComponent } from "../../activitypub/ap-image.component";
 import { MastodonText } from "../timeline/mastodon-content";
 import { MastodonQuote } from "../timeline/mastodon-quote";
 import { StatusCard } from "../timeline/status-card";
+import { MastodonServer } from "../mastodon-server";
 import { FollowButton } from "../accounts/follow-button";
 import { authorName, profileLink, shortTime } from "../timeline/timeline-model";
 import {
@@ -36,7 +37,18 @@ export class NotificationRow {
   readonly unread = input(false);
   /** Drawn as Mastodon web's older ungrouped notification, as its filtered sender's page does. */
   readonly ungrouped = input(false);
-  protected readonly layout = computed(() => this.ungrouped() ? ungroupedLayout(this.group()) : notificationLayout(this.group()));
+  private readonly server = inject(MastodonServer);
+  /**
+   * A notification about a post a filter hides in notifications is not drawn (Mastodon web's NotificationWithStatus
+   * returns nothing for it); a like or a boost is of the reader's own post, which no filter takes.
+   */
+  protected readonly layout = computed(() => {
+    const group = this.group();
+    const layout = this.ungrouped() ? ungroupedLayout(group) : notificationLayout(group);
+    if ((layout === "status" || layout === "bare") && group.status
+      && this.server.hides(group.status, "notifications")) return "none";
+    return layout;
+  });
   protected readonly icon = computed(() => {
     // The ungrouped follow request has Mastodon web's single person icon (notification.jsx PersonIcon).
     if (this.ungrouped() && this.group().kind === "follow_request") return "person";

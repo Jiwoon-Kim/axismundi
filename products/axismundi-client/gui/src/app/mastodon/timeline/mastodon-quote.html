@@ -1,4 +1,12 @@
 @let quote = this.quote();
+@let f = verdict();
+@if (f.action === "hide" || (f.action === "warn" && !revealed())) {
+  <!-- Mastodon web's quote error card: the filter's name in place of the post, and "Show anyway" for a warning. -->
+  <div class="quote error">
+    <p>Hidden due to your filter “{{ filterList(f.titles) }}”</p>
+    @if (f.action === "warn") { <button matButton type="button" (click)="reveal($event)">Show anyway</button> }
+  </div>
+} @else {
 <div class="quote" [class.clamp]="clamp()" (click)="open($event)">
   <p class="quote-title">
     <a class="quote-avatar" [routerLink]="profileLink(quote.account.id)" tabindex="-1" aria-hidden="true">
@@ -30,3 +38,4 @@
     }
   }
 </div>
+}

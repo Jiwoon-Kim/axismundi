@@ -30,6 +30,8 @@ export class SavedPage {
   private readonly scroller = viewChild.required<ElementRef<HTMLElement>>("scroller");
   private readonly data = toSignal(inject(ActivatedRoute).data, {initialValue: {} as {which?: Saved}});
   protected readonly which = computed<Saved>(() => this.data().which ?? "bookmarks");
+  /** Bookmarks and favourites are their own filter places: a hiding filter warns there (Mastodon web). */
+  protected readonly context = this.which;
   protected readonly text = computed(() => SAVED_TEXT[this.which()]);
   protected readonly list = computed(() => { this.server.connectionId(); return this.store.list(this.which()); });
   /** For the reply lines: the accounts the list already holds. */

@@ -8,7 +8,7 @@
 </ng-template>
 
 @if (layout() === "bare") {
-  <app-mastodon-status [row]="g.status!" [domain]="domain()" [connectionId]="connectionId()" />
+  <app-mastodon-status [row]="g.status!" context="notifications" [domain]="domain()" [connectionId]="connectionId()" />
 } @else if (layout() === "account") {
   <!-- Mastodon web's notification-follow: the sentence, then the account row (Account: avatar, name, followers). -->
   @let a = g.accounts[0]!;
@@ -30,7 +30,7 @@
 } @else if (layout() === "status") {
   <article class="ungrouped" [class.direct]="direct()" [attr.data-kind]="g.kind">
     <p class="header"><mat-icon aria-hidden="true">{{ icon() }}</mat-icon><span><ng-container [ngTemplateOutlet]="sentence" /></span></p>
-    <app-mastodon-status [row]="g.status!" [domain]="domain()" [connectionId]="connectionId()" />
+    <app-mastodon-status [row]="g.status!" context="notifications" [domain]="domain()" [connectionId]="connectionId()" />
   </article>
 } @else if (layout() !== "none") {
   <article class="group" [class.direct]="direct()" [attr.data-kind]="g.kind">
@@ -58,7 +58,7 @@
           <time [attr.datetime]="at" [matTooltip]="(at | date: 'medium') ?? ''">{{ shortTime(at, now) }}</time>
         }
       </h2>
-      @if (g.status; as status) { <app-mastodon-quote [quote]="status" [connectionId]="connectionId()" [clamp]="true" /> }
+      @if (g.status; as status) { <app-mastodon-quote [quote]="status" context="notifications" [connectionId]="connectionId()" [clamp]="true" /> }
     </div>
   </article>
 }

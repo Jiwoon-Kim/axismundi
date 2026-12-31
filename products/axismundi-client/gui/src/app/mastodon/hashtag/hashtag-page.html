@@ -30,8 +30,10 @@
 
     <div role="feed" [attr.aria-label]="'#' + which()" [attr.aria-busy]="l.loading()">
       @for (row of l.items(); track row.id) {
-        <app-mastodon-status [attr.data-row]="row.id" [row]="row" [domain]="server.domain()" [connectionId]="server.connectionId()"
-          [showThread]="true" [accounts]="accounts()" />
+        @if (!server.hides(row, "public")) {
+          <app-mastodon-status [attr.data-row]="row.id" [row]="row" context="public" [domain]="server.domain()" [connectionId]="server.connectionId()"
+            [showThread]="true" [accounts]="accounts()" />
+        }
       }
     </div>
 

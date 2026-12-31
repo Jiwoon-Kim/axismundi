@@ -1,10 +1,14 @@
-import { Component, inject, input } from "@angular/core";
+import { Component, computed, inject, input, signal } from "@angular/core";
 import { DatePipe } from "@angular/common";
 import { Router, RouterLink } from "@angular/router";
+import { MatButton } from "@angular/material/button";
 import { MatTooltip } from "@angular/material/tooltip";
 import { ApImageComponent } from "../../activitypub/ap-image.component";
 import { MastodonContent, MastodonText } from "./mastodon-content";
 import { type MastodonStatus, authorName, profileLink, shortTime } from "./timeline-model";
+import { type StatusContext, filterList, filterVerdict } from "./filter-model";
+import { filterClock } from "./filter-clock";
+import { MastodonServer } from "../mastodon-server";
 
 /**
  * Mastodon web's QuotedStatus (components/status/quote.tsx): a post inside a card. The whole card opens it; its avatar
@@ -13,7 +17,7 @@ import { type MastodonStatus, authorName, profileLink, shortTime } from "./timel
  */
 @Component({
   selector: "app-mastodon-quote",
-  imports: [DatePipe, RouterLink, MatTooltip, ApImageComponent, MastodonContent, MastodonText],
+  imports: [DatePipe, RouterLink, MatButton, MatTooltip, ApImageComponent, MastodonContent, MastodonText],
   templateUrl: "./mastodon-quote.html",
   styleUrl: "./mastodon-quote.css",
 })
@@ -21,7 +25,20 @@ export class MastodonQuote {
   readonly quote = input.required<MastodonStatus>();
   readonly connectionId = input<number | null>(null);
   readonly clamp = input(false);
+  /** The place of the post holding the quote: the quoted post's filters apply as there (Mastodon web's contextType). */
+  readonly context = input.required<StatusContext>();
   private readonly router = inject(Router);
+  private readonly server = inject(MastodonServer);
+  private readonly clock = filterClock(this.quote);
+  protected readonly verdict = computed(() => filterVerdict(this.quote(), this.context(), this.server.summary()?.me?.id ?? null, this.clock()));
+  /** "Show anyway" past a warning filter; a hiding one has no way past it here (Mastodon web's useQuoteError). */
+  protected readonly revealed = signal(false);
+  protected readonly filterList = filterList;
+
+  protected reveal(event: Event): void {
+    event.stopPropagation();
+    this.revealed.set(true);
+  }
   protected readonly authorName = authorName;
   protected readonly profileLink = profileLink;
   protected readonly shortTime = shortTime;

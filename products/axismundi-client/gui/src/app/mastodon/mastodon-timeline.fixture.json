@@ -83,6 +83,39 @@
         "emojis": [],
         "favourited": false,
         "favouritesCount": 0,
+        "filtered": [
+          {
+            "filter": {
+              "context": [
+                "home",
+                "public"
+              ],
+              "expiresAt": null,
+              "filterAction": "warn",
+              "id": "12",
+              "title": "Food"
+            },
+            "keywordMatches": [
+              "recipe"
+            ],
+            "statusMatches": []
+          },
+          {
+            "filter": {
+              "context": [
+                "home"
+              ],
+              "expiresAt": "2026-01-01T00:00:00.000Z",
+              "filterAction": "blur",
+              "id": "13",
+              "title": "Pictures"
+            },
+            "keywordMatches": [],
+            "statusMatches": [
+              "9"
+            ]
+          }
+        ],
         "id": "200",
         "inReplyToAccountId": null,
         "inReplyToId": null,
@@ -134,6 +167,39 @@
           ],
           "favourited": false,
           "favouritesCount": 7,
+          "filtered": [
+            {
+              "filter": {
+                "context": [
+                  "home",
+                  "public"
+                ],
+                "expiresAt": null,
+                "filterAction": "warn",
+                "id": "12",
+                "title": "Food"
+              },
+              "keywordMatches": [
+                "recipe"
+              ],
+              "statusMatches": []
+            },
+            {
+              "filter": {
+                "context": [
+                  "home"
+                ],
+                "expiresAt": "2026-01-01T00:00:00.000Z",
+                "filterAction": "blur",
+                "id": "13",
+                "title": "Pictures"
+              },
+              "keywordMatches": [],
+              "statusMatches": [
+                "9"
+              ]
+            }
+          ],
           "id": "100",
           "inReplyToAccountId": null,
           "inReplyToId": null,
@@ -221,6 +287,39 @@
         "emojis": [],
         "favourited": false,
         "favouritesCount": 0,
+        "filtered": [
+          {
+            "filter": {
+              "context": [
+                "home",
+                "public"
+              ],
+              "expiresAt": null,
+              "filterAction": "warn",
+              "id": "12",
+              "title": "Food"
+            },
+            "keywordMatches": [
+              "recipe"
+            ],
+            "statusMatches": []
+          },
+          {
+            "filter": {
+              "context": [
+                "home"
+              ],
+              "expiresAt": "2026-01-01T00:00:00.000Z",
+              "filterAction": "blur",
+              "id": "13",
+              "title": "Pictures"
+            },
+            "keywordMatches": [],
+            "statusMatches": [
+              "9"
+            ]
+          }
+        ],
         "id": "200",
         "inReplyToAccountId": null,
         "inReplyToId": null,
@@ -272,6 +371,39 @@
           ],
           "favourited": false,
           "favouritesCount": 7,
+          "filtered": [
+            {
+              "filter": {
+                "context": [
+                  "home",
+                  "public"
+                ],
+                "expiresAt": null,
+                "filterAction": "warn",
+                "id": "12",
+                "title": "Food"
+              },
+              "keywordMatches": [
+                "recipe"
+              ],
+              "statusMatches": []
+            },
+            {
+              "filter": {
+                "context": [
+                  "home"
+                ],
+                "expiresAt": "2026-01-01T00:00:00.000Z",
+                "filterAction": "blur",
+                "id": "13",
+                "title": "Pictures"
+              },
+              "keywordMatches": [],
+              "statusMatches": [
+                "9"
+              ]
+            }
+          ],
           "id": "100",
           "inReplyToAccountId": null,
           "inReplyToId": null,
@@ -386,6 +518,7 @@
           "emojis": [],
           "favourited": false,
           "favouritesCount": 0,
+          "filtered": [],
           "id": "101",
           "inReplyToAccountId": "1",
           "inReplyToId": "100",
@@ -477,6 +610,7 @@
           "emojis": [],
           "favourited": false,
           "favouritesCount": 3,
+          "filtered": [],
           "id": "100",
           "inReplyToAccountId": null,
           "inReplyToId": null,
@@ -712,6 +846,39 @@
         ],
         "favourited": false,
         "favouritesCount": 7,
+        "filtered": [
+          {
+            "filter": {
+              "context": [
+                "home",
+                "public"
+              ],
+              "expiresAt": null,
+              "filterAction": "warn",
+              "id": "12",
+              "title": "Food"
+            },
+            "keywordMatches": [
+              "recipe"
+            ],
+            "statusMatches": []
+          },
+          {
+            "filter": {
+              "context": [
+                "home"
+              ],
+              "expiresAt": "2026-01-01T00:00:00.000Z",
+              "filterAction": "blur",
+              "id": "13",
+              "title": "Pictures"
+            },
+            "keywordMatches": [],
+            "statusMatches": [
+              "9"
+            ]
+          }
+        ],
         "id": "100",
         "inReplyToAccountId": null,
         "inReplyToId": null,
@@ -829,6 +996,39 @@
         "emojis": [],
         "favourited": false,
         "favouritesCount": 0,
+        "filtered": [
+          {
+            "filter": {
+              "context": [
+                "home",
+                "public"
+              ],
+              "expiresAt": null,
+              "filterAction": "warn",
+              "id": "12",
+              "title": "Food"
+            },
+            "keywordMatches": [
+              "recipe"
+            ],
+            "statusMatches": []
+          },
+          {
+            "filter": {
+              "context": [
+                "home"
+              ],
+              "expiresAt": "2026-01-01T00:00:00.000Z",
+              "filterAction": "blur",
+              "id": "13",
+              "title": "Pictures"
+            },
+            "keywordMatches": [],
+            "statusMatches": [
+              "9"
+            ]
+          }
+        ],
         "id": "200",
         "inReplyToAccountId": null,
         "inReplyToId": null,
@@ -880,6 +1080,39 @@
           ],
           "favourited": false,
           "favouritesCount": 7,
+          "filtered": [
+            {
+              "filter": {
+                "context": [
+                  "home",
+                  "public"
+                ],
+                "expiresAt": null,
+                "filterAction": "warn",
+                "id": "12",
+                "title": "Food"
+              },
+              "keywordMatches": [
+                "recipe"
+              ],
+              "statusMatches": []
+            },
+            {
+              "filter": {
+                "context": [
+                  "home"
+                ],
+                "expiresAt": "2026-01-01T00:00:00.000Z",
+                "filterAction": "blur",
+                "id": "13",
+                "title": "Pictures"
+              },
+              "keywordMatches": [],
+              "statusMatches": [
+                "9"
+              ]
+            }
+          ],
           "id": "100",
           "inReplyToAccountId": null,
           "inReplyToId": null,
@@ -995,6 +1228,39 @@
       ],
       "favourited": false,
       "favouritesCount": 7,
+      "filtered": [
+        {
+          "filter": {
+            "context": [
+              "home",
+              "public"
+            ],
+            "expiresAt": null,
+            "filterAction": "warn",
+            "id": "12",
+            "title": "Food"
+          },
+          "keywordMatches": [
+            "recipe"
+          ],
+          "statusMatches": []
+        },
+        {
+          "filter": {
+            "context": [
+              "home"
+            ],
+            "expiresAt": "2026-01-01T00:00:00.000Z",
+            "filterAction": "blur",
+            "id": "13",
+            "title": "Pictures"
+          },
+          "keywordMatches": [],
+          "statusMatches": [
+            "9"
+          ]
+        }
+      ],
       "id": "100",
       "inReplyToAccountId": null,
       "inReplyToId": null,

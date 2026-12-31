@@ -125,10 +125,17 @@ html {
       primary: mat.$azure-palette,
       tertiary: mat.$blue-palette,
     ),
-    typography: 'Roboto Flex',
+    // The flag face goes before the text font when Appearance asks for it; an unknown family name is skipped, so
+    // with it off the stack is Roboto Flex as before (and the flag file is never fetched).
+    typography: (
+      plain-family: (var(--ax-emoji-flags), 'Roboto Flex'),
+      brand-family: (var(--ax-emoji-flags), 'Roboto Flex'),
+    ),
     density: 0,
   ));
+  --ax-emoji-flags: ax-emoji-flags-system;
 }
+html[data-emoji-flags='noto'] { --ax-emoji-flags: 'Axismundi Noto Flags'; }
 
 html[data-brightness='light'] { color-scheme: light; }
 html[data-brightness='dark'] { color-scheme: dark; }

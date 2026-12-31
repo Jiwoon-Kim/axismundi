@@ -1,6 +1,8 @@
 export const APPEARANCE_KEY = "axismundi.appearance";
 export const brightnessOptions = ["system", "light", "dark"] as const;
 export const contrastOptions = ["default", "high"] as const;
+/** Flag emoji: the system's own, or the bundled Noto subset for systems that draw none (Windows). */
+export const emojiFlagOptions = ["system", "noto"] as const;
 /** M3 Scaffold arrangements; what each means is shell/scaffold-layout.ts. */
 export const interfaceLayouts = ["navigation-rail", "search-app-bar"] as const;
 export type InterfaceLayout = typeof interfaceLayouts[number];
@@ -17,6 +19,7 @@ export interface Appearance {
   accent: typeof presets[number]["id"];
   mailBodyTheme: "app" | "light" | "dark";
   interfaceLayout: InterfaceLayout;
+  emojiFlags: typeof emojiFlagOptions[number];
 }
 
 function option<T extends string>(value: unknown, options: readonly T[], fallback: T): T {
@@ -32,6 +35,7 @@ export function readAppearance(raw: string | null): Appearance {
     accent: option(value?.accent, presets.map(preset => preset.id), "azure-blue"),
     mailBodyTheme: option(value?.mailBodyTheme, ["app", "light", "dark"] as const, "app"),
     interfaceLayout: option(value?.interfaceLayout, interfaceLayouts, "navigation-rail"),
+    emojiFlags: option(value?.emojiFlags, emojiFlagOptions, "system"),
   };
 }
 
@@ -42,5 +46,6 @@ export function appearanceAttributes(value: Appearance): Record<string, string> 
     accent: value.accent,
     mailBodyTheme: value.mailBodyTheme,
     interfaceLayout: value.interfaceLayout,
+    emojiFlags: value.emojiFlags,
   };
 }

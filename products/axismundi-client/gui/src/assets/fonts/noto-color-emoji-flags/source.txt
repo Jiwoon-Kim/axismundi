@@ -1,0 +1,7 @@
+Copy of products/wordpress/plugins/axismundi-emoji/assets/fonts/noto-color-emoji/axismundi-noto-colrv1-flags.woff2;
+see source.txt there for its upstream, selection and processing. Only the flag subset is bundled with the client:
+on Windows the system emoji font draws no flags, and the rest of its emoji are drawn by the system.
+
+Output SHA-256: E75981A2F2C74DAE6C2538FC9ADDA92C3033AABE27763B15C89FBE4C04204562
+Checked by: src/app/settings/emoji-flags.spec.ts (byte-identical to the plugin's copy, and this hash)
+License: SIL Open Font License 1.1; see OFL.txt. The internal family remains Noto Color Emoji.

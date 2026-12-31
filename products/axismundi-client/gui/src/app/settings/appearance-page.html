@@ -27,6 +27,13 @@
   <mat-radio-button value="light">Light</mat-radio-button>
   <mat-radio-button value="dark">Dark</mat-radio-button>
 </mat-radio-group>
+<h2 id="emoji-flags-label">Flag emoji</h2>
+<p class="hint" id="emoji-flags-hint">For systems that show flags as letters, such as Windows. Other emoji, and the text you
+  write and send, stay as they are.</p>
+<mat-slide-toggle aria-describedby="emoji-flags-hint" [checked]="appearance().emojiFlags === 'noto'"
+                  (change)="change('emojiFlags', $event.checked ? 'noto' : 'system')">Draw flags with Noto Color Emoji</mat-slide-toggle>
+<!-- Drawn with the app's own text stack, so it changes with the switch. -->
+<p class="flag-preview" aria-hidden="true">🇰🇷 🇯🇵 🇧🇷 🇺🇦 🇪🇺 🏴󠁧󠁢󠁳󠁣󠁴󠁿</p>
 <h2 id="accent-label">Colors</h2>
 <mat-radio-group aria-labelledby="accent-label" [value]="appearance().accent"
                  (change)="change('accent', $event.value)">

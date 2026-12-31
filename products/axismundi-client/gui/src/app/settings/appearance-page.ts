@@ -1,10 +1,11 @@
 import { DOCUMENT } from "@angular/common";
 import { Component, inject, signal } from "@angular/core";
 import { MatRadioButton, MatRadioGroup } from "@angular/material/radio";
+import { MatSlideToggle } from "@angular/material/slide-toggle";
 import { APPEARANCE_KEY, appearanceAttributes, brightnessOptions, contrastOptions, presets, readAppearance, type Appearance } from "./appearance";
 
 @Component({
-  imports: [MatRadioButton, MatRadioGroup],
+  imports: [MatRadioButton, MatRadioGroup, MatSlideToggle],
   templateUrl: "./appearance-page.html",
   styleUrl: "./appearance-page.css",
 })

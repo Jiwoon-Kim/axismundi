@@ -3,6 +3,10 @@
     <mat-button-toggle value="openfreemap">OpenFreeMap</mat-button-toggle>
     <mat-button-toggle value="none">No basemap</mat-button-toggle>
   </mat-button-toggle-group>
+  <mat-button-toggle-group aria-label="Projection" [value]="projection()" (change)="chooseProjection($event.value)" hideSingleSelectionIndicator>
+    <mat-button-toggle value="mercator">Flat</mat-button-toggle>
+    <mat-button-toggle value="globe">Globe</mat-button-toggle>
+  </mat-button-toggle-group>
   <mat-button-toggle-group aria-label="Map theme" [value]="theme()" (change)="chooseTheme($event.value)"
     [disabled]="choice() === 'none'" hideSingleSelectionIndicator>
     <mat-button-toggle value="app">App theme</mat-button-toggle>
@@ -14,7 +18,7 @@
     @else { No map requests: only the received positions are drawn. }
   </p>
 </div>
-<ax-map-view class="map" label="Map of received station positions" [basemap]="basemap()" [tone]="tone()" [layers]="layers()" [(selected)]="selected" />
+<ax-map-view class="map" label="Map of received station positions" [basemap]="basemap()" [tone]="tone()" [projection]="projection()" [layers]="layers()" [(selected)]="selected" />
 <p class="count">
   {{ points().length }} with a position
   @if (withoutPosition() > 0) { · {{ withoutPosition() }} without one (listed in Stations) }

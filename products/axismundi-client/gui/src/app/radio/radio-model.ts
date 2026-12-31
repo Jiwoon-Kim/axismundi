@@ -1,4 +1,4 @@
-import type { MapPoint } from "../map/map-model";
+import type { MapPoint, MapProjection } from "../map/map-model";
 
 export type Region = "asia" | "europe" | "northAmerica" | "southAmerica" | "oceania" | "worldwide";
 export type Preset = {region: Region; label: string; host: string};
@@ -183,6 +183,12 @@ export type MapTheme = "app" | "light" | "dark";
 export const MAP_THEME_KEY = "axismundi.radio.mapTheme";
 export function readMapTheme(raw: string | null): MapTheme {
   return raw === "light" || raw === "dark" ? raw : "app";
+}
+
+export const PROJECTION_KEY = "axismundi.radio.projection";
+/** Flat by default: reading the stations of one region is easier on a flat map. */
+export function readProjection(raw: string | null): MapProjection {
+  return raw === "globe" ? "globe" : "mercator";
 }
 
 /** Stations with a position, as points for the shared map viewer. */

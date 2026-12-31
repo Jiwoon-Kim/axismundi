@@ -19,6 +19,15 @@ test("bounds cover every point, and an empty map has none", () => {
   assert.equal(pointBounds([{id: "x", points: []}]), null);
 });
 
+test("bounds of points either side of the antimeridian span the short way across it", () => {
+  const point = (id: string, longitude: number) => ({id, latitude: 10, longitude, label: id});
+  assert.deepEqual(pointBounds([{id: "x", points: [point("e", 179.9), point("w", -179.9)]}]), [[179.9, 10], [-179.9 + 360, 10]]);
+  assert.deepEqual(pointBounds([{id: "x", points: [point("a", 170), point("b", -170), point("c", 175)]}]), [[170, 10], [190, 10]]);
+  // A single point and a span that does not cross keep their plain bounds.
+  assert.deepEqual(pointBounds([{id: "x", points: [point("a", 129)]}]), [[129, 10], [129, 10]]);
+  assert.deepEqual(pointBounds([{id: "x", points: [point("a", -10), point("b", 20)]}]), [[-10, 10], [20, 10]]);
+});
+
 test("layers passed after the map loaded are added, and layers no longer passed are removed", () => {
   const other: MapLayer = {id: "ogc", points: []};
   assert.deepEqual(layerChanges(new Set(), [layer]), {add: [layer], remove: []});

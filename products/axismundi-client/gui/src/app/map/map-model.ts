@@ -9,6 +9,12 @@
  */
 export type Basemap = {kind: "style"; url: string; label: string} | null;
 
+/**
+ * How the earth is laid out. `globe` draws a sphere that turns, so points on the far side are hidden; the same zoom
+ * number does not show the same area in both.
+ */
+export type MapProjection = "mercator" | "globe";
+
 /** Whether the map drawn is light or dark, which decides the colors drawn over it. */
 export type MapTone = "light" | "dark";
 
@@ -53,15 +59,27 @@ export function layerFeatures(layer: MapLayer, selected: string | null): {type: 
 
 /** [[west, south], [east, north]] around every point, or null when there is none. */
 export function pointBounds(layers: readonly MapLayer[]): [[number, number], [number, number]] | null {
-  let west = Infinity, south = Infinity, east = -Infinity, north = -Infinity;
+  let south = Infinity, north = -Infinity;
+  const longitudes: number[] = [];
   for (const layer of layers) {
     for (const point of layer.points) {
       if (!drawable(point)) continue;
-      west = Math.min(west, point.longitude); east = Math.max(east, point.longitude);
+      longitudes.push(point.longitude);
       south = Math.min(south, point.latitude); north = Math.max(north, point.latitude);
     }
   }
-  return west === Infinity ? null : [[west, south], [east, north]];
+  if (!longitudes.length) return null;
+  // The narrowest span that holds every longitude leaves out the widest gap between neighbours, which may be the
+  // one across the antimeridian or any other. Points at +179.9 and -179.9 are 0.2 degrees apart, not 359.8.
+  longitudes.sort((a, b) => a - b);
+  let gap = longitudes[0] + 360 - longitudes[longitudes.length - 1], start = 0;
+  for (let i = 1; i < longitudes.length; i++) {
+    if (longitudes[i] - longitudes[i - 1] > gap) { gap = longitudes[i] - longitudes[i - 1]; start = i; }
+  }
+  const west = longitudes[start];
+  const east = longitudes[(start + longitudes.length - 1) % longitudes.length];
+  // East past 180 crosses the antimeridian; MapLibre bounds take a longitude beyond 180 for that.
+  return [[west, south], [east < west ? east + 360 : east, north]];
 }
 
 /** Which layers to add to the map and which to take off, from the ids on it and the layers wanted now. */

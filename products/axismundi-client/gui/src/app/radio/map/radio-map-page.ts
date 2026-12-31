@@ -1,8 +1,9 @@
 import { Component, computed, DestroyRef, inject, signal } from "@angular/core";
 import { MatButtonToggle, MatButtonToggleGroup } from "@angular/material/button-toggle";
-import type { Basemap, MapTone } from "../../map/map-model";
+import type { Basemap, MapProjection, MapTone } from "../../map/map-model";
 import { MapView } from "../../map/map-view";
-import { BASEMAP_KEY, heardAgo, MAP_THEME_KEY, originLabel, readBasemap, readMapTheme, stationPoints, type MapTheme,
+import { BASEMAP_KEY, heardAgo, MAP_THEME_KEY, originLabel, PROJECTION_KEY, readBasemap, readMapTheme, readProjection,
+  stationPoints, type MapTheme,
   type RadioBasemap } from "../radio-model";
 import { RadioSession } from "../radio-session";
 
@@ -20,6 +21,7 @@ export class RadioMapPage {
   protected readonly choice = signal<RadioBasemap>(readBasemap(this.read(BASEMAP_KEY)));
   /** Kept while there is no basemap, so going back online restores it. */
   protected readonly theme = signal<MapTheme>(readMapTheme(this.read(MAP_THEME_KEY)));
+  protected readonly projection = signal<MapProjection>(readProjection(this.read(PROJECTION_KEY)));
   protected readonly selected = signal<string | null>(null);
   protected readonly points = computed(() => stationPoints(this.radio.stations(), this.now()));
   protected readonly layers = computed(() => [{id: "stations", points: this.points()}]);
@@ -61,6 +63,11 @@ export class RadioMapPage {
   protected choose(value: RadioBasemap): void {
     this.choice.set(value);
     this.write(BASEMAP_KEY, value);
+  }
+
+  protected chooseProjection(value: MapProjection): void {
+    this.projection.set(value);
+    this.write(PROJECTION_KEY, value);
   }
 
   protected chooseTheme(value: MapTheme): void {

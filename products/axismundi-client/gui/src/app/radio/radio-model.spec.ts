@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { addToStations, readBasemap, readMapTheme, stationPoints, DEFAULT_SETTINGS, heardAgo, originLabel, packetRow, prependPacket, readSettings, stationsByRecency, STATION_LIMIT, validRange,
+import { addToStations, readBasemap, readMapTheme, readProjection, stationPoints, DEFAULT_SETTINGS, heardAgo, originLabel, packetRow, prependPacket, readSettings, stationsByRecency, STATION_LIMIT, validRange,
   type LineEvent, type Packet, type PacketRow, type Preset, type Station, type StatusEvent } from "./radio-model.ts";
 
 const fixture = JSON.parse(readFileSync(new URL("./radio-line.fixture.json", import.meta.url), "utf8")) as {
@@ -116,4 +116,10 @@ test("only stations with a position become map points, and the basemap choice de
   assert.equal(readMapTheme(null), "app");
   assert.equal(readMapTheme("light"), "light");
   assert.equal(readMapTheme("night"), "app");
+});
+
+test("the map is flat unless the globe was chosen", () => {
+  assert.equal(readProjection(null), "mercator");
+  assert.equal(readProjection("globe"), "globe");
+  assert.equal(readProjection("vertical-perspective"), "mercator");
 });

@@ -1,7 +1,7 @@
 import { afterNextRender, Component, DestroyRef, effect, ElementRef, inject, input, model, signal, viewChild,
   ViewEncapsulation } from "@angular/core";
 import type { GeoJSONSource, Map as MapLibreMap, MapLayerMouseEvent, Popup, StyleSpecification } from "maplibre-gl";
-import { layerChanges, layerFeatures, pointBounds, type Basemap, type MapLayer, type MapTone } from "./map-model";
+import { layerChanges, layerFeatures, pointBounds, type Basemap, type MapLayer, type MapProjection, type MapTone } from "./map-model";
 
 type MapLibre = typeof import("maplibre-gl");
 
@@ -67,6 +67,8 @@ export class MapView {
   readonly selected = model<string | null>(null);
   /** Tone of the map drawn: an online style's own tone, or the blank background's when there is no basemap. */
   readonly tone = input.required<MapTone>();
+  /** Flat unless the calling screen asks for a globe. */
+  readonly projection = input<MapProjection>("mercator");
   /** Read by assistive technology in place of the canvas. */
   readonly label = input.required<string>();
 
@@ -92,6 +94,8 @@ export class MapView {
   private readonly shown = new Set<string>();
   private shownBasemap: Basemap | undefined;
   private shownTone: MapTone | undefined;
+  /** The selection the last draw showed, so only a change of it moves the camera. */
+  private drawnSelection: string | null = null;
 
   constructor() {
     const destroyRef = inject(DestroyRef);
@@ -102,6 +106,12 @@ export class MapView {
       const basemap = this.basemap();
       const tone = this.tone();
       if (this.map && (basemap?.url !== this.shownBasemap?.url || tone !== this.shownTone)) this.show(basemap);
+    });
+    effect(() => {
+      // A style load also applies it (setStyle replaces the projection), so only a loaded style is changed here.
+      const projection = this.projection();
+      this.host.nativeElement.dataset["projection"] = projection;
+      if (this.map && this.styleLoaded) this.map.setProjection({type: projection});
     });
     effect(() => {
       const layers = this.layers();
@@ -227,6 +237,7 @@ export class MapView {
   private addOverlay(): void {
     if (!this.map) return;
     this.loading.set(false);
+    this.map.setProjection({type: this.projection()});
     this.host.nativeElement.dataset["tone"] = this.shownTone ?? this.tone();
     this.shown.clear();
     this.pointsLoaded = false;
@@ -306,6 +317,7 @@ export class MapView {
       }
     }
     const point = layers.flatMap(layer => layer.points).find(candidate => candidate.id === selected);
+    if (!point) this.drawnSelection = selected;
     this.popup?.remove();
     this.popup = null;
     if (!point) return;
@@ -317,6 +329,9 @@ export class MapView {
     this.popup = new lib.Popup({closeButton: false, closeOnClick: false, offset: 12,
       className: `ax-map-popup ax-map-popup-${this.shownTone ?? this.tone()}`})
       .setLngLat([point.longitude, point.latitude]).setDOMContent(content).addTo(map);
-    if (!map.getBounds().contains([point.longitude, point.latitude])) map.easeTo({center: [point.longitude, point.latitude]});
+    // Only a new selection moves the camera: new data or a clock tick must not pull back a view the user turned away.
+    const chosen = selected !== this.drawnSelection;
+    this.drawnSelection = selected;
+    if (chosen && !map.getBounds().contains([point.longitude, point.latitude])) map.easeTo({center: [point.longitude, point.latitude]});
   }
 }

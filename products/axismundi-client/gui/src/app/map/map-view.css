@@ -18,3 +18,7 @@ ax-map-view { display: block; }
 .ax-map-popup.maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: var(--ax-popup-bg); }
 .ax-map-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--ax-popup-bg); }
 .ax-map-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--ax-popup-bg); }
+
+/* Around a globe is space: darker than any basemap, so the edge of the earth shows even with no basemap drawn. */
+ax-map-view[data-projection="globe"] .ax-map { background: #0b0d12; }
+ax-map-view[data-projection="globe"][data-tone="light"] .ax-map { background: #b9c0cc; }

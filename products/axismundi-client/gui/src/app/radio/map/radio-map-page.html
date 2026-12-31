@@ -1,0 +1,30 @@
+<div class="bar">
+  <mat-button-toggle-group aria-label="Basemap" [value]="choice()" (change)="choose($event.value)" hideSingleSelectionIndicator>
+    <mat-button-toggle value="openfreemap">OpenFreeMap</mat-button-toggle>
+    <mat-button-toggle value="none">No basemap</mat-button-toggle>
+  </mat-button-toggle-group>
+  <mat-button-toggle-group aria-label="Map theme" [value]="theme()" (change)="chooseTheme($event.value)"
+    [disabled]="choice() === 'none'" hideSingleSelectionIndicator>
+    <mat-button-toggle value="app">App theme</mat-button-toggle>
+    <mat-button-toggle value="light">Light</mat-button-toggle>
+    <mat-button-toggle value="dark">Dark</mat-button-toggle>
+  </mat-button-toggle-group>
+  <p>
+    @if (choice() === "openfreemap") { Map tiles come from OpenFreeMap, which can see the area you view. }
+    @else { No map requests: only the received positions are drawn. }
+  </p>
+</div>
+<ax-map-view class="map" label="Map of received station positions" [basemap]="basemap()" [tone]="tone()" [layers]="layers()" [(selected)]="selected" />
+<p class="count">
+  {{ points().length }} with a position
+  @if (withoutPosition() > 0) { · {{ withoutPosition() }} without one (listed in Stations) }
+  · Positions are as received, not verified.
+</p>
+@if (station(); as station) {
+  <section class="selected" aria-live="polite" aria-label="Selected station">
+    <strong>{{ station.name }}</strong>
+    @if (station.kind === "object") { <span class="tag">Object · by {{ station.by }}</span> }
+    <p><span class="label">{{ station.last.label }}</span> {{ station.status?.text || station.last.summary }}</p>
+    <p>{{ ago(station.heard, now()) }}@if (origin(station.last.packet.origin); as how) { · {{ how }} }</p>
+  </section>
+}

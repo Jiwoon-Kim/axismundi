@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { addToStations, DEFAULT_SETTINGS, heardAgo, originLabel, packetRow, prependPacket, readSettings, stationsByRecency, STATION_LIMIT, validRange,
+import { addToStations, readBasemap, readMapTheme, stationPoints, DEFAULT_SETTINGS, heardAgo, originLabel, packetRow, prependPacket, readSettings, stationsByRecency, STATION_LIMIT, validRange,
   type LineEvent, type Packet, type PacketRow, type Preset, type Station, type StatusEvent } from "./radio-model.ts";
 
 const fixture = JSON.parse(readFileSync(new URL("./radio-line.fixture.json", import.meta.url), "utf8")) as {
@@ -101,4 +101,19 @@ test("a removed Object or Item leaves Stations but its packet stays in Packets",
   assert.equal(stations.has("object:LEADER"), false);
   assert.equal(stations.has("object:AID#2"), false);
   assert.deepEqual(rows.map(row => row.label), ["Item removed", "Object removed", "Object"]);
+});
+
+test("only stations with a position become map points, and the basemap choice defaults to OpenFreeMap", () => {
+  const status = {...base(), source: "NOPOS", info: ">hi", kind: {type: "status" as const, text: "hi", timestamp: null}};
+  let stations: ReadonlyMap<string, Station> = new Map();
+  stations = addToStations(stations, at(base(), 1, 0));
+  stations = addToStations(stations, at(status, 2, 0));
+  const points = stationPoints(stationsByRecency(stations), 0);
+  assert.deepEqual(points.map(p => [p.id, p.latitude.toFixed(4), p.approximate]), [["station:TEST1", "49.0583", false]]);
+  assert.equal(readBasemap(null), "openfreemap");
+  assert.equal(readBasemap("none"), "none");
+  assert.equal(readBasemap("osm"), "openfreemap");
+  assert.equal(readMapTheme(null), "app");
+  assert.equal(readMapTheme("light"), "light");
+  assert.equal(readMapTheme("night"), "app");
 });

@@ -74,6 +74,7 @@
       Stations @if (radio.stations().length) { ({{ radio.stations().length }}) }</a>
     <a mat-tab-link routerLink="packets" routerLinkActive #packets="routerLinkActive" [active]="packets.isActive">
       Packets @if (radio.rows().length) { ({{ radio.rows().length }}) }</a>
+    <a mat-tab-link routerLink="map" routerLinkActive #map="routerLinkActive" [active]="map.isActive">Map</a>
   </nav>
   <mat-tab-nav-panel #panel><router-outlet /></mat-tab-nav-panel>
 </section>

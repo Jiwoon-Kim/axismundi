@@ -19,6 +19,7 @@ export const routes: Routes = [
       {path: "", pathMatch: "full", redirectTo: "stations"},
       {path: "stations", loadComponent: () => import("./radio/stations/stations-page").then(m => m.StationsPage)},
       {path: "packets", loadComponent: () => import("./radio/packets/packets-page").then(m => m.PacketsPage)},
+      {path: "map", loadComponent: () => import("./radio/map/radio-map-page").then(m => m.RadioMapPage)},
     ],
   },
   {

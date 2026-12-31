@@ -1,0 +1,19 @@
+ax-map-view { display: block; }
+.ax-map { position: relative; block-size: 100%; min-block-size: 320px; border-radius: var(--mat-sys-corner-medium);
+  overflow: hidden; background: var(--mat-sys-surface-container); }
+/* Two classes: maplibre-gl.css is linked after the app styles and its `.maplibregl-map { position: relative }`,
+   on this same element, would otherwise win and collapse it to 0px (measured in the packaged app). */
+.ax-map .ax-map-canvas { position: absolute; inset: 0; }
+.ax-map-note { position: absolute; inset-inline: 12px; inset-block-end: 12px; margin: 0; padding: 8px 12px;
+  border-radius: var(--mat-sys-corner-small); background: var(--mat-sys-surface-container-highest);
+  color: var(--mat-sys-on-surface); font: var(--mat-sys-body-medium); }
+/* The popup follows the map's tone, not the app theme. */
+.ax-map-popup { --ax-popup-bg: #ffffff; --ax-popup-fg: #1b1c20; }
+.ax-map-popup-dark { --ax-popup-bg: #2b2d33; --ax-popup-fg: #e4e2e9; }
+.ax-map-popup .maplibregl-popup-content { background: var(--ax-popup-bg); color: var(--ax-popup-fg);
+  font: var(--mat-sys-body-medium); padding: 8px 12px; border-radius: var(--mat-sys-corner-small);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.3); }
+.ax-map-popup.maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: var(--ax-popup-bg); }
+.ax-map-popup.maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: var(--ax-popup-bg); }
+.ax-map-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--ax-popup-bg); }
+.ax-map-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--ax-popup-bg); }

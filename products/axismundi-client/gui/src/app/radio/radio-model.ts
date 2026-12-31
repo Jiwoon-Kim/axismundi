@@ -1,3 +1,5 @@
+import type { MapPoint } from "../map/map-model";
+
 export type Region = "asia" | "europe" | "northAmerica" | "southAmerica" | "oceania" | "worldwide";
 export type Preset = {region: Region; label: string; host: string};
 export type Range = {lat: number; lon: number; km: number};
@@ -167,4 +169,30 @@ export function heardAgo(at: number, now: number): string {
   const minutes = Math.round(seconds / 60);
   if (minutes < 60) return `${minutes} min ago`;
   return `${Math.round(minutes / 60)} h ago`;
+}
+
+/** Where the Map tab draws its points. The online basemap is this route's choice, not the shared viewer's default. */
+export type RadioBasemap = "openfreemap" | "none";
+export const BASEMAP_KEY = "axismundi.radio.basemap";
+export function readBasemap(raw: string | null): RadioBasemap {
+  return raw === "none" ? "none" : "openfreemap";
+}
+
+/** Light or dark map, separate from the app theme: a dark app may still want a light map. */
+export type MapTheme = "app" | "light" | "dark";
+export const MAP_THEME_KEY = "axismundi.radio.mapTheme";
+export function readMapTheme(raw: string | null): MapTheme {
+  return raw === "light" || raw === "dark" ? raw : "app";
+}
+
+/** Stations with a position, as points for the shared map viewer. */
+export function stationPoints(stations: readonly Station[], now: number): MapPoint[] {
+  return stations.flatMap(station => station.position ? [{
+    id: station.key,
+    latitude: station.position.coords.latitude,
+    longitude: station.position.coords.longitude,
+    label: station.kind === "object" ? `${station.name} (object by ${station.by})` : station.name,
+    detail: `${station.last.label} · ${heardAgo(station.heard, now)}`,
+    approximate: station.position.approximate,
+  }] : []);
 }

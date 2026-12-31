@@ -102,19 +102,31 @@
 .option-title, .share { position: relative; }
 .share { font: var(--mat-sys-label-large); }
 .poll-meta { margin: 0; font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }
-.actions { display: flex; align-items: center; gap: 24px; min-block-size: 32px; font: var(--mat-sys-label-large);
-  color: var(--mat-sys-on-surface-variant); }
-.actions > span { display: inline-flex; align-items: center; gap: 6px; }
+/* Mastodon web's action bar (components/status/styles.module.scss .actions, components/button "sm" "ghost"): the
+   buttons side by side with no gap, each a pill at least 32px high with 8px each side and 4px about its count; at
+   70% until hovered or pressed. NON-STANDARD: Mastodon's ghost button inverts a pressed one into a solid pill; here
+   only a hover fills the pill, and a pressed one takes the primary colour, Like's heart filled (FILL 1). Reply is
+   drawn the same, its icon pulled to the content's edge (Mastodon's clipPadding), but it is not a button yet. Like ends the start group (margin-inline-end: auto); the rest go to the end. */
+.actions { display: flex; align-items: center; min-block-size: 32px; font: var(--mat-sys-label-large);
+  font-variant-numeric: tabular-nums; color: var(--mat-sys-on-surface); }
 .actions mat-icon { width: 20px; height: 20px; font-size: 20px; }
-/* A ghost button the size of its icon and count, as Mastodon web's; a 40px target around it. */
-.actions .act { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0;
-  background: none; color: inherit; font: inherit; cursor: pointer; }
-.actions .act::before { content: ""; position: absolute; inset: -8px -10px; border-radius: var(--mat-sys-corner-full); }
-.actions .act:hover:not(:disabled)::before { background: color-mix(in srgb, currentColor 8%, transparent); }
-.actions .act:focus-visible { outline: 2px solid var(--mat-sys-primary); outline-offset: 4px; border-radius: 4px; }
-.actions .act:disabled { cursor: default; opacity: 0.38; }
-.actions .on { color: var(--mat-sys-primary); }
-.actions .original { margin-inline-start: auto; }
+.actions .act { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  min-block-size: 32px; padding: 4px 8px; border: 0; border-radius: var(--mat-sys-corner-full); background: transparent;
+  color: inherit; font: inherit; opacity: 0.7; }
+.actions .count { padding-inline: 4px; }
+.actions .reply { margin-inline-start: -8px; }
+.actions .like { margin-inline-end: auto; }
+.actions button.act { cursor: pointer; }
+.actions button.act:hover:not(:disabled) {
+  opacity: 1; background: color-mix(in srgb, var(--mat-sys-on-surface) 8%, transparent); }
+.actions button.act[aria-pressed="true"] { opacity: 1; color: var(--mat-sys-primary); }
+.actions button.like[aria-pressed="true"] mat-icon { font-variation-settings: "FILL" 1; }
+.actions button.act:focus-visible { opacity: 1; outline: 2px solid var(--mat-sys-primary); outline-offset: 2px; }
+.actions button.act:disabled { cursor: default; opacity: 1;
+  color: color-mix(in srgb, var(--mat-sys-primary), var(--mat-sys-surface)); }
+@media (prefers-reduced-motion: no-preference) {
+  .actions button.act { transition: background-color 200ms, color 200ms, opacity 200ms; }
+}
 .detail-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin: 0 -16px;
   padding: 8px 16px 0; border-block-start: 1px solid var(--mat-sys-outline-variant); font: var(--mat-sys-body-small);
   color: var(--mat-sys-on-surface-variant); }

@@ -150,17 +150,17 @@
            than opening its "Boost or quote" menu (off by default there), since quoting is not in this app yet; and
            neither button plays Mastodon's heart-pop or boost-spin animation. -->
       <footer class="actions">
-        <span [attr.aria-label]="counted(s.repliesCount, 'reply', 'replies')"><mat-icon aria-hidden="true">chat_bubble_outline</mat-icon>{{ s.repliesCount }}</span>
+        <span class="act reply" [attr.aria-label]="counted(s.repliesCount, 'reply', 'replies')"><mat-icon aria-hidden="true">chat_bubble_outline</mat-icon><span class="count">{{ s.repliesCount }}</span></span>
         @let b = boost();
-        <button type="button" class="act" [class.on]="s.reblogged" [attr.aria-pressed]="s.reblogged" [disabled]="b.disabled"
+        <button type="button" class="act" [attr.aria-pressed]="s.reblogged" [disabled]="b.disabled"
           [attr.aria-busy]="interactions.boosting(s.id)" [attr.aria-label]="b.label + ', ' + counted(s.reblogsCount, 'boost', 'boosts')"
           [matTooltip]="b.hint ?? b.label" (click)="reblog($event)">
-          <mat-icon aria-hidden="true">repeat</mat-icon>{{ s.reblogsCount }}</button>
-        <button type="button" class="act like" [class.on]="s.favourited" [attr.aria-pressed]="s.favourited"
+          <mat-icon aria-hidden="true">repeat</mat-icon><span class="count">{{ s.reblogsCount }}</span></button>
+        <button type="button" class="act like" [attr.aria-pressed]="s.favourited"
           [attr.aria-busy]="interactions.liking(s.id)"
           [attr.aria-label]="(s.favourited ? 'Unlike' : 'Like') + ', ' + counted(s.favouritesCount, 'like', 'likes')"
           [matTooltip]="s.favourited ? 'Unlike' : 'Like'" (click)="like($event)">
-          <mat-icon aria-hidden="true">{{ s.favourited ? "favorite" : "favorite_border" }}</mat-icon>{{ s.favouritesCount }}</button>
+          <mat-icon aria-hidden="true">favorite</mat-icon><span class="count">{{ s.favouritesCount }}</span></button>
         @if (s.url; as url) {
           <button matIconButton type="button" class="original" aria-label="Open on its server" matTooltip="Open on its server"
             (click)="openLink($event, url)"><mat-icon>open_in_new</mat-icon></button>

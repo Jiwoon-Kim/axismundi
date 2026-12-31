@@ -1,41 +1,35 @@
-import { DatePipe } from "@angular/common";
-import { Component, computed, DestroyRef, inject, signal } from "@angular/core";
-import { FormField, form } from "@angular/forms/signals";
-import { MatButton } from "@angular/material/button";
-import { MatFormField, MatLabel } from "@angular/material/form-field";
-import { MatIcon } from "@angular/material/icon";
-import { MatInput } from "@angular/material/input";
-import { MatOption, MatSelect } from "@angular/material/select";
+import { computed, DestroyRef, inject, Injectable, signal } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { DEFAULT_SETTINGS, SETTINGS_KEY, packetRow, prependPacket, readSettings, validRange,
-  type LineEvent, type PacketRow, type Preset, type Region, type Settings, type StatusEvent } from "./radio-model";
+import { addToStations, DEFAULT_SETTINGS, packetRow, prependPacket, readSettings, SETTINGS_KEY, stationsByRecency, validRange,
+  type LineEvent, type PacketRow, type Preset, type Region, type Settings, type Station, type StatusEvent } from "./radio-model";
 
-@Component({
-  imports: [DatePipe, FormField, MatButton, MatFormField, MatLabel, MatIcon, MatInput, MatOption, MatSelect],
-  templateUrl: "./radio-page.html",
-  styleUrl: "./radio-page.css",
-})
-export class RadioPage {
+/**
+ * One APRS-IS receiving session for the /radio shell and its tabs. Provided by the shell, so leaving /radio
+ * destroys it and closes the connection; moving between tabs keeps it.
+ */
+@Injectable()
+export class RadioSession {
   private readonly destroyRef = inject(DestroyRef);
   private readonly cleanups: UnlistenFn[] = [];
   private sessionId: string | null = null;
   private startRequest: Promise<void> | null = null;
   private sequence = 0;
-  protected readonly storageError = signal(false);
-  protected readonly settings = signal<Settings>(this.restore());
-  protected readonly fields = form(this.settings);
-  protected readonly presets = signal<Preset[]>([]);
-  protected readonly rows = signal<PacketRow[]>([]);
-  protected readonly status = signal<StatusEvent | null>(null);
-  protected readonly error = signal("");
-  protected readonly ready = signal(false);
-  protected readonly stopping = signal(false);
-  protected readonly active = computed(() => {
+  readonly storageError = signal(false);
+  readonly settings = signal<Settings>(this.restore());
+  readonly presets = signal<Preset[]>([]);
+  readonly rows = signal<PacketRow[]>([]);
+  private readonly stationMap = signal<ReadonlyMap<string, Station>>(new Map());
+  readonly stations = computed(() => stationsByRecency(this.stationMap()));
+  readonly status = signal<StatusEvent | null>(null);
+  readonly error = signal("");
+  readonly ready = signal(false);
+  readonly stopping = signal(false);
+  readonly active = computed(() => {
     const state = this.status()?.state;
     return state === "connecting" || state === "connected" || state === "loggedIn";
   });
-  protected readonly valid = computed(() => validRange(this.settings()));
+  readonly valid = computed(() => validRange(this.settings()));
 
   constructor() {
     this.destroyRef.onDestroy(() => {
@@ -48,15 +42,14 @@ export class RadioPage {
   private async initialize(): Promise<void> {
     try {
       await this.subscribe<StatusEvent>("radio-status", value => {
-        if (value.sessionId !== this.sessionId) return;
-        this.status.set(value);
+        if (value.sessionId === this.sessionId) this.status.set(value);
       });
       if (this.destroyRef.destroyed) return;
       await this.subscribe<LineEvent>("radio-line", value => {
-        if (value.sessionId === this.sessionId && value.line.type === "packet") {
-          const row = packetRow(value.line.packet, ++this.sequence, Date.now());
-          this.rows.update(rows => prependPacket(rows, row));
-        }
+        if (value.sessionId !== this.sessionId || value.line.type !== "packet") return;
+        const row = packetRow(value.line.packet, ++this.sequence, Date.now());
+        this.rows.update(rows => prependPacket(rows, row));
+        this.stationMap.update(stations => addToStations(stations, row));
       });
       if (this.destroyRef.destroyed) return;
       const presets = await invoke<Preset[]>("radio_regions");
@@ -78,7 +71,7 @@ export class RadioPage {
     catch { this.storageError.set(true); return {...DEFAULT_SETTINGS}; }
   }
 
-  protected save(): void {
+  save(): void {
     if (!this.valid()) return;
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings()));
@@ -86,16 +79,22 @@ export class RadioPage {
     } catch { this.storageError.set(true); }
   }
 
-  protected chooseRegion(region: Region): void {
+  chooseRegion(region: Region): void {
     this.settings.update(settings => ({...settings, region}));
     this.save();
   }
 
-  protected async connect(): Promise<void> {
+  server(): string | null {
+    const status = this.status();
+    return status?.state === "loggedIn" ? status.server ?? null : null;
+  }
+
+  async connect(): Promise<void> {
     if (!this.ready() || this.active() || this.stopping() || !this.valid()) return;
     const sessionId = crypto.randomUUID();
     this.sessionId = sessionId;
     this.rows.set([]);
+    this.stationMap.set(new Map());
     this.error.set("");
     this.status.set({sessionId, state: "connecting"});
     this.save();
@@ -109,7 +108,7 @@ export class RadioPage {
     }
   }
 
-  protected async stop(): Promise<void> {
+  async stop(): Promise<void> {
     const sessionId = this.sessionId;
     if (!sessionId) return;
     this.sessionId = null;
@@ -123,7 +122,7 @@ export class RadioPage {
     } finally { this.stopping.set(false); }
   }
 
-  protected async apply(): Promise<void> {
+  async apply(): Promise<void> {
     const sessionId = this.sessionId;
     if (!sessionId || this.status()?.state !== "loggedIn" || !this.valid()) return;
     this.save();

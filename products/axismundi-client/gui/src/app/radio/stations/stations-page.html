@@ -1,0 +1,40 @@
+@if (!radio.stations().length) {
+  <p class="empty">
+    @switch (radio.status()?.state) {
+      @case ("loggedIn") { Connected. No stations heard in this range yet. }
+      @case ("connecting") { Connecting to APRS-IS… }
+      @case ("connected") { Waiting for the server to accept the login… }
+      @default { Connect to hear the stations in your receive range. }
+    }
+  </p>
+}
+@for (station of radio.stations(); track station.key) {
+  <details>
+    <summary>
+      <span class="who">
+        <strong>{{ station.name }}</strong>
+        @if (station.kind === "object") { <span class="tag">Object · by {{ station.by }}</span> }
+      </span>
+      <span class="what">
+        <span class="label">{{ station.last.label }}</span>
+        <span class="preview">{{ station.status?.text || station.last.summary }}</span>
+      </span>
+      <time [attr.datetime]="station.heard | date:'yyyy-MM-ddTHH:mm:ss'">{{ ago(station.heard, now()) }}</time>
+    </summary>
+    <dl>
+      @if (station.position; as position) {
+        <dt>Last position</dt>
+        <dd>{{ position.coords.latitude.toFixed(4) }}, {{ position.coords.longitude.toFixed(4) }}@if (position.approximate) { (approx.) }
+          · {{ position.at | date:"HH:mm:ss" }}</dd>
+      }
+      @if (station.status; as status) { <dt>Status</dt><dd>{{ status.text }} · {{ status.at | date:"HH:mm:ss" }}</dd> }
+      @if (origin(station.last.packet.origin); as how) { <dt>Reached APRS-IS</dt><dd>{{ how }}</dd> }
+      <dt>Packets</dt><dd>{{ station.count }} since connecting</dd>
+    </dl>
+    <ol class="recent" aria-label="Recent packets">
+      @for (row of recent(station); track row.id) {
+        <li><time>{{ row.received | date:"HH:mm:ss" }}</time> <span class="label">{{ row.label }}</span> {{ row.summary }}</li>
+      }
+    </ol>
+  </details>
+}

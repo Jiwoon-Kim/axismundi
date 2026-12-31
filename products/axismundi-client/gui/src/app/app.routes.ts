@@ -10,7 +10,17 @@ const offered = (available: (connection: ConnectionService) => boolean): CanActi
   () => available(inject(ConnectionService)) || inject(Router).parseUrl("/settings");
 
 export const routes: Routes = [
-  {path: "radio", loadComponent: () => import("./radio/radio-page").then(m => m.RadioPage)},
+  {
+    // No connection is needed: APRS-IS is a public receive-only feed. The shell owns the session, so the
+    // connection survives moving between tabs and closes when /radio is left.
+    path: "radio",
+    loadComponent: () => import("./radio/radio-shell").then(m => m.RadioShell),
+    children: [
+      {path: "", pathMatch: "full", redirectTo: "stations"},
+      {path: "stations", loadComponent: () => import("./radio/stations/stations-page").then(m => m.StationsPage)},
+      {path: "packets", loadComponent: () => import("./radio/packets/packets-page").then(m => m.PacketsPage)},
+    ],
+  },
   {
     path: "",
     pathMatch: "full",

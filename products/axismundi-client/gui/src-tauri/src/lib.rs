@@ -22,6 +22,15 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         .plugin(tauri_plugin_opener::init())
         .manage(connection::Connection::default())
         .manage(radio::Radio::default())
+        // A reload never runs the page's own cleanup, so a radio session left by the previous page would keep its
+        // APRS-IS connection open with nobody listening. A new document in the main webview starts with none.
+        // Router navigation (pushState) loads no document, so moving between routes does not reach this hook.
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Started {
+                use tauri::Manager;
+                webview.state::<radio::Radio>().stop_all();
+            }
+        })
         .manage(mail::OpenedAttachments::default())
         .manage(compose_files::ComposeFiles::default())
         .manage(files_preview::Previews::default())

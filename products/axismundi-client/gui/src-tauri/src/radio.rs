@@ -67,6 +67,11 @@ impl Drop for Worker {
 #[derive(Default)]
 pub struct Radio(Mutex<Option<Worker>>);
 
+impl Radio {
+    /// Ends whatever session is running, whoever started it.
+    pub fn stop_all(&self) { drop(self.0.lock().unwrap().take()); }
+}
+
 #[tauri::command]
 pub fn radio_start<R: Runtime>(
     app: tauri::AppHandle<R>, radio: tauri::State<'_, Radio>, session_id: String,

@@ -1,0 +1,29 @@
+@if (!radio.rows().length) {
+  <p class="empty">
+    @switch (radio.status()?.state) {
+      @case ("loggedIn") { Connected. No packets in this range yet. }
+      @case ("connecting") { Connecting to APRS-IS… }
+      @case ("connected") { Waiting for the server to accept the login… }
+      @default { No packets received. }
+    }
+  </p>
+}
+@for (row of radio.rows(); track row.id) {
+  <details>
+    <summary>
+      <span class="who"><strong>{{ row.packet.source || "Unknown" }}</strong></span>
+      <span class="what">
+        <span class="label">{{ row.label }}</span>
+        <span class="preview">{{ row.summary }}</span>
+      </span>
+      <time>{{ row.received | date:"HH:mm:ss" }}</time>
+    </summary>
+    <pre>{{ row.packet.raw }}</pre>
+    <dl>
+      @if (origin(row.packet.origin); as how) { <dt>Reached APRS-IS</dt><dd>{{ how }}</dd> }
+      @if (row.packet.path.length) { <dt>Path</dt><dd>{{ row.packet.path.join(", ") }}</dd> }
+    </dl>
+    @if (row.packet.lossy) { <p>Invalid text bytes were replaced.</p> }
+    @if (row.packet.truncated) { <p>Packet truncated at the line limit.</p> }
+  </details>
+}

@@ -1,0 +1,27 @@
+@let a = appear();
+@if (a.replyId) { <app-misskey-note-sub class="reply-to" [note]="a.reply" /> }
+@if (renote()) {
+  <div class="renote">
+    <app-misskey-avatar [user]="note().user" />
+    <mat-icon aria-hidden="true">repeat</mat-icon>
+    <span class="renote-text">Renoted by <b>{{ renoter() }}</b></span>
+    <a class="renote-time" [routerLink]="['/misskey/notes', note().id]"><time [attr.datetime]="note().createdAt">{{ renoteTime() }}</time></a>
+  </div>
+}
+@if (renote() && !note().renote) {
+  <p class="deleted">Deleted note</p>
+} @else {
+  <article>
+    <app-misskey-avatar class="avatar" [user]="a.user" />
+    <div class="main">
+      <app-misskey-note-header [note]="a" />
+      <app-misskey-note-content [note]="a" [fold]="true" />
+      <!-- MkNote's footer, counts only until writing comes. -->
+      <footer>
+        <span class="count" title="Reply"><mat-icon aria-label="Replies">reply</mat-icon>@if (a.repliesCount) { {{ a.repliesCount }} }</span>
+        <span class="count" title="Renote"><mat-icon aria-label="Renotes">repeat</mat-icon>@if (a.renoteCount) { {{ a.renoteCount }} }</span>
+        @if (a.reactionCount) { <span class="count" title="Reactions"><mat-icon aria-label="Reactions">add_reaction</mat-icon>{{ a.reactionCount }}</span> }
+      </footer>
+    </div>
+  </article>
+}

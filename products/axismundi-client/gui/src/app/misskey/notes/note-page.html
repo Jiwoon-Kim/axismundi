@@ -1,0 +1,67 @@
+<div class="scroller">
+  <div class="column">
+    <header class="bar">
+      <button matIconButton type="button" aria-label="Back" (click)="back()"><mat-icon>arrow_back</mat-icon></button>
+      <h1>Note</h1>
+      <span class="title-end"></span>
+      @if (loading()) { <mat-progress-bar mode="indeterminate" /> }
+    </header>
+    @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+    @if (appear(); as a) {
+      <div class="detailed">
+        @if (hasConversation()) {
+          @if (conversationLoading()) {
+            <p class="status-line" role="status">Loading…</p>
+          } @else if (conversation(); as notes) {
+            @for (n of notes; track n.id) { <app-misskey-note-sub class="reply-to-more" [note]="n" [attr.data-note]="n.id" /> }
+          } @else {
+            <div class="load"><button matButton="filled" type="button" (click)="loadConversation()">Show conversation</button></div>
+          }
+        }
+        @if (a.replyId) { <app-misskey-note-sub class="reply-to" [note]="a.reply" [attr.data-note]="a.replyId" /> }
+        @if (renote()) {
+          <div class="renote">
+            <app-misskey-avatar [user]="note()!.user" />
+            <mat-icon aria-hidden="true">repeat</mat-icon>
+            <span>Renoted by <b>{{ name(note()!) }}</b></span>
+          </div>
+        }
+        <article class="note" [attr.data-note]="a.id">
+          <header class="note-header">
+            <app-misskey-avatar [user]="a.user" />
+            <div class="names">
+              <div class="top"><b class="name">{{ name(a) }}</b>@if (a.user.isBot) { <span class="bot">bot</span> }</div>
+              <div class="acct">{{ handle(a) }}</div>
+            </div>
+          </header>
+          <app-misskey-note-content class="note-content" [note]="a" />
+          <footer>
+            <div class="info">
+              <time [attr.datetime]="a.createdAt">{{ detailTime(a.createdAt) }}</time>
+              @if (visibility(a); as mark) { <mat-icon [attr.aria-label]="mark.label" [title]="mark.label">{{ mark.icon }}</mat-icon> }
+              @if (a.localOnly) { <mat-icon aria-label="Local only" title="Local only">public_off</mat-icon> }
+            </div>
+            <div class="counts">
+              <span title="Reply"><mat-icon aria-label="Replies">reply</mat-icon>@if (a.repliesCount) { {{ a.repliesCount }} }</span>
+              <span title="Renote"><mat-icon aria-label="Renotes">repeat</mat-icon>@if (a.renoteCount) { {{ a.renoteCount }} }</span>
+              @if (a.reactionCount) { <span title="Reactions"><mat-icon aria-label="Reactions">add_reaction</mat-icon>{{ a.reactionCount }}</span> }
+            </div>
+          </footer>
+        </article>
+        <!-- MkNoteDetailed's tabs; Replies only for now. -->
+        <div class="tabs" role="tablist"><span class="tab active" role="tab" aria-selected="true"><mat-icon aria-hidden="true">reply</mat-icon>Replies</span></div>
+        <section class="replies" aria-label="Replies">
+          @if (repliesLoading()) {
+            <p class="status-line" role="status">Loading…</p>
+          } @else if (replies(); as notes) {
+            @for (n of notes; track n.id) { <app-misskey-note-sub class="reply" [note]="n" [detail]="true" [attr.data-note]="n.id" /> }
+            @if (!notes.length) { <p class="status-line">No replies</p> }
+          } @else {
+            <div class="load"><button matButton="filled" type="button" (click)="loadReplies()">Show replies</button></div>
+          }
+        </section>
+        @if (sideError()) { <p class="error" role="alert">{{ sideError() }}</p> }
+      </div>
+    }
+  </div>
+</div>

@@ -1,0 +1,40 @@
+:host { display: block; }
+.cw { margin: 0; overflow-wrap: anywhere; }
+.cw-text { display: block; margin-block-end: 4px; }
+/* MkCwButton: a small rounded full-width button. */
+.cw-button { display: block; inline-size: 100%; margin: 4px 0; padding: 4px 12px; border: 0; border-radius: 999px;
+  background: var(--mat-sys-surface-container-highest); color: var(--mat-sys-on-surface); font: var(--mat-sys-label-medium); cursor: pointer; }
+.cw-button:hover { background: color-mix(in srgb, var(--mat-sys-on-surface) 12%, var(--mat-sys-surface-container-highest)); }
+.cw-label { margin-inline-start: 4px; opacity: 0.7; }
+.cw-label::before { content: "("; } .cw-label::after { content: ")"; }
+.content { position: relative; }
+/* NON-STANDARD min height: MFM is not rendered yet, so a note folded for its big text may be one line, and the
+   button must still show. */
+.content.collapsed { max-block-size: 9em; min-block-size: 64px; overflow: clip; }
+.text { overflow-wrap: anywhere; }
+.mfm { white-space: pre-wrap; }
+.quiet { opacity: 0.5; }
+.reply-icon { margin-inline-end: 6px; color: var(--mat-sys-primary); vertical-align: middle; }
+.reply-icon mat-icon { font-size: 1em; inline-size: 1em; block-size: 1em; vertical-align: -0.1em; }
+.rp { margin-inline-start: 4px; font-style: oblique; color: var(--mat-sys-primary); }
+.files, details { display: block; margin-block-start: 8px; }
+summary { cursor: pointer; color: var(--mat-sys-on-surface-variant); }
+.quote { display: flex; gap: 8px; margin-block-start: 8px; padding: 16px; border: 1px dashed var(--mat-sys-outline-variant);
+  border-radius: 8px; font-size: 0.9em; }
+.quote-main { flex: 1; min-inline-size: 0; }
+/* MkNote's "Show more" over a fade, and "Close" under the text. */
+.show-more { position: absolute; inset-inline: 0; inset-block-end: 0; block-size: 64px; padding: 0; border: 0; cursor: pointer;
+  background: linear-gradient(0deg, var(--mat-sys-surface), transparent); color: inherit; }
+.show-more span, .show-less span { display: inline-block; padding: 6px 10px; border-radius: 6px;
+  background: var(--mat-sys-surface-container-highest); font: var(--mat-sys-label-medium); }
+.show-less { display: block; inline-size: 100%; margin-block-start: 8px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.poll { margin: 8px 0 0; padding: 0; list-style: none; }
+.poll li { position: relative; display: block; margin-block-end: 4px; padding: 4px 8px; overflow: clip;
+  border: 1px solid var(--mat-sys-outline-variant); border-radius: 4px; }
+.poll .bar { position: absolute; inset-block: 0; inset-inline-start: 0; background: color-mix(in srgb, var(--mat-sys-primary) 30%, transparent);
+  transition: width 1s ease; }
+.poll .fg { position: relative; display: inline-flex; align-items: center; gap: 4px; }
+.poll mat-icon { font-size: 1em; inline-size: 1em; block-size: 1em; color: var(--mat-sys-primary); }
+.votes { opacity: 0.7; }
+.poll-info { margin: 4px 0 0; font: var(--mat-sys-body-small); color: var(--mat-sys-on-surface-variant); }
+.link { padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }

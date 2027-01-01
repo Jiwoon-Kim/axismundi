@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use axismundi_client_core::misskey_notes as notes;
 use axismundi_client_core::misskey::{self, Instance, Me, Secret};
 use serde::Serialize;
 use url::Url;
@@ -270,6 +271,41 @@ pub async fn misskey_routes(connection_id: u32, state: tauri::State<'_, Connecti
         .map_err(|error| crate::connection::failure("Misskey", &error))
 }
 
+/// Runs a reading call of the connection's client off the async runtime.
+async fn read<T: Send + 'static>(state: &Connection, connection_id: u32,
+    call: impl FnOnce(&misskey::Client) -> Result<T, axismundi_client_core::Error> + Send + 'static) -> Result<T, String> {
+    let client = client_of(state, connection_id)?;
+    tauri::async_runtime::spawn_blocking(move || call(&client))
+        .await.map_err(|_| "The request did not complete".to_string())?
+        .map_err(|error| crate::connection::failure("Misskey", &error))
+}
+
+/// The home timeline (`notes/timeline`), newest first; `until_id` continues below the last note.
+#[tauri::command]
+pub async fn misskey_home(connection_id: u32, until_id: Option<String>, state: tauri::State<'_, Connection>) -> Result<Vec<notes::Note>, String> {
+    read(&state, connection_id, move |client| notes::home(client, until_id.as_deref())).await
+}
+
+/// One note (`notes/show`).
+#[tauri::command]
+pub async fn misskey_note(connection_id: u32, note_id: String, state: tauri::State<'_, Connection>) -> Result<notes::Note, String> {
+    read(&state, connection_id, move |client| notes::show(client, &note_id)).await
+}
+
+/// The notes `note_id` answers (`notes/conversation`), the nearest first.
+#[tauri::command]
+pub async fn misskey_conversation(connection_id: u32, note_id: String, state: tauri::State<'_, Connection>) -> Result<Vec<notes::Note>, String> {
+    read(&state, connection_id, move |client| notes::conversation(client, &note_id)).await
+}
+
+/// The notes answering `note_id` (`notes/children`): `deep` for a reply below the note in detail, which
+/// Misskey web asks fewer of.
+#[tauri::command]
+pub async fn misskey_children(connection_id: u32, note_id: String, deep: Option<bool>, state: tauri::State<'_, Connection>) -> Result<Vec<notes::Note>, String> {
+    let limit = if deep.unwrap_or(false) { notes::SUB_REPLIES } else { notes::REPLIES };
+    read(&state, connection_id, move |client| notes::children(client, &note_id, limit)).await
+}
+
 /// The server's `/api.json`, read as endpoints with their documented permission, login and internal
 /// flag. Fetched when Connections asks, not at sign-in: it is about 1.3 MB.
 #[tauri::command]
@@ -414,6 +450,15 @@ mod tests {
     }
 
     /// `misskey_api_document`'s shape, from operations as 2026.12.1 serves them.
+    #[test]
+    fn misskey_timeline_fixture_matches_the_ipc_contract() {
+        let notes: Vec<notes::Note> = serde_json::from_value(notes::tests_support::timeline_sample()).unwrap();
+        let actual = serde_json::to_string_pretty(&notes).unwrap() + "\n";
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/app/misskey/misskey-timeline.fixture.json");
+        if std::env::var_os("AXISMUNDI_UPDATE_FIXTURES").is_some() { std::fs::write(&path, &actual).unwrap(); }
+        assert_eq!(std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n"), actual);
+    }
+
     #[test]
     fn misskey_api_fixture_matches_the_ipc_contract() {
         let actual = serde_json::to_value(misskey::api_document_from(&misskey::api_sample()).unwrap()).unwrap();

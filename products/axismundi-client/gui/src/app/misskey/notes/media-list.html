@@ -1,0 +1,56 @@
+@for (file of media().banners; track file.id) {
+  <!-- MkMediaBanner: a file the browser cannot show. A sensitive one is hidden first, as in the grid.
+       NON-STANDARD: Misskey's banner is a download link; saving a file needs its own path through the Rust side,
+       which this app does not have yet, so the banner only says what the file is. -->
+  @if (hidden(file)) {
+    <button type="button" class="banner sensitive" (click)="show(file)">
+      <mat-icon aria-hidden="true">warning</mat-icon><b>Sensitive</b><span>Click to show</span></button>
+  } @else {
+    <div class="banner" [title]="file.name">
+      <mat-icon aria-hidden="true">draft</mat-icon><b class="name">{{ file.name }}</b><span class="size">{{ file.type }} · {{ bytes(file.size) }}</span>
+    </div>
+  }
+}
+@if (media().grid.length) {
+  <div class="medias" [class]="grid()" [attr.style]="single(media().grid[0]!.file)">
+    @for (item of media().grid; track item.file.id) {
+      <div class="media" [class.sensitive]="item.file.isSensitive">
+        @if (hidden(item.file)) {
+          <button type="button" class="hidden" (click)="show(item.file)">
+            <app-mastodon-blurhash [hash]="item.file.blurhash" />
+            <span class="hidden-text">
+              @if (item.file.isSensitive) {
+                <b><mat-icon aria-hidden="true">visibility_off</mat-icon>Sensitive</b>
+              } @else {
+                <b>{{ item.kind === "image" ? "Image" : item.kind === "video" ? "Video" : "Audio" }}</b>
+              }
+              <span>Click to show</span>
+            </span>
+          </button>
+        } @else {
+          @switch (item.kind) {
+            @case ("image") {
+              <button type="button" class="image" [attr.aria-label]="item.file.comment || item.file.name" (click)="open(item.file)">
+                <app-mastodon-blurhash [hash]="item.file.blurhash" />
+                <app-ap-image [url]="item.file.thumbnailUrl || item.file.url" [alt]="item.file.comment || item.file.name"
+                  [connectionId]="connectionId()" />
+              </button>
+            }
+            @case ("video") {
+              <app-mastodon-video [url]="item.file.url" [poster]="item.file.thumbnailUrl" [description]="item.file.comment"
+                [connectionId]="connectionId()" />
+            }
+            @case ("audio") {
+              <app-mastodon-audio [url]="item.file.url" [description]="item.file.comment" [connectionId]="connectionId()" />
+            }
+          }
+          @if (item.file.isSensitive) {
+            <!-- Misskey's hide button on a shown sensitive file. -->
+            <button type="button" class="rehide" aria-label="Hide" (click)="hide(item.file)">
+              <mat-icon aria-hidden="true">visibility_off</mat-icon></button>
+          }
+        }
+      </div>
+    }
+  </div>
+}

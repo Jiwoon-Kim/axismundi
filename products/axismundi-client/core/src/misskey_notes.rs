@@ -1,0 +1,231 @@
+//! Reading notes on the Misskey API: the home timeline, one note, the notes it answers and the notes
+//! answering it (docs/DESIGN-MISSKEY-NOTES.md).
+//!
+//! These are Misskey's own entities (`Note`, `UserLite`, `DriveFile`), plain JSON, not ActivityStreams
+//! and not Mastodon's `Status`: nothing here is shared with the Mastodon reader. A note's files are
+//! Drive files as the note carries them; their Drive fields (folder, hash, size) are kept for the Drive
+//! screens, which read the same shape.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::Error;
+use crate::misskey::Client;
+
+/// The Misskey web client's first page of a timeline (`FIRST_FETCH_LIMIT` in `utility/paginator.ts`).
+pub const FIRST_PAGE: u32 = 15;
+/// Its later pages (`SECOND_FETCH_LIMIT`).
+pub const NEXT_PAGE: u32 = 30;
+/// Replies to a note in detail, as `MkNoteDetailed`'s `loadReplies` asks.
+pub const REPLIES: u32 = 30;
+/// Replies to a reply, as `MkNoteSub` asks for each level below the note in detail.
+pub const SUB_REPLIES: u32 = 5;
+
+/// Who wrote or renoted a note (`UserLite`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct User {
+    pub id: String,
+    /// The display name; null when unset, when Misskey web shows the username.
+    pub name: Option<String>,
+    pub username: String,
+    /// Null for an account on this server.
+    pub host: Option<String>,
+    pub avatar_url: Option<String>,
+    pub avatar_blurhash: Option<String>,
+    pub is_bot: bool,
+    pub is_cat: bool,
+    /// Custom emoji used in the name, shortcode to image URL (for remote accounts).
+    pub emojis: BTreeMap<String, String>,
+}
+
+/// What a Drive file says about its picture.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FileProperties {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub orientation: Option<u32>,
+    pub avg_color: Option<String>,
+}
+
+/// A Drive file as a note carries it (`DriveFile`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DriveFile {
+    pub id: String,
+    pub created_at: String,
+    pub name: String,
+    /// The MIME type, as Misskey's media list sorts images, videos and audio by it.
+    #[serde(rename = "type")]
+    pub mime: String,
+    pub md5: String,
+    pub size: u64,
+    /// The sensitive flag on the file itself: Misskey hides the file, not the note.
+    pub is_sensitive: bool,
+    pub blurhash: Option<String>,
+    pub properties: FileProperties,
+    pub url: String,
+    pub thumbnail_url: Option<String>,
+    /// The description (alt text).
+    pub comment: Option<String>,
+    pub folder_id: Option<String>,
+    pub user_id: Option<String>,
+}
+
+/// One choice of a poll.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PollChoice {
+    pub text: String,
+    pub votes: u64,
+    pub is_voted: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Poll {
+    pub multiple: bool,
+    pub expires_at: Option<String>,
+    pub choices: Vec<PollChoice>,
+}
+
+/// A note (`Note`). `reply` and `renote` are the notes it answers and renotes, one level deep, as the
+/// server packs them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Note {
+    pub id: String,
+    pub created_at: String,
+    pub user_id: String,
+    pub user: User,
+    /// MFM source text; null for a pure renote.
+    pub text: Option<String>,
+    /// The content warning: null when none, and it may be the empty string (a warning with no words).
+    pub cw: Option<String>,
+    /// `public`, `home`, `followers` or `specified`.
+    pub visibility: String,
+    pub local_only: bool,
+    pub reaction_acceptance: Option<String>,
+    pub replies_count: u64,
+    pub renote_count: u64,
+    pub reaction_count: u64,
+    /// Reaction to count, as the server sends it (unicode emoji, or `:name@host:` for custom emoji).
+    pub reactions: BTreeMap<String, u64>,
+    pub reaction_emojis: BTreeMap<String, String>,
+    /// Custom emoji in the text, shortcode to image URL (for remote notes).
+    pub emojis: BTreeMap<String, String>,
+    pub my_reaction: Option<String>,
+    pub file_ids: Vec<String>,
+    pub files: Vec<DriveFile>,
+    pub reply_id: Option<String>,
+    pub renote_id: Option<String>,
+    pub reply: Option<Box<Note>>,
+    pub renote: Option<Box<Note>>,
+    pub poll: Option<Poll>,
+    /// Hidden from this reader (a followers-only note it may not see); text and files are withheld.
+    pub is_hidden: bool,
+    /// For a remote note: its ActivityPub id and the page the origin shows it on.
+    pub uri: Option<String>,
+    pub url: Option<String>,
+}
+
+fn notes(value: Value) -> Result<Vec<Note>, Error> {
+    serde_json::from_value(value).map_err(|error| Error::Shape(format!("not a list of notes: {error}")))
+}
+
+/// `notes/timeline` (`read:account`), newest first; `until_id` continues below the last note. Renotes
+/// are included, as Misskey web's home timeline asks by default.
+pub fn home(client: &Client, until_id: Option<&str>) -> Result<Vec<Note>, Error> {
+    let mut body = json!({"limit": if until_id.is_some() { NEXT_PAGE } else { FIRST_PAGE }, "withRenotes": true});
+    if let Some(until_id) = until_id { body["untilId"] = json!(until_id); }
+    notes(client.call("notes/timeline", &body)?)
+}
+
+/// `notes/show`: one note.
+pub fn show(client: &Client, note_id: &str) -> Result<Note, Error> {
+    serde_json::from_value(client.call("notes/show", &json!({"noteId": note_id}))?)
+        .map_err(|error| Error::Shape(format!("not a note: {error}")))
+}
+
+/// `notes/conversation` for `note_id`: the notes it answers, the nearest first as the server sends
+/// them (Misskey web reverses them to read top down).
+pub fn conversation(client: &Client, note_id: &str) -> Result<Vec<Note>, Error> {
+    notes(client.call("notes/conversation", &json!({"noteId": note_id}))?)
+}
+
+/// `notes/children`: the notes answering `note_id` (and quoting it), as the server orders them.
+pub fn children(client: &Client, note_id: &str, limit: u32) -> Result<Vec<Note>, Error> {
+    notes(client.call("notes/children", &json!({"noteId": note_id, "limit": limit}))?)
+}
+
+#[doc(hidden)]
+pub mod tests_support {
+    use serde_json::{json, Value};
+
+    /// A reply with its parent packed in, a renote, and a note with a sensitive image, a video and a
+    /// content warning, shaped as Misskey 2026.12.1 sends them (ids and URLs made up).
+    pub fn timeline_sample() -> Value {
+        let user = |id: &str, name: &str| json!({"id": id, "name": null, "username": name, "host": null,
+            "avatarUrl": format!("https://m.test/identicon/{name}@m.test"), "avatarBlurhash": null, "avatarDecorations": [],
+            "isBot": false, "isCat": false, "emojis": {}, "onlineStatus": "unknown", "badgeRoles": []});
+        let note = |id: &str, who: &str, text: Option<&str>| json!({"id": id, "createdAt": "2027-01-01T09:55:35.651Z",
+            "userId": format!("u-{who}"), "user": user(&format!("u-{who}"), who), "text": text, "cw": null, "visibility": "public",
+            "localOnly": false, "reactionAcceptance": null, "renoteCount": 0, "repliesCount": 0, "reactionCount": 0,
+            "reactions": {}, "reactionEmojis": {}, "fileIds": [], "files": [], "replyId": null, "renoteId": null,
+            "mentions": [], "clippedCount": 0});
+        let mut reply = note("n3", "bob", Some("And bob answers in the thread."));
+        let mut parent = note("n2", "alice", Some("Reply from alice."));
+        parent["replyId"] = json!("n1");
+        parent["repliesCount"] = json!(1);
+        reply["replyId"] = json!("n2");
+        reply["reply"] = parent;
+        let mut renote = note("n4", "alice", None);
+        renote["renoteId"] = json!("n1");
+        renote["renote"] = note("n1", "bob", Some("Hello from bob."));
+        let mut media = note("n5", "bob", Some("Two files."));
+        media["cw"] = json!("Spoilers");
+        media["reactions"] = json!({"👍": 2, ":blobcat@.:": 1});
+        media["reactionCount"] = json!(3);
+        media["fileIds"] = json!(["f1", "f2"]);
+        media["files"] = json!([
+            {"id": "f1", "createdAt": "2027-01-01T09:00:00.000Z", "name": "sea.png", "type": "image/png", "md5": "0f", "size": 1234,
+             "isSensitive": true, "blurhash": "LEHV6nWB2yk8pyo0adR*.7kCMdnj", "properties": {"width": 640, "height": 480},
+             "url": "https://m.test/files/f1", "thumbnailUrl": "https://m.test/files/thumbnail-f1", "comment": "The sea",
+             "folderId": null, "folder": null, "userId": "u-bob", "user": null},
+            {"id": "f2", "createdAt": "2027-01-01T09:00:00.000Z", "name": "clip.mp4", "type": "video/mp4", "md5": "1e", "size": 99,
+             "isSensitive": false, "blurhash": null, "properties": {}, "url": "https://m.test/files/f2", "thumbnailUrl": null,
+             "comment": null, "folderId": "d1", "folder": null, "userId": "u-bob", "user": null}]);
+        json!([reply, renote, media])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notes_read_with_their_parent_renote_and_drive_files() {
+        let notes = notes(tests_support::timeline_sample()).unwrap();
+        assert_eq!(notes.len(), 3);
+        let parent = notes[0].reply.as_deref().unwrap();
+        assert_eq!((parent.id.as_str(), parent.reply_id.as_deref(), parent.reply.is_none()), ("n2", Some("n1"), true),
+            "the packed parent is one level deep: its own parent is only an id");
+        assert_eq!(notes[1].text, None);
+        assert_eq!(notes[1].renote.as_deref().unwrap().text.as_deref(), Some("Hello from bob."));
+        let files = &notes[2].files;
+        assert_eq!((files[0].mime.as_str(), files[0].is_sensitive, files[0].properties.width), ("image/png", true, Some(640)));
+        assert_eq!((files[1].folder_id.as_deref(), files[1].properties.width), (Some("d1"), None));
+        assert_eq!(notes[2].cw.as_deref(), Some("Spoilers"));
+        let json = serde_json::to_value(&notes[2]).unwrap();
+        assert_eq!(json["files"][0]["type"], "image/png", "the MIME type keeps Misskey's field name");
+        assert_eq!(json["reactions"]["👍"], 2);
+    }
+
+    #[test]
+    fn a_note_that_is_not_one_is_a_shape_error() {
+        assert!(matches!(notes(json!({"error": {}})), Err(Error::Shape(_))));
+    }
+}

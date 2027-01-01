@@ -104,6 +104,17 @@ export const routes: Routes = [
       },
     ],
   },
+  // Misskey API (docs/DESIGN-MISSKEY-NOTES.md): its own route, its own entities; paths as Misskey web's (/notes/:id).
+  {
+    path: "misskey",
+    canActivate: [offered(connection => !!connection.connected()?.misskey)],
+    loadComponent: () => import("./misskey/misskey-shell").then(m => m.MisskeyShell),
+    children: [
+      {path: "", pathMatch: "full", redirectTo: "timeline"},
+      {path: "timeline", loadComponent: () => import("./misskey/notes/home-page").then(m => m.MisskeyHomePage)},
+      {path: "notes/:id", loadComponent: () => import("./misskey/notes/note-page").then(m => m.MisskeyNotePage)},
+    ],
+  },
   // WordPress REST: the source names the route (/wordpress/…), so its media never mixes with JMAP /files.
   // Inside it, post types by the site's own slugs (docs/BRIEF-WP-REST-POSTS.md "타입"); no connection id in the URL.
   {

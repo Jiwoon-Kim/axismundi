@@ -1,0 +1,20 @@
+<mat-sidenav-container>
+  <mat-sidenav class="sections" [mode]="server.large() ? 'side' : 'over'" [opened]="server.large() || server.navOpen()"
+    [disableClose]="server.large()" (closedStart)="server.navOpen.set(false)" aria-label="Misskey sections">
+    <div class="site">
+      <mat-icon svgIcon="misskey" aria-hidden="true" />
+      <div class="site-text">
+        <span class="host" [title]="server.host()">{{ server.host() }}</span>
+        <span class="kind">Misskey</span>
+      </div>
+    </div>
+    <mat-nav-list aria-label="Reading" (click)="server.navOpen.set(false)">
+      <a mat-list-item routerLink="timeline" routerLinkActive="active" #timeline="routerLinkActive"
+        [attr.aria-current]="timeline.isActive ? 'page' : null">
+        <mat-icon matListItemIcon aria-hidden="true">home</mat-icon>
+        <span matListItemTitle>Timeline</span>
+      </a>
+    </mat-nav-list>
+  </mat-sidenav>
+  <mat-sidenav-content><router-outlet /></mat-sidenav-content>
+</mat-sidenav-container>

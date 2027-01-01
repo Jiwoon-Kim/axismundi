@@ -17,6 +17,7 @@ pub mod mastodon_notifications;
 pub mod mastodon_tags;
 pub mod mastodon_timeline;
 pub mod misskey;
+pub mod misskey_notes;
 pub mod oauth;
 pub mod wordpress;
 

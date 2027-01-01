@@ -1,0 +1,41 @@
+<div class="scroller" #scroller (scroll)="scrolled()">
+  <div class="column">
+    <header class="bar">
+      @if (!server.large()) {
+        <button matIconButton type="button" aria-label="Misskey sections" (click)="server.navOpen.set(true)"><mat-icon>menu</mat-icon></button>
+      }
+      <h1>Home</h1>
+      <button matIconButton type="button" aria-label="Refresh" matTooltip="Refresh" [disabled]="feed.loading() !== null"
+        (click)="refresh()"><mat-icon>refresh</mat-icon></button>
+      @if (feed.loading() === "first" || feed.loading() === "refresh") { <mat-progress-bar mode="indeterminate" /> }
+      <div class="notice" role="status">
+        @if (feed.added(); as added) {
+          <button matButton="filled" type="button" (click)="toTop()">
+            <mat-icon>arrow_upward</mat-icon>{{ added }} new {{ added === 1 ? "note" : "notes" }}</button>
+        } @else if (feed.added() === 0) {
+          <span class="chip">No new notes</span>
+        }
+      </div>
+    </header>
+
+    @if (feed.error()) { <p class="error" role="alert">{{ feed.error() }}</p> }
+    @if (feed.loaded() && !feed.items().length) { <p class="empty">No notes</p> }
+
+    <div class="notes" role="feed" aria-label="Home timeline" [attr.aria-busy]="feed.loading() !== null">
+      @for (note of feed.items(); track note.id) {
+        <app-misskey-note [attr.data-row]="note.id" [note]="note" />
+      }
+    </div>
+
+    @if (feed.loaded() && feed.items().length) {
+      <div class="end">
+        @if (!feed.ended()) {
+          <button matButton="outlined" type="button" [disabled]="feed.loading() !== null" (click)="feed.more()">
+            {{ feed.loading() === "more" ? "Loading…" : "Load more" }}</button>
+        } @else {
+          <p class="status-line">No more notes.</p>
+        }
+      </div>
+    }
+  </div>
+</div>

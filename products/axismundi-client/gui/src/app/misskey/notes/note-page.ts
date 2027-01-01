@@ -6,6 +6,7 @@ import { MatButton, MatIconButton } from "@angular/material/button";
 import { MatIcon } from "@angular/material/icon";
 import { MatProgressBar } from "@angular/material/progress-bar";
 import { invoke } from "@tauri-apps/api/core";
+import { MisskeyMfm } from "../mfm/mfm";
 import { MisskeyServer } from "../misskey-server";
 import { MisskeyNoteContent } from "./note-content";
 import { MisskeyNoteSub } from "./note-sub";
@@ -24,7 +25,7 @@ import {
  * "notes before/after by this user" buttons, and no remote-content caution with its link to the original.
  */
 @Component({
-  imports: [MatButton, MatIconButton, MatIcon, MatProgressBar, MisskeyAvatar, MisskeyNoteContent, MisskeyNoteSub],
+  imports: [MatButton, MatIconButton, MatIcon, MatProgressBar, MisskeyAvatar, MisskeyMfm, MisskeyNoteContent, MisskeyNoteSub],
   templateUrl: "./note-page.html",
   styleUrl: "./note-page.css",
 })

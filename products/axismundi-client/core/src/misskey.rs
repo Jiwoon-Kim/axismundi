@@ -31,7 +31,7 @@ pub const CLIENT_NAME: &str = crate::mastodon::CLIENT_NAME;
 pub const DEFAULT_PERMISSIONS: &[&str] = &["read:account"];
 
 /// The endpoints this app calls, so Connections can mark them in the server's list.
-pub const USED_ENDPOINTS: &[&str] = &["meta", "i", "endpoints", "i/revoke-token", "notes/timeline", "notes/show", "notes/conversation", "notes/children"];
+pub const USED_ENDPOINTS: &[&str] = &["meta", "i", "endpoints", "i/revoke-token", "notes/timeline", "notes/show", "notes/conversation", "notes/children", "emojis"];
 
 /// What discovery found at `/api/meta`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,7 +1,7 @@
 @let n = note();
 @if (n.cw != null) {
   <p class="cw">
-    @if (n.cw !== "") { <span class="cw-text">{{ n.cw }}</span> }
+    @if (n.cw !== "") { <app-misskey-mfm class="cw-text" [text]="n.cw" [author]="n.user" [emojis]="n.emojis" /> }
     <!-- MkCwButton: "Show content" with what it hides, or "Hide". -->
     <button type="button" class="cw-button" [attr.aria-expanded]="showContent()" (click)="showContent.set(!showContent())">
       <b>{{ showContent() ? "Hide" : "Show content" }}</b>@if (!showContent()) { <span class="cw-label">{{ cwLabel() }}</span> }
@@ -15,7 +15,7 @@
       @if (n.replyId) {
         <a class="reply-icon" [routerLink]="['/misskey/notes', n.replyId]" aria-label="The note this replies to"><mat-icon>reply</mat-icon></a>
       }
-      @if (n.text) { <span class="mfm">{{ n.text }}</span> }
+      @if (n.text) { <app-misskey-mfm [text]="n.text" [author]="n.user" [emojis]="n.emojis" /> }
       @if (sub() && n.renoteId) { <a class="rp" [routerLink]="['/misskey/notes', n.renoteId]">RN: ...</a> }
     </div>
     @if (n.files.length) {

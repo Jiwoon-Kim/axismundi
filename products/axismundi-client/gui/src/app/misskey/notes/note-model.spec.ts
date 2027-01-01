@@ -76,6 +76,8 @@ test("a long note folds; one behind a warning does not", () => {
   assert.equal(shouldCollapse({...reply, text: "$[x2 big]"}), true);
   assert.equal(shouldCollapse({...long, cw: ""}), false);
   assert.equal(shouldCollapse(reply), false);
+  assert.equal(shouldCollapse(reply, 4), true, "four URLs fold it");
+  assert.equal(shouldCollapse(reply, 3), false);
 });
 
 test("a poll's results show once voted or ended", () => {

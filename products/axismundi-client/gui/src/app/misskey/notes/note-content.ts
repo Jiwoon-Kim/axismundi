@@ -3,6 +3,8 @@ import { NgTemplateOutlet } from "@angular/common";
 import { RouterLink } from "@angular/router";
 import { MatIcon } from "@angular/material/icon";
 import { MisskeyServer } from "../misskey-server";
+import { MisskeyMfm } from "../mfm/mfm";
+import { parseMfm, urlsOf } from "../mfm/mfm-model";
 import { MisskeyMediaList } from "./media-list";
 import { MisskeyAvatar, MisskeyNoteHeader } from "./note-parts";
 import { cwLabel, type MisskeyNote, pollState, shouldCollapse } from "./note-model";
@@ -11,13 +13,11 @@ import { cwLabel, type MisskeyNote, pollState, shouldCollapse } from "./note-mod
  * A note's own content as MkNote, MkNoteDetailed and MkNoteSub show it: the content warning with its button, then
  * the text, the files, the poll and a quoted note. `sub` is MkSubNoteContent: files and poll folded in a disclosure,
  * a quote as "RN: ...". `fold` is MkNote's "Show more" for a long note in a timeline.
- *
- * NON-STANDARD: the text is MFM source shown as written (line breaks kept); MFM is not parsed yet, so bold, links,
- * mentions, hashtags and custom emoji appear as their source. URL previews are not shown.
+ * The text and the warning are MFM (MisskeyMfm). NON-STANDARD: URL previews are not shown.
  */
 @Component({
   selector: "app-misskey-note-content",
-  imports: [NgTemplateOutlet, RouterLink, MatIcon, MisskeyMediaList, MisskeyAvatar, MisskeyNoteHeader],
+  imports: [NgTemplateOutlet, RouterLink, MatIcon, MisskeyMfm, MisskeyMediaList, MisskeyAvatar, MisskeyNoteHeader],
   templateUrl: "./note-content.html",
   styleUrl: "./note-content.css",
 })
@@ -29,7 +29,10 @@ export class MisskeyNoteContent {
   protected readonly showContent = signal(false);
   private readonly unfolded = signal(false);
   protected readonly cwLabel = computed(() => cwLabel(this.note()));
-  protected readonly long = computed(() => this.fold() && shouldCollapse(this.note()));
+  protected readonly long = computed(() => {
+    const note = this.note();
+    return this.fold() && shouldCollapse(note, note.text ? urlsOf(parseMfm(note.text)).length : 0);
+  });
   protected readonly collapsed = computed(() => this.long() && !this.unfolded());
   protected readonly poll = computed(() => { const poll = this.note().poll; return poll ? pollState(poll, this.server.now()) : null; });
   protected readonly pollResults = signal(false);

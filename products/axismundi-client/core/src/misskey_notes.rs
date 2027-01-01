@@ -132,6 +132,27 @@ pub struct Note {
     pub url: Option<String>,
 }
 
+/// A custom emoji of this server, as `emojis` lists it (`EmojiSimple`). Local notes name these by
+/// shortcode alone; remote notes carry their own in `emojis`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CustomEmoji {
+    pub name: String,
+    pub url: String,
+    pub category: Option<String>,
+    pub aliases: Vec<String>,
+}
+
+/// `emojis`: this server's custom emoji (public, no permission), as Misskey web loads them once.
+pub fn emojis(client: &Client) -> Result<Vec<CustomEmoji>, Error> {
+    emojis_from(client.call("emojis", &json!({}))?)
+}
+
+fn emojis_from(value: Value) -> Result<Vec<CustomEmoji>, Error> {
+    serde_json::from_value(value.get("emojis").cloned().unwrap_or(Value::Null))
+        .map_err(|error| Error::Shape(format!("not a list of emoji: {error}")))
+}
+
 fn notes(value: Value) -> Result<Vec<Note>, Error> {
     serde_json::from_value(value).map_err(|error| Error::Shape(format!("not a list of notes: {error}")))
 }
@@ -222,6 +243,14 @@ mod tests {
         let json = serde_json::to_value(&notes[2]).unwrap();
         assert_eq!(json["files"][0]["type"], "image/png", "the MIME type keeps Misskey's field name");
         assert_eq!(json["reactions"]["👍"], 2);
+    }
+
+    #[test]
+    fn the_server_emoji_list_reads_by_name() {
+        let list = emojis_from(json!({"emojis": [{"aliases": ["cat"], "name": "blobcat", "category": null,
+            "url": "https://m.test/files/blobcat"}]})).unwrap();
+        assert_eq!((list[0].name.as_str(), list[0].aliases.as_slice()), ("blobcat", &["cat".to_owned()][..]));
+        assert!(matches!(emojis_from(json!([])), Err(Error::Shape(_))), "an answer without the list is not read as empty");
     }
 
     #[test]

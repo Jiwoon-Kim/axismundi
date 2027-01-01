@@ -30,7 +30,7 @@
           <header class="note-header">
             <app-misskey-avatar [user]="a.user" />
             <div class="names">
-              <div class="top"><b class="name">{{ name(a) }}</b>@if (a.user.isBot) { <span class="bot">bot</span> }</div>
+              <div class="top"><b class="name"><app-misskey-mfm [text]="name(a)" [author]="a.user" [emojis]="a.user.emojis" [plain]="true" /></b>@if (a.user.isBot) { <span class="bot">bot</span> }</div>
               <div class="acct">{{ handle(a) }}</div>
             </div>
           </header>

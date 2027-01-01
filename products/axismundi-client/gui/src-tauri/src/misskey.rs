@@ -306,6 +306,12 @@ pub async fn misskey_children(connection_id: u32, note_id: String, deep: Option<
     read(&state, connection_id, move |client| notes::children(client, &note_id, limit)).await
 }
 
+/// This server's custom emoji (`emojis`), which local notes name by shortcode.
+#[tauri::command]
+pub async fn misskey_emojis(connection_id: u32, state: tauri::State<'_, Connection>) -> Result<Vec<notes::CustomEmoji>, String> {
+    read(&state, connection_id, notes::emojis).await
+}
+
 /// The server's `/api.json`, read as endpoints with their documented permission, login and internal
 /// flag. Fetched when Connections asks, not at sign-in: it is about 1.3 MB.
 #[tauri::command]

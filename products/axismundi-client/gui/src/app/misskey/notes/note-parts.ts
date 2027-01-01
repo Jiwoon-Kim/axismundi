@@ -2,6 +2,7 @@ import { Component, computed, inject, input } from "@angular/core";
 import { RouterLink } from "@angular/router";
 import { MatIcon } from "@angular/material/icon";
 import { ApImageComponent } from "../../activitypub/ap-image.component";
+import { MisskeyMfm } from "../mfm/mfm";
 import { MastodonBlurhash } from "../../mastodon/timeline/mastodon-blurhash";
 import { MisskeyServer } from "../misskey-server";
 import { acct, type MisskeyNote, type MisskeyUser, relativeTime, userName, visibilityMark } from "./note-model";
@@ -26,8 +27,8 @@ export class MisskeyAvatar {
  */
 @Component({
   selector: "app-misskey-note-header",
-  imports: [RouterLink, MatIcon],
-  template: `<span class="name">{{ name() }}</span>
+  imports: [RouterLink, MatIcon, MisskeyMfm],
+  template: `<app-misskey-mfm class="name" [text]="name()" [author]="note().user" [emojis]="note().user.emojis" [plain]="true" />
     @if (note().user.isBot) { <span class="bot">bot</span> }
     <span class="acct">{{ handle() }}</span>
     <span class="info">

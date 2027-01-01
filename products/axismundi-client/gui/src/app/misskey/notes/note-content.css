@@ -8,11 +8,10 @@
 .cw-label { margin-inline-start: 4px; opacity: 0.7; }
 .cw-label::before { content: "("; } .cw-label::after { content: ")"; }
 .content { position: relative; }
-/* NON-STANDARD min height: MFM is not rendered yet, so a note folded for its big text may be one line, and the
-   button must still show. */
+/* NON-STANDARD min height: `$[x2]` and the like are not enlarged yet, so a note folded for its big text may be one
+   line, and the button must still show. */
 .content.collapsed { max-block-size: 9em; min-block-size: 64px; overflow: clip; }
 .text { overflow-wrap: anywhere; }
-.mfm { white-space: pre-wrap; }
 .quiet { opacity: 0.5; }
 .reply-icon { margin-inline-end: 6px; color: var(--mat-sys-primary); vertical-align: middle; }
 .reply-icon mat-icon { font-size: 1em; inline-size: 1em; block-size: 1em; vertical-align: -0.1em; }

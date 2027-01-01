@@ -10,6 +10,7 @@ Store 제출(0.1.0 통과, `9PGJP91CH0GM`) 다음 릴리스부터 쓰는 목록.
   - `mastodon.svg`: joinmastodon.org/branding 로고, 상표 지침 https://joinmastodon.org/trademark.
   - `wordpress.svg`: wordpress.org/about/logos, WordPress Foundation 상표(보증·제휴로 보이면 안 됨).
 - [ ] 번들 폰트·라이브러리(Noto 이모지 서브셋, MapLibre 등)의 고지도 같은 곳에 모을지 함께 정한다.
+  - `mfm-js@0.28.0`(MIT)과 의존성 `@misskey-dev/emoji-data@17.0.3`(**MIT AND CC-BY-4.0 AND Unicode-3.0**, 이모지 데이터): 이 둘도 고지 목록에 넣는다.
 
 ## 외부 서비스
 

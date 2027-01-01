@@ -1,0 +1,41 @@
+<ng-template #run let-nodes>
+  @for (node of nodes; track $index) {
+    @switch (node.type) {
+      @case ("text") {<ng-container>{{ node.props.text }}</ng-container>}
+      @case ("bold") { <b><ng-container [ngTemplateOutlet]="run" [ngTemplateOutletContext]="{$implicit: node.children}" /></b> }
+      @case ("italic") { <i class="italic"><ng-container [ngTemplateOutlet]="run" [ngTemplateOutletContext]="{$implicit: node.children}" /></i> }
+      @case ("strike") { <del><ng-container [ngTemplateOutlet]="run" [ngTemplateOutletContext]="{$implicit: node.children}" /></del> }
+      @case ("small") { <small><ng-container [ngTemplateOutlet]="run" [ngTemplateOutletContext]="{$implicit: node.children}" /></small> }
+      @case ("center") { <div class="center"><ng-container [ngTemplateOutlet]="run" [ngTemplateOutletContext]="{$implicit: node.children}" /></div> }
+      @case ("quote") { <div class="quote"><ng-container [ngTemplateOutlet]="run" [ngTemplateOutletContext]="{$implicit: node.children}" /></div> }
+      @case ("plain") { <span><ng-container [ngTemplateOutlet]="run" [ngTemplateOutletContext]="{$implicit: node.children}" /></span> }
+      @case ("fn") {
+        <span class="fn" [attr.data-fn]="node.props.name" [title]="fnLabel(node.props)"><ng-container [ngTemplateOutlet]="run" [ngTemplateOutletContext]="{$implicit: node.children}" /></span>
+      }
+      @case ("url") {
+        @if (parts(node.props.url); as p) {
+          <a class="url" [href]="node.props.url" rel="nofollow noopener" (click)="open($event, node.props.url)"><span class="schema">{{ p.schema }}//</span><span class="hostname">{{ p.hostname }}</span>@if (p.port) {<span>:{{ p.port }}</span>}@if (p.rest) {<span class="rest">{{ p.rest }}</span>}</a>
+        } @else {<ng-container>{{ node.props.url }}</ng-container>}
+      }
+      @case ("link") {
+        @if (parts(node.props.url)) {
+          <a class="link" [href]="node.props.url" [title]="node.props.url" rel="nofollow noopener" (click)="open($event, node.props.url)"><ng-container [ngTemplateOutlet]="run" [ngTemplateOutletContext]="{$implicit: node.children}" /></a>
+        } @else {
+          <ng-container [ngTemplateOutlet]="run" [ngTemplateOutletContext]="{$implicit: node.children}" />
+        }
+      }
+      @case ("mention") { <span class="mention">{{ mention(node) }}</span> }
+      @case ("hashtag") { <span class="hashtag">#{{ node.props.hashtag }}</span> }
+      @case ("emojiCode") {
+        <app-misskey-custom-emoji [class.normal]="plain()" [name]="node.props.name" [url]="emojiSrc(node.props.name)" [connectionId]="server.connectionId()" />
+      }
+      @case ("unicodeEmoji") { <span class="emoji">{{ node.props.emoji }}</span> }
+      @case ("inlineCode") { <code class="inline">{{ node.props.code }}</code> }
+      @case ("blockCode") { <pre class="block"><code [attr.lang]="node.props.lang">{{ node.props.code }}</code></pre> }
+      @case ("mathInline") { <code>{{ node.props.formula }}</code> }
+      @case ("mathBlock") { <code>{{ node.props.formula }}</code> }
+      @case ("search") { <div class="search">{{ node.props.query }}</div> }
+    }
+  }
+</ng-template>
+<ng-container [ngTemplateOutlet]="run" [ngTemplateOutletContext]="{$implicit: nodes()}" />

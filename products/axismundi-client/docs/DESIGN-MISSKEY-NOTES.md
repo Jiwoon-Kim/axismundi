@@ -42,11 +42,26 @@ MkMediaList, MkMediaImage, MkCwButton, MkPoll, `utility/paginator.ts`, `frontend
 - **Drive 필드 보존**: 노트의 파일은 `DriveFile` 모양 그대로 두고 `folderId`·`md5`·`size`·`createdAt`·
   `userId`도 직렬화한다. 나중 Drive 화면이 같은 타입을 읽는다. 폴더 탐색·업로드 모델은 아직 설계하지 않았다.
 
+## MFM
+
+- `/misskey`에서만 해석한다. Misskey API가 준 노트의 `text`·`cw`와 이름이다. `/mastodon`은 서버가 준 HTML을,
+  `/activitypub`은 자기 규칙을 쓰고, 서버 이름이나 글 모양만 보고 MFM이라 추측하지 않는다. 나중에
+  `/activitypub`이 `text/x.misskeymarkdown`으로 명시된 원문을 다루게 되면 그때 이 렌더러 재사용을 본다.
+- 파서는 Misskey가 고정한 `mfm-js@0.28.0`(의존성 `@misskey-dev/emoji-data@17.0.3`)이다. npm 무결성 해시가
+  Misskey 2026.12.1의 `pnpm-lock.yaml`과 같은 것을 확인했다.
+- 파서 노드를 Angular 템플릿으로 그린다(`mfm/mfm.html`). 원문을 HTML로 넣지 않는다. 링크는 http/https이면서
+  사용자 정보가 없을 때만 `openUrl`로 연다. 이모지 이미지는 `read_ap_image`로 읽는다.
+- 커스텀 이모지: 로컬 작성자는 서버의 `emojis` 목록(공개, 연결마다 한 번), 원격 작성자는 노트의 `emojis`를
+  쓴다. 모르면 `:name:` 글자로 둔다(mfm-renderer `emojiCode`와 같음). 리액션 칩은 파서 없이
+  `app-misskey-custom-emoji`만 재사용한다.
+- 이름은 `parseSimple`(글자·이모지만, 한 줄)로 그린다. URL 4개 이상 접기 규칙도 이제 센다.
+
 ## NON-STANDARD(지금 빠진 것·다른 것)
 
-- **MFM 미해석**: 본문은 MFM 원문을 줄바꿈만 살려 보인다. 굵게·링크·멘션·해시태그·커스텀 이모지가 원문
-  그대로 나온다. 같은 이유로 URL 4개 이상 접기 규칙과 URL 미리보기가 없다. `$[x2` 같은 큰 글자 때문에 접힌
-  노트가 한 줄일 수 있어, 접힌 상자에 최소 높이를 줬다.
+- **MFM 효과**: 효과(`$[spin]`, `$[x2]` 등 모든 `$[…]`)는 그리지 않고 안쪽 글만 보인다. `$[x2` 때문에
+  접힌 노트가 한 줄일 수 있어 접힌 상자에 최소 높이를 줬다. 멘션·해시태그는 아직 링크가 아니다(프로필·태그
+  화면이 없음). 이 서버로 가는 링크도 시스템 브라우저로 연다. 수식은 원문, 고양이 계정 nyaize 없음.
+  URL 미리보기 없음.
 - **리액션 없음**: 리액션 칩과 Renotes·Reactions 탭은 리액션 단계에서 붙는다. 푸터는 숫자만 보이고 버튼은
   아직 아무것도 쓰지 않는다.
 - **스트리밍 없음**: 새 노트는 Refresh로만 온다. 받아 둔 목록과 겹치지 않으면(중간이 비었을 수 있음) 목록을
@@ -68,5 +83,6 @@ MkMediaList, MkMediaImage, MkCwButton, MkPoll, `utility/paginator.ts`, `frontend
 - bob이 CW "Beach photos" + 이미지 2장(첫 장 민감) 노트와, 민감 표시한 텍스트 파일 노트를 올렸다.
 - 컨테이너의 `/misskey/files`가 root 소유라 Drive 업로드가 EACCES로 실패해서 `misskey`(991) 소유로 바꿨다.
   볼륨을 새로 만들면 다시 필요하다.
+- admin이 커스텀 이모지 `axistest`를 등록하고, bob이 MFM 요소를 모은 노트("MFM check: …")를 올렸다.
 - 3단계 스레드는 처음 시드한 것(bob → alice 답글 → bob 답글)을 쓴다. 팔로우의 `withReplies`가 기본값
   false라서 남에게 단 답글은 홈에 나오지 않는다(서버 동작).

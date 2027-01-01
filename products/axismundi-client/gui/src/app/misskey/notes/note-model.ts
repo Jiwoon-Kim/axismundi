@@ -197,16 +197,15 @@ export function laidOver(held: readonly MisskeyNote[], fresh: readonly MisskeyNo
 }
 
 /**
- * frontend-shared `shouldCollapsed`: a long note in a timeline starts folded behind "Show more". NON-STANDARD: Misskey
- * also folds a note with four or more URLs, counted from its parsed MFM; the text is not parsed here yet, so URLs
- * are not counted.
+ * frontend-shared `shouldCollapsed`: a long note in a timeline starts folded behind "Show more"; `urls` is how many
+ * distinct URLs its MFM has (MisskeyMfm's `urlsOf`), four or more folding it too.
  */
-export function shouldCollapse(note: MisskeyNote): boolean {
+export function shouldCollapse(note: MisskeyNote, urls = 0): boolean {
   if (note.cw != null) return false;
   const text = note.text;
   if (text != null && (["$[x2", "$[x3", "$[x4", "$[scale"].some(big => text.includes(big))
     || text.split("\n").length > 9 || text.length > 500)) return true;
-  return note.files.length >= 5;
+  return urls >= 4 || note.files.length >= 5;
 }
 
 /** MkPoll: results show once voted or ended; until then "View results" shows them. */

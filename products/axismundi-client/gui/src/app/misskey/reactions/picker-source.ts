@@ -35,6 +35,9 @@ export class MisskeyPickerEmojis extends EmojiPickerSource {
   readonly tile = MisskeyEmojiTile;
   /** The note as listed (a renote's own author counts for local-only emoji). */
   readonly target = signal<MisskeyNote | null>(null);
+  /** Folded custom groups, as MkEmojiPicker's folders: a server can have tens of thousands of emoji. */
+  override readonly customFolded = true;
+  override readonly customSearchLimit = 100;
   readonly recent = signal<string[]>([]);
   readonly list = computed<CustomEmojiState>(() => {
     const state = this.custom.state(), note = this.target();

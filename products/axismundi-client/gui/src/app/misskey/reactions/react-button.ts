@@ -1,7 +1,7 @@
 import { Component, computed, inject, input, viewChild } from "@angular/core";
 import { MatIconButton } from "@angular/material/button";
 import { MatIcon } from "@angular/material/icon";
-import { MatMenu, MatMenuTrigger } from "@angular/material/menu";
+import { MatMenu, MatMenuContent, MatMenuTrigger } from "@angular/material/menu";
 import { MatTooltip } from "@angular/material/tooltip";
 import { EmojiPicker, type EmojiPick } from "../../mastodon/compose/emoji-picker";
 import { EmojiPickerSource } from "../../mastodon/compose/emoji-picker-source";
@@ -15,7 +15,7 @@ import { MisskeyReacting } from "./reacting";
  */
 @Component({
   selector: "app-misskey-react-button",
-  imports: [MatIconButton, MatIcon, MatMenu, MatMenuTrigger, MatTooltip, EmojiPicker],
+  imports: [MatIconButton, MatIcon, MatMenu, MatMenuContent, MatMenuTrigger, MatTooltip, EmojiPicker],
   providers: [MisskeyPickerEmojis, {provide: EmojiPickerSource, useExisting: MisskeyPickerEmojis}],
   template: `
     @let a = appear();
@@ -36,8 +36,10 @@ import { MisskeyReacting } from "./reacting";
     } @else {
       <button matIconButton type="button" [disabled]="busy()" [matMenuTriggerFor]="menu" (menuOpened)="opened()"
         aria-label="React" title="React"><mat-icon aria-hidden="true">add</mat-icon></button>
+      <!-- The picker is made when the menu opens (matMenuContent), not with every note: content projected straight into
+           mat-menu is created at once, and a server with 14,720 custom emoji (misskey.io) made that many tiles per note. -->
       <mat-menu #menu="matMenu" class="mastodon-emoji-menu">
-        <app-mastodon-emoji-picker #picker (picked)="picked($event)" />
+        <ng-template matMenuContent><app-mastodon-emoji-picker #picker (picked)="picked($event)" /></ng-template>
       </mat-menu>
     }`,
   styles: `:host { display: inline-flex; align-items: center; }

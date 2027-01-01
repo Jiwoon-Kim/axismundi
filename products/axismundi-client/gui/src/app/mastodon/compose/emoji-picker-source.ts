@@ -20,6 +20,14 @@ export abstract class EmojiPickerSource {
   abstract readonly connection: Signal<number | null>;
   /** Draws one custom tile; given the inputs `emoji` and `connectionId`. */
   abstract readonly tile: Type<unknown>;
+  /**
+   * Whether the custom groups start folded, each drawn only once opened (as the Unicode groups, which are read per
+   * group for the same reason). Misskey folds: misskey.io has 14,720 custom emoji in 549 groups, and drawing them all
+   * at once froze the window. Misskey web's picker shows them as closed folders too.
+   */
+  readonly customFolded: boolean = false;
+  /** The most custom matches a search shows, or none: Misskey web stops at 100 (MkEmojiPicker's `max`). */
+  readonly customSearchLimit: number | null = null;
   abstract load(): void;
   /** `:shortcode:` for a custom emoji, the sequence for a Unicode one. */
   abstract used(value: string): void;

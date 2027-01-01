@@ -37,7 +37,10 @@ export class EmojiPicker {
   readonly picked = output<EmojiPick>();
   protected readonly query = signal("");
   protected readonly active = signal("recent");
-  /** Open sections: every custom group, and the Unicode groups opened so far. */
+  /**
+   * Open sections: the Unicode groups opened so far, and the custom groups, which are open unless closed or (with a
+   * source that folds them) closed unless opened.
+   */
   private readonly closed = signal<ReadonlySet<string>>(new Set());
   private readonly opened = signal<ReadonlySet<string>>(new Set());
   /** Each opened Unicode group, cut into its subgroups (headings only: they do not fold and have no jump). */
@@ -65,7 +68,8 @@ export class EmojiPicker {
   protected readonly filtering = computed(() => !!this.query().trim());
   protected readonly searching = computed(() => this.filtering() && this.everything() === null);
   protected readonly results = computed<PickerEmoji[]>(() => [
-    ...searchEmojis(this.custom() ?? [], this.query()).map(emoji => ({kind: "custom" as const, emoji})),
+    ...searchEmojis(this.custom() ?? [], this.query()).slice(0, this.emojis.customSearchLimit ?? undefined)
+      .map(emoji => ({kind: "custom" as const, emoji})),
     ...searchUnicode(this.everything() ?? [], this.query()).map(item => ({kind: "unicode" as const, item})),
   ]);
 
@@ -79,7 +83,7 @@ export class EmojiPicker {
   }
 
   protected isOpen(id: string): boolean {
-    return id.startsWith("custom:") ? !this.closed().has(id) : this.opened().has(id);
+    return id.startsWith("custom:") && !this.emojis.customFolded ? !this.closed().has(id) : this.opened().has(id);
   }
 
   /** Each opening: the custom emoji read if they are not yet, an empty search, focused, at the top. */
@@ -106,7 +110,11 @@ export class EmojiPicker {
   /** Opens a section; a Unicode group reads its file first. */
   private async expand(id: string): Promise<void> {
     if (this.isOpen(id)) return;
-    if (id.startsWith("custom:")) { this.closed.update(set => new Set([...set].filter(other => other !== id))); return; }
+    if (id.startsWith("custom:")) {
+      if (this.emojis.customFolded) this.opened.update(set => new Set([...set, id]));
+      else this.closed.update(set => new Set([...set].filter(other => other !== id)));
+      return;
+    }
     if (!id.startsWith("uni:")) return;
     const name = id.slice(4) as UnicodeGroupName;
     this.failure.set("");
@@ -121,7 +129,7 @@ export class EmojiPicker {
 
   protected toggle(id: string): void {
     if (!this.isOpen(id)) { void this.expand(id); return; }
-    if (id.startsWith("custom:")) this.closed.update(set => new Set([...set, id]));
+    if (id.startsWith("custom:") && !this.emojis.customFolded) this.closed.update(set => new Set([...set, id]));
     else this.opened.update(set => new Set([...set].filter(other => other !== id)));
   }
 

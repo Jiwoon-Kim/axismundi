@@ -85,6 +85,12 @@ MkMediaList, MkMediaImage, MkCwButton, MkPoll, `utility/paginator.ts`, `frontend
 - 피커: 작성 창의 피커(`EmojiPicker`)를 Misskey 출처(`MisskeyPickerEmojis`)로 연다. 커스텀 이모지는 열린 노트
   기준으로 거른다: local-only는 로컬 노트(리노트면 양쪽 다)에서만, 민감 이모지는 `nonSensitiveOnly` 계열에서 빼고,
   역할 제한은 내 역할이 맞을 때만. Recent는 연결별로 이 기기에(`axismundi.misskey.reaction-recent.{id}`).
+- **피커의 크기**(2027-01-01 misskey.io 실측: 커스텀 이모지 14,720개·549그룹, 로컬은 1개라 안 보였음):
+  - 피커는 메뉴를 열 때만 만든다(`matMenuContent`). mat-menu에 바로 넣은 내용은 메뉴를 안 열어도 노트마다 만들어져
+    렌더러가 4.7GB까지 불고 창이 멈췄다.
+  - 커스텀 그룹은 접힌 채 시작하고 펼칠 때만 그 그룹 타일을 그린다(`customFolded`, MkEmojiPicker의 폴더와 같음).
+    유니코드 그룹을 그룹별 JSON으로 나눠 접어 둔 것과 같은 이유. Mastodon 작성 창은 지금처럼 펼친 채.
+  - 검색은 커스텀 결과를 100개로 끊는다(`customSearchLimit`, MkEmojiPicker의 `max = 100`).
 - 화면 반영: 서버가 받은 뒤 같은 노트의 화면 속 사본 모두에 적용한다(onReacted·onUnreacted). 쓰기가 끝나면(중간
   단계가 실패해도) 노트를 다시 읽어 서버가 실제로 저장한 리액션으로 덮는다(`read` 이벤트). 서버는 보낸 것과 다른
   값을 저장할 수 있다: `likeOnly`·권한 없는 이모지·민감 이모지는 ❤(ReactionService.ts 127–160행). 다시 읽기가

@@ -35,6 +35,8 @@ export interface MisskeyMe {
 export interface MisskeySummary {
   instance: MisskeyInstance;
   me: MisskeyMe;
+  /** This app's default permissions the token lacks: Connections offers to ask for them in one approval. */
+  missingPermissions: string[];
   verifiedAgainst: string;
 }
 

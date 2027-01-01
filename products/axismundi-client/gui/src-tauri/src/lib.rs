@@ -126,6 +126,8 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             misskey::misskey_conversation,
             misskey::misskey_children,
             misskey::misskey_emojis,
+            misskey::misskey_react,
+            misskey::misskey_unreact,
             mastodon::mastodon_sign_in_cancel,
             mastodon::mastodon_routes,
             mastodon::mastodon_documents,

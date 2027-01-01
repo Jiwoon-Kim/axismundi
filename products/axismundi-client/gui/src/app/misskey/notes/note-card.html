@@ -16,11 +16,12 @@
     <div class="main">
       <app-misskey-note-header [note]="a" />
       <app-misskey-note-content [note]="a" [fold]="true" />
-      <!-- MkNote's footer, counts only until writing comes. -->
+      @if (a.reactionAcceptance !== "likeOnly") { <app-misskey-reactions [note]="a" [listed]="note()" [max]="chips" /> }
+      <!-- MkNote's footer: reply and renote are counts until writing them comes; the reaction button works. -->
       <footer>
         <span class="count" title="Reply"><mat-icon aria-label="Replies">reply</mat-icon>@if (a.repliesCount) { {{ a.repliesCount }} }</span>
         <span class="count" title="Renote"><mat-icon aria-label="Renotes">repeat</mat-icon>@if (a.renoteCount) { {{ a.renoteCount }} }</span>
-        @if (a.reactionCount) { <span class="count" title="Reactions"><mat-icon aria-label="Reactions">add_reaction</mat-icon>{{ a.reactionCount }}</span> }
+        <app-misskey-react-button [note]="note()" [appear]="a" />
       </footer>
     </div>
   </article>

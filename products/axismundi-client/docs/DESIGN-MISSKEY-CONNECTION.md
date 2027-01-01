@@ -24,7 +24,22 @@ Settings › Connections에서 Misskey API에 로그인하고, 그 연결이 무
   → 사용자가 서버 페이지에서 승인 → 브라우저가 `callback?session=`으로 옴 → 세션 id가 이 로그인의 것일 때만 받음(다른 값은 400, 대기 계속)
   → `POST /api/miauth/{session}/check`로 토큰 받기(서버가 한 번만 줌) → `/api/i`로 계정 확인 → 저장.
 - 거절 콜백이 없다. 거절하면 취소나 10분 시한까지 기다린다.
-- 요청 권한은 첫 화면이 쓰는 읽기만: `read:account`(`i`, 타임라인의 kind). 리액션 쓰기(`write:reactions`)는 그 기능을 넣을 때 추가한다.
+- MiAuth 토큰은 서버 페이지에서 **승인하는 순간** 만들어진다. 앱이 기다림을 취소한 뒤에 남은 브라우저 페이지에서
+  승인하면, 아무도 가져가지 않는 토큰이 서버에 남는다(세션 id를 버렸으므로 앱이 해지할 수도 없음). 2027-01-01
+  리액션 권한 시험에서 실제로 생겼다. 사용자는 Misskey 설정 › 액세스 토큰에서 지울 수 있다. Mastodon OAuth는
+  코드를 교환해야 토큰이 생기므로 이 문제가 없다. 그래서 대기 중 버튼은 "Cancel"이 아니라 "Stop waiting"이고,
+  승인하지 않을 거면 브라우저 탭도 닫으라고 안내한다.
+- 권한의 단위는 버튼이 아니라 **사용자가 하려는 일**이다(2027-01-01 결정). 기능마다 브라우저로 다시 보내지 않도록,
+  앱에 들어 있는 일상 기능의 권한을 새 연결 기본값으로 묶어 한 번에 요청한다(`misskey::DEFAULT_PERMISSIONS`).
+  지금은 `read:account`(`i`, 타임라인의 kind) + `write:reactions`. Drive가 들어오면 `read:drive`·`write:drive`를 함께
+  넣는다. 아직 앱에 없는 기능과 관리자 권한(`read:admin:*`)은 미리 받지 않는다.
+- 로그인 화면의 "Read only" 체크박스: `read:account`만(`READ_ONLY_PERMISSIONS`). 쓰기를 맡기기 싫은 사람의 선택지.
+- 다시 로그인(Sign in again)은 연결이 가진 권한을 유지한다(읽기 전용은 읽기 전용으로, 앱이 더는 묻지 않는 권한은 뺀다).
+- 기본값에 모자란 연결(읽기 전용, 또는 기본값이 늘기 전에 만든 연결)은 기능마다 묻지 않고 **권한 업데이트 한
+  흐름**으로 간다: Account 탭의 "Update permissions", 또는 그 기능을 처음 쓸 때 같은 흐름을 여는 확인창.
+  MiAuth를 **가진 권한 + 모자란 기본값 전부**로 다시 연다(`permissions_to_ask(.., update)`, 모자란 목록은
+  `missing_permissions`, IPC `missingPermissions`). 저장된 연결만, 같은 계정이어야 하고, 승인되면 새 토큰이 같은
+  연결 id를 이어받은 뒤 옛 토큰을 해지한다. 취소·실패면 옛 토큰·연결·보던 화면이 그대로다.
 - MiAuth 페이지는 권한을 빼는 선택지가 없으므로 "요청한 권한 = 토큰 권한"으로 저장한다(`/api/i`는 알려 주지 않음).
 
 ## 4. 저장과 해지
@@ -39,7 +54,7 @@ Settings › Connections에서 Misskey API에 로그인하고, 그 연결이 무
 - Overview: 서버(이름·주소·버전·MiAuth), 이 로그인(핸들·플래그와 역할·요청한 권한).
 - Account: `isAdmin`/`isModerator` 플래그, 할당된 `roles`, 합쳐진 `policies`를 **따로** 보여 준다.
   관찰(2026.12.1, 역할 없는 계정): admin과 alice의 `policies`가 같았다(39개 키). 플래그와 정책은 다른 사실이다.
-  역할 차이 비교는 리액션 단계(역할 제한 커스텀 이모지)에서 한다.
+  역할 제한 커스텀 이모지는 리액션 피커에서 `roles`의 id로 거른다(`checkReactionPermissions`).
 - Routes: 서버의 `POST /api/endpoints`(2026.12.1: 437개). 세 상태를 섞지 않는다:
   - **서버에 있음** = 목록에 있음.
   - **이 앱에서 씀** = `core::misskey::USED_ENDPOINTS`.

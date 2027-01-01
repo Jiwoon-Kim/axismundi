@@ -76,3 +76,15 @@ export async function emojiObjectUrl(read: () => Promise<ArrayBuffer>, signal: A
   const bytes = await read();
   return signal.aborted ? null : URL.createObjectURL(new Blob([bytes]));
 }
+
+/**
+ * One request for one image at a time: a reader asking while the same `key` is being read gets the same bytes, and
+ * the entry goes once they arrive or fail. Each reader makes (and revokes) its own object URL from them.
+ */
+export function sharedRead<T>(pending: Map<string, Promise<T>>, key: string, start: () => Promise<T>): Promise<T> {
+  const running = pending.get(key);
+  if (running) return running;
+  const read = start().finally(() => { if (pending.get(key) === read) pending.delete(key); });
+  pending.set(key, read);
+  return read;
+}

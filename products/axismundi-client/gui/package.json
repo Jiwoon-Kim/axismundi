@@ -18,6 +18,7 @@
     "@angular/material": "^22.2.7",
     "@angular/platform-browser": "^22.0.1",
     "@angular/router": "^22.0.1",
+    "@misskey-dev/emoji-data": "17.0.3",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-opener": "^2",
     "dompurify": "3.5.0",

@@ -26,12 +26,43 @@ pub const VERIFIED_AGAINST: &str = "2026.12.1";
 /// the Mastodon registration's, and the Microsoft Store listing's.
 pub const CLIENT_NAME: &str = crate::mastodon::CLIENT_NAME;
 
-/// What a new connection asks for: reading the account, which `i` and the timelines need
-/// (`kind: 'read:account'`). Writing (reactions, notes) is asked when that feature is added.
-pub const DEFAULT_PERMISSIONS: &[&str] = &["read:account"];
+/// Adding and removing reactions (`notes/reactions/create` and `delete`).
+pub const WRITE_REACTIONS: &str = "write:reactions";
+
+/// What a new connection asks for: what this app's everyday features need, together, so a feature does
+/// not send the person back to the browser. Reading the account (`i`, the timelines' `kind`) and
+/// reactions. A permission joins this list when the feature that needs it is in the app, not before.
+pub const DEFAULT_PERMISSIONS: &[&str] = &["read:account", WRITE_REACTIONS];
+
+/// A read-only connection, for someone who does not want this app to write: reading the account only.
+pub const READ_ONLY_PERMISSIONS: &[&str] = &["read:account"];
+
+/// Every permission this app may ask for. A sign-in never asks for anything else.
+pub const ASKABLE: &[&str] = DEFAULT_PERMISSIONS;
+
+/// What a sign-in asks for. A new connection: the defaults, or reading only. Signing in again: what the
+/// connection already had (those this app still asks for). `update`: that, with the defaults it lacks.
+pub fn permissions_to_ask(previous: Option<&[String]>, read_only: bool, update: bool) -> Vec<String> {
+    let start: Vec<String> = match previous {
+        Some(previous) => previous.iter().filter(|p| ASKABLE.contains(&p.as_str())).cloned().collect(),
+        None if read_only => READ_ONLY_PERMISSIONS.iter().map(|p| (*p).to_owned()).collect(),
+        None => DEFAULT_PERMISSIONS.iter().map(|p| (*p).to_owned()).collect(),
+    };
+    let mut asked: Vec<String> = READ_ONLY_PERMISSIONS.iter().map(|p| (*p).to_owned()).collect();
+    let added = if update { DEFAULT_PERMISSIONS } else { &[][..] };
+    for permission in start.iter().map(String::as_str).chain(added.iter().copied()) {
+        if !asked.iter().any(|p| p == permission) { asked.push(permission.to_owned()); }
+    }
+    asked
+}
+
+/// The defaults a connection's token lacks, which Connections offers to ask for.
+pub fn missing_permissions(granted: &[String]) -> Vec<String> {
+    DEFAULT_PERMISSIONS.iter().filter(|p| !granted.iter().any(|g| g == *p)).map(|p| (*p).to_owned()).collect()
+}
 
 /// The endpoints this app calls, so Connections can mark them in the server's list.
-pub const USED_ENDPOINTS: &[&str] = &["meta", "i", "endpoints", "i/revoke-token", "notes/timeline", "notes/show", "notes/conversation", "notes/children", "emojis"];
+pub const USED_ENDPOINTS: &[&str] = &["meta", "i", "endpoints", "i/revoke-token", "notes/timeline", "notes/show", "notes/conversation", "notes/children", "emojis", "notes/reactions/create", "notes/reactions/delete"];
 
 /// What discovery found at `/api/meta`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -385,6 +416,21 @@ mod tests {
         assert!(instance_from(&base, &json!({"title": "x"})).is_err());
         let found = instance_from(&base, &json!({"version": "2026.12.1", "name": "", "features": {"miauth": true}})).unwrap();
         assert_eq!(found, Instance { base: "https://misskey.test".into(), name: None, version: "2026.12.1".into(), miauth: true });
+    }
+
+    #[test]
+    fn a_sign_in_asks_for_the_defaults_keeps_what_it_had_and_updates_to_the_defaults() {
+        let both = vec!["read:account".to_owned(), WRITE_REACTIONS.to_owned()];
+        let read = vec!["read:account".to_owned()];
+        assert_eq!(permissions_to_ask(None, false, false), both, "a new connection: reading and reactions together");
+        assert_eq!(permissions_to_ask(None, true, false), read, "or reading only");
+        assert_eq!(permissions_to_ask(Some(&read), false, false), read, "signing in again keeps a read-only connection read-only");
+        assert_eq!(permissions_to_ask(Some(&both), false, false), both);
+        assert_eq!(permissions_to_ask(Some(&read), false, true), both, "an update adds the defaults it lacks");
+        assert_eq!(permissions_to_ask(Some(&["write:drive".to_owned()]), false, false), read,
+            "a permission this app does not ask for is not carried over");
+        assert_eq!(missing_permissions(&read), vec![WRITE_REACTIONS]);
+        assert!(missing_permissions(&both).is_empty());
     }
 
     #[test]

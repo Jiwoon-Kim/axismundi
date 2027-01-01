@@ -7,6 +7,9 @@ import { MatIcon } from "@angular/material/icon";
 import { MatProgressBar } from "@angular/material/progress-bar";
 import { invoke } from "@tauri-apps/api/core";
 import { MisskeyMfm } from "../mfm/mfm";
+import { MisskeyReactButton } from "../reactions/react-button";
+import { MisskeyReacting } from "../reactions/reacting";
+import { MisskeyReactionsViewer } from "../reactions/reactions-viewer";
 import { MisskeyServer } from "../misskey-server";
 import { MisskeyNoteContent } from "./note-content";
 import { MisskeyNoteSub } from "./note-sub";
@@ -25,7 +28,8 @@ import {
  * "notes before/after by this user" buttons, and no remote-content caution with its link to the original.
  */
 @Component({
-  imports: [MatButton, MatIconButton, MatIcon, MatProgressBar, MisskeyAvatar, MisskeyMfm, MisskeyNoteContent, MisskeyNoteSub],
+  imports: [MatButton, MatIconButton, MatIcon, MatProgressBar, MisskeyAvatar, MisskeyMfm, MisskeyNoteContent, MisskeyNoteSub,
+    MisskeyReactionsViewer, MisskeyReactButton],
   templateUrl: "./note-page.html",
   styleUrl: "./note-page.css",
 })
@@ -47,7 +51,9 @@ export class MisskeyNotePage {
   private generation = 0;
   private readonly inApp = ((this.location.getState() as {navigationId?: number} | null)?.navigationId ?? 1) > 1;
 
-  protected readonly appear = computed(() => { const note = this.note(); return note ? appearNote(note) : null; });
+  private readonly reacting = inject(MisskeyReacting);
+  /** The note reacted to, with this account's reactions since it was shown. */
+  protected readonly appear = computed(() => { const note = this.note(); return note ? this.reacting.view(appearNote(note)) : null; });
   protected readonly renote = computed(() => { const note = this.note(); return !!note && isPureRenote(note); });
   protected readonly hasConversation = computed(() => { const a = this.appear(); return !!a && hasConversation(a); });
 

@@ -3,12 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { MastodonServer } from "../mastodon-server";
 import { errorText } from "../admin/admin-model";
 import { type MastodonCustomEmoji, readRecent, rememberRecent } from "./emoji-picker-model";
+import { type CustomEmojiState, EmojiPickerSource, MastodonEmojiTile } from "./emoji-picker-source";
 
-export type CustomEmojiState =
-  | {state: "idle"}
-  | {state: "loading"}
-  | {state: "ready"; emojis: MastodonCustomEmoji[]}
-  | {state: "error"; message: string};
+export type { CustomEmojiState } from "./emoji-picker-source";
 
 /**
  * The connected server's custom emoji for the composer's picker, read when the picker first opens (as Mastodon web
@@ -17,14 +14,17 @@ export type CustomEmojiState =
  * it on this device, per connection.
  */
 @Service()
-export class CustomEmojis {
+export class CustomEmojis extends EmojiPickerSource {
   private readonly server = inject(MastodonServer);
+  readonly connection = this.server.connectionId;
+  readonly tile = MastodonEmojiTile;
   readonly list = signal<CustomEmojiState>({state: "idle"});
   readonly recent = signal<string[]>([]);
   private connectionId: number | null = null;
   private generation = 0;
 
   constructor() {
+    super();
     effect(() => {
       const id = this.server.connectionId();
       untracked(() => this.settle(id));

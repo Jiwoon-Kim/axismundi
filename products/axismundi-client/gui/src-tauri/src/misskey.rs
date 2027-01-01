@@ -24,6 +24,9 @@ use crate::mastodon::{callback_query, page, respond, WAIT};
 pub struct Summary {
     pub instance: Instance,
     pub me: Me,
+    /// This app's default permissions the token lacks (a read-only connection, or one made before they were
+    /// the defaults); Connections offers to ask for them.
+    pub missing_permissions: Vec<String>,
     /// The Misskey release this client was checked against; shown beside the server's.
     pub verified_against: &'static str,
 }
@@ -102,7 +105,8 @@ fn probe(base: &str) -> Result<Instance, String> {
 fn active(client: misskey::Client) -> Result<(Connected, Active), String> {
     let (me, document) = client.me().map_err(|error| crate::connection::failure("Misskey", &error))?;
     let instance = client.instance().clone();
-    let summary = Summary { instance: instance.clone(), me: me.clone(), verified_against: misskey::VERIFIED_AGAINST };
+    let missing_permissions = misskey::missing_permissions(&me.permissions);
+    let summary = Summary { instance: instance.clone(), me: me.clone(), missing_permissions, verified_against: misskey::VERIFIED_AGAINST };
     let connected = Connected::misskey(me.username.clone(), instance.base.clone(), summary, document);
     let active = Active::misskey((instance.base.clone(), me.username.clone(), crate::saved::MISSKEY_MIAUTH), client);
     Ok((connected, active))
@@ -115,6 +119,8 @@ fn active(client: misskey::Client) -> Result<(Connected, Active), String> {
 pub async fn misskey_sign_in<R: tauri::Runtime>(
     remember_sign_in: Option<bool>,
     saved_key: Option<String>,
+    read_only: Option<bool>,
+    update_permissions: Option<bool>,
     app: tauri::AppHandle<R>,
     state: tauri::State<'_, Connection>,
 ) -> Result<Connected, String> {
@@ -130,6 +136,10 @@ pub async fn misskey_sign_in<R: tauri::Runtime>(
         }
         None => None,
     };
+    let update = update_permissions.unwrap_or(false);
+    if update && saved.is_none() {
+        return Err("Only a saved connection can have its permissions updated.".into());
+    }
     let cancel = Arc::new(AtomicBool::new(false));
     let (base, epoch, previous_secret) = {
         let mut guard = state.lock()?;
@@ -148,6 +158,10 @@ pub async fn misskey_sign_in<R: tauri::Runtime>(
     // A saved connection that did not restore (its server was down, say) has no live client, but its
     // stored token may still be valid: it is the one the new token replaces, so it is revoked too.
     let previous_secret = previous_for(previous_secret, saved_key.as_deref(), &crate::saved::Vault::platform());
+    // A new connection asks for the defaults (or reading only); signing in again keeps what the connection
+    // could do; an update adds the defaults it lacks.
+    let permissions = misskey::permissions_to_ask(previous_secret.as_ref().map(|secret| secret.permissions.as_slice()),
+        read_only.unwrap_or(false), update);
     let release = |state: &Connection| {
         if let Ok(mut guard) = state.lock() {
             if guard.oauth_cancel.as_ref().is_some_and(|current| Arc::ptr_eq(current, &cancel)) {
@@ -159,12 +173,12 @@ pub async fn misskey_sign_in<R: tauri::Runtime>(
     let waiting = Arc::clone(&cancel);
     let result = tauri::async_runtime::spawn_blocking(move || -> Result<(Secret, Connected, Active), String> {
         let instance = probe(&base)?;
-        let permissions = misskey::DEFAULT_PERMISSIONS;
-        let token = authorize(&instance, permissions, |url| {
+        let asked: Vec<&str> = permissions.iter().map(String::as_str).collect();
+        let token = authorize(&instance, &asked, |url| {
             use tauri_plugin_opener::OpenerExt as _;
             opener.opener().open_url(url, None::<&str>).map_err(|error| format!("Could not open the browser: {error}"))
         }, &waiting)?;
-        let secret = Secret { base: instance.base.clone(), token, permissions: permissions.iter().map(|p| (*p).to_owned()).collect() };
+        let secret = Secret { base: instance.base.clone(), token, permissions };
         let (connected, active) = checked(secret.clone(), |secret| active(misskey::Client::new(secret, instance)), revoke_in_background)?;
         Ok((secret, connected, active))
     }).await.map_err(|_| "Sign-in did not complete".to_string()).and_then(|inner| inner);
@@ -312,12 +326,36 @@ pub async fn misskey_emojis(connection_id: u32, state: tauri::State<'_, Connecti
     read(&state, connection_id, notes::emojis).await
 }
 
+/// Reacts to a note (`notes/reactions/create`). Refused here, before any request, when the connection's
+/// token was not made with `write:reactions`: the person is asked to approve it first.
+#[tauri::command]
+pub async fn misskey_react(connection_id: u32, note_id: String, reaction: String, state: tauri::State<'_, Connection>) -> Result<(), String> {
+    write(&state, connection_id, misskey::WRITE_REACTIONS, move |client| notes::react(client, &note_id, &reaction)).await
+}
+
+/// Takes this account's reaction off a note (`notes/reactions/delete`), with the same check.
+#[tauri::command]
+pub async fn misskey_unreact(connection_id: u32, note_id: String, state: tauri::State<'_, Connection>) -> Result<(), String> {
+    write(&state, connection_id, misskey::WRITE_REACTIONS, move |client| notes::unreact(client, &note_id)).await
+}
+
 /// The server's `/api.json`, read as endpoints with their documented permission, login and internal
 /// flag. Fetched when Connections asks, not at sign-in: it is about 1.3 MB.
 #[tauri::command]
 pub async fn misskey_api_document(connection_id: u32, state: tauri::State<'_, Connection>) -> Result<misskey::ApiDocument, String> {
     let client = client_of(&state, connection_id)?;
     tauri::async_runtime::spawn_blocking(move || client.api_document())
+        .await.map_err(|_| "The request did not complete".to_string())?
+        .map_err(|error| crate::connection::failure("Misskey", &error))
+}
+
+async fn write<T: Send + 'static>(state: &Connection, connection_id: u32, permission: &str,
+    call: impl FnOnce(&misskey::Client) -> Result<T, axismundi_client_core::Error> + Send + 'static) -> Result<T, String> {
+    let client = client_of(state, connection_id)?;
+    if !client.secret().permissions.iter().any(|granted| granted == permission) {
+        return Err(format!("This connection was not approved for {permission}."));
+    }
+    tauri::async_runtime::spawn_blocking(move || call(&client))
         .await.map_err(|_| "The request did not complete".to_string())?
         .map_err(|error| crate::connection::failure("Misskey", &error))
 }
@@ -483,11 +521,14 @@ mod tests {
     fn misskey_fixture_matches_the_ipc_contract() {
         let instance = Instance { base: "https://localhost:18892".into(), name: None, version: "2026.12.1".into(), miauth: true };
         let policies = serde_json::json!({"gtlAvailable": true, "ltlAvailable": true, "canPublicNote": true, "mentionLimit": 20, "canInvite": false, "inviteLimit": 0});
+        // The administrator's connection has the defaults; alice's was made read-only, so it lacks reactions.
         let connected = |id: &str, username: &str, admin: bool| {
             let account = serde_json::json!({"id": id, "username": username, "name": null, "avatarUrl": null,
                 "isAdmin": admin, "isModerator": admin, "roles": [], "policies": policies});
-            let me = misskey::me_from(&account, &instance, vec!["read:account".into()]).unwrap();
-            let summary = Summary { instance: instance.clone(), me, verified_against: misskey::VERIFIED_AGAINST };
+            let permissions = if admin { misskey::DEFAULT_PERMISSIONS } else { misskey::READ_ONLY_PERMISSIONS };
+            let me = misskey::me_from(&account, &instance, permissions.iter().map(|p| (*p).to_owned()).collect()).unwrap();
+            let missing_permissions = misskey::missing_permissions(&me.permissions);
+            let summary = Summary { instance: instance.clone(), me, missing_permissions, verified_against: misskey::VERIFIED_AGAINST };
             serde_json::to_value(Connected::misskey(username.into(), instance.base.clone(), summary, serde_json::json!({"username": username}))).unwrap()
         };
         let actual = serde_json::json!({

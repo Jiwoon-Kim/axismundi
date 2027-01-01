@@ -4,6 +4,8 @@ import { type MatDialog, type MatDialogRef } from "@angular/material/dialog";
 import { MatIcon } from "@angular/material/icon";
 import { MatDivider } from "@angular/material/divider";
 import { MatMenu, MatMenuItem, MatMenuTrigger } from "@angular/material/menu";
+import { CustomEmojis } from "./custom-emojis";
+import { EmojiPickerSource } from "./emoji-picker-source";
 import { EmojiPicker, type EmojiPick } from "./emoji-picker";
 import { MatTooltip } from "@angular/material/tooltip";
 import { MastodonText } from "../timeline/mastodon-content";
@@ -32,6 +34,8 @@ import { Composer } from "./composer";
     ApImageComponent, EmojiPicker],
   templateUrl: "./compose-dialog.html",
   styleUrl: "./compose-dialog.css",
+  // The picker reads this server's custom emoji and this connection's Recent.
+  providers: [{provide: EmojiPickerSource, useExisting: CustomEmojis}],
   host: {"(keydown.escape)": "escape($event)"},
 })
 export class ComposeDialog {

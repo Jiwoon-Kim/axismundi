@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emojiObjectUrl, emojiUrl, httpUrl, mentionText, parseMfm, urlParts, urlsOf } from "./mfm-model.ts";
+import { emojiObjectUrl, emojiUrl, sharedRead, httpUrl, mentionText, parseMfm, urlParts, urlsOf } from "./mfm-model.ts";
 
 test("mfm-js reads bold, links, mentions, tags, emoji and functions", () => {
   const nodes = parseMfm("A **bold** word, @alice and @carol@other.test, #tag :blobcat: $[spin turning] [site](https://example.org) https://m.test/notes/1");
@@ -55,4 +55,19 @@ test("an emoji image read after its view closed makes no object URL", async () =
     assert.deepEqual(made, [], "nothing to revoke later");
     assert.equal(await emojiObjectUrl(async () => new ArrayBuffer(4), new AbortController().signal), "blob:test/0");
   } finally { URL.createObjectURL = create; }
+});
+
+test("the same image is read once while it is being read, and again after", async () => {
+  const pending = new Map<string, Promise<number>>();
+  let reads = 0, answer!: (value: number) => void;
+  const start = () => { reads++; return new Promise<number>(done => { answer = done; }); };
+  const a = sharedRead(pending, "1 https://m.test/e", start), b = sharedRead(pending, "1 https://m.test/e", start);
+  assert.equal(reads, 1);
+  sharedRead(pending, "2 https://m.test/e", async () => { reads++; return 0; });
+  assert.equal(reads, 2, "another connection reads for itself");
+  answer(7);
+  assert.deepEqual(await Promise.all([a, b]), [7, 7]);
+  assert.equal(pending.has("1 https://m.test/e"), false);
+  await sharedRead(pending, "1 https://m.test/e", async () => { reads++; return 8; });
+  assert.equal(reads, 3);
 });

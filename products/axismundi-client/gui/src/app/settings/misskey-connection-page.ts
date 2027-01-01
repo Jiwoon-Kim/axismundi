@@ -42,7 +42,16 @@ export class MisskeyConnectionPage {
   protected readonly item = computed(() =>
     this.connection.connections().find(item => String(item.id) === this.params().get("id")) ?? null);
   protected readonly summary = computed(() => this.item()?.misskey ?? null);
+  protected readonly updateError = signal("");
   protected readonly tabIndex = computed(() => Math.max(0, tabs.indexOf(this.query().get("tab") as typeof tabs[number])));
+  /** Asks for the app's default permissions this connection lacks, in one MiAuth approval. */
+  protected async updatePermissions(): Promise<void> {
+    const item = this.item();
+    if (!item) return;
+    this.updateError.set("");
+    const error = await this.connection.updateMisskeyPermissions(item.id);
+    if (error && error !== "cancelled") this.updateError.set(error);
+  }
   protected readonly accountLabel = accountLabel;
   protected readonly versionNote = versionNote;
   protected readonly evidence = evidence;

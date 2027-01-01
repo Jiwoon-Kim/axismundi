@@ -1,12 +1,10 @@
-import { NgTemplateOutlet } from "@angular/common";
+import { NgComponentOutlet, NgTemplateOutlet } from "@angular/common";
 import { Component, ElementRef, computed, effect, inject, output, signal, untracked, viewChild } from "@angular/core";
 import { MatButton } from "@angular/material/button";
 import { MatIcon } from "@angular/material/icon";
-import { MastodonText } from "../timeline/mastodon-content";
-import { MastodonServer } from "../mastodon-server";
 import { UnicodeCatalogue } from "../../emoji/unicode-catalogue";
 import { type SubgroupRun, type UnicodeEmoji, type UnicodeGroupName, UNICODE_GROUPS, searchUnicode, subgroupRuns } from "../../emoji/unicode-catalogue-model";
-import { CustomEmojis } from "./custom-emojis";
+import { EmojiPickerSource } from "./emoji-picker-source";
 import { type MastodonCustomEmoji, RECENT_SHOWN, customGroups, searchEmojis } from "./emoji-picker-model";
 
 /** What a tile is: one of the server's custom emoji, or a Unicode sequence from the bundled catalogue. */
@@ -27,15 +25,14 @@ export type EmojiPick = {pick: PickerEmoji; keepOpen: boolean};
  */
 @Component({
   selector: "app-mastodon-emoji-picker",
-  imports: [NgTemplateOutlet, MatButton, MatIcon, MastodonText],
+  imports: [NgTemplateOutlet, NgComponentOutlet, MatButton, MatIcon],
   templateUrl: "./emoji-picker.html",
   styleUrl: "./emoji-picker.css",
 })
 export class EmojiPicker {
-  protected readonly emojis = inject(CustomEmojis);
+  protected readonly emojis = inject(EmojiPickerSource);
   private readonly catalogue = inject(UnicodeCatalogue);
-  private readonly server = inject(MastodonServer);
-  protected readonly connectionId = computed(() => this.server.connectionId());
+  protected readonly connectionId = computed(() => this.emojis.connection());
   protected readonly groups = UNICODE_GROUPS;
   readonly picked = output<EmojiPick>();
   protected readonly query = signal("");

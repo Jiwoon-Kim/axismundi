@@ -148,17 +148,21 @@
   <section aria-labelledby="misskey-sign-in">
     <h2 id="misskey-sign-in">Sign in to the Misskey API</h2>
     <p>Your browser opens {{ misskey }}. Sign in and approve there (MiAuth); Axismundi never sees the password.
-       This connection asks to read the account only (read:account).</p>
+       @if (misskeyReadOnly()) { This connection asks to read the account only (read:account). }
+       @else { This connection asks to read the account and to add and remove reactions (read:account, write:reactions). }</p>
     <div class="browser-sign-in">
       @if (connection.busy() === "browser") {
-        <p role="status">Waiting for the browser…</p>
-        <button matButton="outlined" type="button" (click)="connection.cancelBrowserSignIn()">Cancel</button>
+        <!-- MiAuth has no refusal and no way to withdraw the request: stopping here ends the app's wait only. -->
+        <p role="status">Waiting for the browser… If you will not approve, close that browser tab as well: it can still approve.</p>
+        <button matButton="outlined" type="button" (click)="connection.cancelBrowserSignIn()">Stop waiting</button>
       } @else {
         <button matButton="filled" type="button" [disabled]="!!connection.busy()" (click)="signInWithBrowser('misskey')">Sign in with browser</button>
       }
     </div>
     <mat-checkbox [checked]="rememberSignIn() && connection.canStoreSecrets()" [disabled]="!connection.canStoreSecrets() || !!connection.busy()"
                   (change)="rememberSignIn.set($event.checked)">Remember this sign-in on this device</mat-checkbox>
+    <mat-checkbox [checked]="misskeyReadOnly()" [disabled]="!!connection.busy()"
+                  (change)="misskeyReadOnly.set($event.checked)">Read only: do not allow reactions</mat-checkbox>
   </section>
 }
 

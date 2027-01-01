@@ -41,10 +41,11 @@
               @if (visibility(a); as mark) { <mat-icon [attr.aria-label]="mark.label" [title]="mark.label">{{ mark.icon }}</mat-icon> }
               @if (a.localOnly) { <mat-icon aria-label="Local only" title="Local only">public_off</mat-icon> }
             </div>
+            @if (a.reactionAcceptance !== "likeOnly") { <app-misskey-reactions [note]="a" [listed]="note()" /> }
             <div class="counts">
               <span title="Reply"><mat-icon aria-label="Replies">reply</mat-icon>@if (a.repliesCount) { {{ a.repliesCount }} }</span>
               <span title="Renote"><mat-icon aria-label="Renotes">repeat</mat-icon>@if (a.renoteCount) { {{ a.renoteCount }} }</span>
-              @if (a.reactionCount) { <span title="Reactions"><mat-icon aria-label="Reactions">add_reaction</mat-icon>{{ a.reactionCount }}</span> }
+              @if (note(); as listed) { <app-misskey-react-button [note]="listed" [appear]="a" /> }
             </div>
           </footer>
         </article>

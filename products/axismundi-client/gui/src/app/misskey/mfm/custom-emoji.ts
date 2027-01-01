@@ -1,6 +1,17 @@
-import { Component, computed, effect, input, resource } from "@angular/core";
+import { Component, Service, computed, effect, inject, input, resource } from "@angular/core";
 import { invoke } from "@tauri-apps/api/core";
-import { emojiObjectUrl } from "./mfm-model";
+import { emojiObjectUrl, sharedRead } from "./mfm-model";
+
+/** The bytes of emoji images being read, shared by connection and URL (a note's text, its reactions, the picker). */
+@Service()
+export class MisskeyEmojiBytes {
+  private readonly pending = new Map<string, Promise<ArrayBuffer>>();
+
+  read(url: string, connectionId: number | null): Promise<ArrayBuffer> {
+    return sharedRead(this.pending, `${connectionId ?? ""} ${url}`,
+      () => invoke<ArrayBuffer>("read_ap_image", {url, followRedirects: false, connectionId}));
+  }
+}
 
 /**
  * MkCustomEmoji: one custom emoji, by the image URL its caller resolved, through the Rust image loader (no
@@ -22,9 +33,10 @@ export class MisskeyCustomEmoji {
   readonly url = input<string | null>(null);
   readonly connectionId = input<number | null>(null);
   protected readonly alt = computed(() => `:${this.name()}:`);
+  private readonly bytes = inject(MisskeyEmojiBytes);
   private readonly image = resource({
-    params: () => { const url = this.url(); return url ? {url, followRedirects: false, connectionId: this.connectionId()} : undefined; },
-    loader: ({params, abortSignal}) => emojiObjectUrl(() => invoke<ArrayBuffer>("read_ap_image", params), abortSignal),
+    params: () => { const url = this.url(); return url ? {url, connectionId: this.connectionId()} : undefined; },
+    loader: ({params, abortSignal}) => emojiObjectUrl(() => this.bytes.read(params.url, params.connectionId), abortSignal),
   });
   protected readonly src = computed(() => this.image.hasValue() ? this.image.value() ?? null : null);
 

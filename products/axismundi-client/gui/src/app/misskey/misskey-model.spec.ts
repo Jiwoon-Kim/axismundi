@@ -16,6 +16,9 @@ test("the IPC shape carries the instance, the account and its token's permission
   assert.equal(alice.mastodon, null);
   assert.equal(alice.misskey.instance.version, "2026.12.1");
   assert.deepEqual(alice.misskey.me.permissions, ["read:account"]);
+  assert.deepEqual(alice.misskey.missingPermissions, ["write:reactions"], "a read-only connection lacks the default reactions");
+  assert.deepEqual(admin.misskey.me.permissions, ["read:account", "write:reactions"]);
+  assert.deepEqual(admin.misskey.missingPermissions, []);
   assert.equal(instanceLabel(alice.misskey.instance), "localhost:18892 · Misskey 2026.12.1");
   assert.equal(versionNote(alice.misskey), "Checked against Misskey 2026.12.1");
   // Measured on 2026.12.1: with no role assigned, the administrator's policies are alice's.

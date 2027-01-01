@@ -241,6 +241,29 @@ export class ConnectionService {
     }
   }
 
+  /**
+   * Updates a live Misskey API connection's permissions: MiAuth in the browser with what it has and the app's defaults
+   * it lacks, in one approval, as the same account; the new token replaces the old one. Stopped or failed, nothing
+   * changes: the old token, the connection and what it shows stay. Returns the error to show, "cancelled", or null
+   * once approved.
+   */
+  async updateMisskeyPermissions(connectionId: number): Promise<string | null> {
+    const key = this.connections().find(item => item.id === connectionId)?.saved_key;
+    if (!key) return "This connection is not saved on this device. Sign in again with “Remember this sign-in”.";
+    if (this.busy()) return "Another sign-in is open in the browser.";
+    this.busy.set("browser");
+    try {
+      const updated = await invoke<Connected>("misskey_sign_in", {rememberSignIn: true, savedKey: key, updatePermissions: true});
+      this.connections.update(list => list.map(item => item.id === updated.id ? updated : item));
+      return null;
+    } catch (error) {
+      const message = String(error);
+      return message === "Sign-in cancelled" ? "cancelled" : message;
+    } finally {
+      this.busy.set(null);
+    }
+  }
+
   /** Removes a saved sign-in and its secret; a Mastodon API token is also revoked on the server. */
   async forgetSaved(key: string): Promise<void> {
     try {
@@ -318,12 +341,13 @@ export class ConnectionService {
   }
 
   /** Signs in to the discovered Mastodon or Misskey API in the system browser; resolves when it returns. */
-  async signInWithBrowser(rememberSignIn = true, service: "mastodon" | "misskey" = "mastodon"): Promise<void> {
+  /** `readOnly`: a Misskey API connection that asks to read the account only, not the app's default writes. */
+  async signInWithBrowser(rememberSignIn = true, service: "mastodon" | "misskey" = "mastodon", readOnly = false): Promise<void> {
     if (this.busy()) return;
     this.error.set("");
     this.busy.set("browser");
     try {
-      const added = await invoke<Connected>(service === "misskey" ? "misskey_sign_in" : "mastodon_sign_in", {rememberSignIn, savedKey: null, scopes: null});
+      const added = await invoke<Connected>(service === "misskey" ? "misskey_sign_in" : "mastodon_sign_in", {rememberSignIn, savedKey: null, scopes: null, readOnly});
       const unsaved = added.errors.find(message => message.startsWith("Not saved on this device"));
       if (unsaved) this.notice.set(unsaved);
       this.connections.update(list => [...list.filter(item => item.id !== added.id), added]);

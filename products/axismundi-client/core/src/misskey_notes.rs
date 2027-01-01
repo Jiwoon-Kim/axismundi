@@ -141,11 +141,28 @@ pub struct CustomEmoji {
     pub url: String,
     pub category: Option<String>,
     pub aliases: Vec<String>,
+    /// Usable as a reaction only on this server's notes (`checkReactionPermissions`).
+    pub local_only: bool,
+    /// Not a reaction on a note that accepts only non-sensitive ones.
+    pub is_sensitive: bool,
+    /// When not empty, only accounts with one of these roles may react with it.
+    pub role_ids_that_can_be_used_this_emoji_as_reaction: Vec<String>,
 }
 
 /// `emojis`: this server's custom emoji (public, no permission), as Misskey web loads them once.
 pub fn emojis(client: &Client) -> Result<Vec<CustomEmoji>, Error> {
     emojis_from(client.call("emojis", &json!({}))?)
+}
+
+/// `notes/reactions/create`: reacts to a note with a Unicode emoji or `:name:` (one of this server's).
+/// Misskey keeps one reaction per account and note, so changing it is delete then create.
+pub fn react(client: &Client, note_id: &str, reaction: &str) -> Result<(), Error> {
+    client.call("notes/reactions/create", &json!({"noteId": note_id, "reaction": reaction})).map(drop)
+}
+
+/// `notes/reactions/delete`: takes this account's reaction off a note.
+pub fn unreact(client: &Client, note_id: &str) -> Result<(), Error> {
+    client.call("notes/reactions/delete", &json!({"noteId": note_id})).map(drop)
 }
 
 fn emojis_from(value: Value) -> Result<Vec<CustomEmoji>, Error> {
@@ -248,8 +265,13 @@ mod tests {
     #[test]
     fn the_server_emoji_list_reads_by_name() {
         let list = emojis_from(json!({"emojis": [{"aliases": ["cat"], "name": "blobcat", "category": null,
-            "url": "https://m.test/files/blobcat"}]})).unwrap();
+            "url": "https://m.test/files/blobcat"}, {"aliases": [], "name": "secret", "category": null, "url": "https://m.test/files/s",
+            "localOnly": true, "isSensitive": true, "roleIdsThatCanBeUsedThisEmojiAsReaction": ["r1"]}]})).unwrap();
         assert_eq!((list[0].name.as_str(), list[0].aliases.as_slice()), ("blobcat", &["cat".to_owned()][..]));
+        assert!(!list[0].local_only && !list[0].is_sensitive && list[0].role_ids_that_can_be_used_this_emoji_as_reaction.is_empty(),
+            "the restrictions are left out when they do not apply");
+        assert!(list[1].local_only && list[1].is_sensitive);
+        assert_eq!(list[1].role_ids_that_can_be_used_this_emoji_as_reaction, vec!["r1"]);
         assert!(matches!(emojis_from(json!([])), Err(Error::Shape(_))), "an answer without the list is not read as empty");
     }
 

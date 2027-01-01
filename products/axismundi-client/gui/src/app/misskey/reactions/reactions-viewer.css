@@ -1,0 +1,20 @@
+/* MkReactionsViewer: chips wrap with 4px between; nothing when there are none. */
+:host { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-block-start: 6px; }
+:host(:empty) { display: none; }
+/* The chip at Misskey's default size (reactionsDisplaySize 'medium'). A button takes the UA's font, not its parent's:
+   the app's text stack is named so the emoji font from Appearance draws Unicode chips, as in the picker's tiles. */
+.chip { display: inline-flex; align-items: center; justify-content: center; block-size: 42px; padding: 0 6px;
+  border: 0; border-radius: 6px; background: none; color: var(--mat-sys-on-surface); cursor: default;
+  font-family: var(--mat-sys-body-large-font); font-size: 1.5em; }
+.chip.usable { background: var(--mat-sys-surface-container-highest); cursor: pointer; }
+.chip.usable:hover { background: color-mix(in srgb, var(--mat-sys-on-surface) 10%, var(--mat-sys-surface-container-highest)); }
+.chip.reacted, .chip.reacted:hover { background: var(--mat-sys-primary-container); color: var(--mat-sys-primary);
+  box-shadow: 0 0 0 1px var(--mat-sys-primary) inset; }
+.chip.reacted .count { color: var(--mat-sys-primary); }
+.chip:focus-visible { outline: 2px solid var(--mat-sys-primary); outline-offset: 2px; }
+.chip[aria-disabled="true"].usable { opacity: 0.6; }
+.glyph { line-height: 1; }
+.icon { pointer-events: none; }
+.icon ::ng-deep img { max-inline-size: 70px; object-fit: contain; }
+.count { margin-inline-start: 4px; font-size: 0.7em; line-height: 42px; }
+.more { font: var(--mat-sys-label-large); color: var(--mat-sys-primary); padding: 0 8px; text-decoration: none; }

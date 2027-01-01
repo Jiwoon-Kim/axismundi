@@ -56,14 +56,44 @@ MkMediaList, MkMediaImage, MkCwButton, MkPoll, `utility/paginator.ts`, `frontend
   `app-misskey-custom-emoji`만 재사용한다.
 - 이름은 `parseSimple`(글자·이모지만, 한 줄)로 그린다. URL 4개 이상 접기 규칙도 이제 센다.
 
+## 리액션
+
+- 근거: MkReactionsViewer(.reaction).vue, MkReactionIcon.vue, use-note.ts(toggleReact·undoReact),
+  use-note-capture.ts(onReacted·onUnreacted), check-reaction-permissions.ts, frontend-shared의 emoji-name.ts·emojilist.ts.
+- 보기는 노트 읽기 권한만으로 된다(`reactions`, `reactionEmojis`, `myReaction`). 쓰기는 `write:reactions`가 있어야
+  하고(새 연결의 기본 권한), Rust가 요청 전에 막는다(`misskey_react`·`misskey_unreact`). 읽기 전용·옛 연결은 첫
+  시도에서 권한 업데이트(모자란 기본값 전부)를 권한다. 브라우저를 기다리는 동안 스낵바의 "Stop waiting"으로 앱의
+  기다림만 끝낼 수 있다(MiAuth엔 거절·철회가 없어 탭을 닫으라고 안내).
+- 연결: 누른 순간의 연결 id를 잡고, 변경·삭제 확인창이나 승인을 거친 뒤에도 그 연결이 보이는 중일 때만 쓴다.
+  권한 확인보다 이 확인이 먼저다(다른 연결로 바뀐 뒤 엉뚱한 권한 업데이트 창이 뜨지 않게).
+- 칩: 보이던 칩은 자리를 지키고, 나머지는 많은 순(같으면 jsonb 키 순서: 짧은 키 먼저, 그다음 바이트).
+  타임라인은 16개, 상세는 전부. 내 리액션은 항상 보이고 표시된다. 누를 수 있는 칩은 이 서버의 커스텀 이모지(목록에
+  아직 있는 것)와 Misskey 목록에 있는 유니코드 이모지뿐이다. 다른 서버의 이모지는 누를 수 없다. 커스텀 칩에도
+  피커와 같은 사용 조건(local-only·민감·역할)을 적용한다(`canUseChip`). **NON-STANDARD**: Misskey 웹은 칩에서 이
+  검사를 TODO로 남겨 둬서, 권한 없는 칩을 누르면 서버는 ❤로 바꿔 저장한다.
+- 누르기: 내 리액션이 없으면 바로 추가. 있으면 "Really change/delete your reaction?"을 묻고 delete(→ 다르면 create).
+  푸터 −는 묻지 않고 지운다. `likeOnly` 노트는 하트 버튼(❤️)과 개수만, 칩 없음.
+- 이미지: 로컬 `:name@.:`는 서버 목록, 원격 `:name@host:`는 노트의 `reactionEmojis["name@host"]`. 이름이 같아도
+  서버가 다르면 다른 이미지다. URL은 http/https만. 이미지 바이트 요청은 (연결, URL)마다 진행 중인 것 하나를
+  같이 쓰고, Blob URL은 그리는 컴포넌트마다 만들고 해제한다.
+- 피커: 작성 창의 피커(`EmojiPicker`)를 Misskey 출처(`MisskeyPickerEmojis`)로 연다. 커스텀 이모지는 열린 노트
+  기준으로 거른다: local-only는 로컬 노트(리노트면 양쪽 다)에서만, 민감 이모지는 `nonSensitiveOnly` 계열에서 빼고,
+  역할 제한은 내 역할이 맞을 때만. Recent는 연결별로 이 기기에(`axismundi.misskey.reaction-recent.{id}`).
+- 화면 반영: 서버가 받은 뒤 같은 노트의 화면 속 사본 모두에 적용한다(onReacted·onUnreacted). 쓰기가 끝나면(중간
+  단계가 실패해도) 노트를 다시 읽어 서버가 실제로 저장한 리액션으로 덮는다(`read` 이벤트). 서버는 보낸 것과 다른
+  값을 저장할 수 있다: `likeOnly`·권한 없는 이모지·민감 이모지는 ❤(ReactionService.ts 127–160행). 다시 읽기가
+  실패하면 가정한 값이 남는다. 그 뒤에 읽어 온 사본은 서버 값에 이미 들어 있으니 다시 적용하지 않는다. 다른 계정의 리액션은 스트리밍이 없어 다음 읽기에 보인다.
+
 ## NON-STANDARD(지금 빠진 것·다른 것)
 
 - **MFM 효과**: 효과(`$[spin]`, `$[x2]` 등 모든 `$[…]`)는 그리지 않고 안쪽 글만 보인다. `$[x2` 때문에
   접힌 노트가 한 줄일 수 있어 접힌 상자에 최소 높이를 줬다. 멘션·해시태그는 아직 링크가 아니다(프로필·태그
   화면이 없음). 이 서버로 가는 링크도 시스템 브라우저로 연다. 수식은 원문, 고양이 계정 nyaize 없음.
   URL 미리보기 없음.
-- **리액션 없음**: 리액션 칩과 Renotes·Reactions 탭은 리액션 단계에서 붙는다. 푸터는 숫자만 보이고 버튼은
-  아직 아무것도 쓰지 않는다.
+- **리액션**: 누가 리액션했는지 툴팁(details)이 없고, 칩 애니메이션·효과음이 없다. 16개를 넘을 때 "More"는
+  Misskey의 리액션 페이지 대신 노트를 연다(상세는 칩을 다 보임). "사용 가능한 리액션 먼저" 설정은 없다(Misskey
+  기본값도 꺼짐). 피커는 앱의 피커다(MkEmojiPicker 레이아웃·고정 리액션·서버 쪽 기록 없음, 별칭 검색 없음).
+  Renotes·Reactions 탭은 아직 없다. 답글·리노트 버튼은 숫자만 보인다.
 - **스트리밍 없음**: 새 노트는 Refresh로만 온다. 받아 둔 목록과 겹치지 않으면(중간이 비었을 수 있음) 목록을
   새로 시작한다. Misskey는 스트림이 있어 이 빈틈이 생기지 않는다.
 - **홈 탭만**: Local·Social·Global 탭, "이 사용자의 이전/다음 노트" 버튼, 원격 노트 경고는 아직 없다.

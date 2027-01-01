@@ -52,7 +52,8 @@
      Appearance puts Noto in the app's text stack. */
   font-family: var(--mat-sys-body-large-font); }
 .tile:hover, .tile:focus-visible { background: color-mix(in srgb, var(--mat-sys-on-surface) 8%, transparent); }
-.tile app-mastodon-text { display: inline-flex; line-height: 1; pointer-events: none; }
+/* The tile component (EmojiPickerSource.tile) is its own view, so its content is reached through ::ng-deep. */
+.tile ::ng-deep app-mastodon-text { display: inline-flex; line-height: 1; pointer-events: none; }
 .tile ::ng-deep app-mastodon-text > span { font: var(--mat-sys-label-small); overflow-wrap: anywhere; }
 .tile ::ng-deep .custom-emoji { vertical-align: middle; margin: 0; }
 /* A 28px box whichever font draws the sequence (the app's text stack, so the flag setting applies). */

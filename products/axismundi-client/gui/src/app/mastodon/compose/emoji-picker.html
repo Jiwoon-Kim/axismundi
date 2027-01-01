@@ -99,7 +99,7 @@
 <ng-template #tile let-item>
   <button type="button" class="tile" [attr.aria-label]="label(item)" [title]="label(item)" (click)="pick(item, $event)">
     @if (item.kind === "custom") {
-      <app-mastodon-text aria-hidden="true" [text]="':' + item.emoji.shortcode + ':'" [emojis]="[item.emoji]" [connectionId]="connectionId()" />
+      <ng-container *ngComponentOutlet="emojis.tile; inputs: {emoji: item.emoji, connectionId: connectionId()}" />
     } @else { <span class="glyph" aria-hidden="true">{{ item.item.emoji }}</span> }
   </button>
 </ng-template>

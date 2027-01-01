@@ -30,6 +30,8 @@ export class ConnectionPageComponent {
   protected readonly probeMastodon = signal(false);
   protected readonly probeMisskey = signal(false);
   protected readonly rememberSignIn = signal(true);
+  /** A Misskey API connection that only reads (no reactions). */
+  protected readonly misskeyReadOnly = signal(false);
 
   protected discover(event: SubmitEvent, address: string): void {
     event.preventDefault();
@@ -75,7 +77,8 @@ export class ConnectionPageComponent {
   protected readonly misskeyAccount = misskeyAccount;
   protected readonly browserAuth = (auth: string) => auth in BROWSER_AUTH;
   protected signInWithBrowser(service: "mastodon" | "misskey" = "mastodon"): void {
-    void this.connection.signInWithBrowser(this.rememberSignIn() && this.connection.canStoreSecrets(), service);
+    void this.connection.signInWithBrowser(this.rememberSignIn() && this.connection.canStoreSecrets(), service,
+      service === "misskey" && this.misskeyReadOnly());
   }
 
   /** The Pre-FEP discovery document first, then the route the WordPress REST index lists. */

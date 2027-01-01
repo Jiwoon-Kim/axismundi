@@ -24,7 +24,8 @@
         "isModerator": true,
         "name": null,
         "permissions": [
-          "read:account"
+          "read:account",
+          "write:reactions"
         ],
         "policies": {
           "canInvite": false,
@@ -37,6 +38,7 @@
         "roles": [],
         "username": "admin"
       },
+      "missingPermissions": [],
       "verifiedAgainst": "2026.12.1"
     },
     "misskey_document": {
@@ -88,6 +90,9 @@
         "roles": [],
         "username": "alice"
       },
+      "missingPermissions": [
+        "write:reactions"
+      ],
       "verifiedAgainst": "2026.12.1"
     },
     "misskey_document": {

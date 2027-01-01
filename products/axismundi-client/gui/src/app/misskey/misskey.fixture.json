@@ -75,7 +75,6 @@
         "roles": [],
         "username": "admin"
       },
-      "missingPermissions": [],
       "verifiedAgainst": "2026.12.1"
     },
     "misskey_document": {
@@ -128,45 +127,6 @@
         "roles": [],
         "username": "alice"
       },
-      "missingPermissions": [
-        "read:blocks",
-        "read:channels",
-        "read:chat",
-        "read:clip-favorite",
-        "read:drive",
-        "read:favorites",
-        "read:federation",
-        "read:flash",
-        "read:flash-likes",
-        "read:following",
-        "read:gallery",
-        "read:gallery-likes",
-        "read:invite-codes",
-        "read:mutes",
-        "read:notifications",
-        "read:page-likes",
-        "read:pages",
-        "write:account",
-        "write:blocks",
-        "write:channels",
-        "write:chat",
-        "write:clip-favorite",
-        "write:drive",
-        "write:favorites",
-        "write:flash",
-        "write:flash-likes",
-        "write:following",
-        "write:gallery",
-        "write:gallery-likes",
-        "write:invite-codes",
-        "write:mutes",
-        "write:notes",
-        "write:notifications",
-        "write:page-likes",
-        "write:pages",
-        "write:report-abuse",
-        "write:votes"
-      ],
       "verifiedAgainst": "2026.12.1"
     },
     "misskey_document": {

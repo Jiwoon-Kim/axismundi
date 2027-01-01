@@ -24,9 +24,6 @@ use crate::mastodon::{callback_query, page, respond, WAIT};
 pub struct Summary {
     pub instance: Instance,
     pub me: Me,
-    /// This app's default permissions the token lacks (a read-only connection, or one made before they were
-    /// the defaults); Connections offers to ask for them.
-    pub missing_permissions: Vec<String>,
     /// The Misskey release this client was checked against; shown beside the server's.
     pub verified_against: &'static str,
 }
@@ -105,8 +102,7 @@ fn probe(base: &str) -> Result<Instance, String> {
 fn active(client: misskey::Client) -> Result<(Connected, Active), String> {
     let (me, document) = client.me().map_err(|error| crate::connection::failure("Misskey", &error))?;
     let instance = client.instance().clone();
-    let missing_permissions = misskey::missing_permissions(&me.permissions);
-    let summary = Summary { instance: instance.clone(), me: me.clone(), missing_permissions, verified_against: misskey::VERIFIED_AGAINST };
+    let summary = Summary { instance: instance.clone(), me: me.clone(), verified_against: misskey::VERIFIED_AGAINST };
     let connected = Connected::misskey(me.username.clone(), instance.base.clone(), summary, document);
     let active = Active::misskey((instance.base.clone(), me.username.clone(), crate::saved::MISSKEY_MIAUTH), client);
     Ok((connected, active))
@@ -115,10 +111,26 @@ fn active(client: misskey::Client) -> Result<(Connected, Active), String> {
 /// Starts the MiAuth sign-in and waits for it to finish. Without `saved_key` it signs in to the
 /// discovered Misskey API as a new connection. With it, it signs the saved connection in again: the
 /// approved account must be that connection's, and its token is replaced.
+/// What Access offers (misskey_access_catalogue): the permission every connection keeps, the defaults
+/// (general) and administration, as this app asks for them.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessCatalogue {
+    pub required: &'static str,
+    pub general: &'static [&'static str],
+    pub admin: &'static [&'static str],
+}
+
+#[tauri::command]
+pub fn misskey_access_catalogue() -> AccessCatalogue {
+    AccessCatalogue { required: misskey::REQUIRED_PERMISSION, general: misskey::DEFAULT_PERMISSIONS, admin: misskey::ADMIN_PERMISSIONS }
+}
+
 #[tauri::command]
 pub async fn misskey_sign_in<R: tauri::Runtime>(
     remember_sign_in: Option<bool>,
     saved_key: Option<String>,
+    permissions: Option<Vec<String>>,
     app: tauri::AppHandle<R>,
     state: tauri::State<'_, Connection>,
 ) -> Result<Connected, String> {
@@ -134,6 +146,9 @@ pub async fn misskey_sign_in<R: tauri::Runtime>(
         }
         None => None,
     };
+    if permissions.is_some() && saved.is_none() {
+        return Err("Only a saved connection can change its access.".into());
+    }
     let cancel = Arc::new(AtomicBool::new(false));
     let (base, epoch, previous_secret) = {
         let mut guard = state.lock()?;
@@ -152,8 +167,10 @@ pub async fn misskey_sign_in<R: tauri::Runtime>(
     // A saved connection that did not restore (its server was down, say) has no live client, but its
     // stored token may still be valid: it is the one the new token replaces, so it is revoked too.
     let previous_secret = previous_for(previous_secret, saved_key.as_deref(), &crate::saved::Vault::platform());
-    // Every sign-in asks for the defaults: signing in again and "Update permissions" are the same call.
-    let permissions = misskey::permissions_to_ask(previous_secret.as_ref().map(|secret| secret.permissions.as_slice()));
+    // A new connection asks for the defaults; signing in again for what it last had; Change access
+    // (`permissions`) for exactly its list.
+    let permissions = misskey::permissions_to_ask(previous_secret.as_ref().map(|secret| secret.permissions.as_slice()),
+        permissions.as_deref())?;
     let release = |state: &Connection| {
         if let Ok(mut guard) = state.lock() {
             if guard.oauth_cancel.as_ref().is_some_and(|current| Arc::ptr_eq(current, &cancel)) {
@@ -513,14 +530,13 @@ mod tests {
     fn misskey_fixture_matches_the_ipc_contract() {
         let instance = Instance { base: "https://localhost:18892".into(), name: None, version: "2026.12.1".into(), miauth: true };
         let policies = serde_json::json!({"gtlAvailable": true, "ltlAvailable": true, "canPublicNote": true, "mentionLimit": 20, "canInvite": false, "inviteLimit": 0});
-        // The administrator's connection has the defaults; alice's was made before they grew (two permissions).
+        // The administrator's connection has the defaults; alice's was changed in Access to two permissions.
         let connected = |id: &str, username: &str, admin: bool| {
             let account = serde_json::json!({"id": id, "username": username, "name": null, "avatarUrl": null,
                 "isAdmin": admin, "isModerator": admin, "roles": [], "policies": policies});
             let permissions = if admin { misskey::DEFAULT_PERMISSIONS } else { &["read:account", misskey::WRITE_REACTIONS][..] };
             let me = misskey::me_from(&account, &instance, permissions.iter().map(|p| (*p).to_owned()).collect()).unwrap();
-            let missing_permissions = misskey::missing_permissions(&me.permissions);
-            let summary = Summary { instance: instance.clone(), me, missing_permissions, verified_against: misskey::VERIFIED_AGAINST };
+            let summary = Summary { instance: instance.clone(), me, verified_against: misskey::VERIFIED_AGAINST };
             serde_json::to_value(Connected::misskey(username.into(), instance.base.clone(), summary, serde_json::json!({"username": username}))).unwrap()
         };
         let actual = serde_json::json!({

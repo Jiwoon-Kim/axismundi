@@ -1,9 +1,9 @@
 import { Service, computed, inject, signal } from "@angular/core";
 import { MatDialog } from "@angular/material/dialog";
 import { MatSnackBar } from "@angular/material/snack-bar";
+import { Router } from "@angular/router";
 import { invoke } from "@tauri-apps/api/core";
 import { firstValueFrom } from "rxjs";
-import { ConnectionService } from "../../connection.service";
 import { type Confirm, ConfirmDialog } from "../../mastodon/confirm-dialog";
 import { MisskeyServer } from "../misskey-server";
 import type { MisskeyNote } from "../notes/note-model";
@@ -16,14 +16,14 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
  * does (MkReactionsViewer.reaction.vue, use-note.ts), and applying them to every copy of the note on screen.
  *
  * Reading a note's reactions needs nothing more than reading the note. Writing needs `write:reactions`, one of the
- * permissions a connection asks for by default; a read-only or older connection is offered the permissions update.
+ * permissions a connection asks for by default; one whose Access leaves it out is sent to Access.
  */
 @Service()
 export class MisskeyReacting {
   private readonly server = inject(MisskeyServer);
-  private readonly connections = inject(ConnectionService);
   private readonly dialogs = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly router = inject(Router);
   private readonly events = signal<readonly ReactionEvent[]>([]);
   private readonly firstShown = new WeakMap<object, number>();
   private seq = 0;
@@ -107,26 +107,21 @@ export class MisskeyReacting {
   }
 
   /**
-   * A connection made read-only, or before reactions were a default, lacks `write:reactions`: the person is offered
-   * the one update that asks for every default it lacks (as Connections does), not a question for this feature.
+   * A connection whose Access leaves out `write:reactions`: the person is sent to Access, where the whole list is
+   * changed in one approval, rather than asked for this permission alone.
    */
   private async allowed(connectionId: number): Promise<boolean> {
     if (this.approved()) return true;
     const yes = await this.confirm({
-      title: "Update this connection's permissions?",
-      message: "Reactions need write:reactions, which this connection was not approved for. Misskey opens in the browser "
-        + "to approve the permissions this app asks for by default, with the ones the connection already has. "
-        + "If you do not approve, the connection keeps reading as it does now.",
-      button: "Open browser",
+      title: "Reactions are not allowed on this connection",
+      message: "Its access leaves out write:reactions. Change it in Settings › Connections › Access, "
+        + "where the browser approves the new list once.",
+      button: "Open Access",
     });
-    if (!yes || this.server.connectionId() !== connectionId) return false;
-    // MiAuth has no refusal and no way to withdraw the request: this ends the app's wait, not the browser's page.
-    const waiting = this.snackBar.open("Waiting for approval in the browser. If you will not approve, close that tab too.", "Stop waiting");
-    waiting.onAction().subscribe(() => this.connections.cancelBrowserSignIn());
-    const error = await this.connections.updateMisskeyPermissions(connectionId);
-    waiting.dismiss();
-    if (error && error !== "cancelled") this.snackBar.open(error, "Dismiss", {duration: 10000});
-    return !error && this.approved();
+    if (yes && this.server.connectionId() === connectionId) {
+      void this.router.navigate(["/settings/connections", connectionId, "misskey"], {queryParams: {tab: "access"}});
+    }
+    return false;
   }
 
   private emit(connectionId: number, noteId: string, event: DistributiveOmit<ReactionEvent, "seq" | "connectionId" | "noteId">): void {

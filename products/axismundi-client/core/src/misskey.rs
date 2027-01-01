@@ -54,24 +54,52 @@ pub const DEFAULT_PERMISSIONS: &[&str] = &[
     "write:mutes", "write:notes", "write:notifications", "write:page-likes", "write:pages", WRITE_REACTIONS,
     "write:report-abuse", "write:votes"];
 
-/// Every permission this app may ask for. A sign-in never asks for anything else. Administration
-/// (`read:admin:*`), when it comes, joins this list and not the defaults: a connection keeps it only
-/// while it has it, and it is added and dropped on its own.
-pub const ASKABLE: &[&str] = DEFAULT_PERMISSIONS;
+/// Administration, in misskey-js consts.ts's order: every `read:admin:*`/`write:admin:*` the MiAuth consent
+/// page can grant. Never a default: Access offers it to an administrator or moderator, one by one.
+/// **NON-STANDARD (Misskey's)**: 2026.12.1's endpoints also require four the consent page drops because
+/// misskey-js does not list them (`read:admin:system-webhook`, `write:admin:system-webhook`,
+/// `read:admin:abuse-report:notification-recipient`, `write:…`); no MiAuth token can carry them.
+pub const ADMIN_PERMISSIONS: &[&str] = &[
+    "read:admin:abuse-user-reports", "write:admin:delete-account", "write:admin:delete-all-files-of-a-user",
+    "read:admin:index-stats", "read:admin:table-stats", "read:admin:user-ips", "read:admin:meta",
+    "write:admin:reset-password", "write:admin:resolve-abuse-user-report", "write:admin:send-email",
+    "read:admin:server-info", "read:admin:show-moderation-log", "read:admin:show-user", "write:admin:suspend-user",
+    "write:admin:unset-mfa", "write:admin:unset-user-avatar", "write:admin:unset-user-banner",
+    "write:admin:unsuspend-user", "write:admin:meta", "write:admin:user-note", "write:admin:roles",
+    "read:admin:roles", "write:admin:relays", "read:admin:relays", "write:admin:invite-codes",
+    "read:admin:invite-codes", "write:admin:announcements", "read:admin:announcements",
+    "write:admin:avatar-decorations", "read:admin:avatar-decorations", "write:admin:federation",
+    "write:admin:account", "read:admin:account", "write:admin:emoji", "read:admin:emoji", "write:admin:queue",
+    "read:admin:queue", "write:admin:promo", "write:admin:drive", "read:admin:drive", "write:admin:ad",
+    "read:admin:ad",
+];
 
-/// What a sign-in asks for: the defaults, always (a new connection, signing in again, and "Update
-/// permissions" alike), with what the connection already had of the rest this app may ask for. There is
-/// no read-only choice: the limit would be the token's, not the account's, and one more approval lifts
-/// it, so it protects nothing the person could not undo in a click. In ASKABLE's order, so the same
-/// approval reads the same on the consent page.
-pub fn permissions_to_ask(previous: Option<&[String]>) -> Vec<String> {
-    let had = |p: &str| previous.is_some_and(|previous| previous.iter().any(|q| q == p));
-    ASKABLE.iter().filter(|p| DEFAULT_PERMISSIONS.contains(p) || had(p)).map(|p| (*p).to_owned()).collect()
+/// The one permission every connection keeps: `i`, which restoring and the timelines' `kind` need.
+pub const REQUIRED_PERMISSION: &str = "read:account";
+
+/// A permission this app may ask for. A sign-in never asks for anything else.
+pub fn is_askable(permission: &str) -> bool {
+    DEFAULT_PERMISSIONS.contains(&permission) || ADMIN_PERMISSIONS.contains(&permission)
 }
 
-/// The defaults a connection's token lacks, which Connections offers to ask for.
-pub fn missing_permissions(granted: &[String]) -> Vec<String> {
-    DEFAULT_PERMISSIONS.iter().filter(|p| !granted.iter().any(|g| g == *p)).map(|p| (*p).to_owned()).collect()
+/// What a sign-in asks for. `chosen` (Access's Change access): that list, exactly, so a permission can be
+/// dropped as well as added. Otherwise a new connection asks for the defaults and signing in again for
+/// what the connection last had: a list changed in Access is not put back to the defaults. Always with
+/// [`REQUIRED_PERMISSION`], never with a name this app does not ask for (refused, not dropped), in
+/// DEFAULT_PERMISSIONS then ADMIN_PERMISSIONS order, so the same approval reads the same.
+///
+/// There is no read-only choice: the limit would be the token's, not the account's, and one more
+/// approval lifts it. What Access leaves out is the person's own choice, and kept.
+pub fn permissions_to_ask(previous: Option<&[String]>, chosen: Option<&[String]>) -> Result<Vec<String>, String> {
+    if let Some(unknown) = chosen.into_iter().flatten().find(|p| !is_askable(p)) {
+        return Err(format!("This app does not ask for {unknown}."));
+    }
+    let list: Option<&[String]> = chosen.or(previous);
+    let wanted = |p: &str| p == REQUIRED_PERMISSION || match list {
+        Some(list) => list.iter().any(|q| q == p),
+        None => DEFAULT_PERMISSIONS.contains(&p),
+    };
+    Ok(DEFAULT_PERMISSIONS.iter().chain(ADMIN_PERMISSIONS).filter(|p| wanted(p)).map(|p| (*p).to_owned()).collect())
 }
 
 /// The endpoints this app calls, so Connections can mark them in the server's list.
@@ -193,8 +221,10 @@ pub fn check(instance: &Instance, session: &str) -> Result<Option<String>, Error
 pub struct Secret {
     pub base: String,
     pub token: String,
-    /// The permissions asked when the token was made. MiAuth's page lists them and offers no way to
-    /// drop one, so this is what the token carries; `/api/i` does not say.
+    /// The permissions asked when the token was made. MiAuth's page offers no way to drop one, but it
+    /// keeps only the names its own Misskey version knows (`miauth.vue`), and neither `/api/i` nor
+    /// anything a third-party token may call (`i/apps` is `secure`) reports the token's list: so this is
+    /// what was asked, which on the version checked against is what the token carries.
     #[serde(default)]
     pub permissions: Vec<String>,
 }
@@ -222,7 +252,7 @@ pub struct Me {
     pub is_moderator: bool,
     pub roles: Vec<Role>,
     pub policies: Value,
-    /// The permissions this connection's token was made with.
+    /// The permissions asked when this connection's token was made (see `Secret::permissions`).
     pub permissions: Vec<String>,
 }
 
@@ -432,16 +462,26 @@ mod tests {
     }
 
     #[test]
-    fn a_sign_in_asks_for_every_default_and_nothing_this_app_does_not_ask_for() {
-        let all: Vec<String> = DEFAULT_PERMISSIONS.iter().map(|p| (*p).to_owned()).collect();
-        assert_eq!(permissions_to_ask(None), all, "a new connection: every read and write");
-        assert_eq!(permissions_to_ask(Some(&all)), all);
-        let old = vec![WRITE_REACTIONS.to_owned(), "read:account".to_owned()];
-        assert_eq!(permissions_to_ask(Some(&old)), all, "an older connection gets every default, in order");
-        assert_eq!(permissions_to_ask(Some(&["write:messaging".to_owned(), "read:admin:drive".to_owned()])), all,
-            "a permission this app does not ask for is not carried over");
-        assert_eq!(missing_permissions(&old).len(), DEFAULT_PERMISSIONS.len() - 2);
-        assert!(missing_permissions(&all).is_empty());
+    fn a_sign_in_asks_for_the_defaults_then_keeps_what_access_chose() {
+        let strings = |list: &[&str]| list.iter().map(|p| (*p).to_owned()).collect::<Vec<_>>();
+        let all = strings(DEFAULT_PERMISSIONS);
+        assert_eq!(permissions_to_ask(None, None).unwrap(), all, "a new connection: every read and write");
+        let chosen = strings(&["write:reactions", "read:admin:drive", "read:account"]);
+        let ordered = strings(&["read:account", "write:reactions", "read:admin:drive"]);
+        assert_eq!(permissions_to_ask(Some(&all), Some(&chosen)).unwrap(), ordered, "Access: exactly the list, in order");
+        assert_eq!(permissions_to_ask(Some(&ordered), None).unwrap(), ordered, "signing in again keeps it, not the defaults");
+        assert_eq!(permissions_to_ask(Some(&all), Some(&strings(&["write:notes"]))).unwrap(), strings(&["read:account", "write:notes"]),
+            "read:account is always kept");
+        assert_eq!(permissions_to_ask(Some(&strings(&["write:messaging", "read:account"])), None).unwrap(), strings(&["read:account"]),
+            "a stored permission this app no longer asks for is not carried over");
+        assert!(permissions_to_ask(None, Some(&strings(&["read:admin:system-webhook"]))).is_err(), "nor asked for when chosen");
+    }
+
+    #[test]
+    fn administration_is_misskey_js_list_and_never_a_default() {
+        assert_eq!(ADMIN_PERMISSIONS.len(), 42, "misskey-js 2026.12.1 consts.ts");
+        assert!(ADMIN_PERMISSIONS.iter().all(|p| p.contains(":admin:") && !DEFAULT_PERMISSIONS.contains(p)));
+        assert!(!ADMIN_PERMISSIONS.contains(&"read:admin:system-webhook"));
     }
 
     /// The defaults are the reads then the writes, each once, none deprecated or for administration.

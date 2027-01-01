@@ -242,23 +242,22 @@ export class ConnectionService {
   }
 
   /**
-   * Updates a live Misskey API connection's permissions: MiAuth in the browser with what it has and the app's defaults
-   * it lacks, in one approval, as the same account; the new token replaces the old one. Stopped or failed, nothing
-   * changes: the old token, the connection and what it shows stay. Returns the error to show, "cancelled", or null
-   * once approved.
+   * Access › Change access on a Misskey API connection: MiAuth in the browser with exactly `permissions`, as the same
+   * account; the new token replaces the old one and the connection keeps its id. Stopped or failed, nothing changes.
+   * Returns the error to show, or null (approved, or the wait stopped).
    */
-  async updateMisskeyPermissions(connectionId: number): Promise<string | null> {
+  async changeMisskeyAccess(connectionId: number, permissions: string[]): Promise<string | null> {
     const key = this.connections().find(item => item.id === connectionId)?.saved_key;
     if (!key) return "This connection is not saved on this device. Sign in again with “Remember this sign-in”.";
-    if (this.busy()) return "Another sign-in is open in the browser.";
+    if (this.busy()) return null;
     this.busy.set("browser");
     try {
-      const updated = await invoke<Connected>("misskey_sign_in", {rememberSignIn: true, savedKey: key});
+      const updated = await invoke<Connected>("misskey_sign_in", {rememberSignIn: true, savedKey: key, permissions});
       this.connections.update(list => list.map(item => item.id === updated.id ? updated : item));
       return null;
     } catch (error) {
       const message = String(error);
-      return message === "Sign-in cancelled" ? "cancelled" : message;
+      return message === "Sign-in cancelled" ? null : message;
     } finally {
       this.busy.set(null);
     }

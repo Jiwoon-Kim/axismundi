@@ -36,19 +36,33 @@ Settings › Connections에서 Misskey API에 로그인하고, 그 연결이 무
   읽기 18개(`READ_PERMISSIONS`) + 쓰기 21개(`WRITE_PERMISSIONS`). 뺀 것: 요구하는 엔드포인트가 없는 이름
   (`read:messaging`·`write:messaging`은 misskey-js consts.ts에 deprecated 표시, `read:user-groups`·`write:user-groups`,
   `read:reactions`)과 관리자 권한(`read:admin:*`·`write:admin:*`, 일반 계정은 못 씀). 관리자 기능(서버 미디어 조회
-  `admin/drive/files` = `read:admin:drive` 등)은 관리자 계정에서 켜는 별도 선택지로 둔다(미구현).
+  `admin/drive/files` = `read:admin:drive` 등)에 필요한 권한은 Access의 Administration에서 고른다(화면은 미구현).
   Misskey를 올리면 `/api.json`으로 목록을 다시 잰다(테스트가 개수 18·21을 고정).
 - 읽기 전용 선택지는 없다(2027-01-01 만들었다가 같은 날 뺌). 막히는 건 계정이 아니라 그 토큰이고, 승인 한 번이면
-  풀리므로 지켜 주는 게 없다. 줄였다 늘렸다 할 것은 관리자 권한뿐이다(미구현, `ASKABLE`에만 넣고 기본값엔 안 넣음).
-- 모든 로그인이 기본값 전부를 요청한다: 새 연결, 다시 로그인(Sign in again), "Update permissions"가 같은 호출이다.
-  기본값 밖에서 `ASKABLE`에 있는 것(나중의 관리자 권한)은 연결이 가진 동안만 유지한다. 앱이 묻지 않는 권한은 뺀다.
-  요청 목록은 늘 `ASKABLE` 순서라, 같은 승인은 승인 화면에서 같게 보인다.
-- 기본값에 모자란 연결(기본값이 늘기 전에 만든 연결)은 기능마다 묻지 않고 **권한 업데이트 한
-  흐름**으로 간다: Account 탭의 "Update permissions", 또는 그 기능을 처음 쓸 때 같은 흐름을 여는 확인창.
-  MiAuth를 **기본값 전부**로 다시 연다(`permissions_to_ask`, 모자란 목록은
-  `missing_permissions`, IPC `missingPermissions`). 저장된 연결만, 같은 계정이어야 하고, 승인되면 새 토큰이 같은
-  연결 id를 이어받은 뒤 옛 토큰을 해지한다. 취소·실패면 옛 토큰·연결·보던 화면이 그대로다.
-- MiAuth 페이지는 권한을 빼는 선택지가 없으므로 "요청한 권한 = 토큰 권한"으로 저장한다(`/api/i`는 알려 주지 않음).
+  풀리므로 지켜 주는 게 없다. 권한을 좁히거나 넓히는 건 **Access 탭** 하나에서 한다.
+- **Access 탭**(Mastodon Access와 같은 흐름): 승인 때 요청한 권한 → Change access에서 목록 고르기 → "Authorize in browser"로
+  MiAuth 한 번. 보내는 목록은 **고른 그대로**라 빼기도 된다(`misskey_sign_in`의 `permissions`, `permissions_to_ask(.., chosen)`).
+  앱이 모르는 이름은 버리지 않고 거절한다. 저장된 연결만, 같은 계정이어야 하고, 승인되면 새 토큰이 같은 연결 id를 이어받은
+  뒤 옛 토큰을 해지한다. 취소·실패면 그대로.
+  - 고른 목록과 오류는 **고른 연결 id에 묶는다**. 라우트는 `:id`만 바뀌면 페이지를 재사용하므로, 안 묶으면 alice에서 고른
+    목록이 admin 연결의 승인에 실릴 수 있다(Codex 리뷰 P2, 2027-01-01).
+  - 같은 계정 확인이 필요한 이유: Misskey 웹은 여러 계정에 동시에 로그인할 수 있고, MiAuth 페이지는 승인 전에 **계정
+    선택**을 띄운다(그 브라우저에서 현재 보고 있는 계정과 무관). 다른 계정을 고르면 앱은 그 새 토큰을 바로 해지하고
+    "You approved as …"를 띄우며 연결은 그대로 둔다(2027-01-01 실측: alice 연결에 admin으로 승인 → admin 쪽 새 토큰 0개).
+  - General(기본값 39개)과 Administration(42개) 두 묶음, 묶음마다 전체 선택 체크박스(일부면 중간 상태)와 개별 체크박스.
+    Misskey 자체의 "액세스 토큰 생성" 창(`MkTokenGenerateWindow.vue`)도 일반/관리자로 나누고 관리자 칸은 `iAmAdmin`일 때만 보인다.
+  - `read:account`(`REQUIRED_PERMISSION`)는 고정: 복원과 타임라인이 `i`를 읽는다.
+  - Administration은 관리자·모더레이터 계정에게, 또는 토큰에 이미 관리자 권한이 있으면(뺄 수 있게) 보인다. 기본값엔 없다.
+    목록은 misskey-js consts.ts의 관리자 권한 42개(`ADMIN_PERMISSIONS`). **NON-STANDARD(Misskey 쪽)**: 2026.12.1
+    엔드포인트는 4개를 더 요구하지만(`read/write:admin:system-webhook`, `read/write:admin:abuse-report:notification-recipient`)
+    승인 페이지(`miauth.vue`)가 misskey-js 목록에 없는 이름을 버리므로 어떤 MiAuth 토큰도 가질 수 없다.
+  - Overview는 "General n/39 · Administration n/42" 요약과 Access 링크만. 리액션 권한이 없으면 리액션 버튼이 Access로 보낸다.
+- 새 연결은 기본값, **다시 로그인(Sign in again)은 마지막으로 승인한 목록**을 요청한다(Access에서 뺀 게 기본값으로
+  되돌아가지 않음). 기본값·관리자 목록 밖의 저장된 권한은 빼고, 순서는 늘 기본값→관리자 순.
+- 저장하는 건 **승인 때 요청한 목록**이다. MiAuth 페이지는 권한을 빼는 선택지가 없지만, 자기 버전 misskey-js 목록에 없는
+  이름은 버린다(`miauth.vue` `_permissions`). 실제 토큰 권한은 `/api/i`도 안 알려 주고 `i/apps`는 `secure`라 제3자 토큰이
+  못 부른다. 그래서 검증한 버전(2026.12.1)에서만 "요청 = 토큰"이고, 다른 버전·포크에선 체크된 권한이 거절될 수 있다.
+  화면도 "Permissions asked at approval"로 부른다(Codex 리뷰 P3, 2027-01-01).
 
 ## 4. 저장과 해지
 

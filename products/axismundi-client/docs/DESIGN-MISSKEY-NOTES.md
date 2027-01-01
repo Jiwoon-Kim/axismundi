@@ -61,9 +61,8 @@ MkMediaList, MkMediaImage, MkCwButton, MkPoll, `utility/paginator.ts`, `frontend
 - 근거: MkReactionsViewer(.reaction).vue, MkReactionIcon.vue, use-note.ts(toggleReact·undoReact),
   use-note-capture.ts(onReacted·onUnreacted), check-reaction-permissions.ts, frontend-shared의 emoji-name.ts·emojilist.ts.
 - 보기는 노트 읽기 권한만으로 된다(`reactions`, `reactionEmojis`, `myReaction`). 쓰기는 `write:reactions`가 있어야
-  하고(새 연결의 기본 권한), Rust가 요청 전에 막는다(`misskey_react`·`misskey_unreact`). 옛 연결은 첫
-  시도에서 권한 업데이트(모자란 기본값 전부)를 권한다. 브라우저를 기다리는 동안 스낵바의 "Stop waiting"으로 앱의
-  기다림만 끝낼 수 있다(MiAuth엔 거절·철회가 없어 탭을 닫으라고 안내).
+  하고(새 연결의 기본 권한), Rust가 요청 전에 막는다(`misskey_react`·`misskey_unreact`). Access에서 뺀 연결은 첫
+  시도에서 Access 탭으로 보낸다(이 권한 하나만 따로 묻지 않음).
 - 연결: 누른 순간의 연결 id를 잡고, 변경·삭제 확인창이나 승인을 거친 뒤에도 그 연결이 보이는 중일 때만 쓴다.
   권한 확인보다 이 확인이 먼저다(다른 연결로 바뀐 뒤 엉뚱한 권한 업데이트 창이 뜨지 않게).
 - 칩: 보이던 칩은 자리를 지키고, 나머지는 많은 순(같으면 jsonb 키 순서: 짧은 키 먼저, 그다음 바이트).

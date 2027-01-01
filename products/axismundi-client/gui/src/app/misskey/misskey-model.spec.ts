@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { accountLabel, documentedLabel, evidence, instanceLabel, type MisskeyApiDocument, type MisskeySummary, permissionView, policyRows, routeGroups, tokenRule, versionNote } from "./misskey-model.ts";
+import { accessList, accountLabel, groupState, withGroup, documentedLabel, evidence, instanceLabel, type MisskeyApiDocument, type MisskeySummary, permissionView, policyRows, routeGroups, tokenRule, versionNote } from "./misskey-model.ts";
 
 const api: MisskeyApiDocument = JSON.parse(readFileSync(new URL("misskey-api.fixture.json", import.meta.url), "utf8"));
 
@@ -15,12 +15,9 @@ test("the IPC shape carries the instance, the account and its token's permission
   assert.equal(alice.server, "https://localhost:18892");
   assert.equal(alice.mastodon, null);
   assert.equal(alice.misskey.instance.version, "2026.12.1");
-  // alice's connection was made with two permissions, before the defaults were every read and write.
+  // alice's connection was changed in Access to two permissions; the administrator's has the defaults.
   assert.deepEqual(alice.misskey.me.permissions, ["read:account", "write:reactions"]);
-  assert.equal(alice.misskey.missingPermissions.length, 37);
-  assert.ok(!alice.misskey.missingPermissions.includes("write:reactions"));
   assert.equal(admin.misskey.me.permissions.length, 39);
-  assert.deepEqual(admin.misskey.missingPermissions, []);
   assert.equal(instanceLabel(alice.misskey.instance), "localhost:18892 · Misskey 2026.12.1");
   assert.equal(versionNote(alice.misskey), "Checked against Misskey 2026.12.1");
   // Measured on 2026.12.1: with no role assigned, the administrator's policies are alice's.
@@ -81,4 +78,15 @@ test("the app-token rule keeps documented facts apart from what was seen", () =>
   assert.equal(documentedLabel(find("notes/show")), "No permission · No login");
   assert.equal(documentedLabel(find("auth/accept")), "No permission · Login · Internal");
   assert.equal(documentedLabel(undefined), "Not in /api.json");
+});
+
+test("Change access asks for exactly the picks, with read:account, in the catalogue's order", () => {
+  const catalogue = {required: "read:account", general: ["read:account", "read:drive", "write:notes"], admin: ["read:admin:drive", "write:admin:drive"]};
+  assert.deepEqual(accessList(catalogue, ["read:admin:drive", "write:notes", "write:unknown"]), ["read:account", "write:notes", "read:admin:drive"]);
+  const asking = accessList(catalogue, ["read:drive"]);
+  assert.equal(groupState(catalogue.general, asking), "some");
+  assert.equal(groupState(catalogue.admin, asking), "none");
+  assert.deepEqual(withGroup(catalogue, asking, catalogue.general, true), catalogue.general);
+  assert.deepEqual(withGroup(catalogue, catalogue.general, catalogue.general, false), ["read:account"], "clearing keeps what the connection needs");
+  assert.equal(groupState(catalogue.admin, withGroup(catalogue, asking, catalogue.admin, true)), "all");
 });

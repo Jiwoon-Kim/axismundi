@@ -35,9 +35,27 @@ export interface MisskeyMe {
 export interface MisskeySummary {
   instance: MisskeyInstance;
   me: MisskeyMe;
-  /** This app's default permissions the token lacks: Connections offers to ask for them in one approval. */
-  missingPermissions: string[];
   verifiedAgainst: string;
+}
+
+/** What Access offers (`misskey_access_catalogue`): the permission every connection keeps, the defaults and administration. */
+export interface MisskeyAccessCatalogue { required: string; general: string[]; admin: string[] }
+
+/** The list Change access asks for: `list` with the required permission, in the catalogue's order, nothing else. */
+export function accessList(catalogue: MisskeyAccessCatalogue, list: readonly string[]): string[] {
+  const picked = new Set([...list, catalogue.required]);
+  return [...catalogue.general, ...catalogue.admin].filter(p => picked.has(p));
+}
+
+/** A group's select-all checkbox: all, none, or some (indeterminate) of its permissions asked. */
+export function groupState(group: readonly string[], asking: readonly string[]): "all" | "some" | "none" {
+  const n = group.filter(p => asking.includes(p)).length;
+  return n === 0 ? "none" : n === group.length ? "all" : "some";
+}
+
+/** Selects or clears a whole group; the required permission stays. */
+export function withGroup(catalogue: MisskeyAccessCatalogue, asking: readonly string[], group: readonly string[], on: boolean): string[] {
+  return accessList(catalogue, on ? [...asking, ...group] : asking.filter(p => !group.includes(p)));
 }
 
 /** One name from `/api/endpoints`; `used` when this app calls it. */

@@ -6,6 +6,7 @@ import { MatButton } from "@angular/material/button";
 import { MatButtonToggle, MatButtonToggleGroup } from "@angular/material/button-toggle";
 import { MatCard, MatCardContent } from "@angular/material/card";
 import { MatAccordion, MatExpansionPanel, MatExpansionPanelHeader, MatExpansionPanelDescription, MatExpansionPanelTitle } from "@angular/material/expansion";
+import { MatCheckbox } from "@angular/material/checkbox";
 import { MatChip, MatChipSet } from "@angular/material/chips";
 import { MatFormField, MatLabel } from "@angular/material/form-field";
 import { MatIcon } from "@angular/material/icon";
@@ -13,22 +14,23 @@ import { MatInput } from "@angular/material/input";
 import { MatOption, MatSelect } from "@angular/material/select";
 import { MatTab, MatTabGroup } from "@angular/material/tabs";
 import { ConnectionService } from "../connection.service";
-import { accountLabel, documentedLabel, evidence, RULE_READ_FROM, type MisskeyApiDocument, type MisskeyApiEndpoint, type MisskeyRoute, permissionView, policyRows, routeGroups, type RouteShow, tokenRule, versionNote }
+import { accessList, accountLabel, documentedLabel, evidence, groupState, type MisskeyAccessCatalogue, RULE_READ_FROM, type MisskeyApiDocument, type MisskeyApiEndpoint, type MisskeyRoute, permissionView, policyRows, routeGroups, type RouteShow, tokenRule, versionNote, withGroup }
   from "../misskey/misskey-model";
 
-const tabs = ["overview", "account", "permissions", "routes", "json"] as const;
+const tabs = ["overview", "account", "access", "permissions", "routes", "json"] as const;
 type Which = "routes" | "json" | "api";
 type Loaded<T> = {kind: "loading"} | {kind: "error"; message: string} | {kind: "ready"; data: T};
 
 /**
  * Settings › Connections › <connection> › Misskey API (docs/DESIGN-MISSKEY-CONNECTION.md), in the
  * Mastodon and JMAP details' shape. Overview and Account are what the connection learnt from
- * `/api/meta` and `/api/i` at sign-in or restore. Permissions reads the server's `/api.json` and Routes
+ * `/api/meta` and `/api/i` at sign-in or restore. Access changes the token's permissions as Mastodon's
+ * Access does: pick the list, approve it once in the browser. Permissions reads the server's `/api.json` and Routes
  * its `/api/endpoints` (with `/api.json` beside it), each when its tab first opens; JSON fetches `meta`
- * and `i` again. Nothing here calls a write endpoint.
+ * and `i` again. Nothing here calls a write endpoint (Change access signs in again, as the same account).
  */
 @Component({
-  imports: [MatAccordion, MatExpansionPanel, MatExpansionPanelHeader, MatExpansionPanelDescription, MatExpansionPanelTitle, MatButton, MatButtonToggle, MatButtonToggleGroup, MatCard, MatCardContent, MatChip, MatChipSet,
+  imports: [MatAccordion, MatExpansionPanel, MatExpansionPanelHeader, MatExpansionPanelDescription, MatExpansionPanelTitle, MatButton, MatButtonToggle, MatButtonToggleGroup, MatCard, MatCardContent, MatCheckbox, MatChip, MatChipSet,
     MatFormField, MatLabel, MatIcon, MatInput, MatOption, MatSelect, MatTab, MatTabGroup],
   templateUrl: "./misskey-connection-page.html",
   styleUrl: "./connection-detail.css",
@@ -42,16 +44,70 @@ export class MisskeyConnectionPage {
   protected readonly item = computed(() =>
     this.connection.connections().find(item => String(item.id) === this.params().get("id")) ?? null);
   protected readonly summary = computed(() => this.item()?.misskey ?? null);
-  protected readonly updateError = signal("");
   protected readonly tabIndex = computed(() => Math.max(0, tabs.indexOf(this.query().get("tab") as typeof tabs[number])));
-  /** Asks for the app's default permissions this connection lacks, in one MiAuth approval. */
-  protected async updatePermissions(): Promise<void> {
+
+  /** What Access offers; from the app, not the server, so it is there before any tab loads. */
+  protected readonly catalogue = signal<MisskeyAccessCatalogue | null>(null);
+  /**
+   * Permissions picked in Change access, for the connection they were picked on: the page is reused when only `:id`
+   * changes, and another connection's picks must not be sent for this one. None (or another id's) follows the token's.
+   */
+  private readonly picks = signal<{id: number; list: string[]} | null>(null);
+  private readonly picked = computed(() => { const p = this.picks(); return p && p.id === this.item()?.id ? p.list : null; });
+  private readonly granted = computed(() => this.summary()?.me.permissions ?? []);
+  private readonly grantedList = computed(() => { const c = this.catalogue(); return c ? accessList(c, this.granted()) : []; });
+  protected readonly asking = computed(() => { const c = this.catalogue(); return c ? accessList(c, this.picked() ?? this.granted()) : []; });
+  protected readonly changed = computed(() => this.asking().join(" ") !== this.grantedList().join(" "));
+  /** Administration is offered to an administrator or moderator, and shown to anyone whose token has some. */
+  protected readonly showAdmin = computed(() => {
+    const s = this.summary(), c = this.catalogue();
+    return !!s && !!c && (s.me.isAdmin || s.me.isModerator || c.admin.some(p => s.me.permissions.includes(p)));
+  });
+  protected readonly counts = (list: readonly string[]) => {
+    const c = this.catalogue();
+    return c ? {general: c.general.filter(p => list.includes(p)).length, admin: c.admin.filter(p => list.includes(p)).length} : null;
+  };
+  protected readonly state = (group: readonly string[]) => groupState(group, this.asking());
+  protected readonly countOf = (group: readonly string[]) => group.filter(p => this.asking().includes(p)).length;
+  protected readonly countLabel = (list: readonly string[]) => {
+    const n = this.counts(list);
+    return n ? `General ${n.general}/${this.catalogue()!.general.length} · Administration ${n.admin}/${this.catalogue()!.admin.length}` : `${list.length} permissions`;
+  };
+  /** The last Change access error, for the connection it happened on. */
+  private readonly accessFailure = signal<{id: number; message: string} | null>(null);
+  protected readonly accessError = computed(() => { const f = this.accessFailure(); return f && f.id === this.item()?.id ? f.message : null; });
+
+  protected toggle(name: string, on: boolean): void {
+    const c = this.catalogue();
+    if (c) this.pick(accessList(c, on ? [...this.asking(), name] : this.asking().filter(p => p !== name)));
+  }
+
+  protected toggleGroup(group: readonly string[], on: boolean): void {
+    const c = this.catalogue();
+    if (c) this.pick(withGroup(c, this.asking(), group, on));
+  }
+
+  private pick(list: string[]): void {
+    const id = this.item()?.id;
+    if (id !== undefined) this.picks.set({id, list});
+  }
+
+  protected resetAccess(): void {
+    this.picks.set(null);
+  }
+
+  /** The picked list, exactly (so a permission can be dropped), approved once in the browser. */
+  protected async changeAccess(): Promise<void> {
     const item = this.item();
     if (!item) return;
-    this.updateError.set("");
-    const error = await this.connection.updateMisskeyPermissions(item.id);
-    if (error && error !== "cancelled") this.updateError.set(error);
+    const id = item.id, asked = this.asking();
+    this.accessFailure.set(null);
+    const error = await this.connection.changeMisskeyAccess(id, asked);
+    this.accessFailure.set(error ? {id, message: error} : null);
+    // Approved: the new token's list is what the picks are measured against now; clear them if they were this id's.
+    if (!error && this.picks()?.id === id) this.picks.set(null);
   }
+
   protected readonly accountLabel = accountLabel;
   protected readonly versionNote = versionNote;
   protected readonly evidence = evidence;
@@ -96,6 +152,7 @@ export class MisskeyConnectionPage {
   private request: Record<Which, number> = {routes: 0, json: 0, api: 0};
 
   constructor() {
+    void invoke<MisskeyAccessCatalogue>("misskey_access_catalogue").then(catalogue => this.catalogue.set(catalogue));
     effect(() => {
       const id = this.misskeyId();
       const tab = tabs[this.tabIndex()];

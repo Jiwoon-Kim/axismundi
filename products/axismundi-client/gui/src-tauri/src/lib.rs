@@ -118,6 +118,7 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             todo::todo_change,
             mastodon::mastodon_sign_in,
             misskey::misskey_sign_in,
+            misskey::misskey_access_catalogue,
             misskey::misskey_documents,
             misskey::misskey_routes,
             misskey::misskey_api_document,

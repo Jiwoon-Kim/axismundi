@@ -20,9 +20,17 @@ Settings › Connections에서 Misskey API에 로그인하고, 그 연결이 무
 
 - 결정: MiAuth. OAuth는 IndieAuth 방식이라 `client_id`가 서버가 가져갈 HTTPS 페이지여야 하는데 데스크톱 앱엔 그게 없다. 앱 비밀번호는 쓰지 않는다.
   사용자가 직접 만든 토큰을 붙여 넣는 수동 경로는 나중에 선택지로 둘 수 있다(미구현).
-- 흐름: 루프백 리스너를 먼저 연다 → 시스템 브라우저로 `/miauth/{uuid v4}?name=Axismundi Client&callback=http://127.0.0.1:{port}/callback&permission=…`
-  → 사용자가 서버 페이지에서 승인 → 브라우저가 `callback?session=`으로 옴 → 세션 id가 이 로그인의 것일 때만 받음(다른 값은 400, 대기 계속)
-  → `POST /api/miauth/{session}/check`로 토큰 받기(서버가 한 번만 줌) → `/api/i`로 계정 확인 → 저장.
+- 흐름: 시스템 브라우저로 `/miauth/{uuid v4}?name=Axismundi Client&permission=…`(**callback 없음**) → 앱은
+  `POST /api/miauth/{session}/check`를 2초마다 물음 → 사용자가 서버 페이지에서 승인하면 check가 토큰을 한 번 줌
+  → `/api/i`로 계정 확인 → 저장. 승인 뒤 브라우저는 Misskey의 완료 화면에 머문다(탭은 사용자가 닫음).
+  - **callback을 뺀 이유**(2027-01-01 실측): misskey.io 앞단(Cloudflare)은 Referer에 `callback=http://127.0.0.1:…`나
+    `localhost`가 든 요청을 차단 페이지(403)로 막는다. 승인 페이지 HTML은 오지만 그 페이지의 CSS·JS 요청이 주소 전체를
+    Referer로 싣기 때문에 `APP_IMPORT` 오류와 "you have been blocked"가 난다. callback 없음·`https://example.org`는 200.
+    `[::1]`·`127.0.0.2`도 지금은 통과하지만 규칙 피하기라 쓰지 않는다. MiAuth의 callback은 선택 항목이다.
+  - check는 2026.12.1에서 엔드포인트 밖의 fastify 라우트라(`ApiServerService.ts`) Misskey 호출 제한이 없다. 그래서
+    간격은 앱이 정한다: `{ok:false}` = 승인 대기(2초), 429·응답 없음 = 간격 두 배(최대 30초)로 계속, 그 밖의 거절(차단
+    페이지 403, 5xx) = 같은 답이 올 것이므로 멈추고 오류 표시.
+  - Mastodon OAuth는 코드 교환에 redirect가 필요하므로 루프백 콜백을 그대로 쓴다.
 - 거절 콜백이 없다. 거절하면 취소나 10분 시한까지 기다린다.
 - MiAuth 토큰은 서버 페이지에서 **승인하는 순간** 만들어진다. 앱이 기다림을 취소한 뒤에 남은 브라우저 페이지에서
   승인하면, 아무도 가져가지 않는 토큰이 서버에 남는다(세션 id를 버렸으므로 앱이 해지할 수도 없음). 2027-01-01

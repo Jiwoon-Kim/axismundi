@@ -181,14 +181,15 @@ pub struct Authorization {
     pub url: Url,
 }
 
-/// The consent page for a new MiAuth session. Misskey sends the browser to `callback` with
-/// `?session=` once the person approves; the session id is this sign-in's state.
-pub fn authorize(instance: &Instance, permissions: &[&str], callback: &str) -> Result<Authorization, Error> {
+/// The consent page for a new MiAuth session; the session id is this sign-in's state. There is no
+/// `callback` (MiAuth's is optional): the app asks [`check`] until the person approves. A loopback
+/// callback in the page's address made misskey.io's front end refuse the page's own scripts and
+/// styles (their requests carry it as Referer), so the page never loaded.
+pub fn authorize(instance: &Instance, permissions: &[&str]) -> Result<Authorization, Error> {
     let session = uuid()?;
     let mut url = Url::parse(&format!("{}/miauth/{session}", instance.base)).map_err(|error| Error::Shape(error.to_string()))?;
     url.query_pairs_mut()
         .append_pair("name", CLIENT_NAME)
-        .append_pair("callback", callback)
         .append_pair("permission", &permissions.join(","));
     Ok(Authorization { session, url })
 }
@@ -546,16 +547,16 @@ mod tests {
     }
 
     #[test]
-    fn the_consent_page_names_the_app_the_callback_and_the_permissions() {
-        let auth = authorize(&instance(), &["read:account", "write:reactions"], "http://127.0.0.1:5555/callback").unwrap();
+    fn the_consent_page_names_the_app_and_the_permissions_and_no_callback() {
+        let auth = authorize(&instance(), &["read:account", "write:reactions"]).unwrap();
         assert_eq!(auth.url.path(), format!("/miauth/{}", auth.session));
         let query: std::collections::HashMap<_, _> = auth.url.query_pairs().into_owned().collect();
         assert_eq!(query["name"], CLIENT_NAME);
-        assert_eq!(query["callback"], "http://127.0.0.1:5555/callback");
+        assert!(!query.contains_key("callback"), "a loopback callback gets the page refused on misskey.io");
         assert_eq!(query["permission"], "read:account,write:reactions");
         assert_eq!(auth.session.len(), 36);
         assert_eq!(&auth.session[14..15], "4", "a version 4 UUID");
-        assert_ne!(auth.session, authorize(&instance(), &[], "x").unwrap().session);
+        assert_ne!(auth.session, authorize(&instance(), &[]).unwrap().session);
     }
 
     #[test]

@@ -1,11 +1,9 @@
 //! Misskey API sign-in with MiAuth through the system browser: the app opens `/miauth/{session}` on
-//! the instance in the default browser and listens on a loopback port for the callback Misskey sends
-//! the browser to once the person approves. Then it fetches the token with the session id. The
-//! password is typed only into the server's page; the token is kept in the OS credential store.
-//! See `docs/DESIGN-MISSKEY-CONNECTION.md`.
+//! the instance in the default browser and asks `miauth/{session}/check` every few seconds until the
+//! person approves, which hands out the token once. No callback and no loopback listener: a loopback
+//! callback in the page's address got the page refused on misskey.io. The password is typed only into
+//! the server's page; the token is kept in the OS credential store. See `docs/DESIGN-MISSKEY-CONNECTION.md`.
 
-use std::io::{BufRead as _, BufReader};
-use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -16,7 +14,7 @@ use serde::Serialize;
 use url::Url;
 
 use crate::connection::{Active, Connected, Connection, LoginPlan, Persist};
-use crate::mastodon::{callback_query, page, respond, WAIT};
+use crate::mastodon::WAIT;
 
 /// What the GUI shows for a Misskey API connection.
 #[derive(Clone, Debug, Serialize)]
@@ -28,18 +26,23 @@ pub struct Summary {
     pub verified_against: &'static str,
 }
 
-/// The session id a callback query names, when it is this sign-in's.
-fn session_of<'a>(query: &'a str, expected: &str) -> Option<&'a str> {
-    query.split('&').filter_map(|pair| pair.split_once('=')).find(|(key, _)| *key == "session")
-        .map(|(_, value)| value).filter(|value| *value == expected)
-}
+/// How often the wait asks whether the person approved. `miauth/{session}/check` is a plain route in
+/// Misskey 2026.12.1 (ApiServerService.ts), outside the endpoints' rate limits, so the interval is this
+/// app's choice: a person reading the consent page does not notice two seconds.
+const POLL: Duration = Duration::from_secs(2);
+/// The longest interval after the server (or a proxy in front of it) limits requests or a request is lost.
+const POLL_MAX: Duration = Duration::from_secs(30);
 
-/// Waits on the loopback listener for this session's callback, answering anything else with 404 or
-/// 400. Stops when cancelled or after [`WAIT`]. The callback only says the person approved; the token
-/// is fetched afterwards, so the page does not claim the sign-in worked.
-fn wait_for_callback(listener: &TcpListener, session: &str, cancel: &AtomicBool) -> Result<(), String> {
-    listener.set_nonblocking(true).map_err(|error| error.to_string())?;
+/// Asks `check` until it hands out the token. `{ok: false}` is "not approved yet". A rate limit (429)
+/// or a request that never got an answer doubles the interval up to [`POLL_MAX`] and keeps waiting;
+/// any other refusal (a block page's 403, a 5xx) ends the wait, since asking again would meet the
+/// same. Stops when cancelled or after [`WAIT`]; `sleep` waits out one interval (and may return
+/// early when cancelled).
+fn wait_for_token(cancel: &AtomicBool, mut check: impl FnMut() -> Result<Option<String>, axismundi_client_core::Error>,
+    mut sleep: impl FnMut(Duration)) -> Result<String, String> {
+    use axismundi_client_core::Error;
     let started = Instant::now();
+    let mut interval = POLL;
     loop {
         if cancel.load(Ordering::SeqCst) {
             return Err("Sign-in cancelled".into());
@@ -47,46 +50,32 @@ fn wait_for_callback(listener: &TcpListener, session: &str, cancel: &AtomicBool)
         if started.elapsed() > WAIT {
             return Err("The browser sign-in timed out. Try again.".into());
         }
-        let stream = match listener.accept() {
-            Ok((stream, _)) => stream,
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(100));
-                continue;
-            }
-            Err(error) => return Err(error.to_string()),
-        };
-        let _ = stream.set_nonblocking(false);
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-        let mut line = String::new();
-        if BufReader::new(&stream).read_line(&mut line).is_err() {
-            continue;
+        match check() {
+            Ok(Some(token)) => return Ok(token),
+            Ok(None) => interval = POLL,
+            Err(Error::Status { status: 429, .. } | Error::Transport(_)) => interval = (interval * 2).min(POLL_MAX),
+            Err(error) => return Err(format!("{} The server refused the sign-in check; the browser page may have been refused as well.",
+                crate::connection::failure("Misskey", &error))),
         }
-        let Some(query) = callback_query(line.trim_end()) else {
-            respond(stream, "404 Not Found", "");
-            continue;
-        };
-        if session_of(query, session).is_some() {
-            respond(stream, "200 OK", &page("Approval received", "The app is finishing the sign-in and shows the result there."));
-            return Ok(());
-        }
-        // A stray or forged callback does not end the wait: the real one may still come.
-        respond(stream, "400 Bad Request", &page("Not this sign-in", "This link does not belong to the sign-in the app is waiting for."));
+        sleep(interval);
     }
 }
 
-/// Opens the MiAuth page and waits for the callback, then fetches the token. Blocking. MiAuth has
-/// no refusal callback: declining leaves the wait running until it is cancelled or times out.
+/// Sleeps `interval` in short steps, returning as soon as the wait is cancelled.
+fn sleep_unless_cancelled(cancel: &AtomicBool, interval: Duration) {
+    let until = Instant::now() + interval;
+    while Instant::now() < until && !cancel.load(Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Opens the MiAuth page and waits for the approval, then returns the token. Blocking. MiAuth has
+/// no refusal: declining leaves the wait running until it is cancelled or times out. Stopping ends
+/// only this wait; the page can still approve, which makes a token no one fetches.
 fn authorize(instance: &Instance, permissions: &[&str], open: impl FnOnce(&str) -> Result<(), String>, cancel: &AtomicBool) -> Result<String, String> {
-    // Bound before the browser opens, so the callback cannot arrive before anyone listens.
-    let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|error| format!("Could not listen for the sign-in: {error}"))?;
-    let port = listener.local_addr().map_err(|error| error.to_string())?.port();
-    let authorization = misskey::authorize(instance, permissions, &format!("http://127.0.0.1:{port}/callback"))
-        .map_err(|error| crate::connection::failure("Misskey", &error))?;
+    let authorization = misskey::authorize(instance, permissions).map_err(|error| crate::connection::failure("Misskey", &error))?;
     open(authorization.url.as_str())?;
-    wait_for_callback(&listener, &authorization.session, cancel)?;
-    misskey::check(instance, &authorization.session)
-        .map_err(|error| crate::connection::failure("Misskey", &error))?
-        .ok_or_else(|| "Misskey did not hand out the token for this sign-in. Try again.".into())
+    wait_for_token(cancel, || misskey::check(instance, &authorization.session), |interval| sleep_unless_cancelled(cancel, interval))
 }
 
 fn probe(base: &str) -> Result<Instance, String> {
@@ -458,14 +447,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_this_sign_ins_session_is_accepted() {
-        assert_eq!(session_of("session=abc", "abc"), Some("abc"));
-        assert_eq!(session_of("x=1&session=abc", "abc"), Some("abc"));
-        assert_eq!(session_of("session=other", "abc"), None);
-        assert_eq!(session_of("", "abc"), None);
-    }
-
-    #[test]
     fn a_mastodon_secret_does_not_read_as_a_misskey_one() {
         let mastodon = r#"{"client":{"id":"c","secret":null},"token":{"accessToken":"t"},"base":"https://m.test"}"#;
         assert!(serde_json::from_str::<Secret>(mastodon).is_err());
@@ -473,41 +454,41 @@ mod tests {
         assert!(serde_json::from_str::<Secret>(misskey).is_ok());
     }
 
-    /// A fake browser: follows the consent URL's callback to the loopback listener with the session
-    /// it was given, as Misskey's page does after the person approves.
+    /// The wait, against answers as a server would give them: pending until approved, a rate limit
+    /// or a lost request that stretches the interval, a refusal that ends it, and cancelling.
     #[test]
-    fn the_callback_with_this_session_reaches_the_token_fetch() {
-        let instance = Instance { base: "http://127.0.0.1:9".into(), name: None, version: "2026.12.1".into(), miauth: true };
+    fn the_wait_asks_check_until_approved_and_stops_on_a_refusal() {
+        use axismundi_client_core::Error;
+        let run = |answers: Vec<Result<Option<String>, Error>>| {
+            let cancel = AtomicBool::new(false);
+            let mut answers = answers.into_iter();
+            let mut slept = vec![];
+            let result = wait_for_token(&cancel, || answers.next().expect("asked after it ended"), |d| slept.push(d.as_secs()));
+            (result, slept, answers.count())
+        };
+        let (result, slept, left) = run(vec![Ok(None), Ok(None), Ok(Some("token".into()))]);
+        assert_eq!((result, slept, left), (Ok("token".into()), vec![2, 2], 0));
+
+        let limited = || Err(Error::Status { status: 429, body: String::new() });
+        let (result, slept, _) = run(vec![limited(), limited(), Err(Error::Transport("reset".into())), Ok(None), Ok(Some("t".into()))]);
+        assert_eq!((result, slept), (Ok("t".into()), vec![4, 8, 16, 2]), "backs off, then back to the usual interval");
+        let (_, slept, _) = run((0..6).map(|_| limited()).chain([Ok(Some("t".into()))]).collect());
+        assert_eq!(slept.last(), Some(&30), "never more than POLL_MAX");
+
+        let (result, slept, left) = run(vec![Ok(None), Err(Error::Status { status: 403, body: "<html>blocked</html>".into() }), Ok(Some("t".into()))]);
+        assert!(result.unwrap_err().starts_with("Misskey: HTTP 403."));
+        assert_eq!((slept, left), (vec![2], 1), "a refusal is not asked again");
+
         let cancel = AtomicBool::new(false);
-        let result = authorize(&instance, &["read:account"], |url| {
-            let url = Url::parse(url).unwrap();
-            let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
-            let session = url.path().rsplit('/').next().unwrap().to_owned();
-            let mut callback = Url::parse(&query["callback"]).unwrap();
-            std::thread::spawn(move || {
-                use std::io::{Read as _, Write as _};
-                let stray = std::net::TcpStream::connect(callback.socket_addrs(|| None).unwrap()[0]).unwrap();
-                let mut stray = stray;
-                let _ = write!(stray, "GET /callback?session=forged HTTP/1.1\r\n\r\n");
-                let mut answer = String::new();
-                let _ = stray.read_to_string(&mut answer);
-                assert!(answer.starts_with("HTTP/1.1 400"));
-                callback.query_pairs_mut().append_pair("session", &session);
-                let mut real = std::net::TcpStream::connect(callback.socket_addrs(|| None).unwrap()[0]).unwrap();
-                let _ = write!(real, "GET {}?{} HTTP/1.1\r\n\r\n", callback.path(), callback.query().unwrap());
-            });
-            Ok(())
-        }, &cancel);
-        // Nothing listens on the instance's port: the callback was accepted and the fetch then failed.
-        let error = result.unwrap_err();
-        assert!(error.starts_with("Misskey"), "{error}");
+        let result = wait_for_token(&cancel, || Ok(None), |_| cancel.store(true, Ordering::SeqCst));
+        assert_eq!(result, Err("Sign-in cancelled".into()));
     }
 
     /// A mock server that answers every request with 500, as `/api/i` might during an outage: the
     /// account cannot be read, so the token MiAuth just issued is revoked, and nothing else is.
     #[test]
     fn a_token_whose_account_cannot_be_read_is_revoked() {
-        let server = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let server = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let base = format!("http://{}", server.local_addr().unwrap());
         std::thread::spawn(move || {
             for stream in server.incoming().take(1) {

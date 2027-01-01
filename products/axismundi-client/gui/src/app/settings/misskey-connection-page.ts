@@ -105,8 +105,10 @@ export class MisskeyConnectionPage {
     this.accessFailure.set(null);
     const error = await this.connection.changeMisskeyAccess(id, asked);
     this.accessFailure.set(error ? {id, message: error} : null);
-    // Approved: the new token's list is what the picks are measured against now; clear them if they were this id's.
-    if (!error && this.picks()?.id === id) this.picks.set(null);
+    // Approved: that connection now carries the list asked, and the picks (if still this id's) are done. Stopping the
+    // wait also answers null, and leaves the token and the picks as they were.
+    const c = this.catalogue(), now = this.connection.connections().find(other => other.id === id)?.misskey?.me.permissions;
+    if (!error && c && now && accessList(c, now).join(" ") === asked.join(" ") && this.picks()?.id === id) this.picks.set(null);
   }
 
   protected readonly accountLabel = accountLabel;

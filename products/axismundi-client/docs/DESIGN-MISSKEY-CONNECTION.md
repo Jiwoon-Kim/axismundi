@@ -30,14 +30,22 @@ Settings › Connections에서 Misskey API에 로그인하고, 그 연결이 무
   코드를 교환해야 토큰이 생기므로 이 문제가 없다. 그래서 대기 중 버튼은 "Cancel"이 아니라 "Stop waiting"이고,
   승인하지 않을 거면 브라우저 탭도 닫으라고 안내한다.
 - 권한의 단위는 버튼이 아니라 **사용자가 하려는 일**이다(2027-01-01 결정). 기능마다 브라우저로 다시 보내지 않도록,
-  앱에 들어 있는 일상 기능의 권한을 새 연결 기본값으로 묶어 한 번에 요청한다(`misskey::DEFAULT_PERMISSIONS`).
-  지금은 `read:account`(`i`, 타임라인의 kind) + `write:reactions`. Drive가 들어오면 `read:drive`·`write:drive`를 함께
-  넣는다. 아직 앱에 없는 기능과 관리자 권한(`read:admin:*`)은 미리 받지 않는다.
-- 로그인 화면의 "Read only" 체크박스: `read:account`만(`READ_ONLY_PERMISSIONS`). 쓰기를 맡기기 싫은 사람의 선택지.
-- 다시 로그인(Sign in again)은 연결이 가진 권한을 유지한다(읽기 전용은 읽기 전용으로, 앱이 더는 묻지 않는 권한은 뺀다).
-- 기본값에 모자란 연결(읽기 전용, 또는 기본값이 늘기 전에 만든 연결)은 기능마다 묻지 않고 **권한 업데이트 한
+  새 연결 기본값은 **일반 계정이 쓸 수 있는 읽기 전부 + 쓰기 전부**다(`misskey::DEFAULT_PERMISSIONS`, 2027-01-01 결정).
+  Misskey는 권한 이름을 잘게 나눴을 뿐 Mastodon의 `read`·`write`와 같은 묶음이고, 앱에 아직 없는 기능(글쓰기·Drive
+  등)도 청사진에 있으니 미리 받는다. 목록은 2026.12.1 `/api.json`에서 어떤 엔드포인트가 요구하는 권한만 골랐다:
+  읽기 18개(`READ_PERMISSIONS`) + 쓰기 21개(`WRITE_PERMISSIONS`). 뺀 것: 요구하는 엔드포인트가 없는 이름
+  (`read:messaging`·`write:messaging`은 misskey-js consts.ts에 deprecated 표시, `read:user-groups`·`write:user-groups`,
+  `read:reactions`)과 관리자 권한(`read:admin:*`·`write:admin:*`, 일반 계정은 못 씀). 관리자 기능(서버 미디어 조회
+  `admin/drive/files` = `read:admin:drive` 등)은 관리자 계정에서 켜는 별도 선택지로 둔다(미구현).
+  Misskey를 올리면 `/api.json`으로 목록을 다시 잰다(테스트가 개수 18·21을 고정).
+- 읽기 전용 선택지는 없다(2027-01-01 만들었다가 같은 날 뺌). 막히는 건 계정이 아니라 그 토큰이고, 승인 한 번이면
+  풀리므로 지켜 주는 게 없다. 줄였다 늘렸다 할 것은 관리자 권한뿐이다(미구현, `ASKABLE`에만 넣고 기본값엔 안 넣음).
+- 모든 로그인이 기본값 전부를 요청한다: 새 연결, 다시 로그인(Sign in again), "Update permissions"가 같은 호출이다.
+  기본값 밖에서 `ASKABLE`에 있는 것(나중의 관리자 권한)은 연결이 가진 동안만 유지한다. 앱이 묻지 않는 권한은 뺀다.
+  요청 목록은 늘 `ASKABLE` 순서라, 같은 승인은 승인 화면에서 같게 보인다.
+- 기본값에 모자란 연결(기본값이 늘기 전에 만든 연결)은 기능마다 묻지 않고 **권한 업데이트 한
   흐름**으로 간다: Account 탭의 "Update permissions", 또는 그 기능을 처음 쓸 때 같은 흐름을 여는 확인창.
-  MiAuth를 **가진 권한 + 모자란 기본값 전부**로 다시 연다(`permissions_to_ask(.., update)`, 모자란 목록은
+  MiAuth를 **기본값 전부**로 다시 연다(`permissions_to_ask`, 모자란 목록은
   `missing_permissions`, IPC `missingPermissions`). 저장된 연결만, 같은 계정이어야 하고, 승인되면 새 토큰이 같은
   연결 id를 이어받은 뒤 옛 토큰을 해지한다. 취소·실패면 옛 토큰·연결·보던 화면이 그대로다.
 - MiAuth 페이지는 권한을 빼는 선택지가 없으므로 "요청한 권한 = 토큰 권한"으로 저장한다(`/api/i`는 알려 주지 않음).

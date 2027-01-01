@@ -42,7 +42,8 @@
                 carries. /api/i does not report them. Signing out ends the token on the server (i/revoke-token).</p>
               @if (s.missingPermissions.length) {
                 <!-- One approval for every default the token lacks, rather than one per feature. -->
-                <p class="note">This connection does not have {{ s.missingPermissions.join(", ") }}, which the app asks for by default.</p>
+                <p class="note">This connection does not have {{ s.missingPermissions.length }} of the permissions the app asks for by
+                  default: {{ s.missingPermissions.join(", ") }}.</p>
                 @if (connection.busy() === "browser") {
                   <p class="note" role="status">Waiting for the browser… If you will not approve, close that browser tab as well: it can still approve.</p>
                   <button matButton="outlined" type="button" (click)="connection.cancelBrowserSignIn()">Stop waiting</button>

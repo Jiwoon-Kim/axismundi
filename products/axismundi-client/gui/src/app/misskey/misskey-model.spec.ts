@@ -15,9 +15,11 @@ test("the IPC shape carries the instance, the account and its token's permission
   assert.equal(alice.server, "https://localhost:18892");
   assert.equal(alice.mastodon, null);
   assert.equal(alice.misskey.instance.version, "2026.12.1");
-  assert.deepEqual(alice.misskey.me.permissions, ["read:account"]);
-  assert.deepEqual(alice.misskey.missingPermissions, ["write:reactions"], "a read-only connection lacks the default reactions");
-  assert.deepEqual(admin.misskey.me.permissions, ["read:account", "write:reactions"]);
+  // alice's connection was made with two permissions, before the defaults were every read and write.
+  assert.deepEqual(alice.misskey.me.permissions, ["read:account", "write:reactions"]);
+  assert.equal(alice.misskey.missingPermissions.length, 37);
+  assert.ok(!alice.misskey.missingPermissions.includes("write:reactions"));
+  assert.equal(admin.misskey.me.permissions.length, 39);
   assert.deepEqual(admin.misskey.missingPermissions, []);
   assert.equal(instanceLabel(alice.misskey.instance), "localhost:18892 · Misskey 2026.12.1");
   assert.equal(versionNote(alice.misskey), "Checked against Misskey 2026.12.1");

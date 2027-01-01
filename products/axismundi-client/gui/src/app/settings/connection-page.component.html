@@ -148,8 +148,8 @@
   <section aria-labelledby="misskey-sign-in">
     <h2 id="misskey-sign-in">Sign in to the Misskey API</h2>
     <p>Your browser opens {{ misskey }}. Sign in and approve there (MiAuth); Axismundi never sees the password.
-       @if (misskeyReadOnly()) { This connection asks to read the account only (read:account). }
-       @else { This connection asks to read the account and to add and remove reactions (read:account, write:reactions). }</p>
+       This connection asks to read and write everything an account can (18 read and 21 write permissions), as the
+       Mastodon API's read and write do; not administration.</p>
     <div class="browser-sign-in">
       @if (connection.busy() === "browser") {
         <!-- MiAuth has no refusal and no way to withdraw the request: stopping here ends the app's wait only. -->
@@ -161,8 +161,6 @@
     </div>
     <mat-checkbox [checked]="rememberSignIn() && connection.canStoreSecrets()" [disabled]="!connection.canStoreSecrets() || !!connection.busy()"
                   (change)="rememberSignIn.set($event.checked)">Remember this sign-in on this device</mat-checkbox>
-    <mat-checkbox [checked]="misskeyReadOnly()" [disabled]="!!connection.busy()"
-                  (change)="misskeyReadOnly.set($event.checked)">Read only: do not allow reactions</mat-checkbox>
   </section>
 }
 

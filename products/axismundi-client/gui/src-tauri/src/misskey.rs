@@ -119,8 +119,6 @@ fn active(client: misskey::Client) -> Result<(Connected, Active), String> {
 pub async fn misskey_sign_in<R: tauri::Runtime>(
     remember_sign_in: Option<bool>,
     saved_key: Option<String>,
-    read_only: Option<bool>,
-    update_permissions: Option<bool>,
     app: tauri::AppHandle<R>,
     state: tauri::State<'_, Connection>,
 ) -> Result<Connected, String> {
@@ -136,10 +134,6 @@ pub async fn misskey_sign_in<R: tauri::Runtime>(
         }
         None => None,
     };
-    let update = update_permissions.unwrap_or(false);
-    if update && saved.is_none() {
-        return Err("Only a saved connection can have its permissions updated.".into());
-    }
     let cancel = Arc::new(AtomicBool::new(false));
     let (base, epoch, previous_secret) = {
         let mut guard = state.lock()?;
@@ -158,10 +152,8 @@ pub async fn misskey_sign_in<R: tauri::Runtime>(
     // A saved connection that did not restore (its server was down, say) has no live client, but its
     // stored token may still be valid: it is the one the new token replaces, so it is revoked too.
     let previous_secret = previous_for(previous_secret, saved_key.as_deref(), &crate::saved::Vault::platform());
-    // A new connection asks for the defaults (or reading only); signing in again keeps what the connection
-    // could do; an update adds the defaults it lacks.
-    let permissions = misskey::permissions_to_ask(previous_secret.as_ref().map(|secret| secret.permissions.as_slice()),
-        read_only.unwrap_or(false), update);
+    // Every sign-in asks for the defaults: signing in again and "Update permissions" are the same call.
+    let permissions = misskey::permissions_to_ask(previous_secret.as_ref().map(|secret| secret.permissions.as_slice()));
     let release = |state: &Connection| {
         if let Ok(mut guard) = state.lock() {
             if guard.oauth_cancel.as_ref().is_some_and(|current| Arc::ptr_eq(current, &cancel)) {
@@ -521,11 +513,11 @@ mod tests {
     fn misskey_fixture_matches_the_ipc_contract() {
         let instance = Instance { base: "https://localhost:18892".into(), name: None, version: "2026.12.1".into(), miauth: true };
         let policies = serde_json::json!({"gtlAvailable": true, "ltlAvailable": true, "canPublicNote": true, "mentionLimit": 20, "canInvite": false, "inviteLimit": 0});
-        // The administrator's connection has the defaults; alice's was made read-only, so it lacks reactions.
+        // The administrator's connection has the defaults; alice's was made before they grew (two permissions).
         let connected = |id: &str, username: &str, admin: bool| {
             let account = serde_json::json!({"id": id, "username": username, "name": null, "avatarUrl": null,
                 "isAdmin": admin, "isModerator": admin, "roles": [], "policies": policies});
-            let permissions = if admin { misskey::DEFAULT_PERMISSIONS } else { misskey::READ_ONLY_PERMISSIONS };
+            let permissions = if admin { misskey::DEFAULT_PERMISSIONS } else { &["read:account", misskey::WRITE_REACTIONS][..] };
             let me = misskey::me_from(&account, &instance, permissions.iter().map(|p| (*p).to_owned()).collect()).unwrap();
             let missing_permissions = misskey::missing_permissions(&me.permissions);
             let summary = Summary { instance: instance.clone(), me, missing_permissions, verified_against: misskey::VERIFIED_AGAINST };

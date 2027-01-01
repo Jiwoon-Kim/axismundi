@@ -29,31 +29,44 @@ pub const CLIENT_NAME: &str = crate::mastodon::CLIENT_NAME;
 /// Adding and removing reactions (`notes/reactions/create` and `delete`).
 pub const WRITE_REACTIONS: &str = "write:reactions";
 
-/// What a new connection asks for: what this app's everyday features need, together, so a feature does
-/// not send the person back to the browser. Reading the account (`i`, the timelines' `kind`) and
-/// reactions. A permission joins this list when the feature that needs it is in the app, not before.
-pub const DEFAULT_PERMISSIONS: &[&str] = &["read:account", WRITE_REACTIONS];
+/// Every non-administration permission some endpoint of Misskey 2026.12.1 requires, reads first.
+/// Permissions are separate names, but the person approves what they mean to do, as Mastodon's `read`
+/// and `write` scopes group them: reading everything an account can, and writing everything it can,
+/// features this app does not have yet included, so a new feature does not send them back to the
+/// browser. Left out: names no endpoint requires (`read:messaging`/`write:messaging`, marked deprecated
+/// in misskey-js consts.ts; `read:user-groups`/`write:user-groups`; `read:reactions`), and
+/// `read:admin:*`/`write:admin:*`, which an ordinary account cannot use.
+pub const READ_PERMISSIONS: &[&str] = &["read:account", "read:blocks", "read:channels", "read:chat", "read:clip-favorite",
+    "read:drive", "read:favorites", "read:federation", "read:flash", "read:flash-likes", "read:following", "read:gallery",
+    "read:gallery-likes", "read:invite-codes", "read:mutes", "read:notifications", "read:page-likes", "read:pages"];
+pub const WRITE_PERMISSIONS: &[&str] = &["write:account", "write:blocks", "write:channels", "write:chat", "write:clip-favorite",
+    "write:drive", "write:favorites", "write:flash", "write:flash-likes", "write:following", "write:gallery",
+    "write:gallery-likes", "write:invite-codes", "write:mutes", "write:notes", "write:notifications", "write:page-likes",
+    "write:pages", WRITE_REACTIONS, "write:report-abuse", "write:votes"];
 
-/// A read-only connection, for someone who does not want this app to write: reading the account only.
-pub const READ_ONLY_PERMISSIONS: &[&str] = &["read:account"];
+/// What a new connection asks for: every read and every write ([`READ_PERMISSIONS`], [`WRITE_PERMISSIONS`]).
+pub const DEFAULT_PERMISSIONS: &[&str] = &[
+    "read:account", "read:blocks", "read:channels", "read:chat", "read:clip-favorite", "read:drive", "read:favorites",
+    "read:federation", "read:flash", "read:flash-likes", "read:following", "read:gallery", "read:gallery-likes",
+    "read:invite-codes", "read:mutes", "read:notifications", "read:page-likes", "read:pages",
+    "write:account", "write:blocks", "write:channels", "write:chat", "write:clip-favorite", "write:drive", "write:favorites",
+    "write:flash", "write:flash-likes", "write:following", "write:gallery", "write:gallery-likes", "write:invite-codes",
+    "write:mutes", "write:notes", "write:notifications", "write:page-likes", "write:pages", WRITE_REACTIONS,
+    "write:report-abuse", "write:votes"];
 
-/// Every permission this app may ask for. A sign-in never asks for anything else.
+/// Every permission this app may ask for. A sign-in never asks for anything else. Administration
+/// (`read:admin:*`), when it comes, joins this list and not the defaults: a connection keeps it only
+/// while it has it, and it is added and dropped on its own.
 pub const ASKABLE: &[&str] = DEFAULT_PERMISSIONS;
 
-/// What a sign-in asks for. A new connection: the defaults, or reading only. Signing in again: what the
-/// connection already had (those this app still asks for). `update`: that, with the defaults it lacks.
-pub fn permissions_to_ask(previous: Option<&[String]>, read_only: bool, update: bool) -> Vec<String> {
-    let start: Vec<String> = match previous {
-        Some(previous) => previous.iter().filter(|p| ASKABLE.contains(&p.as_str())).cloned().collect(),
-        None if read_only => READ_ONLY_PERMISSIONS.iter().map(|p| (*p).to_owned()).collect(),
-        None => DEFAULT_PERMISSIONS.iter().map(|p| (*p).to_owned()).collect(),
-    };
-    let mut asked: Vec<String> = READ_ONLY_PERMISSIONS.iter().map(|p| (*p).to_owned()).collect();
-    let added = if update { DEFAULT_PERMISSIONS } else { &[][..] };
-    for permission in start.iter().map(String::as_str).chain(added.iter().copied()) {
-        if !asked.iter().any(|p| p == permission) { asked.push(permission.to_owned()); }
-    }
-    asked
+/// What a sign-in asks for: the defaults, always (a new connection, signing in again, and "Update
+/// permissions" alike), with what the connection already had of the rest this app may ask for. There is
+/// no read-only choice: the limit would be the token's, not the account's, and one more approval lifts
+/// it, so it protects nothing the person could not undo in a click. In ASKABLE's order, so the same
+/// approval reads the same on the consent page.
+pub fn permissions_to_ask(previous: Option<&[String]>) -> Vec<String> {
+    let had = |p: &str| previous.is_some_and(|previous| previous.iter().any(|q| q == p));
+    ASKABLE.iter().filter(|p| DEFAULT_PERMISSIONS.contains(p) || had(p)).map(|p| (*p).to_owned()).collect()
 }
 
 /// The defaults a connection's token lacks, which Connections offers to ask for.
@@ -419,18 +432,31 @@ mod tests {
     }
 
     #[test]
-    fn a_sign_in_asks_for_the_defaults_keeps_what_it_had_and_updates_to_the_defaults() {
-        let both = vec!["read:account".to_owned(), WRITE_REACTIONS.to_owned()];
-        let read = vec!["read:account".to_owned()];
-        assert_eq!(permissions_to_ask(None, false, false), both, "a new connection: reading and reactions together");
-        assert_eq!(permissions_to_ask(None, true, false), read, "or reading only");
-        assert_eq!(permissions_to_ask(Some(&read), false, false), read, "signing in again keeps a read-only connection read-only");
-        assert_eq!(permissions_to_ask(Some(&both), false, false), both);
-        assert_eq!(permissions_to_ask(Some(&read), false, true), both, "an update adds the defaults it lacks");
-        assert_eq!(permissions_to_ask(Some(&["write:drive".to_owned()]), false, false), read,
+    fn a_sign_in_asks_for_every_default_and_nothing_this_app_does_not_ask_for() {
+        let all: Vec<String> = DEFAULT_PERMISSIONS.iter().map(|p| (*p).to_owned()).collect();
+        assert_eq!(permissions_to_ask(None), all, "a new connection: every read and write");
+        assert_eq!(permissions_to_ask(Some(&all)), all);
+        let old = vec![WRITE_REACTIONS.to_owned(), "read:account".to_owned()];
+        assert_eq!(permissions_to_ask(Some(&old)), all, "an older connection gets every default, in order");
+        assert_eq!(permissions_to_ask(Some(&["write:messaging".to_owned(), "read:admin:drive".to_owned()])), all,
             "a permission this app does not ask for is not carried over");
-        assert_eq!(missing_permissions(&read), vec![WRITE_REACTIONS]);
-        assert!(missing_permissions(&both).is_empty());
+        assert_eq!(missing_permissions(&old).len(), DEFAULT_PERMISSIONS.len() - 2);
+        assert!(missing_permissions(&all).is_empty());
+    }
+
+    /// The defaults are the reads then the writes, each once, none deprecated or for administration.
+    #[test]
+    fn the_defaults_are_every_read_and_write_an_account_can_use() {
+        let joined: Vec<&str> = READ_PERMISSIONS.iter().chain(WRITE_PERMISSIONS).copied().collect();
+        assert_eq!(DEFAULT_PERMISSIONS, joined.as_slice());
+        assert_eq!((READ_PERMISSIONS.len(), WRITE_PERMISSIONS.len()), (18, 21), "measured on 2026.12.1's /api.json");
+        let mut unique = joined.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), joined.len());
+        for p in joined {
+            assert!(!p.contains(":admin") && !p.ends_with(":messaging") && !p.ends_with(":user-groups") && p != "read:reactions", "{p}");
+        }
     }
 
     #[test]

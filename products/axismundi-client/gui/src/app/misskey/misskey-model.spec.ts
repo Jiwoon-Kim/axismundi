@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { accountLabel, evidence, instanceLabel, type MisskeySummary, policyRows, routeGroups, versionNote } from "./misskey-model.ts";
+import { accountLabel, documentedLabel, evidence, instanceLabel, type MisskeyApiDocument, type MisskeySummary, permissionView, policyRows, routeGroups, tokenRule, versionNote } from "./misskey-model.ts";
+
+const api: MisskeyApiDocument = JSON.parse(readFileSync(new URL("misskey-api.fixture.json", import.meta.url), "utf8"));
 
 const fixture: Record<"admin" | "alice", {username: string; server: string; misskey: MisskeySummary; misskey_document: object; mastodon: null}> =
   JSON.parse(readFileSync(new URL("misskey.fixture.json", import.meta.url), "utf8"));
@@ -46,4 +48,32 @@ test("only endpoints this app saw answer are confirmed", () => {
   assert.equal(evidence("endpoints"), "Answered without a token");
   assert.equal(evidence("i/revoke-token"), "Unconfirmed");
   assert.equal(evidence("admin/roles/list"), "Unconfirmed");
+});
+
+test("endpoints group by the permission each documents, internal and unpermissioned apart", () => {
+  const view = permissionView(api, ["read:account", "write:reactions"]);
+  assert.deepEqual(view.general.map(row => [row.name, row.asked, row.endpoints.map(e => e.name)]),
+    [["read:account", true, ["clips/show", "i"]], ["write:notes", false, ["notes/create"]]]);
+  assert.deepEqual(view.admin.map(row => row.name), ["read:admin:roles"]);
+  assert.deepEqual(view.askedUnused, ["write:reactions"], "asked, but no endpoint in this document requires it");
+  assert.deepEqual(view.loginNoPermission.map(e => e.name), ["export-custom-emojis"]);
+  assert.deepEqual(view.open.map(e => e.name), ["charts/notes", "notes/show"]);
+  assert.deepEqual(view.internal.map(e => e.name), ["auth/accept"]);
+});
+
+test("the app-token rule keeps documented facts apart from what was seen", () => {
+  const find = (name: string) => api.endpoints.find(e => e.name === name)!;
+  const token = ["read:account"], v = "2026.12.1";
+  assert.equal(tokenRule(find("i"), token, v), "Scope check passes");
+  assert.equal(tokenRule(find("notes/create"), token, v), "Scope check fails: needs write:notes");
+  assert.equal(tokenRule(find("clips/show"), [], v), "Scope check fails: needs read:account", "a permission is checked even without login");
+  assert.equal(tokenRule(find("export-custom-emojis"), token, v), "Refused to app tokens (login, no permission)");
+  assert.equal(tokenRule(find("notes/show"), token, v), "No scope check");
+  assert.equal(tokenRule(find("auth/accept"), token, v), "Refused to app tokens (internal)");
+  // Read from 2026.12.1's source: not asserted for another release or a fork.
+  assert.equal(tokenRule(find("i"), token, "2027.1.0"), "Unconfirmed on this version");
+  assert.equal(tokenRule(find("auth/accept"), token, "2026.12.1-fork.3"), "Unconfirmed on this version");
+  assert.equal(documentedLabel(find("notes/show")), "No permission · No login");
+  assert.equal(documentedLabel(find("auth/accept")), "No permission · Login · Internal");
+  assert.equal(documentedLabel(undefined), "Not in /api.json");
 });

@@ -74,6 +74,12 @@ fn post(agent: &ureq::Agent, base: &str, path: &str, body: &Value, bearer: Optio
     serde_json::from_str(&text).map_err(|error| Error::Shape(error.to_string()))
 }
 
+fn get(agent: &ureq::Agent, url: &str) -> Result<Value, Error> {
+    let response = agent.get(url).header("Accept", "application/json").call().map_err(|error| Error::Transport(error.to_string()))?;
+    let text = crate::http::Client::read(response)?;
+    serde_json::from_str(&text).map_err(|error| Error::Shape(error.to_string()))
+}
+
 fn origin(base: &Url) -> String {
     base.origin().ascii_serialization()
 }
@@ -236,6 +242,53 @@ pub struct Route {
     pub used: bool,
 }
 
+/// One endpoint as the server's OpenAPI document (`/api.json`) describes it. These are what the server
+/// documents, not what this token may do: role requirements (administrator, moderator, a role policy)
+/// are checked on the server and are not in the document.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiEndpoint {
+    pub name: String,
+    /// The permission (`kind`) the endpoint requires of an app token, when it documents one.
+    pub permission: Option<String>,
+    /// Whether it requires a signed-in caller (the operation lists `bearerAuth` security).
+    pub credential: bool,
+    /// "Internal Endpoint": for Misskey's own web client session only.
+    pub internal: bool,
+}
+
+/// `/api.json`: the server's version and its endpoints, sorted by name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiDocument {
+    pub version: Option<String>,
+    pub endpoints: Vec<ApiEndpoint>,
+}
+
+/// NON-STANDARD: OpenAPI has no field for a per-operation permission, and Misskey states it only in
+/// the generated description text (`**Permission**: *read:account*`, and `**Internal Endpoint**`),
+/// written by `server/api/openapi/gen-spec.ts`. That text is read here as the server's statement;
+/// an operation whose text does not match is shown with no permission rather than guessed.
+pub fn api_document_from(document: &Value) -> Result<ApiDocument, Error> {
+    let paths = document.get("paths").and_then(Value::as_object)
+        .ok_or_else(|| Error::Shape("/api.json has no paths".into()))?;
+    let mut endpoints: Vec<ApiEndpoint> = paths.iter().filter_map(|(path, operations)| {
+        // Every endpoint takes POST; some also allow GET with the same meta.
+        let operation = operations.get("post").or_else(|| operations.get("get"))?;
+        let description = operation.get("description").and_then(Value::as_str).unwrap_or_default();
+        let permission = description.split("**Permission**: *").nth(1)
+            .and_then(|rest| rest.split('*').next()).filter(|kind| !kind.is_empty()).map(str::to_owned);
+        Some(ApiEndpoint {
+            name: path.trim_start_matches('/').to_owned(),
+            permission,
+            credential: operation.get("security").and_then(Value::as_array).is_some_and(|security| !security.is_empty()),
+            internal: description.contains("**Internal Endpoint**"),
+        })
+    }).collect();
+    endpoints.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(ApiDocument { version: document.pointer("/info/version").and_then(Value::as_str).map(str::to_owned), endpoints })
+}
+
 impl Client {
     pub fn new(secret: Secret, instance: Instance) -> Self {
         Self { agent: agent(), secret, instance }
@@ -268,6 +321,11 @@ impl Client {
         routes_from(&names)
     }
 
+    /// `/api.json`, the server's OpenAPI document (public, about 1.3 MB on 2026.12.1), read as endpoints.
+    pub fn api_document(&self) -> Result<ApiDocument, Error> {
+        api_document_from(&get(&self.agent, &format!("{}/api.json", self.secret.base))?)
+    }
+
     /// Ends this token on the server (`i/revoke-token` with the token itself).
     pub fn revoke(&self) -> Result<(), Error> {
         self.call("i/revoke-token", &json!({"token": self.secret.token})).map(|_| ())
@@ -281,6 +339,36 @@ fn routes_from(names: &Value) -> Result<Vec<Route>, Error> {
         .collect();
     routes.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(routes)
+}
+
+/// Operations as Misskey 2026.12.1's `/api.json` serves them (descriptions verbatim), for tests here
+/// and the Tauri side's IPC fixture.
+#[doc(hidden)]
+pub fn api_sample() -> Value {
+    tests_support::api_sample()
+}
+
+#[doc(hidden)]
+mod tests_support {
+    use serde_json::{json, Value};
+    pub fn api_sample() -> Value {
+        let op = |description: &str, secure: bool| {
+            let mut operation = json!({"description": description});
+            if secure { operation["security"] = json!([{"bearerAuth": []}]); }
+            operation
+        };
+        json!({"openapi": "3.1.0", "info": {"version": "2026.12.1"}, "paths": {
+            "/notes/create": {"post": op("No description provided.\n\n**Credential required**: *Yes* / **Permission**: *write:notes*", true)},
+            "/i": {"post": op("No description provided.\n\n**Credential required**: *Yes* / **Permission**: *read:account*", true)},
+            "/notes/show": {"post": op("No description provided.\n\n**Credential required**: *No*", false)},
+            "/clips/show": {"post": op("No description provided.\n\n**Credential required**: *No* / **Permission**: *read:account*", false)},
+            "/auth/accept": {"post": op("No description provided.\n\n**Internal Endpoint**: This endpoint is an API for the misskey mainframe and is not intended for use by third parties.\n**Credential required**: *Yes*", true)},
+            "/export-custom-emojis": {"post": op("No description provided.\n\n**Credential required**: *Yes*", true)},
+            "/admin/roles/list": {"post": op("No description provided.\n\n**Credential required**: *Yes* / **Permission**: *read:admin:roles*", true)},
+            "/charts/notes": {"get": op("No description provided.\n\n**Credential required**: *No*", false),
+                              "post": op("No description provided.\n\n**Credential required**: *No*", false)},
+        }})
+    }
 }
 
 #[cfg(test)]
@@ -321,6 +409,34 @@ mod tests {
         assert!(me.is_admin && me.roles.is_empty(), "an administrator with no role");
         assert_eq!(me.policies, json!({"canPublicNote": true}));
         assert_eq!(me.permissions, vec!["read:account"]);
+    }
+
+    #[test]
+    fn the_api_document_reads_permission_login_and_internal_apart() {
+        let document = api_document_from(&api_sample()).unwrap();
+        assert_eq!(document.version.as_deref(), Some("2026.12.1"));
+        let find = |name: &str| document.endpoints.iter().find(|e| e.name == name).unwrap().clone();
+        assert_eq!(find("notes/create"), ApiEndpoint { name: "notes/create".into(), permission: Some("write:notes".into()), credential: true, internal: false });
+        assert_eq!(find("notes/show").permission, None);
+        assert!(!find("notes/show").credential);
+        assert_eq!(find("clips/show").permission.as_deref(), Some("read:account"), "a permission without login");
+        assert!(find("auth/accept").internal && find("auth/accept").credential && find("auth/accept").permission.is_none());
+        assert!(find("export-custom-emojis").credential && find("export-custom-emojis").permission.is_none());
+        assert_eq!(document.endpoints.first().unwrap().name, "admin/roles/list", "sorted");
+        assert!(api_document_from(&json!({})).is_err());
+    }
+
+    /// Reads a saved `/api.json` (`AXISMUNDI_MISSKEY_API_JSON=<path>`), to check the reading against a
+    /// whole real document. Measured on 2026.12.1: 437 endpoints, 298 with a permission, 51 internal.
+    #[test]
+    #[ignore = "needs a saved /api.json"]
+    fn a_saved_api_document_reads_whole() {
+        let path = std::env::var("AXISMUNDI_MISSKEY_API_JSON").expect("AXISMUNDI_MISSKEY_API_JSON");
+        let document = api_document_from(&serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()).unwrap();
+        let count = |f: fn(&ApiEndpoint) -> bool| document.endpoints.iter().filter(|e| f(e)).count();
+        println!("endpoints {} permission {} internal {} login-no-permission {} open {}", document.endpoints.len(),
+            count(|e| e.permission.is_some()), count(|e| e.internal),
+            count(|e| e.credential && e.permission.is_none()), count(|e| !e.credential && e.permission.is_none()));
     }
 
     #[test]

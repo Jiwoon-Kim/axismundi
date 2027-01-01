@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { MatButton } from "@angular/material/button";
 import { MatButtonToggle, MatButtonToggleGroup } from "@angular/material/button-toggle";
 import { MatCard, MatCardContent } from "@angular/material/card";
+import { MatAccordion, MatExpansionPanel, MatExpansionPanelHeader, MatExpansionPanelDescription, MatExpansionPanelTitle } from "@angular/material/expansion";
 import { MatChip, MatChipSet } from "@angular/material/chips";
 import { MatFormField, MatLabel } from "@angular/material/form-field";
 import { MatIcon } from "@angular/material/icon";
@@ -12,19 +13,22 @@ import { MatInput } from "@angular/material/input";
 import { MatOption, MatSelect } from "@angular/material/select";
 import { MatTab, MatTabGroup } from "@angular/material/tabs";
 import { ConnectionService } from "../connection.service";
-import { accountLabel, evidence, type MisskeyRoute, policyRows, routeGroups, type RouteShow, versionNote } from "../misskey/misskey-model";
+import { accountLabel, documentedLabel, evidence, RULE_READ_FROM, type MisskeyApiDocument, type MisskeyApiEndpoint, type MisskeyRoute, permissionView, policyRows, routeGroups, type RouteShow, tokenRule, versionNote }
+  from "../misskey/misskey-model";
 
-const tabs = ["overview", "account", "routes", "json"] as const;
+const tabs = ["overview", "account", "permissions", "routes", "json"] as const;
+type Which = "routes" | "json" | "api";
 type Loaded<T> = {kind: "loading"} | {kind: "error"; message: string} | {kind: "ready"; data: T};
 
 /**
  * Settings › Connections › <connection> › Misskey API (docs/DESIGN-MISSKEY-CONNECTION.md), in the
  * Mastodon and JMAP details' shape. Overview and Account are what the connection learnt from
- * `/api/meta` and `/api/i` at sign-in or restore; Routes is the server's own `/api/endpoints`, fetched
- * when that tab opens; JSON fetches both documents again. Nothing here calls a write endpoint.
+ * `/api/meta` and `/api/i` at sign-in or restore. Permissions reads the server's `/api.json` and Routes
+ * its `/api/endpoints` (with `/api.json` beside it), each when its tab first opens; JSON fetches `meta`
+ * and `i` again. Nothing here calls a write endpoint.
  */
 @Component({
-  imports: [MatButton, MatButtonToggle, MatButtonToggleGroup, MatCard, MatCardContent, MatChip, MatChipSet,
+  imports: [MatAccordion, MatExpansionPanel, MatExpansionPanelHeader, MatExpansionPanelDescription, MatExpansionPanelTitle, MatButton, MatButtonToggle, MatButtonToggleGroup, MatCard, MatCardContent, MatChip, MatChipSet,
     MatFormField, MatLabel, MatIcon, MatInput, MatOption, MatSelect, MatTab, MatTabGroup],
   templateUrl: "./misskey-connection-page.html",
   styleUrl: "./connection-detail.css",
@@ -54,6 +58,21 @@ export class MisskeyConnectionPage {
   protected readonly routeCount = computed(() => { const r = this.routes(); return r?.kind === "ready" ? r.data.length : 0; });
   protected readonly usedCount = computed(() => { const r = this.routes(); return r?.kind === "ready" ? r.data.filter(x => x.used).length : 0; });
 
+  protected readonly tokenRule = tokenRule;
+  protected readonly ruleVersion = RULE_READ_FROM;
+  protected readonly count = (n: number) => `${n} endpoint${n === 1 ? "" : "s"}`;
+  protected readonly documentedLabel = documentedLabel;
+  protected readonly api = signal<Loaded<MisskeyApiDocument> | null>(null);
+  protected readonly permissions = computed(() => {
+    const api = this.api(), summary = this.summary();
+    return api?.kind === "ready" && summary ? permissionView(api.data, summary.me.permissions) : null;
+  });
+  private readonly documented = computed(() => {
+    const api = this.api();
+    return new Map<string, MisskeyApiEndpoint>(api?.kind === "ready" ? api.data.endpoints.map(e => [e.name, e]) : []);
+  });
+  protected readonly documentedFor = (name: string) => this.api()?.kind === "ready" ? documentedLabel(this.documented().get(name)) : "…";
+
   protected readonly documents = signal<Loaded<Record<string, unknown>> | null>(null);
   protected readonly documentNames = computed(() => { const d = this.documents(); return d?.kind === "ready" ? Object.keys(d.data) : []; });
   protected readonly documentName = signal("meta");
@@ -64,8 +83,8 @@ export class MisskeyConnectionPage {
 
   /** The id alone, so a refreshed connection list (same id, new object) does not fetch again. */
   private readonly misskeyId = computed(() => { const item = this.item(); return item?.misskey ? item.id : null; });
-  private fetched: {routes: number | null; json: number | null} = {routes: null, json: null};
-  private request = {routes: 0, json: 0};
+  private fetched: Record<Which, number | null> = {routes: null, json: null, api: null};
+  private request: Record<Which, number> = {routes: 0, json: 0, api: 0};
 
   constructor() {
     effect(() => {
@@ -74,23 +93,24 @@ export class MisskeyConnectionPage {
       untracked(() => {
         if (id === null) return;
         if (tab === "routes" && this.fetched.routes !== id) this.load("routes", id);
+        if ((tab === "routes" || tab === "permissions") && this.fetched.api !== id) this.load("api", id);
         if (tab === "json" && this.fetched.json !== id) this.load("json", id);
       });
     });
   }
 
-  private load(which: "routes" | "json", id: number): void {
+  private load(which: Which, id: number): void {
     this.fetched[which] = id;
     const request = ++this.request[which];
-    const target = which === "routes" ? this.routes : this.documents;
+    const target = {routes: this.routes, json: this.documents, api: this.api}[which] as ReturnType<typeof signal<Loaded<unknown> | null>>;
     target.set({kind: "loading"});
-    const command = which === "routes" ? "misskey_routes" : "misskey_documents";
+    const command = {routes: "misskey_routes", json: "misskey_documents", api: "misskey_api_document"}[which];
     void invoke<never>(command, {connectionId: id}).then(
       data => { if (request === this.request[which]) target.set({kind: "ready", data}); },
       error => { if (request === this.request[which]) target.set({kind: "error", message: String(error)}); });
   }
 
-  protected reload(which: "routes" | "json"): void {
+  protected reload(which: Which): void {
     const id = this.misskeyId();
     if (id !== null) this.load(which, id);
   }

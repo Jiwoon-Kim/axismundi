@@ -270,6 +270,16 @@ pub async fn misskey_routes(connection_id: u32, state: tauri::State<'_, Connecti
         .map_err(|error| crate::connection::failure("Misskey", &error))
 }
 
+/// The server's `/api.json`, read as endpoints with their documented permission, login and internal
+/// flag. Fetched when Connections asks, not at sign-in: it is about 1.3 MB.
+#[tauri::command]
+pub async fn misskey_api_document(connection_id: u32, state: tauri::State<'_, Connection>) -> Result<misskey::ApiDocument, String> {
+    let client = client_of(&state, connection_id)?;
+    tauri::async_runtime::spawn_blocking(move || client.api_document())
+        .await.map_err(|_| "The request did not complete".to_string())?
+        .map_err(|error| crate::connection::failure("Misskey", &error))
+}
+
 fn client_of(state: &Connection, connection_id: u32) -> Result<Arc<misskey::Client>, String> {
     let guard = state.lock()?;
     guard.connections.get(&connection_id).and_then(|active| active.misskey.clone())
@@ -401,6 +411,19 @@ mod tests {
         let mut revoked = vec![];
         let ok = checked(Secret { base: String::new(), token: "fine".into(), permissions: vec![] }, |_| Ok(()), |secret| revoked.push(secret.token));
         assert!(ok.is_ok() && revoked.is_empty(), "a token whose account was read is kept");
+    }
+
+    /// `misskey_api_document`'s shape, from operations as 2026.12.1 serves them.
+    #[test]
+    fn misskey_api_fixture_matches_the_ipc_contract() {
+        let actual = serde_json::to_value(misskey::api_document_from(&misskey::api_sample()).unwrap()).unwrap();
+        if std::env::var_os("AXISMUNDI_UPDATE_FIXTURES").is_some() {
+            std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/app/misskey/misskey-api.fixture.json"),
+                serde_json::to_string_pretty(&actual).unwrap() + "\n").unwrap();
+            return;
+        }
+        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../src/app/misskey/misskey-api.fixture.json")).unwrap();
+        assert_eq!(fixture, actual);
     }
 
     /// The shape the GUI reads (`misskey-model.ts`), from `/api/i` as Misskey 2026.12.1 sent it for an

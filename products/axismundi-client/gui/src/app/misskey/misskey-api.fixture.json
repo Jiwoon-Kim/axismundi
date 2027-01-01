@@ -1,0 +1,53 @@
+{
+  "endpoints": [
+    {
+      "credential": true,
+      "internal": false,
+      "name": "admin/roles/list",
+      "permission": "read:admin:roles"
+    },
+    {
+      "credential": true,
+      "internal": true,
+      "name": "auth/accept",
+      "permission": null
+    },
+    {
+      "credential": false,
+      "internal": false,
+      "name": "charts/notes",
+      "permission": null
+    },
+    {
+      "credential": false,
+      "internal": false,
+      "name": "clips/show",
+      "permission": "read:account"
+    },
+    {
+      "credential": true,
+      "internal": false,
+      "name": "export-custom-emojis",
+      "permission": null
+    },
+    {
+      "credential": true,
+      "internal": false,
+      "name": "i",
+      "permission": "read:account"
+    },
+    {
+      "credential": true,
+      "internal": false,
+      "name": "notes/create",
+      "permission": "write:notes"
+    },
+    {
+      "credential": false,
+      "internal": false,
+      "name": "notes/show",
+      "permission": null
+    }
+  ],
+  "version": "2026.12.1"
+}

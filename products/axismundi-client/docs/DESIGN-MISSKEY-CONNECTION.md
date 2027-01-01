@@ -45,5 +45,16 @@ Settings › Connections에서 Misskey API에 로그인하고, 그 연결이 무
   - **이 앱에서 씀** = `core::misskey::USED_ENDPOINTS`.
   - **이 토큰으로 응답을 봄** = 이 앱이 실제로 본 것만: `i`(로그인 때 토큰으로), `meta`·`endpoints`(토큰 없이). 나머지는 "Unconfirmed".
     목록에 있거나 관리자 플래그가 있다고 "호출 가능"으로 표시하지 않는다. 알아내려고 쓰기 API를 부르지 않는다.
-  - 엔드포인트별 권한 종류(`kind`)는 `/api.json`(OpenAPI 3.1) 설명문에 있다. 필요해지면 그때 붙인다(미구현).
+  - **Documented** 열: 서버 `/api.json`이 적은 권한과 로그인 필요 여부. 이 토큰이 부를 수 있다는 뜻이 아니다.
+- Permissions: 서버 `/api.json`(OpenAPI 3.1, 2026.12.1에서 약 1.3 MB)을 탭을 열 때 읽어 **권한 → 엔드포인트**로 묶는다. misskey-js의 86개 목록은 번들하지 않는다.
+  - NON-STANDARD 읽기: OpenAPI엔 작업별 권한 필드가 없고, Misskey는 생성된 설명문에만 적는다(`**Permission**: *kind*`, `**Internal Endpoint**`, `gen-spec.ts`). 로그인 필요는 `security`(bearerAuth)로 읽는다.
+  - 2026.12.1 실측: 437개 중 권한 있음 298(85종, 내부 제외 81종), Internal 51(권한 있음 12 + 없음 39), 로그인 불필요·권한 없음 100. "로그인 필요·권한 없음"인 39개는 전부 Internal이다.
+  - 권한은 평면 문자열이다(`ApiCallService`가 그대로 비교). 상위 권한·와일드카드가 없다. 권한 추가 = 전체 목록으로 브라우저 재승인 → 새 토큰.
+  - "Token scope (source rule)" 열은 2026.12.1 소스 규칙(`ApiCallService.checkAccess`)을 문서에 적용한 것이다. 앱이 호출해 본 결과가 아니다. 서버 버전이 2026.12.1이 아니면(다른 버전·포크) "Unconfirmed on this version"으로 두고 판정하지 않는다.
+    - Internal → 앱 토큰 거절(`secure`: 웹 클라이언트 자체 세션만).
+    - 권한 있음 → 토큰에 그 권한이 있어야 한다("Scope check passes"는 스코프 조건만 충족, 역할 검사는 따로). 로그인이 필요 없는 엔드포인트도 토큰을 보내면 검사한다(`clips/show` 등).
+    - 로그인 필요·권한 없음 → 앱 토큰 거절.
+    - 로그인 불필요·권한 없음 → 권한 검사 없음. 이것을 "토큰 없이 호출 가능"으로 표시하지 않는다.
+  - 역할 요구(`requireAdmin`·`requireModerator`·`requiredRolePolicy`)는 문서에 없다. 루트 사용자(초기 설정 계정)는 역할 없이 관리자다.
+  - "Seen answering"은 Routes와 같은 증거 규칙을 쓴다.
 - JSON: `/api/meta`와 `/api/i`를 지금 다시 가져와 보여 준다.

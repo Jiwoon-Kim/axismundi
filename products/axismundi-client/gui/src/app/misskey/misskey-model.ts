@@ -97,3 +97,76 @@ export function evidence(name: string): string {
   if (name === "meta" || name === "endpoints") return "Answered without a token";
   return "Unconfirmed";
 }
+
+/** One endpoint as the server's `/api.json` documents it (src-tauri `misskey_api_document`). */
+export interface MisskeyApiEndpoint {
+  name: string;
+  permission: string | null;
+  credential: boolean;
+  internal: boolean;
+}
+export interface MisskeyApiDocument { version: string | null; endpoints: MisskeyApiEndpoint[] }
+
+/** `read:admin:roles` and the like: the administration permissions, each its own name. */
+export const isAdminPermission = (name: string) => name.includes(":admin:");
+
+export interface PermissionRow { name: string; asked: boolean; endpoints: MisskeyApiEndpoint[] }
+
+export interface PermissionView {
+  general: PermissionRow[];
+  admin: PermissionRow[];
+  /** Asked by this connection but required by no endpoint the server documents. */
+  askedUnused: string[];
+  /** Login required, no permission documented: Misskey refuses these to app tokens. */
+  loginNoPermission: MisskeyApiEndpoint[];
+  /** Neither login nor permission documented. */
+  open: MisskeyApiEndpoint[];
+  internal: MisskeyApiEndpoint[];
+}
+
+/**
+ * The server's endpoints grouped by the permission each documents. Permissions are plain names:
+ * Misskey compares them as strings, so `read:account` does not include `read:notifications`, and
+ * there is no `read:admin` that holds `read:admin:roles`. Internal endpoints are listed apart even
+ * when they document a permission.
+ */
+export function permissionView(document: MisskeyApiDocument, asked: readonly string[]): PermissionView {
+  const byName = new Map<string, MisskeyApiEndpoint[]>();
+  const view: PermissionView = {general: [], admin: [], askedUnused: [], loginNoPermission: [], open: [], internal: []};
+  for (const endpoint of document.endpoints) {
+    if (endpoint.internal) { view.internal.push(endpoint); continue; }
+    if (endpoint.permission) byName.set(endpoint.permission, [...(byName.get(endpoint.permission) ?? []), endpoint]);
+    else (endpoint.credential ? view.loginNoPermission : view.open).push(endpoint);
+  }
+  for (const [name, endpoints] of [...byName].sort(([a], [b]) => a.localeCompare(b))) {
+    (isAdminPermission(name) ? view.admin : view.general).push({name, asked: asked.includes(name), endpoints});
+  }
+  view.askedUnused = asked.filter(name => !byName.has(name));
+  return view;
+}
+
+/** The release whose `ApiCallService.checkAccess` the token rule was read from. */
+export const RULE_READ_FROM = "2026.12.1";
+
+/**
+ * The app-token check in Misskey's source (`ApiCallService.checkAccess`, read on `RULE_READ_FROM`)
+ * applied to what `endpoint` documents. A rule, not a call this app made, and only the token's part:
+ * passing it is not permission to call, because role requirements (administrator, moderator, a role
+ * policy) are checked too and are not documented. On any other version, or a fork, the rule is not
+ * asserted.
+ */
+export function tokenRule(endpoint: MisskeyApiEndpoint, permissions: readonly string[], serverVersion: string): string {
+  if (serverVersion !== RULE_READ_FROM) return "Unconfirmed on this version";
+  if (endpoint.internal) return "Refused to app tokens (internal)";
+  if (endpoint.permission) {
+    return permissions.includes(endpoint.permission) ? "Scope check passes" : `Scope check fails: needs ${endpoint.permission}`;
+  }
+  return endpoint.credential ? "Refused to app tokens (login, no permission)" : "No scope check";
+}
+
+/** What the server documents for an endpoint, in a few words. */
+export function documentedLabel(endpoint: MisskeyApiEndpoint | undefined): string {
+  if (!endpoint) return "Not in /api.json";
+  const login = endpoint.credential ? "Login" : "No login";
+  return `${endpoint.permission ?? "No permission"} · ${login}${endpoint.internal ? " · Internal" : ""}`;
+}

@@ -91,6 +91,89 @@
         </div>
       </mat-tab>
 
+      <mat-tab label="Permissions">
+        <div class="tab">
+          @switch (api()?.kind) {
+            @case ("loading") { <p class="muted" role="status">Fetching /api.json…</p> }
+            @case ("error") { <p class="status" role="alert">{{ $any(api()).message }}</p>
+              <button matButton type="button" (click)="reload('api')"><mat-icon>refresh</mat-icon> Fetch again</button> }
+            @case ("ready") {
+              @if (permissions(); as view) {
+                <p class="muted">From this server's /api.json (Misskey {{ $any(api()).data.version ?? "version not stated" }}), fetched now:
+                  {{ view.general.length + view.admin.length }} permissions required by its endpoints. This connection asked for
+                  {{ s.me.permissions.join(", ") }}.
+                  <button matButton type="button" (click)="reload('api')"><mat-icon>refresh</mat-icon> Fetch again</button></p>
+                <p class="muted note">Each permission is a name of its own: Misskey compares them as strings, so read:account does not
+                  include read:notifications, and there is no read:admin that holds read:admin:roles. Adding one means approving the
+                  whole list again in the browser, for a new token. An administrator account does not give the token administration
+                  permissions; the account's roles are checked as well, and are not in this document.</p>
+                @if (view.askedUnused.length) {
+                  <p class="muted note">Asked, but required by no endpoint this server documents: {{ view.askedUnused.join(", ") }}.</p>
+                }
+                @for (section of [{title: "General", rows: view.general}, {title: "Administration", rows: view.admin}]; track section.title) {
+                  <h2>{{ section.title }} <span class="muted">({{ section.rows.length }})</span></h2>
+                  <mat-accordion multi>
+                    @for (row of section.rows; track row.name) {
+                      <mat-expansion-panel>
+                        <mat-expansion-panel-header>
+                          <mat-panel-title class="mono">{{ row.name }}</mat-panel-title>
+                          <mat-panel-description>{{ row.asked ? "Asked by this connection · " : "" }}{{ count(row.endpoints.length) }}</mat-panel-description>
+                        </mat-expansion-panel-header>
+                        <table class="wp-route-table" [attr.aria-label]="'Endpoints requiring ' + row.name">
+                          <thead><tr><th scope="col">Endpoint</th><th scope="col">Login</th><th scope="col">Token scope (source rule)</th><th scope="col">Seen answering</th></tr></thead>
+                          <tbody>
+                            @for (e of row.endpoints; track e.name) {
+                              <tr><th scope="row" class="mono">{{ e.name }}</th>
+                                <td data-label="Login">{{ e.credential ? "Required" : "Not required" }}</td>
+                                <td data-label="Token scope (source rule)">{{ tokenRule(e, s.me.permissions, s.instance.version) }}</td>
+                                <td data-label="Seen answering">{{ evidence(e.name) }}</td></tr>
+                            }
+                          </tbody>
+                        </table>
+                      </mat-expansion-panel>
+                    }
+                  </mat-accordion>
+                }
+                <h2>No permission documented</h2>
+                <mat-accordion multi>
+                  @for (group of [
+                    {title: "Login required", note: "Misskey refuses these to app tokens: only its own web client's session may call them.", rows: view.loginNoPermission},
+                    {title: "No login required", note: "No permission is checked. Reading may still depend on the server's settings and on visibility.", rows: view.open},
+                    {title: "Internal", note: "For Misskey's own web client session only; refused to app tokens whatever they carry.", rows: view.internal}
+                  ]; track group.title) {
+                    @if (group.rows.length) {
+                    <mat-expansion-panel>
+                      <mat-expansion-panel-header>
+                        <mat-panel-title>{{ group.title }}</mat-panel-title>
+                        <mat-panel-description>{{ count(group.rows.length) }}</mat-panel-description>
+                      </mat-expansion-panel-header>
+                      <p class="muted note">{{ group.note }}</p>
+                      <table class="wp-route-table" [attr.aria-label]="group.title + ' endpoints'">
+                        <thead><tr><th scope="col">Endpoint</th><th scope="col">Documented</th><th scope="col">Seen answering</th></tr></thead>
+                        <tbody>
+                          @for (e of group.rows; track e.name) {
+                            <tr><th scope="row" class="mono">{{ e.name }}</th>
+                              <td class="mono" data-label="Documented">{{ documentedLabel(e) }}</td>
+                              <td data-label="Seen answering">{{ evidence(e.name) }}</td></tr>
+                          }
+                        </tbody>
+                      </table>
+                    </mat-expansion-panel>
+                    }
+                  }
+                </mat-accordion>
+                <p class="muted note">"Token scope" is the app-token check in Misskey {{ ruleVersion }}'s source (ApiCallService), applied to
+                  what the server documents: it is not a call this app made. "Scope check passes" means only the token's permissions
+                  meet it; the account's roles are checked as well and may still refuse. On another version or a fork it reads
+                  "Unconfirmed on this version". The permission is read from each endpoint's description text, where Misskey states it;
+                  OpenAPI has no field for it.</p>
+              }
+            }
+            @default { <p class="muted">Not fetched.</p> }
+          }
+        </div>
+      </mat-tab>
+
       <mat-tab label="Routes">
         <div class="tab">
           @switch (routes()?.kind) {
@@ -112,22 +195,24 @@
               </div>
               @if (groups().length) {
                 <table class="wp-route-table" aria-label="Misskey API endpoints">
-                  <thead><tr><th scope="col">Endpoint</th><th scope="col">This app</th><th scope="col">Seen answering</th></tr></thead>
+                  <thead><tr><th scope="col">Endpoint</th><th scope="col">This app</th><th scope="col">Documented</th><th scope="col">Seen answering</th></tr></thead>
                   @for (g of groups(); track g.group) {
                     <tbody>
-                      <tr class="group-row"><th scope="rowgroup" colspan="3">{{ g.group }} <span class="muted">({{ g.routes.length }})</span></th></tr>
+                      <tr class="group-row"><th scope="rowgroup" colspan="4">{{ g.group }} <span class="muted">({{ g.routes.length }})</span></th></tr>
                       @for (route of g.routes; track route.name) {
                         <tr><th scope="row" class="mono">{{ route.name }}</th>
                           <td data-label="This app">{{ route.used ? "Used" : "Not used" }}</td>
+                          <td class="mono" data-label="Documented">{{ documentedFor(route.name) }}</td>
                           <td data-label="Seen answering">{{ evidence(route.name) }}</td></tr>
                       }
                     </tbody>
                   }
                 </table>
               } @else { <p class="muted">No matching endpoints.</p> }
-              <p class="muted note">The server's own list (POST /api/endpoints). An endpoint listed here is not a permission: whether
-                this token may call it depends on its permission kind, the account and its roles. Only what this app has seen
-                answer is marked; nothing is called to find out.</p>
+              @if (api()?.kind === "error") { <p class="status" role="alert">/api.json: {{ $any(api()).message }}</p> }
+              <p class="muted note">The server's own list (POST /api/endpoints). Documented is what the server's /api.json states: the
+                permission an app token needs, and whether login is required. It is not what this token may do, which also depends on
+                the account's roles. Seen answering is only what this app has seen; nothing is called to find out.</p>
             }
             @default { <p class="muted">Not fetched.</p> }
           }

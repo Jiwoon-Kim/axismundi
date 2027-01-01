@@ -67,6 +67,8 @@
     "mastodon_document": {
       "acct": "alice"
     },
+    "misskey": null,
+    "misskey_document": null,
     "saved_key": null,
     "server": "https://localhost:18891",
     "stalwart_account": null,
@@ -149,6 +151,8 @@
     "mastodon_document": {
       "acct": "moderator"
     },
+    "misskey": null,
+    "misskey_document": null,
     "saved_key": null,
     "server": "https://localhost:18891",
     "stalwart_account": null,

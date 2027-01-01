@@ -172,6 +172,7 @@ export const routes: Routes = [
       {path: "connections/:id", loadComponent: () => import("./settings/connection-overview").then(m => m.ConnectionOverviewPage)},
       {path: "connections/:id/jmap", loadComponent: () => import("./settings/connection-detail").then(m => m.ConnectionDetailPage)},
       {path: "connections/:id/mastodon", loadComponent: () => import("./settings/mastodon-connection-page").then(m => m.MastodonConnectionPage)},
+      {path: "connections/:id/misskey", loadComponent: () => import("./settings/misskey-connection-page").then(m => m.MisskeyConnectionPage)},
       {path: "connections/:id/wordpress", loadComponent: () => import("./settings/wordpress-connection-page").then(m => m.WordPressConnectionPage)},
       {path: "appearance", loadComponent: () => import("./settings/appearance-page").then(m => m.AppearancePage)},
       {path: "privacy", loadComponent: () => import("./settings/privacy-page").then(m => m.PrivacyPage)},

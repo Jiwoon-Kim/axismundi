@@ -1,5 +1,7 @@
 import { Component, inject, signal } from "@angular/core";
 import { type MastodonInstance, roleLabel, versionLabel } from "../mastodon/mastodon-model";
+import { accountLabel as misskeyAccount, instanceLabel as misskeyLabel } from "../misskey/misskey-model";
+import { BROWSER_AUTH } from "../connection.service";
 import { JsonPipe } from "@angular/common";
 import { MatButton } from "@angular/material/button";
 import { MatCheckbox } from "@angular/material/checkbox";
@@ -26,12 +28,13 @@ export class ConnectionPageComponent {
   protected readonly probeJmap = signal(true);
   protected readonly probeActivitypub = signal(false);
   protected readonly probeMastodon = signal(false);
+  protected readonly probeMisskey = signal(false);
   protected readonly rememberSignIn = signal(true);
 
   protected discover(event: SubmitEvent, address: string): void {
     event.preventDefault();
     void this.connection.discover(address, {
-      wordpress: this.probeWordpress(), jmap: this.probeJmap(), activitypub: this.probeActivitypub(), mastodon: this.probeMastodon(),
+      wordpress: this.probeWordpress(), jmap: this.probeJmap(), activitypub: this.probeActivitypub(), mastodon: this.probeMastodon(), misskey: this.probeMisskey(),
     });
   }
 
@@ -68,8 +71,11 @@ export class ConnectionPageComponent {
     `${info.title || info.domain} · ${info.version}${info.apiVersion === null ? "" : ` · API ${info.apiVersion}`}${info.endpoints.pkceS256 ? "" : " · no PKCE, cannot sign in"}`;
   protected readonly mastodonVersion = versionLabel;
   protected readonly mastodonRole = roleLabel;
-  protected signInWithBrowser(): void {
-    void this.connection.signInWithBrowser(this.rememberSignIn() && this.connection.canStoreSecrets());
+  protected readonly misskeyLabel = misskeyLabel;
+  protected readonly misskeyAccount = misskeyAccount;
+  protected readonly browserAuth = (auth: string) => auth in BROWSER_AUTH;
+  protected signInWithBrowser(service: "mastodon" | "misskey" = "mastodon"): void {
+    void this.connection.signInWithBrowser(this.rememberSignIn() && this.connection.canStoreSecrets(), service);
   }
 
   /** The Pre-FEP discovery document first, then the route the WordPress REST index lists. */

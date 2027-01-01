@@ -32,6 +32,12 @@ export const appConfig: ApplicationConfig = {
       // unchanged, fill set to currentColor). It names the route a Mastodon API connection opens; it
       // must not suggest an official app or endorsement (https://joinmastodon.org/trademark).
       icons.addSvgIcon("mastodon", sanitizer.bypassSecurityTrustResourceUrl("assets/icons/mastodon.svg"));
+      // misskey: the monochrome icon from https://misskey-hub.net/en/brand-assets/ ("Monochrome SVG", fill
+      // currentColor; the same path as the mark in Misskey's own assets/misskey.svg). © syuilo and Misskey
+      // Project, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/); the path is unchanged, only the
+      // page's class and style attributes were dropped. It names the route a Misskey API connection opens; it
+      // must not suggest an official app or endorsement.
+      icons.addSvgIcon("misskey", sanitizer.bypassSecurityTrustResourceUrl("assets/icons/misskey.svg"));
     }),
   ],
 };

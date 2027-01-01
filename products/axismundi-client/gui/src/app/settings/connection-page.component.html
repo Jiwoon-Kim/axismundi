@@ -29,11 +29,11 @@
         @switch (item.state) {
           @case ("restoring") { <p role="status">Signing in…</p> }
           @case ("signInRequired") {
-            <p role="status">{{ item.auth === "mastodon-oauth" ? "Sign-in required: sign in again in the browser." : "Sign-in required: the saved password is not on this device." }}</p>
+            <p role="status">{{ browserAuth(item.auth) ? "Sign-in required: sign in again in the browser." : "Sign-in required: the saved password is not on this device." }}</p>
           }
           @case ("failed") { <p class="error" role="status">{{ item.message }}</p> }
         }
-        @if (item.state !== "restoring" && item.auth === "mastodon-oauth") {
+        @if (item.state !== "restoring" && browserAuth(item.auth)) {
           <div class="browser-sign-in">
             @if (connection.busy() === "browser") {
               <p role="status">Waiting for the browser…</p>
@@ -67,13 +67,14 @@
     <mat-label>Server address</mat-label>
     <input matInput #address required [disabled]="!!connection.busy()" placeholder="example.org" autocapitalize="none" spellcheck="false">
   </mat-form-field>
-  <button matButton="filled" type="submit" [disabled]="!!connection.busy() || !connection.native || (!probeWordpress() && !probeJmap() && !probeActivitypub() && !probeMastodon())">Discover</button>
+  <button matButton="filled" type="submit" [disabled]="!!connection.busy() || !connection.native || (!probeWordpress() && !probeJmap() && !probeActivitypub() && !probeMastodon() && !probeMisskey())">Discover</button>
 </form>
 <div class="discovery-options">
   <mat-checkbox [checked]="probeWordpress()" (change)="probeWordpress.set($event.checked)" [disabled]="!!connection.busy()">WordPress / Axismundi</mat-checkbox>
   <mat-checkbox [checked]="probeJmap()" (change)="probeJmap.set($event.checked)" [disabled]="!!connection.busy()">JMAP</mat-checkbox>
   <mat-checkbox [checked]="probeActivitypub()" (change)="probeActivitypub.set($event.checked)" [disabled]="!!connection.busy()">ActivityPub</mat-checkbox>
   <mat-checkbox [checked]="probeMastodon()" (change)="probeMastodon.set($event.checked)" [disabled]="!!connection.busy()">Mastodon API</mat-checkbox>
+  <mat-checkbox [checked]="probeMisskey()" (change)="probeMisskey.set($event.checked)" [disabled]="!!connection.busy()">Misskey API</mat-checkbox>
 </div>
 @if (!connection.native) { <p role="status">Open the Axismundi desktop app to connect.</p> }
 @if (connection.error()) { <p class="error" role="alert">{{ connection.error() }}</p> }
@@ -91,6 +92,7 @@
       <dt>ActivityPub via NodeInfo</dt><dd>{{ describe(result.discovery.activitypub, apLabel) }}</dd>
       <dt>ActivityPub Session</dt><dd>{{ apSessionStatus(result.discovery) }}</dd>
       <dt>Mastodon API</dt><dd>{{ describe(result.discovery.mastodon, mastodonLabel) }}</dd>
+      <dt>Misskey API</dt><dd>{{ describe(result.discovery.misskey, misskeyLabel) }}</dd>
     </dl>
     @for (notice of result.notices; track notice) { <p role="status">{{ notice }}</p> }
   </section>
@@ -141,6 +143,25 @@
   </section>
 }
 
+@if (connection.discovered()?.login?.misskey; as misskey) {
+  <mat-divider />
+  <section aria-labelledby="misskey-sign-in">
+    <h2 id="misskey-sign-in">Sign in to the Misskey API</h2>
+    <p>Your browser opens {{ misskey }}. Sign in and approve there (MiAuth); Axismundi never sees the password.
+       This connection asks to read the account only (read:account).</p>
+    <div class="browser-sign-in">
+      @if (connection.busy() === "browser") {
+        <p role="status">Waiting for the browser…</p>
+        <button matButton="outlined" type="button" (click)="connection.cancelBrowserSignIn()">Cancel</button>
+      } @else {
+        <button matButton="filled" type="button" [disabled]="!!connection.busy()" (click)="signInWithBrowser('misskey')">Sign in with browser</button>
+      }
+    </div>
+    <mat-checkbox [checked]="rememberSignIn() && connection.canStoreSecrets()" [disabled]="!connection.canStoreSecrets() || !!connection.busy()"
+                  (change)="rememberSignIn.set($event.checked)">Remember this sign-in on this device</mat-checkbox>
+  </section>
+}
+
 @if (connection.connected(); as result) {
   <mat-divider />
   <section aria-labelledby="connection-result">
@@ -148,6 +169,9 @@
     @if (result.wordpress) { <p>WordPress · {{ result.wordpress }}</p> }
     @if (result.mastodon; as mastodon) {
       <p>{{ mastodonVersion(mastodon) }} · {{ mastodon.me.handle }} · {{ mastodonRole(mastodon) }} · scopes {{ mastodon.me.grantedScopes.join(" ") }}</p>
+    }
+    @if (result.misskey; as misskey) {
+      <p>{{ misskeyLabel(misskey.instance) }} · {{ misskey.me.handle }} · {{ misskeyAccount(misskey.me) }} · permissions {{ misskey.me.permissions.join(" ") }}</p>
     }
     <mat-accordion multi>
       @if (result.wordpress_document; as document) {

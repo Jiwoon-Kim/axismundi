@@ -1,0 +1,104 @@
+{
+  "admin": {
+    "activitypub": null,
+    "activitypub_document": null,
+    "errors": [],
+    "id": 0,
+    "jmap": null,
+    "jmap_document": null,
+    "jmap_primary_accounts": null,
+    "mastodon": null,
+    "mastodon_document": null,
+    "misskey": {
+      "instance": {
+        "base": "https://localhost:18892",
+        "miauth": true,
+        "name": null,
+        "version": "2026.12.1"
+      },
+      "me": {
+        "avatarUrl": null,
+        "handle": "@admin@localhost:18892",
+        "id": "avgdsjlxe82k0003",
+        "isAdmin": true,
+        "isModerator": true,
+        "name": null,
+        "permissions": [
+          "read:account"
+        ],
+        "policies": {
+          "canInvite": false,
+          "canPublicNote": true,
+          "gtlAvailable": true,
+          "inviteLimit": 0,
+          "ltlAvailable": true,
+          "mentionLimit": 20
+        },
+        "roles": [],
+        "username": "admin"
+      },
+      "verifiedAgainst": "2026.12.1"
+    },
+    "misskey_document": {
+      "username": "admin"
+    },
+    "saved_key": null,
+    "server": "https://localhost:18892",
+    "stalwart_account": null,
+    "username": "admin",
+    "wordpress": null,
+    "wordpress_document": null,
+    "wordpress_rest": null
+  },
+  "alice": {
+    "activitypub": null,
+    "activitypub_document": null,
+    "errors": [],
+    "id": 0,
+    "jmap": null,
+    "jmap_document": null,
+    "jmap_primary_accounts": null,
+    "mastodon": null,
+    "mastodon_document": null,
+    "misskey": {
+      "instance": {
+        "base": "https://localhost:18892",
+        "miauth": true,
+        "name": null,
+        "version": "2026.12.1"
+      },
+      "me": {
+        "avatarUrl": null,
+        "handle": "@alice@localhost:18892",
+        "id": "avgdsli8e82k0004",
+        "isAdmin": false,
+        "isModerator": false,
+        "name": null,
+        "permissions": [
+          "read:account"
+        ],
+        "policies": {
+          "canInvite": false,
+          "canPublicNote": true,
+          "gtlAvailable": true,
+          "inviteLimit": 0,
+          "ltlAvailable": true,
+          "mentionLimit": 20
+        },
+        "roles": [],
+        "username": "alice"
+      },
+      "verifiedAgainst": "2026.12.1"
+    },
+    "misskey_document": {
+      "username": "alice"
+    },
+    "saved_key": null,
+    "server": "https://localhost:18892",
+    "stalwart_account": null,
+    "username": "alice",
+    "wordpress": null,
+    "wordpress_document": null,
+    "wordpress_rest": null
+  }
+}

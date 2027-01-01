@@ -42,6 +42,10 @@ pub const PASSWORD: &str = "password";
 /// access token (`mastodon::Secret` as JSON), never the account password.
 pub const MASTODON_OAUTH: &str = "mastodon-oauth";
 
+/// A Misskey API sign-in with MiAuth: the stored secret is the origin and its access token
+/// (`misskey::Secret` as JSON), never the account password.
+pub const MISSKEY_MIAUTH: &str = "misskey-miauth";
+
 /// One saved sign-in. `key` is an id this app issues and names the secret in the credential store;
 /// the username and server are for people. The secret goes only to the approved `plan` addresses.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]

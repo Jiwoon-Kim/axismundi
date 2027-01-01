@@ -1,0 +1,165 @@
+<header class="page-header">
+  @if (item(); as c) {
+    <div class="heading">
+      <h1>Misskey API</h1>
+      <p>{{ c.username }} · {{ c.server }}</p>
+    </div>
+  } @else {
+    <h1>Connection not found</h1>
+  }
+</header>
+
+@if (item(); as c) {
+  @if (summary(); as s) {
+    <mat-tab-group [selectedIndex]="tabIndex()" (selectedIndexChange)="selectTab($event)" mat-stretch-tabs="false" animationDuration="0ms">
+      <mat-tab label="Overview">
+        <div class="tab">
+          <h2>Server</h2>
+          <mat-card appearance="outlined">
+            <mat-card-content>
+              <dl class="fields">
+                <dt>Name</dt><dd>{{ s.instance.name || "Not set" }}</dd>
+                <dt>Address</dt><dd class="mono">{{ s.instance.base }}</dd>
+                <dt>Server version</dt><dd>{{ s.instance.version }} <span class="muted">· /api/meta</span></dd>
+                <dt>Client verified against</dt><dd>Misskey {{ s.verifiedAgainst }}</dd>
+                <dt>MiAuth</dt><dd>{{ s.instance.miauth ? "Offered" : "Not offered" }} <span class="muted">· features.miauth</span></dd>
+              </dl>
+              @if (s.instance.version !== s.verifiedAgainst) { <p class="muted note">{{ versionNote(s) }}. The server's answers decide.</p> }
+            </mat-card-content>
+          </mat-card>
+          <h2>This sign-in</h2>
+          <mat-card appearance="outlined">
+            <mat-card-content>
+              <dl class="fields">
+                <dt>Account</dt><dd>{{ s.me.handle }}</dd>
+                <dt>Flags and roles</dt><dd>{{ accountLabel(s.me) }}</dd>
+                <dt>Permissions asked</dt><dd>
+                  <mat-chip-set aria-label="Permissions asked">
+                    @for (p of s.me.permissions; track p) { <mat-chip disabled class="value-chip">{{ p }}</mat-chip> }
+                  </mat-chip-set></dd>
+              </dl>
+              <p class="muted note">MiAuth lists the permissions on its page and offers no way to drop one, so these are what the token
+                carries. /api/i does not report them. Signing out ends the token on the server (i/revoke-token).</p>
+            </mat-card-content>
+          </mat-card>
+        </div>
+      </mat-tab>
+
+      <mat-tab label="Account">
+        <div class="tab">
+          <h2>Flags</h2>
+          <mat-card appearance="outlined">
+            <mat-card-content>
+              <dl class="fields">
+                <dt>Id</dt><dd class="mono">{{ s.me.id }}</dd>
+                <dt>Name</dt><dd>{{ s.me.name || "Not set" }}</dd>
+                <dt>isAdmin</dt><dd>{{ s.me.isAdmin ? "Yes" : "No" }}</dd>
+                <dt>isModerator</dt><dd>{{ s.me.isModerator ? "Yes" : "No" }}</dd>
+              </dl>
+            </mat-card-content>
+          </mat-card>
+          <h2>Roles</h2>
+          <mat-card appearance="outlined">
+            <mat-card-content>
+              @if (s.me.roles.length) {
+                <dl class="fields">
+                  @for (role of s.me.roles; track role.id) {
+                    <dt>{{ role.name }}</dt><dd>{{ role.isAdministrator ? "Administrator role" : role.isModerator ? "Moderator role" : "Role" }}
+                      <span class="muted mono">· {{ role.id }}</span></dd>
+                  }
+                </dl>
+              } @else { <p class="muted">No role is assigned to this account.</p> }
+            </mat-card-content>
+          </mat-card>
+          <h2>Policies</h2>
+          <mat-card appearance="outlined">
+            <mat-card-content>
+              <p class="muted note">What applies to this account: the base policy combined with its roles. The flags above are separate:
+                an administrator with no role has the base policies.</p>
+              @if (policies().length) {
+                <table class="wp-route-table" aria-label="Policies">
+                  <thead><tr><th scope="col">Policy</th><th scope="col">Value</th></tr></thead>
+                  <tbody>
+                    @for (row of policies(); track row.key) {
+                      <tr><th scope="row" class="mono">{{ row.key }}</th><td class="mono" data-label="Value">{{ row.value }}</td></tr>
+                    }
+                  </tbody>
+                </table>
+              } @else { <p class="muted">/api/i sent no policies.</p> }
+            </mat-card-content>
+          </mat-card>
+        </div>
+      </mat-tab>
+
+      <mat-tab label="Routes">
+        <div class="tab">
+          @switch (routes()?.kind) {
+            @case ("loading") { <p class="muted" role="status">Fetching /api/endpoints…</p> }
+            @case ("error") { <p class="status" role="alert">{{ $any(routes()).message }}</p>
+              <button matButton type="button" (click)="reload('routes')"><mat-icon>refresh</mat-icon> Fetch again</button> }
+            @case ("ready") {
+              <p class="muted">{{ routeCount() }} endpoints on this server, {{ usedCount() }} used by this app.</p>
+              <div class="wp-namespace-tools">
+                <mat-form-field appearance="outline">
+                  <mat-label>Filter endpoints</mat-label>
+                  <input matInput [value]="routeFilter()" (input)="routeFilter.set($any($event.target).value)">
+                </mat-form-field>
+                <mat-button-toggle-group aria-label="Endpoints to show" [value]="routeShow()" (change)="routeShow.set($event.value)">
+                  <mat-button-toggle value="all">All</mat-button-toggle>
+                  <mat-button-toggle value="used">Used by this app</mat-button-toggle>
+                </mat-button-toggle-group>
+                <button matButton type="button" (click)="reload('routes')"><mat-icon>refresh</mat-icon> Fetch again</button>
+              </div>
+              @if (groups().length) {
+                <table class="wp-route-table" aria-label="Misskey API endpoints">
+                  <thead><tr><th scope="col">Endpoint</th><th scope="col">This app</th><th scope="col">Seen answering</th></tr></thead>
+                  @for (g of groups(); track g.group) {
+                    <tbody>
+                      <tr class="group-row"><th scope="rowgroup" colspan="3">{{ g.group }} <span class="muted">({{ g.routes.length }})</span></th></tr>
+                      @for (route of g.routes; track route.name) {
+                        <tr><th scope="row" class="mono">{{ route.name }}</th>
+                          <td data-label="This app">{{ route.used ? "Used" : "Not used" }}</td>
+                          <td data-label="Seen answering">{{ evidence(route.name) }}</td></tr>
+                      }
+                    </tbody>
+                  }
+                </table>
+              } @else { <p class="muted">No matching endpoints.</p> }
+              <p class="muted note">The server's own list (POST /api/endpoints). An endpoint listed here is not a permission: whether
+                this token may call it depends on its permission kind, the account and its roles. Only what this app has seen
+                answer is marked; nothing is called to find out.</p>
+            }
+            @default { <p class="muted">Not fetched.</p> }
+          }
+        </div>
+      </mat-tab>
+
+      <mat-tab label="JSON">
+        <div class="tab">
+          <div class="wp-namespace-tools">
+            @if (documentNames().length) {
+              <mat-form-field appearance="outline">
+                <mat-label>Document</mat-label>
+                <mat-select [value]="documentName()" (selectionChange)="documentName.set($event.value)">
+                  @for (name of documentNames(); track name) { <mat-option [value]="name">/api/{{ name }}</mat-option> }
+                </mat-select>
+              </mat-form-field>
+            }
+            <button matButton type="button" [disabled]="documents()?.kind === 'loading'" (click)="reload('json')">
+              <mat-icon>refresh</mat-icon> Fetch again</button>
+          </div>
+          @switch (documents()?.kind) {
+            @case ("loading") { <p class="muted" role="status">Fetching…</p> }
+            @case ("error") { <p class="status" role="alert">{{ $any(documents()).message }}</p> }
+            @case ("ready") {
+              @if (documentText(); as json) { <pre class="mono wp-json" tabindex="0">{{ json }}</pre> }
+            }
+            @default { <p class="muted">Not fetched.</p> }
+          }
+        </div>
+      </mat-tab>
+    </mat-tab-group>
+  } @else {
+    <p class="status" role="status">This connection has no Misskey API sign-in.</p>
+  }
+}

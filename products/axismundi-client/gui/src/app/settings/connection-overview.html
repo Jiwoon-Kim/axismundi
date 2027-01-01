@@ -69,6 +69,21 @@
         <mat-card-actions><a matButton [routerLink]="['/settings/connections', c.id, 'mastodon']">Open Mastodon API</a></mat-card-actions>
       }
     </mat-card>
+
+    <mat-card appearance="outlined">
+      <mat-card-header>
+        <mat-card-title>Misskey API</mat-card-title>
+        <mat-card-subtitle>The server's RPC API, signed in with MiAuth</mat-card-subtitle>
+      </mat-card-header>
+      <mat-card-content>
+        @if (c.misskey; as k) {
+          <p>{{ k.me.handle }} · Misskey {{ k.instance.version }} · {{ k.me.permissions.join(" ") }}</p>
+        } @else { <p class="muted">This sign-in has no Misskey API sign-in.</p> }
+      </mat-card-content>
+      @if (c.misskey) {
+        <mat-card-actions><a matButton [routerLink]="['/settings/connections', c.id, 'misskey']">Open Misskey API</a></mat-card-actions>
+      }
+    </mat-card>
   </div>
 
   @for (message of c.errors; track message) { <p class="error" role="status">{{ message }}</p> }

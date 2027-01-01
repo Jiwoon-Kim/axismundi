@@ -8,6 +8,7 @@ mod mail_push;
 mod radio;
 mod saved;
 mod mastodon;
+mod misskey;
 mod stalwart;
 mod todo;
 mod wordpress;
@@ -116,6 +117,9 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             todo::todo_snapshot,
             todo::todo_change,
             mastodon::mastodon_sign_in,
+            misskey::misskey_sign_in,
+            misskey::misskey_documents,
+            misskey::misskey_routes,
             mastodon::mastodon_sign_in_cancel,
             mastodon::mastodon_routes,
             mastodon::mastodon_documents,

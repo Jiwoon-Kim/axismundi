@@ -26,7 +26,7 @@ use url::Url;
 use crate::connection::{Active, Connected, Connection, LoginPlan, Persist};
 
 /// How long the app waits for the person to finish in the browser.
-const WAIT: Duration = Duration::from_secs(10 * 60);
+pub(crate) const WAIT: Duration = Duration::from_secs(10 * 60);
 
 /// What the GUI shows for a Mastodon API connection.
 #[derive(Clone, Debug, Serialize)]
@@ -44,7 +44,7 @@ pub struct Summary {
 /// system's light or dark scheme. The `code` left in the address bar is spent and bound to this
 /// sign-in's PKCE verifier, so it is not removed. No close button: a script may close only a
 /// window it opened, and the system browser opened this one.
-fn page(title: &str, message: &str) -> String {
+pub(crate) fn page(title: &str, message: &str) -> String {
     let escape = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     format!(
         "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\">\
@@ -65,7 +65,7 @@ fn page(title: &str, message: &str) -> String {
     )
 }
 
-fn respond(mut stream: TcpStream, status: &str, body: &str) {
+pub(crate) fn respond(mut stream: TcpStream, status: &str, body: &str) {
     let _ = write!(
         stream,
         "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
@@ -74,7 +74,7 @@ fn respond(mut stream: TcpStream, status: &str, body: &str) {
 }
 
 /// The query of a `GET /callback?…` request line, or None for any other request.
-fn callback_query(request_line: &str) -> Option<&str> {
+pub(crate) fn callback_query(request_line: &str) -> Option<&str> {
     let mut parts = request_line.split(' ');
     if parts.next()? != "GET" { return None; }
     let target = parts.next()?;

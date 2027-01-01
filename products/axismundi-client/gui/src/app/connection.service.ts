@@ -2,6 +2,7 @@ import { Service, computed, linkedSignal, signal } from "@angular/core";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { defaultAccount } from "./default-account";
 import type { MastodonInstance, MastodonSummary } from "./mastodon/mastodon-model";
+import type { MisskeyInstance, MisskeySummary } from "./misskey/misskey-model";
 import type { WordPressFound } from "./settings/wordpress-discovery";
 import { SHOWN_KEY, findShown, readShown, shownFor } from "./shown-connection";
 
@@ -26,8 +27,10 @@ export interface Discovery {
     activitypub_session: Probe<{session_url: string}>;
     /** `/api/v2/instance` and its OAuth metadata; signed in to through the browser, not a password. */
     mastodon: Probe<MastodonInstance>;
+    /** `POST /api/meta`; signed in to with MiAuth in the browser. */
+    misskey: Probe<MisskeyInstance>;
   };
-  login: {wordpress: string | null; jmap: string | null; activitypub: string | null; mastodon?: string};
+  login: {wordpress: string | null; jmap: string | null; activitypub: string | null; mastodon?: string; misskey?: string};
   notices: string[];
 }
 
@@ -63,6 +66,9 @@ export interface Connected {
   /** A Mastodon API sign-in: instance, account, role and the scopes the token carries. */
   mastodon: MastodonSummary | null;
   mastodon_document: object | null;
+  /** A Misskey API sign-in: instance, account flags, roles, policies and the token's permissions. */
+  misskey: MisskeySummary | null;
+  misskey_document: object | null;
   errors: string[];
 }
 
@@ -71,7 +77,7 @@ export interface SavedEntry {
   key: string;
   username: string;
   server: string;
-  /** "password", or "mastodon-oauth" for a browser sign-in, which is signed in again in the browser. */
+  /** "password", or a browser sign-in ("mastodon-oauth", "misskey-miauth"), which is signed in again in the browser. */
   auth: string;
   state: "restoring" | "signInRequired" | "failed";
   message: string;
@@ -87,7 +93,11 @@ function entryFor(item: SavedItem): SavedEntry {
     : {key, username, server, auth, state: "restoring", message: ""};
 }
 
-export type DiscoveryOptions = {wordpress: boolean; jmap: boolean; activitypub: boolean; mastodon: boolean};
+export type DiscoveryOptions = {wordpress: boolean; jmap: boolean; activitypub: boolean; mastodon: boolean; misskey: boolean};
+
+/** The saved sign-ins that are signed in again through the browser, and the command each uses. */
+export const BROWSER_AUTH: Record<string, "mastodon_sign_in" | "misskey_sign_in"> =
+  {"mastodon-oauth": "mastodon_sign_in", "misskey-miauth": "misskey_sign_in"};
 
 export const MAIL = "urn:ietf:params:jmap:mail";
 
@@ -214,10 +224,12 @@ export class ConnectionService {
    */
   async reauthorizeSaved(key: string): Promise<void> {
     if (this.busy()) return;
+    const command = BROWSER_AUTH[this.saved().find(item => item.key === key)?.auth ?? ""];
+    if (!command) return;
     // The entry keeps its buttons while the browser is open, so Cancel stays reachable.
     this.busy.set("browser");
     try {
-      const added = await invoke<Connected>("mastodon_sign_in", {rememberSignIn: true, savedKey: key, scopes: null});
+      const added = await invoke<Connected>(command, {rememberSignIn: true, savedKey: key, scopes: null});
       this.connections.update(list => [...list.filter(item => item.id !== added.id), added]);
       if (this.activeId() === null) this.activeId.set(added.id);
       this.saved.update(list => list.filter(item => item.key !== key));
@@ -305,13 +317,13 @@ export class ConnectionService {
     }
   }
 
-  /** Signs in to the discovered Mastodon API in the system browser; resolves when it returns. */
-  async signInWithBrowser(rememberSignIn = true): Promise<void> {
+  /** Signs in to the discovered Mastodon or Misskey API in the system browser; resolves when it returns. */
+  async signInWithBrowser(rememberSignIn = true, service: "mastodon" | "misskey" = "mastodon"): Promise<void> {
     if (this.busy()) return;
     this.error.set("");
     this.busy.set("browser");
     try {
-      const added = await invoke<Connected>("mastodon_sign_in", {rememberSignIn, savedKey: null, scopes: null});
+      const added = await invoke<Connected>(service === "misskey" ? "misskey_sign_in" : "mastodon_sign_in", {rememberSignIn, savedKey: null, scopes: null});
       const unsaved = added.errors.find(message => message.startsWith("Not saved on this device"));
       if (unsaved) this.notice.set(unsaved);
       this.connections.update(list => [...list.filter(item => item.id !== added.id), added]);
@@ -324,7 +336,8 @@ export class ConnectionService {
     }
   }
 
-  /** Stops waiting for the browser; the tab the person opened is theirs to close. */
+  /** Stops waiting for the browser; the tab the person opened is theirs to close. Either service's
+   *  sign-in: there is one browser sign-in at a time. */
   cancelBrowserSignIn(): void {
     void invoke("mastodon_sign_in_cancel");
   }

@@ -155,6 +155,8 @@ pub(crate) struct Active {
     pub(crate) stalwart_session: Option<axismundi_client_core::jmap::Session>,
     /// The Mastodon API client, when this connection signed in through the browser to one.
     pub(crate) mastodon: Option<Arc<axismundi_client_core::mastodon::Client>>,
+    /// The Misskey API client, when this connection signed in with MiAuth.
+    pub(crate) misskey: Option<Arc<axismundi_client_core::misskey::Client>>,
     pub(crate) wordpress_me: Option<Url>,
     pub(crate) wordpress_types: Arc<Mutex<Option<Arc<Vec<axismundi_client_core::wordpress::WpType>>>>>,
     pub(crate) wordpress_taxonomies: Arc<Mutex<std::collections::BTreeMap<String, Arc<Value>>>>,
@@ -182,6 +184,40 @@ impl Active {
             todo_session: None,
             stalwart_session: None,
             mastodon: Some(Arc::new(client)),
+            misskey: None,
+            wordpress_me: None,
+            wordpress_types: Default::default(),
+            wordpress_taxonomies: Default::default(),
+            actors_url: None,
+            ap_session_url: None,
+            actor_ids: vec![],
+            actor_documents: Default::default(),
+            outboxes: Default::default(),
+            collection_reads: Default::default(),
+        }
+    }
+
+    /// A Misskey API connection: only the token client, as for [`Active::mastodon`].
+    pub(crate) fn misskey(login: (String, String, &'static str), client: axismundi_client_core::misskey::Client) -> Self {
+        let mut active = Self::mastodon_less(login);
+        active.misskey = Some(Arc::new(client));
+        active
+    }
+
+    fn mastodon_less(login: (String, String, &'static str)) -> Self {
+        Self {
+            summary: Connected::default(),
+            client: Arc::new(Client::without_redirects(Credentials { user: login.1.clone(), secret: String::new() })),
+            login,
+            saved: None,
+            jmap_address: None,
+            mail: None,
+            contacts: None,
+            files_session: None,
+            todo_session: None,
+            stalwart_session: None,
+            mastodon: None,
+            misskey: None,
             wordpress_me: None,
             wordpress_types: Default::default(),
             wordpress_taxonomies: Default::default(),
@@ -275,6 +311,9 @@ pub(crate) struct LoginPlan {
     /// sign-in, which opens the server's own page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) mastodon: Option<String>,
+    /// The Misskey API origin. Like `mastodon`, not one of `addresses`: MiAuth opens the server's page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) misskey: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -292,6 +331,7 @@ impl LoginPlan {
             .first()
             .copied()
             .or(self.mastodon.as_deref())
+            .or(self.misskey.as_deref())
             .and_then(|address| Url::parse(address).ok())
             .map(|url| url.origin().ascii_serialization())
             .unwrap_or_default()
@@ -413,12 +453,20 @@ pub struct Connected {
     pub(crate) mastodon: Option<crate::mastodon::Summary>,
     /// `verify_credentials` as the server sent it.
     pub(crate) mastodon_document: Option<Value>,
+    /// The Misskey API sign-in: instance, account, its flags, roles and policies.
+    pub(crate) misskey: Option<crate::misskey::Summary>,
+    /// `/api/i` as the server sent it.
+    pub(crate) misskey_document: Option<Value>,
     pub(crate) errors: Vec<String>,
 }
 
 impl Connected {
     pub(crate) fn mastodon(username: String, server: String, summary: crate::mastodon::Summary, document: Value) -> Self {
         Self { username, server, mastodon: Some(summary), mastodon_document: Some(document), ..Self::default() }
+    }
+
+    pub(crate) fn misskey(username: String, server: String, summary: crate::misskey::Summary, document: Value) -> Self {
+        Self { username, server, misskey: Some(summary), misskey_document: Some(document), ..Self::default() }
     }
 }
 
@@ -702,6 +750,9 @@ pub async fn restore_connection<R: tauri::Runtime>(
     if saved.auth == crate::saved::MASTODON_OAUTH {
         return crate::mastodon::restore(&state, saved, dir).await;
     }
+    if saved.auth == crate::saved::MISSKEY_MIAUTH {
+        return crate::misskey::restore(&state, saved, dir).await;
+    }
     let vault = crate::saved::Vault::platform();
     let typed = password.filter(|value| !value.is_empty());
     let secret = match &typed {
@@ -728,6 +779,7 @@ fn forget(dir: &std::path::Path, key: &str, secrets: &dyn crate::saved::Secrets)
     // offline, and the local secret is forgotten either way.
     if let Ok(Some(stored)) = secrets.get(key) {
         crate::mastodon::revoke_stored(&stored);
+        crate::misskey::revoke_stored(&stored);
     }
     if let Err(reason) = secrets.delete(key) {
         // The secret is still there: keep the entry for another try, but never restore it.
@@ -761,6 +813,9 @@ fn sign_out_one(state: &Connection, connection_id: u32, dir: Option<&std::path::
     if let Some(client) = ended.as_ref().filter(|active| active.saved.is_none()).and_then(|active| active.mastodon.clone()) {
         std::thread::spawn(move || { let _ = client.revoke(); });
     }
+    if let Some(client) = ended.as_ref().filter(|active| active.saved.is_none()).and_then(|active| active.misskey.clone()) {
+        std::thread::spawn(move || { let _ = client.revoke(); });
+    }
     if let Some(mail) = ended.as_ref().and_then(|active| active.mail.as_ref()) {
         if let Err(error) = mail.forget_attachment_refs() { result.warnings.push(error); }
     }
@@ -788,6 +843,9 @@ fn sign_out_all(state: &Connection, dir: Option<&std::path::Path>, secrets: &dyn
     }
     // Saved connections' tokens are revoked by `forget` below; unsaved ones here.
     for client in ended.values().filter(|active| active.saved.is_none()).filter_map(|active| active.mastodon.clone()) {
+        std::thread::spawn(move || { let _ = client.revoke(); });
+    }
+    for client in ended.values().filter(|active| active.saved.is_none()).filter_map(|active| active.misskey.clone()) {
         std::thread::spawn(move || { let _ = client.revoke(); });
     }
     let mut result = SignedOut::default();
@@ -1663,6 +1721,13 @@ fn login_plan(discovery: &Discovery) -> (LoginPlan, Vec<String>) {
             None => notices.push("The Mastodon API requires HTTPS outside loopback development.".into()),
         }
     }
+    if let Probe::Found(instance) = &discovery.misskey {
+        match credential_url(&instance.base) {
+            Some(url) if instance.miauth => plan.misskey = Some(url.origin().ascii_serialization()),
+            Some(_) => notices.push("This Misskey API server does not offer MiAuth sign-in.".into()),
+            None => notices.push("The Misskey API requires HTTPS outside loopback development.".into()),
+        }
+    }
     // Only the well-known endpoint can advertise the AP Session.
     if let Probe::Found(info) = &discovery.activitypub_session {
         match credential_url(&info.session_url) {
@@ -1830,6 +1895,7 @@ fn connect(
             todo_session,
             stalwart_session,
             mastodon: None,
+            misskey: None,
             wordpress_me,
             wordpress_types: Default::default(),
             wordpress_taxonomies: Default::default(),
@@ -2102,6 +2168,7 @@ mod tests {
             todo_session: None,
             stalwart_session: None,
             mastodon: None,
+            misskey: None,
             wordpress_me: None,
             wordpress_types: Default::default(),
             wordpress_taxonomies: Default::default(),
@@ -2199,6 +2266,48 @@ mod tests {
         let state = state.lock().unwrap();
         assert_eq!(state.connections.len(), 1);
         assert!(Arc::ptr_eq(state.connections.get(&first.id).unwrap(), &live), "the live connection is not replaced");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A Misskey re-authorization of a saved connection that did not restore: the previous token is
+    /// read from the store, and it is revoked only once the new one is saved. When the new one cannot
+    /// be saved, the new one is revoked and the previous one stays in the store.
+    #[test]
+    fn a_misskey_reauthorization_revokes_the_previous_token_only_after_saving() {
+        use axismundi_client_core::misskey::Secret;
+        let secret = |token: &str| Secret { base: "https://k.test".into(), token: token.into(), permissions: vec!["read:account".into()] };
+        let stored = |secret: &Secret| serde_json::to_string(secret).unwrap();
+        let (state, dir, secrets) = (Connection::default(), scratch("misskey-reauth"), FakeSecrets::default());
+        let epoch = state.lock().unwrap().epoch;
+        // Saved earlier; not live now, as after a restore that failed.
+        let mut first = persist(&dir, "conn-k");
+        first.secret = stored(&secret("old"));
+        finish_sign_in(&state, epoch, unwrap(offline("alice")), Connected::default(), Some(first), None, &secrets).unwrap();
+        state.lock().unwrap().connections.clear();
+        let previous = crate::misskey::previous_for(None, Some("conn-k"), &secrets);
+        assert_eq!(previous.as_ref().map(|s| s.token.as_str()), Some("old"), "the stored token, with no live client");
+
+        // The new token cannot be saved: refused, the new one revoked, the previous one kept.
+        secrets.refuse_put(true);
+        let mut typed = persist(&dir, "conn-k");
+        typed.secret = stored(&secret("new-1"));
+        let finished = finish_sign_in_if(&state, epoch, unwrap(offline("alice")), Connected::default(),
+            Some(typed), Some((dir.clone(), "conn-k".into())), &secrets, true, |_| Ok(()));
+        let mut revoked = vec![];
+        assert!(crate::misskey::settle(finished, secret("new-1"), previous.clone(), |s| revoked.push(s.token)).is_err());
+        assert_eq!(revoked, ["new-1"]);
+        secrets.refuse_put(false);
+        assert_eq!(secrets.get("conn-k").unwrap(), Some(stored(&secret("old"))));
+
+        // Saved: admitted, and then the previous one is revoked.
+        let mut typed = persist(&dir, "conn-k");
+        typed.secret = stored(&secret("new-2"));
+        let finished = finish_sign_in_if(&state, epoch, unwrap(offline("alice")), Connected::default(),
+            Some(typed), Some((dir.clone(), "conn-k".into())), &secrets, true, |_| Ok(()));
+        let mut revoked = vec![];
+        assert!(crate::misskey::settle(finished, secret("new-2"), previous, |s| revoked.push(s.token)).is_ok());
+        assert_eq!(revoked, ["old"]);
+        assert_eq!(secrets.get("conn-k").unwrap(), Some(stored(&secret("new-2"))));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -2409,6 +2518,7 @@ Connection: close
             todo_session: None,
             stalwart_session: None,
             mastodon: None,
+            misskey: None,
             wordpress_me: None,
             wordpress_types: Default::default(),
             wordpress_taxonomies: Default::default(),
@@ -2473,6 +2583,7 @@ Connection: close
                 session_url: "https://blog.test/wp-json/axismundi/activitypub/session".into(),
             }),
             mastodon: Probe::Skipped,
+            misskey: Probe::Skipped,
         };
         let (plan, _) = login_plan(&discovery);
         assert_eq!(plan.activitypub.as_deref(), Some("https://blog.test/wp-json/axismundi/activitypub/session"));
@@ -2494,6 +2605,7 @@ Connection: close
             activitypub: Probe::Skipped,
             activitypub_session: Probe::Skipped,
             mastodon: Probe::Skipped,
+            misskey: Probe::Skipped,
         };
         let (plan, _) = login_plan(&discovery);
         assert!(plan.activitypub.is_none());
@@ -2520,6 +2632,7 @@ Connection: close
             activitypub: Probe::NotFound("not advertised".into()),
             activitypub_session: Probe::Skipped,
             mastodon: Probe::Skipped,
+            misskey: Probe::Skipped,
         };
         let (plan, _) = login_plan(&discovery);
         assert_eq!(plan.addresses(), ["https://jmap.test/session"]);

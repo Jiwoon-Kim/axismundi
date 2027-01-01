@@ -242,6 +242,7 @@ pub async fn mastodon_sign_in<R: tauri::Runtime>(
         }
         (base, guard.epoch, previous_secret)
     };
+    let previous_secret = previous_for(previous_secret, saved_key.as_deref(), &crate::saved::Vault::platform());
     let release = |state: &Connection| {
         if let Ok(mut guard) = state.lock() {
             if guard.oauth_cancel.as_ref().is_some_and(|current| Arc::ptr_eq(current, &cancel)) {
@@ -251,6 +252,7 @@ pub async fn mastodon_sign_in<R: tauri::Runtime>(
     };
     let opener = app.clone();
     let waiting = Arc::clone(&cancel);
+    let kept = previous_secret.clone();
     let result = tauri::async_runtime::spawn_blocking(move || -> Result<(Secret, Connected, Active), String> {
         let base = Url::parse(&base).map_err(|error| error.to_string())?;
         let instance = mastodon::probe(&base).map_err(|error| crate::connection::failure("Mastodon", &error))?;
@@ -260,8 +262,10 @@ pub async fn mastodon_sign_in<R: tauri::Runtime>(
             opener.opener().open_url(url, None::<&str>).map_err(|error| format!("Could not open the browser: {error}"))
         }, &waiting)?;
         let secret = Secret { client, token, base: instance.base.clone() };
-        let client = mastodon::Client::new(secret.clone(), instance).map_err(|error| crate::connection::failure("Mastodon", &error))?;
-        let (connected, active) = active(client)?;
+        let (connected, active) = checked(secret.clone(), kept.as_ref(), |secret| {
+            let client = mastodon::Client::new(secret, instance).map_err(|error| crate::connection::failure("Mastodon", &error))?;
+            active(client)
+        }, |secret| { std::thread::spawn(move || revoke_secret(secret)); })?;
         Ok((secret, connected, active))
     }).await.map_err(|_| "Sign-in did not complete".to_string()).and_then(|inner| inner);
     let (secret, connected, active) = match result {
@@ -312,28 +316,56 @@ pub async fn mastodon_sign_in<R: tauri::Runtime>(
         guard.oauth_cancel = None;
         Ok(())
     });
-    let mut connected = match finished {
-        Ok(connected) => connected,
-        Err(error) => {
-            release(&state);
-            // The grant was made in the browser but nothing keeps it: end it on the server, unless
-            // the server handed back the token the kept connection still uses.
-            let same = previous_secret.as_ref().is_some_and(|previous| previous.token.access_token == secret.token.access_token);
-            if !same {
-                let secret = secret.clone();
-                std::thread::spawn(move || revoke_secret(secret));
-            }
-            return Err(error);
-        }
-    };
-    connected.errors.extend(cannot_save.map(String::from));
-    // The replaced grant is ended, unless the server handed the same token back (Mastodon reuses a
-    // live token for the same scopes: revoking it would end the new connection too).
-    if let Some(previous) = previous_secret.filter(|previous| previous.token.access_token != secret.token.access_token) {
-        std::thread::spawn(move || revoke_secret(previous));
+    if finished.is_err() {
+        release(&state);
     }
+    let mut connected = settle(finished, secret, previous_secret, |secret| { std::thread::spawn(move || revoke_secret(secret)); })?;
+    connected.errors.extend(cannot_save.map(String::from));
     if let Some(dir) = &data_dir { record_scopes(dir, &mut connected); }
     Ok(connected)
+}
+
+/// The token a sign-in replaces: the live connection's, or, when the saved connection did not restore
+/// (its server was down, say), the one still in the credential store, which may well be valid.
+pub(crate) fn previous_for(live: Option<Secret>, saved_key: Option<&str>, secrets: &dyn crate::saved::Secrets) -> Option<Secret> {
+    live.or_else(|| saved_key
+        .and_then(|key| secrets.get(key).ok().flatten())
+        .and_then(|stored| serde_json::from_str::<Secret>(&stored).ok()))
+}
+
+fn same_token(a: &Secret, b: Option<&Secret>) -> bool {
+    b.is_some_and(|b| a.token.access_token == b.token.access_token)
+}
+
+/// Reads the account with a token the server has just issued. If it cannot be read, the token is
+/// revoked, unless it is the one the kept connection uses: Doorkeeper hands back a live token for the
+/// same scopes, and revoking it would end that connection too.
+pub(crate) fn checked<T>(secret: Secret, kept: Option<&Secret>, check: impl FnOnce(Secret) -> Result<T, String>, revoke: impl FnOnce(Secret)) -> Result<T, String> {
+    match check(secret.clone()) {
+        Ok(done) => Ok(done),
+        Err(error) => {
+            if !same_token(&secret, kept) { revoke(secret); }
+            Err(error)
+        }
+    }
+}
+
+/// Ends the grant nothing keeps, once the sign-in is decided: refused (cancelled, signed out, or a
+/// re-authorization whose new token could not be saved), the new token goes and the previous one
+/// stays; admitted, the previous one goes. Either way a token equal to the other is left alone, for
+/// the same reason as in [`checked`].
+pub(crate) fn settle(finished: Result<Connected, String>, new: Secret, previous: Option<Secret>, mut revoke: impl FnMut(Secret)) -> Result<Connected, String> {
+    let same = same_token(&new, previous.as_ref());
+    match finished {
+        Err(error) => {
+            if !same { revoke(new); }
+            Err(error)
+        }
+        Ok(connected) => {
+            if let Some(previous) = previous.filter(|_| !same) { revoke(previous); }
+            Ok(connected)
+        }
+    }
 }
 
 /// What a browser sign-in asks for: the scopes picked in Connections › Access; else, signing a saved
@@ -903,6 +935,41 @@ mod tests {
         }
         let fixture: serde_json::Value = serde_json::from_str(include_str!("../../src/app/mastodon/mastodon-routes.fixture.json")).unwrap();
         assert_eq!(fixture, actual);
+    }
+
+    fn test_secret(base: &str, token: &str) -> Secret {
+        Secret { client: oauth::ClientId { id: "c".into(), secret: None }, token: oauth::Token { access_token: token.into(), scopes: vec!["read".into()] }, base: base.into() }
+    }
+
+    /// A mock server that answers every request with 500, as verify_credentials might during an
+    /// outage: the new token is revoked, unless the server handed back the kept connection's token.
+    #[test]
+    fn a_mastodon_token_whose_account_cannot_be_read_is_revoked_unless_kept() {
+        let server = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let base = format!("http://{}", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in server.incoming().take(2) {
+                use std::io::Read as _;
+                let mut stream = stream.unwrap();
+                let mut buffer = [0u8; 4096];
+                let _ = stream.read(&mut buffer);
+                assert!(String::from_utf8_lossy(&buffer).starts_with("GET /api/v1/accounts/verify_credentials"));
+                let body = r#"{"error":"Internal error"}"#;
+                let _ = write!(stream, "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        let instance = Instance {
+            base: base.clone(), domain: "m.test".into(), title: String::new(), version: "5.0.4".into(), api_version: Some(12),
+            endpoints: oauth::Endpoints { authorization: format!("{base}/oauth/authorize"), token: format!("{base}/oauth/token"),
+                revocation: Some(format!("{base}/oauth/revoke")), pkce_s256: true, scopes_supported: vec!["read".into()] },
+        };
+        let read = |secret: Secret| active(mastodon::Client::new(secret, instance.clone()).unwrap());
+        let mut revoked = vec![];
+        assert!(checked(test_secret(&base, "new"), Some(&test_secret(&base, "old")), read, |s| revoked.push(s.token.access_token)).is_err());
+        assert_eq!(revoked, ["new"]);
+        let mut revoked = vec![];
+        assert!(checked(test_secret(&base, "same"), Some(&test_secret(&base, "same")), read, |s| revoked.push(s.token.access_token)).is_err());
+        assert!(revoked.is_empty(), "the kept connection's token is not revoked");
     }
 
     #[test]

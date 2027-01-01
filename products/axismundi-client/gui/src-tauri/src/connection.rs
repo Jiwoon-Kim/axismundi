@@ -2311,6 +2311,50 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// The Mastodon re-authorization of a saved connection that did not restore: as for Misskey, the
+    /// previous token comes from the store and is revoked only after the new one is saved; and when
+    /// the server hands back the same token (Doorkeeper reuses a live one), nothing is revoked.
+    #[test]
+    fn a_mastodon_reauthorization_revokes_the_previous_token_only_after_saving() {
+        use axismundi_client_core::{mastodon::Secret, oauth};
+        let secret = |token: &str| Secret { client: oauth::ClientId { id: "c".into(), secret: None },
+            token: oauth::Token { access_token: token.into(), scopes: vec!["read".into()] }, base: "https://m.test".into() };
+        let stored = |secret: &Secret| serde_json::to_string(secret).unwrap();
+        let (state, dir, secrets) = (Connection::default(), scratch("mastodon-reauth"), FakeSecrets::default());
+        let epoch = state.lock().unwrap().epoch;
+        let mut first = persist(&dir, "conn-m");
+        first.secret = stored(&secret("old"));
+        finish_sign_in(&state, epoch, unwrap(offline("alice")), Connected::default(), Some(first), None, &secrets).unwrap();
+        state.lock().unwrap().connections.clear();
+        let previous = crate::mastodon::previous_for(None, Some("conn-m"), &secrets);
+        assert_eq!(previous.as_ref().map(|s| s.token.access_token.as_str()), Some("old"));
+        let reauthorize = |token: &str| {
+            let mut typed = persist(&dir, "conn-m");
+            typed.secret = stored(&secret(token));
+            finish_sign_in_if(&state, epoch, unwrap(offline("alice")), Connected::default(),
+                Some(typed), Some((dir.clone(), "conn-m".into())), &secrets, true, |_| Ok(()))
+        };
+
+        secrets.refuse_put(true);
+        let mut revoked = vec![];
+        assert!(crate::mastodon::settle(reauthorize("new-1"), secret("new-1"), previous.clone(), |s| revoked.push(s.token.access_token)).is_err());
+        assert_eq!(revoked, ["new-1"]);
+        let mut revoked = vec![];
+        assert!(crate::mastodon::settle(reauthorize("old"), secret("old"), previous.clone(), |s| revoked.push(s.token.access_token)).is_err());
+        assert!(revoked.is_empty(), "a refused sign-in that got the kept token back revokes nothing");
+        secrets.refuse_put(false);
+        assert_eq!(secrets.get("conn-m").unwrap(), Some(stored(&secret("old"))));
+
+        let mut revoked = vec![];
+        assert!(crate::mastodon::settle(reauthorize("old"), secret("old"), previous.clone(), |s| revoked.push(s.token.access_token)).is_ok());
+        assert!(revoked.is_empty(), "the same token handed back is not revoked");
+        let mut revoked = vec![];
+        assert!(crate::mastodon::settle(reauthorize("new-2"), secret("new-2"), previous, |s| revoked.push(s.token.access_token)).is_ok());
+        assert_eq!(revoked, ["old"]);
+        assert_eq!(secrets.get("conn-m").unwrap(), Some(stored(&secret("new-2"))));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// The same re-authorization replaces only the secret: a list that cannot be written does not
     /// stop it, and nothing else about the saved entry changes.
     #[test]

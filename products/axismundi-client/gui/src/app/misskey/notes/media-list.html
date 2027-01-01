@@ -33,7 +33,7 @@
               <button type="button" class="image" [attr.aria-label]="item.file.comment || item.file.name" (click)="open(item.file)">
                 <app-mastodon-blurhash [hash]="item.file.blurhash" />
                 <app-ap-image [url]="item.file.thumbnailUrl || item.file.url" [alt]="item.file.comment || item.file.name"
-                  [connectionId]="connectionId()" />
+                  [followRedirects]="true" [connectionId]="connectionId()" />
               </button>
             }
             @case ("video") {

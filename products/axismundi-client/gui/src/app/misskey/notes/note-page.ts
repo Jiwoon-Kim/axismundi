@@ -13,7 +13,7 @@ import { MisskeyReactionsViewer } from "../reactions/reactions-viewer";
 import { MisskeyServer } from "../misskey-server";
 import { MisskeyNoteContent } from "./note-content";
 import { MisskeyNoteSub } from "./note-sub";
-import { MisskeyAvatar } from "./note-parts";
+import { MisskeyAvatar, MisskeyUserName } from "./note-parts";
 import {
   acct, appearNote, conversationOrder, hasConversation, isPureRenote, type MisskeyNote, relativeTime, userName, visibilityMark,
 } from "./note-model";
@@ -28,7 +28,7 @@ import {
  * "notes before/after by this user" buttons, and no remote-content caution with its link to the original.
  */
 @Component({
-  imports: [MatButton, MatIconButton, MatIcon, MatProgressBar, MisskeyAvatar, MisskeyMfm, MisskeyNoteContent, MisskeyNoteSub,
+  imports: [MatButton, MatIconButton, MatIcon, MatProgressBar, MisskeyAvatar, MisskeyUserName, MisskeyMfm, MisskeyNoteContent, MisskeyNoteSub,
     MisskeyReactionsViewer, MisskeyReactButton],
   templateUrl: "./note-page.html",
   styleUrl: "./note-page.css",

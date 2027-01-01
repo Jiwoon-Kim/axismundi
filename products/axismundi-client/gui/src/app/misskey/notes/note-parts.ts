@@ -7,18 +7,32 @@ import { MastodonBlurhash } from "../../mastodon/timeline/mastodon-blurhash";
 import { MisskeyServer } from "../misskey-server";
 import { acct, type MisskeyNote, type MisskeyUser, relativeTime, userName, visibilityMark } from "./note-model";
 
-/** MkAvatar: the account's picture in a circle, over its blurhash. */
+/**
+ * MkAvatar: the account's picture in a circle, over its blurhash. Redirects are followed: misskey.io's `avatarUrl` is
+ * its media proxy, which answers 307 to the original (each hop is still checked by the image loader).
+ */
 @Component({
   selector: "app-misskey-avatar",
   imports: [ApImageComponent, MastodonBlurhash],
   template: `<app-mastodon-blurhash [hash]="user().avatarBlurhash" />
-    @if (user().avatarUrl; as url) { <app-ap-image [url]="url" [connectionId]="server.connectionId()" /> }`,
+    @if (user().avatarUrl; as url) { <app-ap-image [url]="url" [followRedirects]="true" [connectionId]="server.connectionId()" /> }`,
   styles: `:host { position: relative; display: block; flex: none; overflow: hidden; border-radius: 50%;
     inline-size: var(--misskey-avatar, 58px); block-size: var(--misskey-avatar, 58px); background: var(--mat-sys-surface-container-high); }`,
 })
 export class MisskeyAvatar {
   readonly user = input.required<MisskeyUser>();
   protected readonly server = inject(MisskeyServer);
+}
+
+/** MkUserName: the display name, or the username, with that user's custom emoji (plain MFM). */
+@Component({
+  selector: "app-misskey-user-name",
+  imports: [MisskeyMfm],
+  template: `<app-misskey-mfm [text]="name()" [author]="user()" [emojis]="user().emojis" [plain]="true" />`,
+})
+export class MisskeyUserName {
+  readonly user = input.required<MisskeyUser>();
+  protected readonly name = computed(() => userName(this.user()));
 }
 
 /**

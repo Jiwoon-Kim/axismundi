@@ -56,6 +56,16 @@ MkMediaList, MkMediaImage, MkCwButton, MkPoll, `utility/paginator.ts`, `frontend
     브라우저 `<img>`가 바이트로 판별할 뿐). 로더는 `image/apng`를 받고, 형식 표시가 없거나 octet-stream일 때만
     바이트 서명으로 래스터 6종 중 하나를 정한다. 형식을 밝힌 응답은 그 형식과 바이트가 맞아야 하고, SVG는 어느
     경우에도 읽지 않는다(`core/src/activitypub/images.rs` `raster_type`).
+  - 리다이렉트: Misskey가 준 이미지 URL(아바타·이모지·첨부 썸네일)은 리다이렉트를 따라간다(`followRedirects`).
+    misskey.io의 `avatarUrl`은 미디어 프록시라 307로 원본에 가고, 원격 이모지 일부는 301이다(2027-01-01 실측:
+    원격 리액션 이모지 147개 중 301 4개, 403·무응답 각 1개). 단계마다 HTTPS·공개 주소 확인·최대 3단계는 로더가 그대로 건다.
+    첨부를 눌러 여는 공용 뷰어에도 Misskey만 `followRedirects: true`를 넘긴다: 원격 사용자 첨부의 `url`은 프록시(307)라
+    (실측 29/29) 없으면 피드 썸네일은 보이고 확대만 실패한다. Mastodon 뷰어 기본값은 그대로 꺼짐.
+  - 읽는 동안은 이모지 높이의 빈 정사각형(`role="img"`, 이름은 `:name:`)만 두고, `:name:` 텍스트는 실패했거나 URL이
+    없을 때만 보인다. 인라인 한도 2MB를 넘는 이모지(misskey.io `blobcats_drive` 5.96MB)는 텍스트로 남는다.
+    큰 이모지를 위한 옵션(Misskey 전용 상한·눌러서 미리보기)은 넣지 않는다(2027-01-01 결정: misskey.io 14,720개 중
+    한도에 걸린 건 하나뿐).
+- 리노트한 사람의 이름은 `MisskeyUserName`(MkUserName: plain MFM + 그 사용자의 `emojis`)으로 그린다.
 - 커스텀 이모지: 로컬 작성자는 서버의 `emojis` 목록(공개, 연결마다 한 번), 원격 작성자는 노트의 `emojis`를
   쓴다. 모르면 `:name:` 글자로 둔다(mfm-renderer `emojiCode`와 같음). 리액션 칩은 파서 없이
   `app-misskey-custom-emoji`만 재사용한다.

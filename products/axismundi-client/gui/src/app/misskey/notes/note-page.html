@@ -23,7 +23,7 @@
           <div class="renote">
             <app-misskey-avatar [user]="note()!.user" />
             <mat-icon aria-hidden="true">repeat</mat-icon>
-            <span>Renoted by <b>{{ name(note()!) }}</b></span>
+            <span>Renoted by <b><app-misskey-user-name [user]="note()!.user" /></b></span>
           </div>
         }
         <article class="note" [attr.data-note]="a.id">

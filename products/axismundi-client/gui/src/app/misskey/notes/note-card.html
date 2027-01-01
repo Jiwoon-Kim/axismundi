@@ -4,7 +4,7 @@
   <div class="renote">
     <app-misskey-avatar [user]="note().user" />
     <mat-icon aria-hidden="true">repeat</mat-icon>
-    <span class="renote-text">Renoted by <b>{{ renoter() }}</b></span>
+    <span class="renote-text">Renoted by <b><app-misskey-user-name [user]="note().user" /></b></span>
     <a class="renote-time" [routerLink]="['/misskey/notes', note().id]"><time [attr.datetime]="note().createdAt">{{ renoteTime() }}</time></a>
   </div>
 }

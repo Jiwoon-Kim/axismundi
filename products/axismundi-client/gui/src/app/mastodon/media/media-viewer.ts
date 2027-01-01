@@ -18,8 +18,8 @@ export function openMediaViewer(dialogs: MatDialog, data: ViewerData): MatDialog
   });
 }
 
-async function blobUrl(params: {url: string; connectionId: number | null; full: boolean}): Promise<string> {
-  return URL.createObjectURL(new Blob([await invoke<ArrayBuffer>("read_ap_image", {...params, followRedirects: false})]));
+async function blobUrl(params: {url: string; connectionId: number | null; full: boolean; followRedirects: boolean}): Promise<string> {
+  return URL.createObjectURL(new Blob([await invoke<ArrayBuffer>("read_ap_image", params)]));
 }
 
 /**
@@ -78,18 +78,20 @@ export class MediaViewer {
   private readonly stage = viewChild.required<ElementRef<HTMLElement>>("stage");
   private readonly gifv = viewChild<ElementRef<HTMLVideoElement>>("gifv");
   private readonly rtl = getComputedStyle(document.body).direction === "rtl";
+  private readonly redirects = this.data.followRedirects ?? false;
 
   private readonly preview = resource({
     params: () => {
       const url = this.item().previewUrl;
       if (this.item().kind !== "image") return undefined;
-      return url && url !== this.item().url ? {url, connectionId: this.data.connectionId, full: false} : undefined;
+      return url && url !== this.item().url ? {url, connectionId: this.data.connectionId, full: false, followRedirects: this.redirects} : undefined;
     },
     loader: ({params}) => blobUrl(params),
   });
   private readonly full = resource({
     // A video or GIFV is streamed by the WebView's <video> from its url; only an image is read here.
-    params: () => this.item().kind === "image" ? {url: this.item().url, connectionId: this.data.connectionId, full: true} : undefined,
+    params: () => this.item().kind === "image"
+      ? {url: this.item().url, connectionId: this.data.connectionId, full: true, followRedirects: this.redirects} : undefined,
     loader: ({params}) => blobUrl(params),
   });
   private readonly fullSrc = computed(() => this.full.hasValue() ? this.full.value() : null);

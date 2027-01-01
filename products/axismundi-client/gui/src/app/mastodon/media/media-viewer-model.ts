@@ -25,7 +25,11 @@ export type ViewerKind = "image" | "video" | "gifv";
 /** Where a video handed over from the card goes on: its position, and whether it was playing (Mastodon's onOpenVideo). */
 export type ViewerStart = {time: number; playing: boolean};
 
-export type ViewerData = {items: ViewerItem[]; index: number; connectionId: number | null; start?: ViewerStart};
+/**
+ * `followRedirects`: whether the images are read through redirects (each hop still checked by the loader). Off for
+ * Mastodon, whose media URLs are its own; on for Misskey, whose remote files' `url` is the media proxy (307).
+ */
+export type ViewerData = {items: ViewerItem[]; index: number; connectionId: number | null; start?: ViewerStart; followRedirects?: boolean};
 
 /**
  * The status's images, videos and GIFVs for the viewer, in the status's own order (the order its author gave), starting

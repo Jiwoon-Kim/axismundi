@@ -59,6 +59,6 @@ export class MisskeyMediaList {
       kind: "image", url: image.url, previewUrl: image.thumbnailUrl, description: image.comment,
       width: image.properties.width, height: image.properties.height, blurhash: image.blurhash, duration: null,
     }));
-    openMediaViewer(this.dialogs, {items, index, connectionId: this.connectionId()});
+    openMediaViewer(this.dialogs, {items, index, connectionId: this.connectionId(), followRedirects: true});
   }
 }

@@ -135,7 +135,7 @@ fn fetch_image_up_to(address: &url::Url, max_hops: u8, trusted_origins: &[String
             .get(current.as_str())
             .header(
                 "Accept",
-                "image/png, image/jpeg, image/gif, image/webp, image/avif, image/bmp",
+                "image/png, image/apng, image/jpeg, image/gif, image/webp, image/avif, image/bmp",
             )
             .call()
             .map_err(|error| Error::Transport(error.to_string()))?;
@@ -165,7 +165,7 @@ fn fetch_image_up_to(address: &url::Url, max_hops: u8, trusted_origins: &[String
             body: String::new(),
         });
     }
-    let mime = response
+    let declared = response
         .headers()
         .get("Content-Type")
         .and_then(|value| value.to_str().ok())
@@ -173,10 +173,7 @@ fn fetch_image_up_to(address: &url::Url, max_hops: u8, trusted_origins: &[String
         .unwrap_or_default()
         .trim()
         .to_ascii_lowercase();
-    if !matches!(
-        mime.as_str(),
-        "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/avif" | "image/bmp"
-    ) {
+    if !RASTER.contains(&declared.as_str()) && !unlabelled(&declared) {
         return Err(Error::Shape("Unsupported raster image type".into()));
     }
     let bytes = response
@@ -185,12 +182,30 @@ fn fetch_image_up_to(address: &url::Url, max_hops: u8, trusted_origins: &[String
         .limit(limit)
         .read_to_vec()
         .map_err(|_| Error::Shape("Image is too large or could not be read".into()))?;
-    if !raster_matches(&mime, &bytes) {
+    if raster_type(&declared, &bytes).is_none() {
         return Err(Error::Shape(
             "Image bytes do not match their declared type".into(),
         ));
     }
     Ok(bytes)
+}
+
+/// The raster types read. Never SVG: it is a document that can carry script and outside requests.
+const RASTER: [&str; 7] = ["image/png", "image/apng", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp"];
+
+/// A response that does not name its type. misskey.io's media server sends its animated PNG custom
+/// emoji (`.apng`) as `application/octet-stream`; browsers show them by their bytes, as `<img>` does.
+fn unlabelled(declared: &str) -> bool {
+    matches!(declared, "" | "application/octet-stream")
+}
+
+/// The raster type of an image: the declared one when the bytes match it, or, for an unlabelled
+/// response, the one whose signature the bytes begin with. Anything else is not read.
+fn raster_type(declared: &str, bytes: &[u8]) -> Option<&'static str> {
+    if unlabelled(declared) {
+        return RASTER.into_iter().find(|mime| raster_matches(mime, bytes));
+    }
+    RASTER.into_iter().find(|mime| *mime == declared).filter(|mime| raster_matches(mime, bytes))
 }
 
 fn raster_matches(mime: &str, bytes: &[u8]) -> bool {
@@ -377,5 +392,49 @@ mod tests {
         assert!(raster_matches("image/gif", b"GIF89a"));
         assert!(raster_matches("image/apng", b"\x89PNG\r\n\x1a\n"));
         assert!(!raster_matches("image/apng", b"GIF89a"));
+    }
+
+    #[test]
+    fn an_unlabelled_image_is_read_by_its_signature_and_only_as_raster() {
+        let png = b"\x89PNG\r\n\x1a\n....";
+        assert_eq!(raster_type("application/octet-stream", png), Some("image/png"));
+        assert_eq!(raster_type("", b"GIF89a...."), Some("image/gif"));
+        assert_eq!(raster_type("image/apng", png), Some("image/apng"));
+        assert_eq!(raster_type("application/octet-stream", b"<svg xmlns='http://www.w3.org/2000/svg'/>"), None);
+        assert_eq!(raster_type("application/octet-stream", b"<html>"), None);
+        assert_eq!(raster_type("image/png", b"GIF89a...."), None, "a declared type is not overridden");
+        assert_eq!(raster_type("image/svg+xml", png), None);
+        assert_eq!(raster_type("text/html", png), None);
+    }
+
+    /// misskey.io's `.apng` custom emoji arrive as `application/octet-stream` with PNG bytes.
+    #[test]
+    fn an_animated_png_sent_as_octet_stream_is_read() {
+        use std::{
+            io::{BufRead, BufReader, Write},
+            net::TcpListener,
+        };
+        for (content_type, body, read) in [
+            ("application/octet-stream", &b"\x89PNG\r\n\x1a\nacTL"[..], true),
+            ("application/octet-stream", &b"<svg xmlns='http://www.w3.org/2000/svg'/>"[..], false),
+            ("text/html", &b"\x89PNG\r\n\x1a\nacTL"[..], false),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = url::Url::parse(&format!("http://{}/e.apng", listener.local_addr().unwrap())).unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(&stream);
+                let mut line = String::new();
+                while reader.read_line(&mut line).unwrap() > 0 && line != "\r\n" {
+                    line.clear();
+                }
+                drop(reader);
+                write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+                let _ = stream.write_all(body);
+            });
+            let result = fetch_image_up_to(&url, 0, &[url.origin().ascii_serialization()], LIMIT);
+            assert_eq!(result.is_ok(), read, "{content_type}");
+            server.join().unwrap();
+        }
     }
 }

@@ -51,6 +51,11 @@ MkMediaList, MkMediaImage, MkCwButton, MkPoll, `utility/paginator.ts`, `frontend
   Misskey 2026.12.1의 `pnpm-lock.yaml`과 같은 것을 확인했다.
 - 파서 노드를 Angular 템플릿으로 그린다(`mfm/mfm.html`). 원문을 HTML로 넣지 않는다. 링크는 http/https이면서
   사용자 정보가 없을 때만 `openUrl`로 연다. 이모지 이미지는 `read_ap_image`로 읽는다.
+  - APNG: Misskey 커스텀 이모지에 흔하다(misskey.io 199개). misskey.io 미디어 서버는 `.apng`를
+    `application/octet-stream`으로 준다(2027-01-01 실측, Misskey 웹의 미디어 프록시도 리다이렉트로 같은 원본에 닿고
+    브라우저 `<img>`가 바이트로 판별할 뿐). 로더는 `image/apng`를 받고, 형식 표시가 없거나 octet-stream일 때만
+    바이트 서명으로 래스터 6종 중 하나를 정한다. 형식을 밝힌 응답은 그 형식과 바이트가 맞아야 하고, SVG는 어느
+    경우에도 읽지 않는다(`core/src/activitypub/images.rs` `raster_type`).
 - 커스텀 이모지: 로컬 작성자는 서버의 `emojis` 목록(공개, 연결마다 한 번), 원격 작성자는 노트의 `emojis`를
   쓴다. 모르면 `:name:` 글자로 둔다(mfm-renderer `emojiCode`와 같음). 리액션 칩은 파서 없이
   `app-misskey-custom-emoji`만 재사용한다.
@@ -85,6 +90,9 @@ MkMediaList, MkMediaImage, MkCwButton, MkPoll, `utility/paginator.ts`, `frontend
 - 피커: 작성 창의 피커(`EmojiPicker`)를 Misskey 출처(`MisskeyPickerEmojis`)로 연다. 커스텀 이모지는 열린 노트
   기준으로 거른다: local-only는 로컬 노트(리노트면 양쪽 다)에서만, 민감 이모지는 `nonSensitiveOnly` 계열에서 빼고,
   역할 제한은 내 역할이 맞을 때만. Recent는 연결별로 이 기기에(`axismundi.misskey.reaction-recent.{id}`).
+- 이모지 팔레트(`emojiPalettes`·`emojiPaletteForReaction`)는 구현하지 않는다(2027-01-01 결정). Misskey 웹의 기기
+  설정이고 API가 아니다: 레지스트리 백업·동기화는 앱 토큰이면 영역이 토큰 id로 고정돼(`i/registry/get.ts:46`)
+  사용자가 Misskey 웹에서 만든 팔레트를 읽을 수 없다. 앱 자체 팔레트도 만들지 않는다.
 - **피커의 크기**(2027-01-01 misskey.io 실측: 커스텀 이모지 14,720개·549그룹, 로컬은 1개라 안 보였음):
   - 피커는 메뉴를 열 때만 만든다(`matMenuContent`). mat-menu에 바로 넣은 내용은 메뉴를 안 열어도 노트마다 만들어져
     렌더러가 4.7GB까지 불고 창이 멈췄다.

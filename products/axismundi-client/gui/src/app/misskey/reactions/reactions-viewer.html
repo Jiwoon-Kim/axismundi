@@ -2,7 +2,8 @@
 @for (chip of l.chips; track chip[0]) {
   <button type="button" class="chip" [class.reacted]="chip[0] === note().myReaction" [class.usable]="usable(chip[0])"
     [attr.aria-disabled]="!usable(chip[0]) || busy() ? 'true' : null" [attr.aria-pressed]="chip[0] === note().myReaction"
-    [attr.aria-label]="label(chip[0], chip[1])" [title]="label(chip[0], chip[1])" (click)="toggle(chip[0])">
+    [attr.aria-label]="label(chip[0], chip[1])" [attr.title]="reacting.blocked() ? null : label(chip[0], chip[1])"
+    [matTooltip]="reacting.blocked() ? label(chip[0], chip[1]) : ''" (click)="toggle(chip[0])">
     @if (isCustom(chip[0])) {
       <app-misskey-custom-emoji class="normal icon" aria-hidden="true" [name]="nameOf(chip[0])" [url]="image(chip[0])" [connectionId]="server.connectionId()" />
     } @else { <span class="icon glyph" aria-hidden="true">{{ chip[0] }}</span> }

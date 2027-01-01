@@ -1,0 +1,28 @@
+[
+  {
+    "kind": "token",
+    "message": "This connection did not ask for write:reactions.",
+    "permission": "write:reactions"
+  },
+  {
+    "kind": "token",
+    "message": "The current token does not have write:reactions.",
+    "permission": "write:reactions"
+  },
+  {
+    "kind": "role",
+    "message": "This account's roles on the server do not allow this."
+  },
+  {
+    "kind": "suspended",
+    "message": "This account is suspended on the server."
+  },
+  {
+    "kind": "rateLimited",
+    "message": "The server is limiting requests. Try again later."
+  },
+  {
+    "kind": "failed",
+    "message": "Misskey: HTTP 403."
+  }
+]

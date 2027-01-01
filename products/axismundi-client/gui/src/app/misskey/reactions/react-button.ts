@@ -2,6 +2,7 @@ import { Component, computed, inject, input, viewChild } from "@angular/core";
 import { MatIconButton } from "@angular/material/button";
 import { MatIcon } from "@angular/material/icon";
 import { MatMenu, MatMenuTrigger } from "@angular/material/menu";
+import { MatTooltip } from "@angular/material/tooltip";
 import { EmojiPicker, type EmojiPick } from "../../mastodon/compose/emoji-picker";
 import { EmojiPickerSource } from "../../mastodon/compose/emoji-picker-source";
 import type { MisskeyNote } from "../notes/note-model";
@@ -14,11 +15,17 @@ import { MisskeyReacting } from "./reacting";
  */
 @Component({
   selector: "app-misskey-react-button",
-  imports: [MatIconButton, MatIcon, MatMenu, MatMenuTrigger, EmojiPicker],
+  imports: [MatIconButton, MatIcon, MatMenu, MatMenuTrigger, MatTooltip, EmojiPicker],
   providers: [MisskeyPickerEmojis, {provide: EmojiPickerSource, useExisting: MisskeyPickerEmojis}],
   template: `
     @let a = appear();
-    @if (likeOnly()) {
+    @if (reacting.blocked(); as reason) {
+      <!-- Not asked for write:reactions: no picker and no click. The reason shows on hover and on keyboard focus
+           (disabledInteractive keeps it focusable) and is its accessible name. -->
+      <button matIconButton type="button" disabled disabledInteractive [class.like]="likeOnly()" [class.on]="a.myReaction"
+        [attr.aria-label]="reason" [matTooltip]="reason"><mat-icon aria-hidden="true">{{ likeOnly() ? "favorite" : a.myReaction ? "remove" : "add" }}</mat-icon></button>
+      @if (likeOnly() && a.reactionCount) { <span class="count">{{ a.reactionCount }}</span> }
+    } @else if (likeOnly()) {
       <button matIconButton type="button" class="like" [class.on]="a.myReaction" [attr.aria-pressed]="!!a.myReaction" [disabled]="busy()" (click)="like()"
         [attr.aria-label]="a.myReaction ? 'Remove like' : 'Like'" [title]="a.myReaction ? 'Remove like' : 'Like'">
         <mat-icon aria-hidden="true">favorite</mat-icon></button>

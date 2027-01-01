@@ -445,9 +445,50 @@ mod tests_support {
     }
 }
 
+/// Why the server refused a call, from the `error.code` Misskey sends (`ApiCallService.ts`). Each asks for a
+/// different answer: only `Permission` is about the token's list, and even then approving the same list again
+/// need not help (the approval page drops names its version does not know).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// `PERMISSION_DENIED`: the token does not hold the endpoint's `kind`.
+    Permission,
+    /// `ROLE_PERMISSION_DENIED`: the account's roles do not allow it; no approval changes that.
+    Role,
+    /// `YOUR_ACCOUNT_SUSPENDED`.
+    Suspended,
+    /// `RATE_LIMIT_EXCEEDED`.
+    RateLimited,
+}
+
+/// The refusal in a failed call's body, when the server said which.
+pub fn refusal(error: &Error) -> Option<Refusal> {
+    let Error::Status { body, .. } = error else { return None };
+    let code = serde_json::from_str::<Value>(body).ok()?.pointer("/error/code")?.as_str()?.to_owned();
+    match code.as_str() {
+        "PERMISSION_DENIED" => Some(Refusal::Permission),
+        "ROLE_PERMISSION_DENIED" => Some(Refusal::Role),
+        "YOUR_ACCOUNT_SUSPENDED" => Some(Refusal::Suspended),
+        "RATE_LIMIT_EXCEEDED" => Some(Refusal::RateLimited),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refusal_is_read_from_the_error_code_misskey_sends() {
+        let status = |code: &str| Error::Status { status: 403,
+            body: json!({"error": {"message": "…", "code": code, "id": "x", "kind": "permission"}}).to_string() };
+        assert_eq!(refusal(&status("PERMISSION_DENIED")), Some(Refusal::Permission));
+        assert_eq!(refusal(&status("ROLE_PERMISSION_DENIED")), Some(Refusal::Role));
+        assert_eq!(refusal(&status("YOUR_ACCOUNT_SUSPENDED")), Some(Refusal::Suspended));
+        assert_eq!(refusal(&status("RATE_LIMIT_EXCEEDED")), Some(Refusal::RateLimited));
+        assert_eq!(refusal(&status("NO_SUCH_NOTE")), None);
+        assert_eq!(refusal(&Error::Status { status: 502, body: "<html>".into() }), None);
+        assert_eq!(refusal(&Error::Transport("down".into())), None);
+    }
 
     fn instance() -> Instance {
         Instance { base: "https://localhost:18892".into(), name: None, version: "2026.12.1".into(), miauth: true }

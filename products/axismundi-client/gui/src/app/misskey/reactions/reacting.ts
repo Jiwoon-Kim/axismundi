@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { firstValueFrom } from "rxjs";
 import { type Confirm, ConfirmDialog } from "../../mastodon/confirm-dialog";
 import { MisskeyServer } from "../misskey-server";
+import { writeFailure } from "../misskey-model";
 import type { MisskeyNote } from "../notes/note-model";
 import { type ReactionEvent, WRITE_REACTIONS, readUnicodeList, replayed } from "./reaction-model";
 
@@ -16,7 +17,8 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
  * does (MkReactionsViewer.reaction.vue, use-note.ts), and applying them to every copy of the note on screen.
  *
  * Reading a note's reactions needs nothing more than reading the note. Writing needs `write:reactions`, one of the
- * permissions a connection asks for by default; one whose Access leaves it out is sent to Access.
+ * permissions a connection asks for by default. One whose Access leaves it out keeps showing reactions and cannot
+ * add or remove them (`blocked` says why); the list is changed in Access only, not asked for here.
  */
 @Service()
 export class MisskeyReacting {
@@ -32,6 +34,9 @@ export class MisskeyReacting {
   /** Misskey's list of Unicode emoji, for which chips can be used; empty until read. */
   readonly unicode = signal<ReadonlySet<string>>(new Set());
   readonly approved = computed(() => this.server.summary()?.me.permissions.includes(WRITE_REACTIONS) ?? false);
+  /** Why reactions cannot be added or removed on the shown connection, or null when they can. */
+  readonly blocked = computed(() => this.approved() ? null
+    : `This connection did not ask for ${WRITE_REACTIONS}: reactions are shown, not added or removed. Access changes the list.`);
 
   constructor() {
     readUnicodeList().then(list => this.unicode.set(list), () => { /* Unicode chips stay unusable. */ });
@@ -66,6 +71,7 @@ export class MisskeyReacting {
   /** A chip with this account's reaction on the note: confirms, then takes it off, or changes it to this one. */
   async toggle(note: MisskeyNote, reaction: string): Promise<void> {
     const current = note.myReaction;
+    if (!this.approved()) return;
     if (!current) return this.react(note, reaction);
     // The connection clicked on, held through the question: another one shown meanwhile is not written to.
     const connectionId = this.server.connectionId();
@@ -89,13 +95,12 @@ export class MisskeyReacting {
   private async run(connectionId: number | null, note: MisskeyNote, write: () => Promise<void>): Promise<void> {
     const shown = () => this.server.connectionId() === connectionId;
     // Still the connection clicked on before asking anything of it (another may be shown after a question).
-    if (connectionId === null || this.busy().has(note.id) || !shown()) return;
-    if (!await this.allowed(connectionId) || !shown()) return;
+    if (connectionId === null || this.busy().has(note.id) || !shown() || !this.approved()) return;
     this.busy.update(set => new Set([...set, note.id]));
     try {
       await write();
     } catch (error) {
-      this.snackBar.open(String(error), "Dismiss", {duration: 8000});
+      this.failed(connectionId, error);
     } finally {
       try {
         const stored = await invoke<MisskeyNote>("misskey_note", {connectionId, noteId: note.id});
@@ -107,21 +112,14 @@ export class MisskeyReacting {
   }
 
   /**
-   * A connection whose Access leaves out `write:reactions`: the person is sent to Access, where the whole list is
-   * changed in one approval, rather than asked for this permission alone.
+   * Says why a write did not happen. Only the token lacking the permission offers Access (to look, not as a promise
+   * that approving again helps); a role, a suspension or a rate limit is shown as it is.
    */
-  private async allowed(connectionId: number): Promise<boolean> {
-    if (this.approved()) return true;
-    const yes = await this.confirm({
-      title: "Reactions are not allowed on this connection",
-      message: "Its access leaves out write:reactions. Change it in Settings › Connections › Access, "
-        + "where the browser approves the new list once.",
-      button: "Open Access",
-    });
-    if (yes && this.server.connectionId() === connectionId) {
-      void this.router.navigate(["/settings/connections", connectionId, "misskey"], {queryParams: {tab: "access"}});
-    }
-    return false;
+  private failed(connectionId: number, error: unknown): void {
+    const failure = writeFailure(error);
+    const bar = this.snackBar.open(failure.message, failure.access ? "Access" : "Dismiss", {duration: 8000});
+    if (failure.access) bar.onAction().subscribe(() =>
+      void this.router.navigate(["/settings/connections", connectionId, "misskey"], {queryParams: {tab: "access"}}));
   }
 
   private emit(connectionId: number, noteId: string, event: DistributiveOmit<ReactionEvent, "seq" | "connectionId" | "noteId">): void {

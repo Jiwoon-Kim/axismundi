@@ -61,10 +61,17 @@ MkMediaList, MkMediaImage, MkCwButton, MkPoll, `utility/paginator.ts`, `frontend
 - 근거: MkReactionsViewer(.reaction).vue, MkReactionIcon.vue, use-note.ts(toggleReact·undoReact),
   use-note-capture.ts(onReacted·onUnreacted), check-reaction-permissions.ts, frontend-shared의 emoji-name.ts·emojilist.ts.
 - 보기는 노트 읽기 권한만으로 된다(`reactions`, `reactionEmojis`, `myReaction`). 쓰기는 `write:reactions`가 있어야
-  하고(새 연결의 기본 권한), Rust가 요청 전에 막는다(`misskey_react`·`misskey_unreact`). Access에서 뺀 연결은 첫
-  시도에서 Access 탭으로 보낸다(이 권한 하나만 따로 묻지 않음).
-- 연결: 누른 순간의 연결 id를 잡고, 변경·삭제 확인창이나 승인을 거친 뒤에도 그 연결이 보이는 중일 때만 쓴다.
-  권한 확인보다 이 확인이 먼저다(다른 연결로 바뀐 뒤 엉뚱한 권한 업데이트 창이 뜨지 않게).
+  하고(새 연결의 기본 권한), Rust가 요청 전에 막는다(`misskey_react`·`misskey_unreact`). Access에서 뺀 연결은
+  **리액션을 그대로 보여 주고 추가·삭제만 막는다**: 칩은 누를 수 없고, +/−/하트는 클릭·피커 없는 비활성 버튼이며
+  이유(`MisskeyReacting.blocked`)를 툴팁(마우스·키보드 포커스 모두, `disabledInteractive`로 포커스 유지)과 aria-label로 보인다. 확인창도 재승인 권유도 없다(일부러 뺀 권한일 수 있음).
+  권한 변경은 Access 한 곳에서만.
+- **권한 없는 기능의 공통 규칙**(리액션이 첫 사례, Drive가 다음): 기능은 필요한 권한 이름만 안다. 요청 목록에 없으면
+  그 동작만 막고 이유를 보인다. 화면 전체가 그 권한을 요구할 때만(예: `read:drive` 없는 Drive) 화면에 Access 안내.
+- **서버가 거절했을 때**는 Misskey `error.code`로 나눈다(core `misskey::refusal`, src-tauri `WriteFailure`):
+  `PERMISSION_DENIED` → `token`("The current token does not have …", 스낵바에 Access. 재승인하면 풀린다고는 안 함:
+  승인 페이지가 그 버전이 모르는 이름을 버렸다면 같은 목록으로 다시 승인해도 같다), `ROLE_PERMISSION_DENIED` → `role`,
+  `YOUR_ACCOUNT_SUSPENDED` → `suspended`, `RATE_LIMIT_EXCEEDED` → `rateLimited`, 나머지 → `failed`. Access는 `token`만.
+- 연결: 누른 순간의 연결 id를 잡고, 변경·삭제 확인창을 거친 뒤에도 그 연결이 보이는 중일 때만 쓴다.
 - 칩: 보이던 칩은 자리를 지키고, 나머지는 많은 순(같으면 jsonb 키 순서: 짧은 키 먼저, 그다음 바이트).
   타임라인은 16개, 상세는 전부. 내 리액션은 항상 보이고 표시된다. 누를 수 있는 칩은 이 서버의 커스텀 이모지(목록에
   아직 있는 것)와 Misskey 목록에 있는 유니코드 이모지뿐이다. 다른 서버의 이모지는 누를 수 없다. 커스텀 칩에도

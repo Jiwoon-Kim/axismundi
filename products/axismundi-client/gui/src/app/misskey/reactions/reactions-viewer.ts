@@ -1,3 +1,4 @@
+import { MatTooltip } from "@angular/material/tooltip";
 import { Component, computed, inject, input } from "@angular/core";
 import { RouterLink } from "@angular/router";
 import { MisskeyCustomEmoji } from "../mfm/custom-emoji";
@@ -15,7 +16,7 @@ import { canUseChip, chipOrder, isCustomReaction, reactionImage, reactionName } 
  */
 @Component({
   selector: "app-misskey-reactions",
-  imports: [RouterLink, MisskeyCustomEmoji],
+  imports: [RouterLink, MisskeyCustomEmoji, MatTooltip],
   templateUrl: "./reactions-viewer.html",
   styleUrl: "./reactions-viewer.css",
 })
@@ -51,12 +52,13 @@ export class MisskeyReactionsViewer {
   private readonly roles = computed(() => this.server.summary()?.me.roles.map(role => role.id) ?? []);
 
   protected usable(reaction: string): boolean {
-    return canUseChip(reaction, this.emojis(), this.listed() ?? this.note(), this.roles(), this.reacting.unicode());
+    return this.reacting.approved() && canUseChip(reaction, this.emojis(), this.listed() ?? this.note(), this.roles(), this.reacting.unicode());
   }
 
   protected label(reaction: string, count: number): string {
     const name = isCustomReaction(reaction) ? `:${reactionName(reaction)}:` : reaction;
-    return `${name} ${count}`;
+    const blocked = this.reacting.blocked();
+    return blocked ? `${name} ${count} · ${blocked}` : `${name} ${count}`;
   }
 
   protected toggle(reaction: string): void {

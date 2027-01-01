@@ -47,6 +47,25 @@ export function accessList(catalogue: MisskeyAccessCatalogue, list: readonly str
   return [...catalogue.general, ...catalogue.admin].filter(p => picked.has(p));
 }
 
+/**
+ * What a Misskey API write rejects with (src-tauri `WriteFailure`). Only `token` is about the token's list; the others
+ * (the account's roles, a suspension, a rate limit) do not change with another approval.
+ */
+export interface MisskeyWriteFailure {
+  kind: "token" | "role" | "suspended" | "rateLimited" | "failed";
+  message: string;
+  permission?: string;
+}
+
+/**
+ * A failed write, for a feature to show: its message, and whether Access is worth a look. Access is offered without
+ * promising that approving again helps: the approval page may drop a name its Misskey version does not know.
+ */
+export function writeFailure(error: unknown): {message: string; access: boolean} {
+  const failure = typeof error === "object" && error !== null && "kind" in error && "message" in error ? error as MisskeyWriteFailure : null;
+  return failure ? {message: failure.message, access: failure.kind === "token"} : {message: String(error), access: false};
+}
+
 /** One column of Change access: a select-all checkbox over `list`. */
 export interface MisskeyAccessColumn { title: "Read" | "Write"; list: string[] }
 export interface MisskeyAccessSection { title: "General" | "Administration"; list: string[]; columns: MisskeyAccessColumn[] }

@@ -338,13 +338,13 @@ pub async fn misskey_emojis(connection_id: u32, state: tauri::State<'_, Connecti
 /// Reacts to a note (`notes/reactions/create`). Refused here, before any request, when the connection's
 /// token was not made with `write:reactions`: the person is asked to approve it first.
 #[tauri::command]
-pub async fn misskey_react(connection_id: u32, note_id: String, reaction: String, state: tauri::State<'_, Connection>) -> Result<(), String> {
+pub async fn misskey_react(connection_id: u32, note_id: String, reaction: String, state: tauri::State<'_, Connection>) -> Result<(), WriteFailure> {
     write(&state, connection_id, misskey::WRITE_REACTIONS, move |client| notes::react(client, &note_id, &reaction)).await
 }
 
 /// Takes this account's reaction off a note (`notes/reactions/delete`), with the same check.
 #[tauri::command]
-pub async fn misskey_unreact(connection_id: u32, note_id: String, state: tauri::State<'_, Connection>) -> Result<(), String> {
+pub async fn misskey_unreact(connection_id: u32, note_id: String, state: tauri::State<'_, Connection>) -> Result<(), WriteFailure> {
     write(&state, connection_id, misskey::WRITE_REACTIONS, move |client| notes::unreact(client, &note_id)).await
 }
 
@@ -359,14 +359,44 @@ pub async fn misskey_api_document(connection_id: u32, state: tauri::State<'_, Co
 }
 
 async fn write<T: Send + 'static>(state: &Connection, connection_id: u32, permission: &str,
-    call: impl FnOnce(&misskey::Client) -> Result<T, axismundi_client_core::Error> + Send + 'static) -> Result<T, String> {
-    let client = client_of(state, connection_id)?;
+    call: impl FnOnce(&misskey::Client) -> Result<T, axismundi_client_core::Error> + Send + 'static) -> Result<T, WriteFailure> {
+    let client = client_of(state, connection_id).map_err(WriteFailure::failed)?;
     if !client.secret().permissions.iter().any(|granted| granted == permission) {
-        return Err(format!("This connection was not approved for {permission}."));
+        return Err(WriteFailure::token(permission, format!("This connection did not ask for {permission}.")));
     }
     tauri::async_runtime::spawn_blocking(move || call(&client))
-        .await.map_err(|_| "The request did not complete".to_string())?
-        .map_err(|error| crate::connection::failure("Misskey", &error))
+        .await.map_err(|_| WriteFailure::failed("The request did not complete".to_string()))?
+        .map_err(|error| WriteFailure::from_error(&error, permission))
+}
+
+/// A write that did not happen, by what can answer it: only `token` is about the token's list, and the GUI points
+/// to Access for it without promising that approving again helps (the approval page can drop a name its version
+/// does not know). A role, a suspension or a rate limit is not a permission question.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteFailure {
+    /// `token`, `role`, `suspended`, `rateLimited` or `failed`.
+    kind: &'static str,
+    message: String,
+    /// The permission the call needs, with `token`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    permission: Option<String>,
+}
+
+impl WriteFailure {
+    fn failed(message: String) -> Self { Self { kind: "failed", message, permission: None } }
+    fn token(permission: &str, message: String) -> Self { Self { kind: "token", message, permission: Some(permission.to_owned()) } }
+    fn from_error(error: &axismundi_client_core::Error, permission: &str) -> Self {
+        use misskey::Refusal;
+        let plain = |kind, message: &str| Self { kind, message: message.to_owned(), permission: None };
+        match misskey::refusal(error) {
+            Some(Refusal::Permission) => Self::token(permission, format!("The current token does not have {permission}.")),
+            Some(Refusal::Role) => plain("role", "This account's roles on the server do not allow this."),
+            Some(Refusal::Suspended) => plain("suspended", "This account is suspended on the server."),
+            Some(Refusal::RateLimited) => plain("rateLimited", "The server is limiting requests. Try again later."),
+            None => Self::failed(crate::connection::failure("Misskey", error)),
+        }
+    }
 }
 
 fn client_of(state: &Connection, connection_id: u32) -> Result<Arc<misskey::Client>, String> {
@@ -500,6 +530,28 @@ mod tests {
         let mut revoked = vec![];
         let ok = checked(Secret { base: String::new(), token: "fine".into(), permissions: vec![] }, |_| Ok(()), |secret| revoked.push(secret.token));
         assert!(ok.is_ok() && revoked.is_empty(), "a token whose account was read is kept");
+    }
+
+    /// What `misskey_react` and `misskey_unreact` reject with, one of each kind, for the GUI's spec.
+    #[test]
+    fn misskey_write_failures_fixture_matches_the_ipc_contract() {
+        use axismundi_client_core::Error;
+        let refused = |code: &str| Error::Status { status: 403, body: serde_json::json!({"error": {"code": code}}).to_string() };
+        let failures = [
+            WriteFailure::token(misskey::WRITE_REACTIONS, format!("This connection did not ask for {}.", misskey::WRITE_REACTIONS)),
+            WriteFailure::from_error(&refused("PERMISSION_DENIED"), misskey::WRITE_REACTIONS),
+            WriteFailure::from_error(&refused("ROLE_PERMISSION_DENIED"), misskey::WRITE_REACTIONS),
+            WriteFailure::from_error(&refused("YOUR_ACCOUNT_SUSPENDED"), misskey::WRITE_REACTIONS),
+            WriteFailure::from_error(&Error::Status { status: 429, body: serde_json::json!({"error": {"code": "RATE_LIMIT_EXCEEDED"}}).to_string() }, misskey::WRITE_REACTIONS),
+            WriteFailure::from_error(&refused("NO_SUCH_NOTE"), misskey::WRITE_REACTIONS),
+        ];
+        let kinds: Vec<&str> = failures.iter().map(|f| f.kind).collect();
+        assert_eq!(kinds, ["token", "token", "role", "suspended", "rateLimited", "failed"]);
+        assert!(failures.iter().all(|f| f.permission.is_some() == (f.kind == "token")));
+        let actual = serde_json::to_string_pretty(&failures).unwrap() + "\n";
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/app/misskey/misskey-write-failures.fixture.json");
+        if std::env::var_os("AXISMUNDI_UPDATE_FIXTURES").is_some() { std::fs::write(&path, &actual).unwrap(); }
+        assert_eq!(std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n"), actual);
     }
 
     /// `misskey_api_document`'s shape, from operations as 2026.12.1 serves them.

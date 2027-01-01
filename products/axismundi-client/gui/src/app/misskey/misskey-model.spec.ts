@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { accessList, accessSections, accountLabel, groupState, withGroup, documentedLabel, evidence, instanceLabel, type MisskeyApiDocument, type MisskeySummary, permissionView, policyRows, routeGroups, tokenRule, versionNote } from "./misskey-model.ts";
+import { accessList, accessSections, type MisskeyWriteFailure, writeFailure, accountLabel, groupState, withGroup, documentedLabel, evidence, instanceLabel, type MisskeyApiDocument, type MisskeySummary, permissionView, policyRows, routeGroups, tokenRule, versionNote } from "./misskey-model.ts";
 
 const api: MisskeyApiDocument = JSON.parse(readFileSync(new URL("misskey-api.fixture.json", import.meta.url), "utf8"));
 
@@ -104,4 +104,12 @@ test("Change access shows General and Administration as Read beside Write, every
   assert.deepEqual(reads, ["read:account", "read:drive"]);
   assert.deepEqual(withGroup(catalogue, reads, admin.columns[0]!.list, true), ["read:account", "read:drive", "read:admin:drive", "read:admin:meta"]);
   assert.equal(groupState(general.list, reads), "some");
+});
+
+test("A write failure offers Access only when the token lacks the permission, not for roles, suspension or limits", () => {
+  const failures: MisskeyWriteFailure[] = JSON.parse(readFileSync(new URL("misskey-write-failures.fixture.json", import.meta.url), "utf8"));
+  assert.deepEqual(failures.map(f => [f.kind, writeFailure(f).access]),
+    [["token", true], ["token", true], ["role", false], ["suspended", false], ["rateLimited", false], ["failed", false]]);
+  assert.equal(writeFailure(failures[1]).message, "The current token does not have write:reactions.");
+  assert.deepEqual(writeFailure("The request did not complete"), {message: "The request did not complete", access: false});
 });

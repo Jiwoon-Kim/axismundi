@@ -14,7 +14,7 @@ import { MatInput } from "@angular/material/input";
 import { MatOption, MatSelect } from "@angular/material/select";
 import { MatTab, MatTabGroup } from "@angular/material/tabs";
 import { ConnectionService } from "../connection.service";
-import { accessList, accountLabel, documentedLabel, evidence, groupState, type MisskeyAccessCatalogue, RULE_READ_FROM, type MisskeyApiDocument, type MisskeyApiEndpoint, type MisskeyRoute, permissionView, policyRows, routeGroups, type RouteShow, tokenRule, versionNote, withGroup }
+import { accessList, accessSections, accountLabel, documentedLabel, evidence, groupState, type MisskeyAccessCatalogue, RULE_READ_FROM, type MisskeyApiDocument, type MisskeyApiEndpoint, type MisskeyRoute, permissionView, policyRows, routeGroups, type RouteShow, tokenRule, versionNote, withGroup }
   from "../misskey/misskey-model";
 
 const tabs = ["overview", "account", "access", "permissions", "routes", "json"] as const;
@@ -48,6 +48,7 @@ export class MisskeyConnectionPage {
 
   /** What Access offers; from the app, not the server, so it is there before any tab loads. */
   protected readonly catalogue = signal<MisskeyAccessCatalogue | null>(null);
+  protected readonly sections = computed(() => { const c = this.catalogue(); return c ? accessSections(c) : []; });
   /**
    * Permissions picked in Change access, for the connection they were picked on: the page is reused when only `:id`
    * changes, and another connection's picks must not be sent for this one. None (or another id's) follows the token's.

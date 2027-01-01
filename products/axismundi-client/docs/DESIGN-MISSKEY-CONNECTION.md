@@ -49,14 +49,21 @@ Settings › Connections에서 Misskey API에 로그인하고, 그 연결이 무
   - 같은 계정 확인이 필요한 이유: Misskey 웹은 여러 계정에 동시에 로그인할 수 있고, MiAuth 페이지는 승인 전에 **계정
     선택**을 띄운다(그 브라우저에서 현재 보고 있는 계정과 무관). 다른 계정을 고르면 앱은 그 새 토큰을 바로 해지하고
     "You approved as …"를 띄우며 연결은 그대로 둔다(2027-01-01 실측: alice 연결에 admin으로 승인 → admin 쪽 새 토큰 0개).
-  - General(기본값 39개)과 Administration(42개) 두 묶음, 묶음마다 전체 선택 체크박스(일부면 중간 상태)와 개별 체크박스.
+  - General(기본값 39개)과 Administration(42개) 두 묶음, 묶음마다 **Read 열과 Write 열**(Mastodon Access처럼 나란히),
+    열마다 전체 선택 체크박스(일부면 중간 상태)와 개별 체크박스. General = 읽기 18·쓰기 21, Administration = 읽기 18·쓰기 24.
+    열은 접두사(`read:`/`write:`)로 나눈다(core 테스트가 모든 이름이 한쪽에 든다는 걸 고정).
+  - **NON-STANDARD(Misskey 쪽)**: Misskey에는 Mastodon의 `read`/`write` 같은 묶음 권한이 없다. 토큰 목록에 엔드포인트의
+    `kind`와 **같은 문자열**이 있어야 통과한다(`ApiCallService.ts` `token.permission.some(p => p === ep.meta.kind)`). 그래서 열의
+    전체 선택은 화면에서 여러 개를 한 번에 고르는 것일 뿐, 보내는 건 늘 개별 이름 목록이다. 새 권한이 생기면 앱이 목록을 알아야 한다.
+  - 같은 줄의 다른 조건: `kind`가 없는데 로그인이 필요한 엔드포인트는 어떤 제3자 토큰도 못 부른다(웹 전용). 권한 부족과는 다른
+    제약이라 Routes에서 따로 구분할 일(미구현).
     Misskey 자체의 "액세스 토큰 생성" 창(`MkTokenGenerateWindow.vue`)도 일반/관리자로 나누고 관리자 칸은 `iAmAdmin`일 때만 보인다.
   - `read:account`(`REQUIRED_PERMISSION`)는 고정: 복원과 타임라인이 `i`를 읽는다.
   - Administration은 관리자·모더레이터 계정에게, 또는 토큰에 이미 관리자 권한이 있으면(뺄 수 있게) 보인다. 기본값엔 없다.
     목록은 misskey-js consts.ts의 관리자 권한 42개(`ADMIN_PERMISSIONS`). **NON-STANDARD(Misskey 쪽)**: 2026.12.1
     엔드포인트는 4개를 더 요구하지만(`read/write:admin:system-webhook`, `read/write:admin:abuse-report:notification-recipient`)
     승인 페이지(`miauth.vue`)가 misskey-js 목록에 없는 이름을 버리므로 어떤 MiAuth 토큰도 가질 수 없다.
-  - Overview는 "General n/39 · Administration n/42" 요약과 Access 링크만. 리액션 권한이 없으면 리액션 버튼이 Access로 보낸다.
+  - Overview는 "General n/39 · Administration n/42" 요약만(바로 옆이 Access 탭이라 링크 버튼은 뺌). 리액션 권한이 없으면 리액션 버튼이 Access로 보낸다.
 - 새 연결은 기본값, **다시 로그인(Sign in again)은 마지막으로 승인한 목록**을 요청한다(Access에서 뺀 게 기본값으로
   되돌아가지 않음). 기본값·관리자 목록 밖의 저장된 권한은 빼고, 순서는 늘 기본값→관리자 순.
 - 저장하는 건 **승인 때 요청한 목록**이다. MiAuth 페이지는 권한을 빼는 선택지가 없지만, 자기 버전 misskey-js 목록에 없는

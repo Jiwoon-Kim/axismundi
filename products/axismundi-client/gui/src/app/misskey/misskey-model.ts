@@ -47,6 +47,26 @@ export function accessList(catalogue: MisskeyAccessCatalogue, list: readonly str
   return [...catalogue.general, ...catalogue.admin].filter(p => picked.has(p));
 }
 
+/** One column of Change access: a select-all checkbox over `list`. */
+export interface MisskeyAccessColumn { title: "Read" | "Write"; list: string[] }
+export interface MisskeyAccessSection { title: "General" | "Administration"; list: string[]; columns: MisskeyAccessColumn[] }
+
+/**
+ * Change access in Mastodon's shape: General and Administration, each as Read beside Write. Misskey has no umbrella
+ * `read` or `write` (a token must hold the endpoint's `kind` exactly, ApiCallService), so the columns only pick many at
+ * once; what is sent is still each name. A name is read or write by its prefix, as every Misskey permission is.
+ */
+export function accessSections(catalogue: MisskeyAccessCatalogue): MisskeyAccessSection[] {
+  const columns = (list: readonly string[]): MisskeyAccessColumn[] => [
+    {title: "Read", list: list.filter(p => p.startsWith("read:"))},
+    {title: "Write", list: list.filter(p => p.startsWith("write:"))},
+  ];
+  return [
+    {title: "General", list: catalogue.general, columns: columns(catalogue.general)},
+    {title: "Administration", list: catalogue.admin, columns: columns(catalogue.admin)},
+  ];
+}
+
 /** A group's select-all checkbox: all, none, or some (indeterminate) of its permissions asked. */
 export function groupState(group: readonly string[], asking: readonly string[]): "all" | "some" | "none" {
   const n = group.filter(p => asking.includes(p)).length;

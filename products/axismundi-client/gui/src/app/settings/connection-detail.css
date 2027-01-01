@@ -142,7 +142,7 @@ pre { margin-block-start: 12px; padding: 16px; max-height: 70vh; overflow: auto;
 .scope-reference .scope-name { color: var(--mat-sys-on-surface); }
 .asking { margin-block: 16px 8px; }
 
-/* Misskey Access: a select-all checkbox per group, then its permissions in columns. */
-.scope-group { margin-block: 8px 24px; }
-.scope-group-title { font: var(--mat-sys-title-small); }
-.scope-columns { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); margin-block-start: 8px; }
+/* Misskey Access: General and Administration, each as Read beside Write with a select-all checkbox per column. */
+.scope-group-title { font: var(--mat-sys-title-medium); margin-block: 16px 4px; }
+.scope-column-title { font: var(--mat-sys-title-small); }
+.scope-column { margin-block-start: 8px; padding-inline-start: 16px; }

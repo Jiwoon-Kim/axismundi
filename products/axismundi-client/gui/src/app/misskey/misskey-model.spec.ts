@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { accessList, accountLabel, groupState, withGroup, documentedLabel, evidence, instanceLabel, type MisskeyApiDocument, type MisskeySummary, permissionView, policyRows, routeGroups, tokenRule, versionNote } from "./misskey-model.ts";
+import { accessList, accessSections, accountLabel, groupState, withGroup, documentedLabel, evidence, instanceLabel, type MisskeyApiDocument, type MisskeySummary, permissionView, policyRows, routeGroups, tokenRule, versionNote } from "./misskey-model.ts";
 
 const api: MisskeyApiDocument = JSON.parse(readFileSync(new URL("misskey-api.fixture.json", import.meta.url), "utf8"));
 
@@ -89,4 +89,19 @@ test("Change access asks for exactly the picks, with read:account, in the catalo
   assert.deepEqual(withGroup(catalogue, asking, catalogue.general, true), catalogue.general);
   assert.deepEqual(withGroup(catalogue, catalogue.general, catalogue.general, false), ["read:account"], "clearing keeps what the connection needs");
   assert.equal(groupState(catalogue.admin, withGroup(catalogue, asking, catalogue.admin, true)), "all");
+});
+
+test("Change access shows General and Administration as Read beside Write, every name in one column", () => {
+  const catalogue = {required: "read:account", general: ["read:account", "read:drive", "write:notes"], admin: ["read:admin:drive", "write:admin:drive", "read:admin:meta"]};
+  const sections = accessSections(catalogue);
+  assert.deepEqual(sections.map(s => [s.title, s.columns.map(c => [c.title, c.list])]), [
+    ["General", [["Read", ["read:account", "read:drive"]], ["Write", ["write:notes"]]]],
+    ["Administration", [["Read", ["read:admin:drive", "read:admin:meta"]], ["Write", ["write:admin:drive"]]]],
+  ]);
+  // Clearing the Write column leaves the reads; selecting Read on Administration adds only its reads.
+  const general = sections[0]!, admin = sections[1]!;
+  const reads = withGroup(catalogue, catalogue.general, general.columns[1]!.list, false);
+  assert.deepEqual(reads, ["read:account", "read:drive"]);
+  assert.deepEqual(withGroup(catalogue, reads, admin.columns[0]!.list, true), ["read:account", "read:drive", "read:admin:drive", "read:admin:meta"]);
+  assert.equal(groupState(general.list, reads), "some");
 });

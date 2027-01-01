@@ -482,6 +482,11 @@ mod tests {
         assert_eq!(ADMIN_PERMISSIONS.len(), 42, "misskey-js 2026.12.1 consts.ts");
         assert!(ADMIN_PERMISSIONS.iter().all(|p| p.contains(":admin:") && !DEFAULT_PERMISSIONS.contains(p)));
         assert!(!ADMIN_PERMISSIONS.contains(&"read:admin:system-webhook"));
+        // Access shows each group as Read beside Write by prefix: every name must fall in one column.
+        let reads = ADMIN_PERMISSIONS.iter().filter(|p| p.starts_with("read:")).count();
+        let writes = ADMIN_PERMISSIONS.iter().filter(|p| p.starts_with("write:")).count();
+        assert_eq!(reads + writes, ADMIN_PERMISSIONS.len());
+        assert!(READ_PERMISSIONS.iter().all(|p| p.starts_with("read:")) && WRITE_PERMISSIONS.iter().all(|p| p.starts_with("write:")));
     }
 
     /// The defaults are the reads then the writes, each once, none deprecated or for administration.

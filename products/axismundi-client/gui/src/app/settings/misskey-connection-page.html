@@ -33,8 +33,7 @@
               <dl class="fields">
                 <dt>Account</dt><dd>{{ s.me.handle }}</dd>
                 <dt>Flags and roles</dt><dd>{{ accountLabel(s.me) }}</dd>
-                <dt>Permissions</dt><dd>{{ countLabel(s.me.permissions) }}
-                  <button matButton type="button" (click)="selectTab(2)">Change in Access</button></dd>
+                <dt>Permissions</dt><dd>{{ countLabel(s.me.permissions) }}</dd>
               </dl>
               <p class="muted note">Signing out ends the token on the server (i/revoke-token).</p>
             </mat-card-content>
@@ -108,33 +107,34 @@
             <mat-card-content>
               @if (catalogue(); as c) {
                 <!-- As Mastodon's Change access: the list is picked here and approved once; MiAuth gets exactly it. -->
-                <div class="scope-group">
-                  <mat-checkbox [checked]="state(c.general) === 'all'" [indeterminate]="state(c.general) === 'some'"
-                    [disabled]="!!connection.busy()" (change)="toggleGroup(c.general, $event.checked)">
-                    <span class="scope-group-title">General · {{ countOf(c.general) }}/{{ c.general.length }}</span></mat-checkbox>
-                  <p class="muted note">Everything an ordinary account can read and write, as the Mastodon API's read and write.
-                    {{ c.required }} stays: the connection reads the account with it.</p>
-                  <ul class="scopes scope-columns">
-                    @for (p of c.general; track p) {
-                      <li><mat-checkbox [checked]="asking().includes(p)" [disabled]="p === c.required || !!connection.busy()"
-                        (change)="toggle(p, $event.checked)"><span class="scope-name mono">{{ p }}</span></mat-checkbox></li>
+                @for (section of sections(); track section.title) {
+                  @if (section.title === "General" || showAdmin()) {
+                    <h3 class="scope-group-title">{{ section.title }} · {{ countOf(section.list) }}/{{ section.list.length }}</h3>
+                    @if (section.title === "General") {
+                      <p class="muted note">Everything an ordinary account can read and write, as the Mastodon API's read and write.
+                        {{ c.required }} stays: the connection reads the account with it.</p>
+                    } @else {
+                      <p class="muted note">For an administrator or moderator; the account's roles are checked as well. These include deleting
+                        accounts and every file of a user, resetting passwords and suspending users: pick only what you need.</p>
                     }
-                  </ul>
-                </div>
-                @if (showAdmin()) {
-                  <div class="scope-group">
-                    <mat-checkbox [checked]="state(c.admin) === 'all'" [indeterminate]="state(c.admin) === 'some'"
-                      [disabled]="!!connection.busy()" (change)="toggleGroup(c.admin, $event.checked)">
-                      <span class="scope-group-title">Administration · {{ countOf(c.admin) }}/{{ c.admin.length }}</span></mat-checkbox>
-                    <p class="muted note">For an administrator or moderator; the account's roles are checked as well. These include deleting
-                      accounts and every file of a user, resetting passwords and suspending users: pick only what you need.</p>
-                    <ul class="scopes scope-columns">
-                      @for (p of c.admin; track p) {
-                        <li><mat-checkbox [checked]="asking().includes(p)" [disabled]="!!connection.busy()"
-                          (change)="toggle(p, $event.checked)"><span class="scope-name mono">{{ p }}</span></mat-checkbox></li>
+                    <!-- Read beside Write, as Mastodon's Access. Misskey has no umbrella read or write: a column only picks many. -->
+                    <div class="scope-section scope-section-paired">
+                      @for (column of section.columns; track column.title) {
+                        <div>
+                          <mat-checkbox [checked]="state(column.list) === 'all'" [indeterminate]="state(column.list) === 'some'"
+                            [disabled]="!!connection.busy()" (change)="toggleGroup(column.list, $event.checked)">
+                            <span class="scope-column-title">{{ column.title }} · {{ countOf(column.list) }}/{{ column.list.length }}</span>
+                          </mat-checkbox>
+                          <ul class="scopes scope-column">
+                            @for (p of column.list; track p) {
+                              <li><mat-checkbox [checked]="asking().includes(p)" [disabled]="p === c.required || !!connection.busy()"
+                                (change)="toggle(p, $event.checked)"><span class="scope-name mono">{{ p }}</span></mat-checkbox></li>
+                            }
+                          </ul>
+                        </div>
                       }
-                    </ul>
-                  </div>
+                    </div>
+                  }
                 }
                 <p class="asking">Asking for {{ countLabel(asking()) }}.</p>
                 <div class="browser-sign-in">

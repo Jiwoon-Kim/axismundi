@@ -21,16 +21,28 @@ MkMediaList, MkMediaImage, MkCwButton, MkPoll, `utility/paginator.ts`, `frontend
 | 홈 | `notes/timeline` | 첫 페이지 15, 다음 페이지 30(`untilId`), `withRenotes: true` |
 | 노트 | `notes/show` | `noteId` |
 | 대화(조상) | `notes/conversation` | 노트가 답하는 노트의 id. 가까운 것부터 오므로 뒤집어서 위→아래 |
-| 답글 | `notes/children` | 상세 노트 30, 그 아래 단계는 5 |
+| 답글 | `notes/children` | 상세 노트 30, 그 아래 단계는 5. 하나 더 요청하고(31·6) 이어 보기는 `untilId` |
 
-끝 판정은 Misskey Paginator 기본값(`safe`)대로 빈 페이지가 와야 끝이다.
+홈의 끝 판정은 Misskey Paginator 기본값(`safe`)대로 빈 페이지가 와야 끝이다.
+
+스레드의 "더 있음"은 서버 응답으로만 정한다(2027-01-02, **NON-STANDARD**: Misskey 웹은 조상 10·답글 30·중첩 5에서
+표시 없이 끊는다):
+
+- **답글**: 보일 수보다 하나 더 요청해서 그 하나가 왔으면 더 있다(`Replies.more`). `notes/children`은 공개 범위·뮤트를
+  쿼리에서 거른 뒤 개수를 자르므로 꽉 찬 페이지가 나중에 줄지 않는다. `repliesCount`로 끝을 정하지 않는다: 인용이 빠지고,
+  이 계정이 못 보는 답글은 들어 있다(misskey.io 실측: 2인데 3개가 옴).
+- **조상**: 보이는 맨 위 노트에 `replyId`가 있으면 그 위가 더 있다(`earlierNote`). 그 노트 id로 `notes/conversation`을
+  다시 부른다. 그런데도 빈 답이 오면 "The note before this is not available."로 끝낸다.
 
 ## 화면
 
 - **홈**: 노트 카드(MkNote). 답글이면 답하는 노트를 위에 작게(MkNoteSub), 순수 리노트면 "Renoted by"
   줄과 리노트된 노트. 헤더의 시간이 노트를 연다(Misskey와 같음). 인용은 점선 상자 안의 작은 노트.
 - **노트 페이지**: 답하는 노트는 바로 보이고, 그보다 위 노트는 "Show conversation", 답글은 "Show replies"를
-  눌러야 불러온다(MkNoteDetailed와 같음). 요청 중에는 "Loading…"을 보이고, 빈 결과만 "No replies"로 쓴다. 답글 아래 답글은 MkNoteSub처럼 자동으로 5개씩, 깊이 5까지 들여 쓴다.
+  눌러야 불러온다(MkNoteDetailed와 같음). 요청 중에는 "Loading…"을 보이고, 빈 결과만 "No replies"로 쓴다
+  (`repliesCount`가 있는데 비면 "No replies to show"). 답글 아래 답글은 그 가지의 "Show replies"를 눌러야 5개씩 읽고, 깊이 5까지 들여 쓴다.
+  더 있으면 "Show earlier notes"·"Show more replies"가 남고, 끝이면 사라진다. 위로 더 불러와도 읽던 노트는 화면에서
+  제자리에 있다. 실패하면 받은 것은 두고 버튼으로 다시 시도한다.
 - **위치 유지**: 홈 목록은 서비스(`MisskeyHomeFeed`)가 들고 있고, 스크롤할 때마다 맨 위 행과 그 오프셋을
   기록해 돌아오면 같은 자리에 놓는다. 노트 두 단계를 거쳐 돌아와도 같다(2027-01-01 개발 창에서 측정).
 - **경고·민감**: CW는 MkCwButton("Show content" + 글자 수·파일 수·인용·투표). 민감 표시는 노트가 아니라
@@ -132,8 +144,12 @@ MkMediaList, MkMediaImage, MkCwButton, MkPoll, `utility/paginator.ts`, `frontend
   것은 Misskey와 같다.
 - **플레이어**: 비디오·오디오는 Mastodon 라우트에서 검증한 플레이어를 쓴다(Misskey 자체 플레이어 아님).
 - **아이콘**: Tabler 대신 Material Symbols(`home`, `lock`, `mail`, 로컬 전용은 `public_off`).
-- **깊이 한도 요청**: MkNoteSub는 깊이 한도에서도 답글을 요청하고 보이지 않는다. 여기서는 그 요청을 하지
-  않는다.
+- **중첩 답글은 펼칠 때만 읽는다**: MkNoteSub는 보이는 답글마다 그 답글을 자동으로 요청하고, 받은 답글도 같은 일을
+  한다. 답글 30개·5갈래·5단계면 한 번에 2만 건이 넘을 수 있고, 로컬 310개 스레드(10×3×3×1×1)에서 "Show replies"
+  한 번에 311건·18초였다(2027-01-02 실측). 여기서는 누름 한 번에 요청 한 번이다. 대신 대화를 따라 내려갈 때 가지마다
+  눌러야 한다.
+- **펼치기 버튼과 깊이 한도 링크**는 `repliesCount`가 있을 때만 보인다(MkNoteSub의 링크는 늘 보임). 이 숫자는 권유일
+  뿐이라, 펼쳤는데 비면 "No replies to show"로 쓴다. 인용만 달린 답글에는 버튼이 없다.
 
 ## 검증 데이터
 
@@ -144,5 +160,7 @@ MkMediaList, MkMediaImage, MkCwButton, MkPoll, `utility/paginator.ts`, `frontend
 - 컨테이너의 `/misskey/files`가 root 소유라 Drive 업로드가 EACCES로 실패해서 `misskey`(991) 소유로 바꿨다.
   볼륨을 새로 만들면 다시 필요하다.
 - admin이 커스텀 이모지 `axistest`를 등록하고, bob이 MFM 요소를 모은 노트("MFM check: …")를 올렸다.
+- 2027-01-02 스레드 확인용으로 alice·bob이 "[thread test]" 노트를 올렸다: 직접 답글 65개, 답글 8개가 달린 답글,
+  15개짜리 체인, 310개짜리 갈래 많은 스레드(10×3×3×1×1).
 - 3단계 스레드는 처음 시드한 것(bob → alice 답글 → bob 답글)을 쓴다. 팔로우의 `withReplies`가 기본값
   false라서 남에게 단 답글은 홈에 나오지 않는다(서버 동작).

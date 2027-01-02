@@ -311,11 +311,11 @@ pub async fn misskey_conversation(connection_id: u32, note_id: String, state: ta
 }
 
 /// The notes answering `note_id` (`notes/children`): `deep` for a reply below the note in detail, which
-/// Misskey web asks fewer of.
+/// Misskey web asks fewer of; `until_id` continues below the last one shown.
 #[tauri::command]
-pub async fn misskey_children(connection_id: u32, note_id: String, deep: Option<bool>, state: tauri::State<'_, Connection>) -> Result<Vec<notes::Note>, String> {
+pub async fn misskey_children(connection_id: u32, note_id: String, deep: Option<bool>, until_id: Option<String>, state: tauri::State<'_, Connection>) -> Result<notes::Replies, String> {
     let limit = if deep.unwrap_or(false) { notes::SUB_REPLIES } else { notes::REPLIES };
-    read(&state, connection_id, move |client| notes::children(client, &note_id, limit)).await
+    read(&state, connection_id, move |client| notes::children(client, &note_id, limit, until_id.as_deref())).await
 }
 
 /// This server's custom emoji (`emojis`), which local notes name by shortcode.

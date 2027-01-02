@@ -1,4 +1,4 @@
-<div class="scroller">
+<div class="scroller" #scroller>
   <div class="column">
     <header class="bar">
       <button matIconButton type="button" aria-label="Back" (click)="back()"><mat-icon>arrow_back</mat-icon></button>
@@ -12,11 +12,12 @@
         @if (hasConversation()) {
           @if (conversationLoading()) {
             <p class="status-line" role="status">Loading…</p>
-          } @else if (conversation(); as notes) {
-            @for (n of notes; track n.id) { <app-misskey-note-sub class="reply-to-more" [note]="n" [attr.data-note]="n.id" /> }
-          } @else {
-            <div class="load"><button matButton="filled" type="button" (click)="loadConversation()">Show conversation</button></div>
+          } @else if (earlierGone()) {
+            <p class="status-line">The note before this is not available.</p>
+          } @else if (earlier()) {
+            <div class="load"><button matButton="filled" type="button" (click)="loadConversation()">{{ conversation() ? "Show earlier notes" : "Show conversation" }}</button></div>
           }
+          @for (n of conversation(); track n.id) { <app-misskey-note-sub class="reply-to-more" [note]="n" [attr.data-note]="n.id" /> }
         }
         @if (a.replyId) { <app-misskey-note-sub class="reply-to" [note]="a.reply" [attr.data-note]="a.replyId" /> }
         @if (renote()) {
@@ -52,13 +53,14 @@
         <!-- MkNoteDetailed's tabs; Replies only for now. -->
         <div class="tabs" role="tablist"><span class="tab active" role="tab" aria-selected="true"><mat-icon aria-hidden="true">reply</mat-icon>Replies</span></div>
         <section class="replies" aria-label="Replies">
+          @for (n of replies(); track n.id) { <app-misskey-note-sub class="reply" [note]="n" [detail]="true" [attr.data-note]="n.id" /> }
           @if (repliesLoading()) {
             <p class="status-line" role="status">Loading…</p>
-          } @else if (replies(); as notes) {
-            @for (n of notes; track n.id) { <app-misskey-note-sub class="reply" [note]="n" [detail]="true" [attr.data-note]="n.id" /> }
-            @if (!notes.length) { <p class="status-line">No replies</p> }
-          } @else {
-            <div class="load"><button matButton="filled" type="button" (click)="loadReplies()">Show replies</button></div>
+          } @else if (!replies() || moreReplies()) {
+            <div class="load"><button matButton="filled" type="button" (click)="loadReplies()">{{ replies() ? "Show more replies" : "Show replies" }}</button></div>
+          } @else if (!replies()!.length) {
+            <!-- The count covers replies this account is not given (visibility, mutes). -->
+            <p class="status-line">{{ a.repliesCount ? "No replies to show" : "No replies" }}</p>
           }
         </section>
         @if (sideError()) { <p class="error" role="alert">{{ sideError() }}</p> }

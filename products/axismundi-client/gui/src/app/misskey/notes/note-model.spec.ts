@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  acct, appearNote, bytes, conversationOrder, cwLabel, gridClass, hasConversation, isPreviewable, isPureRenote, laidOver, mediaOf,
+  acct, appearNote, bytes, conversationOrder, cwLabel, earlierNote, gridClass, hasConversation, isPreviewable, isPureRenote, laidOver, mediaOf,
   type MisskeyNote, pollState, relativeTime, shouldCollapse, startsHidden, userName, visibilityMark,
 } from "./note-model.ts";
 
@@ -58,6 +58,14 @@ test("visibility marks, and a conversation read top down", () => {
   assert.equal(visibilityMark(media), null);
   assert.deepEqual(visibilityMark({...media, visibility: "followers"}), {icon: "lock", label: "Followers"});
   assert.deepEqual(conversationOrder([reply.reply!, reply]).map(note => note.id), ["n3", "n2"]);
+});
+
+test("the topmost note shown says whether the thread goes on above", () => {
+  const first = {...media, id: "n1", replyId: null}, second = {...media, id: "n2", replyId: "n1"};
+  assert.equal(earlierNote([second, reply], reply.reply), "n1", "the top one answers a note not shown");
+  assert.equal(earlierNote([first, second], reply.reply), null, "the thread's first note is shown");
+  assert.equal(earlierNote([], reply.reply), "n1", "nothing read yet: the note answered is the top one");
+  assert.equal(earlierNote([], null), null);
 });
 
 test("a refresh lays new notes on top and keeps what was read", () => {

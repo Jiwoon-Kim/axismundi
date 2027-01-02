@@ -184,7 +184,18 @@ export function hasConversation(note: MisskeyNote): boolean {
   return !!note.reply?.replyId;
 }
 
-/** MkNoteSub asks for the replies of a reply down to this depth (the note in detail being depth 0). */
+/**
+ * The note still above what is shown, or null at the thread's first note: the topmost shown one names it. One answer
+ * of `notes/conversation` stops at ten notes without saying so, so its length tells nothing.
+ */
+export function earlierNote(conversation: readonly MisskeyNote[], reply: MisskeyNote | null | undefined): string | null {
+  return (conversation[0] ?? reply)?.replyId ?? null;
+}
+
+/** One page of `notes/children`: `more` is the server's word that there are others below, not a guess from a count. */
+export type MisskeyReplies = {notes: MisskeyNote[]; more: boolean};
+
+/** MkNoteSub shows the replies of a reply down to this depth (the note in detail being depth 0). */
 export const SUB_DEPTH = 5;
 
 /** New notes from a refresh laid over the list read so far: those not held yet go on top, the rest stay as they are. */

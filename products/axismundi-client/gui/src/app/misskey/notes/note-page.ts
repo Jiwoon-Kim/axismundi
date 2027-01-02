@@ -1,5 +1,5 @@
 import { Location } from "@angular/common";
-import { Component, computed, effect, inject, signal, untracked } from "@angular/core";
+import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, signal, untracked, viewChild } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router } from "@angular/router";
 import { MatButton, MatIconButton } from "@angular/material/button";
@@ -15,14 +15,17 @@ import { MisskeyNoteContent } from "./note-content";
 import { MisskeyNoteSub } from "./note-sub";
 import { MisskeyAvatar, MisskeyUserName } from "./note-parts";
 import {
-  acct, appearNote, conversationOrder, hasConversation, isPureRenote, type MisskeyNote, relativeTime, userName, visibilityMark,
+  acct, appearNote, conversationOrder, earlierNote, hasConversation, isPureRenote, type MisskeyNote, type MisskeyReplies, relativeTime, userName, visibilityMark,
 } from "./note-model";
 
 /**
  * Misskey web's note page (pages/note.vue) with MkNoteDetailed: the note at full size, with what it answers above.
  * The note it answers is shown at once; the notes before that, and the replies below, come when asked ("Show
- * conversation", "Show replies"), as Misskey web asks for them only then. Each reply shows its own replies, a few
- * levels down (MkNoteSub).
+ * conversation", "Show replies"), as Misskey web asks for them only then. Each reply opens onto its own replies, a
+ * few levels down (MkNoteSub).
+ *
+ * NON-STANDARD: Misskey web stops at ten notes above and thirty replies without a word. Here "Show earlier notes" and
+ * "Show more replies" stand while the server has more, and are gone at the end.
  *
  * NON-STANDARD, for now: only the Replies tab (Renotes and Reactions come with those features), no reactions, no
  * "notes before/after by this user" buttons, and no remote-content caution with its link to the original.
@@ -48,6 +51,14 @@ export class MisskeyNotePage {
   protected readonly conversationLoading = signal(false);
   protected readonly repliesLoading = signal(false);
   protected readonly sideError = signal("");
+  /** Replies remain below the last one shown. */
+  protected readonly moreReplies = signal(false);
+  /** The note above the topmost one shown, when there is one to ask for. */
+  protected readonly earlier = computed(() => earlierNote(this.conversation() ?? [], this.appear()?.reply));
+  /** The topmost shown note answers one the server no longer gives. */
+  protected readonly earlierGone = signal(false);
+  private readonly injector = inject(Injector);
+  private readonly scroller = viewChild.required<ElementRef<HTMLElement>>("scroller");
   private generation = 0;
   private readonly inApp = ((this.location.getState() as {navigationId?: number} | null)?.navigationId ?? 1) > 1;
 
@@ -71,6 +82,8 @@ export class MisskeyNotePage {
     this.replies.set(null);
     this.conversationLoading.set(false);
     this.repliesLoading.set(false);
+    this.moreReplies.set(false);
+    this.earlierGone.set(false);
     this.error.set("");
     this.sideError.set("");
     if (connectionId === null || !id) { this.loading.set(false); return; }
@@ -82,24 +95,44 @@ export class MisskeyNotePage {
     }).finally(() => { if (generation === this.generation) this.loading.set(false); });
   }
 
-  /** MkNoteDetailed's loadConversation: the notes before the one this answers, top down. */
+  /** MkNoteDetailed's loadConversation: the notes before the topmost one shown, top down. */
   protected loadConversation(): void {
     const a = this.appear(), connectionId = this.server.connectionId(), generation = this.generation;
-    if (!a?.replyId || connectionId === null) return;
+    const held = this.conversation() ?? [], noteId = held[0]?.id ?? a?.replyId;
+    if (!noteId || connectionId === null || this.conversationLoading()) return;
     this.conversationLoading.set(true);
-    invoke<MisskeyNote[]>("misskey_conversation", {connectionId, noteId: a.replyId}).then(notes => {
-      if (generation === this.generation) this.conversation.set(conversationOrder(notes));
+    this.sideError.set("");
+    invoke<MisskeyNote[]>("misskey_conversation", {connectionId, noteId}).then(notes => {
+      if (generation !== this.generation) return;
+      if (notes.length) this.keepPlace(noteId);
+      this.earlierGone.set(!notes.length);
+      this.conversation.set([...conversationOrder(notes), ...held]);
     }, error => { if (generation === this.generation) this.sideError.set(String(error)); })
       .finally(() => { if (generation === this.generation) this.conversationLoading.set(false); });
   }
 
-  /** MkNoteDetailed's loadReplies: thirty. */
+  /** Notes put in above leave the one read where it is on screen: the browser's anchoring does not act at the top. */
+  private keepPlace(noteId: string): void {
+    const scroller = this.scroller().nativeElement;
+    const top = () => scroller.querySelector(`[data-note="${CSS.escape(noteId)}"]`)?.getBoundingClientRect().top;
+    const before = top();
+    afterNextRender(() => {
+      const after = top();
+      if (before !== undefined && after !== undefined) scroller.scrollTop += after - before;
+    }, {injector: this.injector});
+  }
+
+  /** MkNoteDetailed's loadReplies, thirty at a time, going on below the last one shown. */
   protected loadReplies(): void {
     const a = this.appear(), connectionId = this.server.connectionId(), generation = this.generation;
-    if (!a || connectionId === null) return;
+    if (!a || connectionId === null || this.repliesLoading()) return;
+    const held = this.replies() ?? [];
     this.repliesLoading.set(true);
-    invoke<MisskeyNote[]>("misskey_children", {connectionId, noteId: a.id}).then(notes => {
-      if (generation === this.generation) this.replies.set(notes);
+    this.sideError.set("");
+    invoke<MisskeyReplies>("misskey_children", {connectionId, noteId: a.id, untilId: held.at(-1)?.id}).then(page => {
+      if (generation !== this.generation) return;
+      this.replies.set([...held, ...page.notes]);
+      this.moreReplies.set(page.more);
     }, error => { if (generation === this.generation) this.sideError.set(String(error)); })
       .finally(() => { if (generation === this.generation) this.repliesLoading.set(false); });
   }

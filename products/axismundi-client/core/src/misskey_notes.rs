@@ -194,9 +194,34 @@ pub fn conversation(client: &Client, note_id: &str) -> Result<Vec<Note>, Error> 
     notes(client.call("notes/conversation", &json!({"noteId": note_id}))?)
 }
 
-/// `notes/children`: the notes answering `note_id` (and quoting it), as the server orders them.
-pub fn children(client: &Client, note_id: &str, limit: u32) -> Result<Vec<Note>, Error> {
-    notes(client.call("notes/children", &json!({"noteId": note_id, "limit": limit}))?)
+/// One page of the notes answering a note.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Replies {
+    pub notes: Vec<Note>,
+    /// The server has more below the last one.
+    pub more: bool,
+}
+
+/// `notes/children`: the notes answering `note_id` (and quoting it), newest first; `until_id` continues
+/// below the last one.
+///
+/// One more than `limit` is asked for, and its presence is `more`. The endpoint applies visibility and
+/// mutes in its query, before the limit, so a full page is never thinned out afterwards. The note's
+/// `repliesCount` cannot tell: it leaves out quotes and counts notes this account cannot see.
+pub fn children(client: &Client, note_id: &str, limit: u32, until_id: Option<&str>) -> Result<Replies, Error> {
+    Ok(replies_page(notes(client.call("notes/children", &children_body(note_id, limit, until_id))?)?, limit))
+}
+
+fn children_body(note_id: &str, limit: u32, until_id: Option<&str>) -> Value {
+    let mut body = json!({"noteId": note_id, "limit": limit + 1});
+    if let Some(until_id) = until_id { body["untilId"] = json!(until_id); }
+    body
+}
+
+fn replies_page(mut notes: Vec<Note>, limit: u32) -> Replies {
+    let more = notes.len() > limit as usize;
+    notes.truncate(limit as usize);
+    Replies { notes, more }
 }
 
 #[doc(hidden)]
@@ -273,6 +298,17 @@ mod tests {
         assert!(list[1].local_only && list[1].is_sensitive);
         assert_eq!(list[1].role_ids_that_can_be_used_this_emoji_as_reaction, vec!["r1"]);
         assert!(matches!(emojis_from(json!([])), Err(Error::Shape(_))), "an answer without the list is not read as empty");
+    }
+
+    #[test]
+    fn replies_say_whether_the_server_has_more() {
+        let page = |limit| replies_page(notes(tests_support::timeline_sample()).unwrap(), limit);
+        let ids = |replies: &Replies| replies.notes.iter().map(|note| note.id.clone()).collect::<Vec<_>>();
+        assert_eq!((ids(&page(2)), page(2).more), (vec!["n3".to_owned(), "n4".to_owned()], true), "the extra one is not shown");
+        assert_eq!((page(3).notes.len(), page(3).more), (3, false), "exactly a page is the end");
+        assert!(!page(5).more);
+        assert_eq!(children_body("n1", 30, None), json!({"noteId": "n1", "limit": 31}));
+        assert_eq!(children_body("n1", 5, Some("n9")), json!({"noteId": "n1", "limit": 6, "untilId": "n9"}));
     }
 
     #[test]

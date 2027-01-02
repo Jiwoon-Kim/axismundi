@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { quoteNotice } from "./quote-model.ts";
+import { quoteKey, quoteNotice } from "./quote-model.ts";
 import type { MastodonStatus } from "./timeline-model.ts";
 
 const fixture = readFileSync(new URL("../mastodon-timeline.fixture.json", import.meta.url), "utf8");
@@ -26,6 +26,17 @@ test("a post that came is shown, unless its author is blocked or muted", () => {
   assert.equal(text("blocked_domain", post, open, false), "This post is hidden because you've blocked example.org.");
   assert.equal(quoteNotice("muted_account", post, open, false)?.reveal, true);
   assert.equal(quoteNotice("muted_account", post, open, true), null, "Show anyway");
+});
+
+test("Show anyway for one quote does not show the next one in the same card", () => {
+  const a = {...post, id: "1"} as MastodonStatus, b = {...post, id: "2"} as MastodonStatus;
+  const pressed = quoteKey(5, a);
+  const shown = (connection: number, status: MastodonStatus) => quoteNotice("muted_account", status, open, pressed === quoteKey(connection, status)) === null;
+  assert.equal(shown(5, a), true);
+  assert.equal(shown(5, {...a, editedAt: "2027-01-02T00:00:00Z"}), true, "a refresh of the same post keeps it");
+  assert.equal(shown(5, b), false, "another quoted post asks again");
+  assert.equal(shown(6, a), false, "ids are each server's own");
+  assert.equal(quoteKey(5, null), null);
 });
 
 test("filters cover a quote, and only a warning one can be passed", () => {

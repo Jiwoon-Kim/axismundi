@@ -8,7 +8,7 @@ import { MastodonContent, MastodonText } from "./mastodon-content";
 import { type MastodonStatus, authorName, profileLink, shortTime } from "./timeline-model";
 import { type StatusContext, filterList, filterVerdict } from "./filter-model";
 import { filterClock } from "./filter-clock";
-import { PENDING_HELP, quoteNotice } from "./quote-model";
+import { PENDING_HELP, quoteKey, quoteNotice } from "./quote-model";
 import { MastodonServer } from "../mastodon-server";
 
 /**
@@ -35,18 +35,20 @@ export class MastodonQuote {
   private readonly server = inject(MastodonServer);
   private readonly clock = filterClock(this.quote);
   /** "Show anyway" past a warning filter, a block or a mute; a hiding filter has no way past it here. */
-  private readonly revealed = signal(false);
+  private readonly revealedKey = signal<string | null>(null);
+  private readonly key = computed(() => quoteKey(this.connectionId(), this.quote()));
   protected readonly notice = computed(() => {
     const quote = this.quote();
     const verdict = quote && filterVerdict(quote, this.context(), this.server.summary()?.me?.id ?? null, this.clock());
-    return quoteNotice(this.state(), quote, {action: verdict?.action ?? null, names: filterList(verdict?.titles ?? [])}, this.revealed());
+    return quoteNotice(this.state(), quote, {action: verdict?.action ?? null, names: filterList(verdict?.titles ?? [])},
+      this.key() !== null && this.revealedKey() === this.key());
   });
   protected readonly learning = signal(false);
   protected readonly pendingHelp = PENDING_HELP;
 
   protected reveal(event: Event): void {
     event.stopPropagation();
-    this.revealed.set(true);
+    this.revealedKey.set(this.key());
   }
   protected readonly authorName = authorName;
   protected readonly profileLink = profileLink;

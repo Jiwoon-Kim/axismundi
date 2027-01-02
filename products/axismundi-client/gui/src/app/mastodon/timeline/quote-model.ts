@@ -14,6 +14,15 @@ export type QuoteNotice = {
 export const PENDING_HELP = "On Mastodon, you can control whether someone can quote you. This post is pending while we're getting the original author's approval.";
 
 /**
+ * Which quote a press on its card was about: the connection and the quoted post. The card stays in place when an edit
+ * or a refresh puts another quote in it, and "Show anyway" for one must not show the next. NON-STANDARD: Mastodon web
+ * keeps the press with the card. Null without a post, which has nothing to reveal.
+ */
+export function quoteKey(connectionId: number | null, status: Pick<MastodonStatus, "id"> | null): string | null {
+  return status && `${connectionId ?? ""} ${status.id}`;
+}
+
+/**
  * Mastodon web's useQuoteError: why a quote is not shown, or null when it is. `state` is REST's `quote.state`, the
  * server's own finding: this app judges no approval itself. The post comes with the blocked and muted states, and
  * hiding it is the reader's to do. Any state without a post, a new one included, reads "Post unavailable", which

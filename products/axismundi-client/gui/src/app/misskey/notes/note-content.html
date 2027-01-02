@@ -33,14 +33,18 @@
         <ng-container [ngTemplateOutlet]="pollView" />
       }
     }
-    @if (!sub() && quote(); as q) {
-      <!-- MkNoteSimple: the quoted note, small, inside a dashed box. -->
+    @if (!sub() && n.renoteId) {
+      <!-- MkNoteSimple: the quoted note, small, inside a dashed box; the box stays when the note is gone. -->
       <div class="quote">
-        <app-misskey-avatar [user]="q.user" style="--misskey-avatar: 34px" />
-        <div class="quote-main">
-          <app-misskey-note-header [note]="q" />
-          <app-misskey-note-content [note]="q" [sub]="true" />
-        </div>
+        @if (n.renote; as q) {
+          <app-misskey-avatar [user]="q.user" style="--misskey-avatar: 34px" />
+          <div class="quote-main">
+            <app-misskey-note-header [note]="q" />
+            <app-misskey-note-content [note]="q" [sub]="true" />
+          </div>
+        } @else {
+          <p class="quote-gone">Original note unavailable</p>
+        }
       </div>
     }
     @if (long()) {

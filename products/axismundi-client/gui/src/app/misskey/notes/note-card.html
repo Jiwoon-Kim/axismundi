@@ -5,11 +5,11 @@
     <app-misskey-avatar [user]="note().user" />
     <mat-icon aria-hidden="true">repeat</mat-icon>
     <span class="renote-text">Renoted by <b><app-misskey-user-name [user]="note().user" /></b></span>
-    <a class="renote-time" [routerLink]="['/misskey/notes', note().id]"><time [attr.datetime]="note().createdAt">{{ renoteTime() }}</time></a>
+    <app-misskey-note-info [note]="note()" />
   </div>
 }
 @if (renote() && !note().renote) {
-  <p class="deleted">Deleted note</p>
+  <p class="deleted">Original note unavailable</p>
 } @else {
   <article>
     <app-misskey-avatar class="avatar" [user]="a.user" />

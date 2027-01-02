@@ -313,9 +313,16 @@ pub async fn misskey_conversation(connection_id: u32, note_id: String, state: ta
 /// The notes answering `note_id` (`notes/children`): `deep` for a reply below the note in detail, which
 /// Misskey web asks fewer of; `until_id` continues below the last one shown.
 #[tauri::command]
-pub async fn misskey_children(connection_id: u32, note_id: String, deep: Option<bool>, until_id: Option<String>, state: tauri::State<'_, Connection>) -> Result<notes::Replies, String> {
+pub async fn misskey_children(connection_id: u32, note_id: String, deep: Option<bool>, until_id: Option<String>, state: tauri::State<'_, Connection>) -> Result<notes::NotePage, String> {
     let limit = if deep.unwrap_or(false) { notes::SUB_REPLIES } else { notes::REPLIES };
     read(&state, connection_id, move |client| notes::children(client, &note_id, limit, until_id.as_deref())).await
+}
+
+/// The renotes and quotes of `note_id` (`notes/renotes`), mixed as the server sends them; `until_id`
+/// continues below the last one received.
+#[tauri::command]
+pub async fn misskey_renotes(connection_id: u32, note_id: String, until_id: Option<String>, state: tauri::State<'_, Connection>) -> Result<notes::NotePage, String> {
+    read(&state, connection_id, move |client| notes::renotes(client, &note_id, notes::RENOTES, until_id.as_deref())).await
 }
 
 /// This server's custom emoji (`emojis`), which local notes name by shortcode.
@@ -541,6 +548,16 @@ mod tests {
         let notes: Vec<notes::Note> = serde_json::from_value(notes::tests_support::timeline_sample()).unwrap();
         let actual = serde_json::to_string_pretty(&notes).unwrap() + "\n";
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/app/misskey/misskey-timeline.fixture.json");
+        if std::env::var_os("AXISMUNDI_UPDATE_FIXTURES").is_some() { std::fs::write(&path, &actual).unwrap(); }
+        assert_eq!(std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n"), actual);
+    }
+
+    /// `misskey_children` and `misskey_renotes`: a page with more below it.
+    #[test]
+    fn misskey_note_page_fixture_matches_the_ipc_contract() {
+        let notes: Vec<notes::Note> = serde_json::from_value(notes::tests_support::timeline_sample()).unwrap();
+        let actual = serde_json::to_string_pretty(&notes::page_of(notes, 2)).unwrap() + "\n";
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/app/misskey/misskey-note-page.fixture.json");
         if std::env::var_os("AXISMUNDI_UPDATE_FIXTURES").is_some() { std::fs::write(&path, &actual).unwrap(); }
         assert_eq!(std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n"), actual);
     }

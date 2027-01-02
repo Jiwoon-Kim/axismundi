@@ -5,6 +5,7 @@ import { ActivatedRoute, Router } from "@angular/router";
 import { MatButton, MatIconButton } from "@angular/material/button";
 import { MatIcon } from "@angular/material/icon";
 import { MatProgressBar } from "@angular/material/progress-bar";
+import { MatTabLink, MatTabNav, MatTabNavPanel } from "@angular/material/tabs";
 import { invoke } from "@tauri-apps/api/core";
 import { MisskeyMfm } from "../mfm/mfm";
 import { MisskeyReactButton } from "../reactions/react-button";
@@ -12,10 +13,11 @@ import { MisskeyReacting } from "../reactions/reacting";
 import { MisskeyReactionsViewer } from "../reactions/reactions-viewer";
 import { MisskeyServer } from "../misskey-server";
 import { MisskeyNoteContent } from "./note-content";
+import { MisskeyNoteRenotes } from "./note-renotes";
 import { MisskeyNoteSub } from "./note-sub";
-import { MisskeyAvatar, MisskeyUserName } from "./note-parts";
+import { MisskeyAvatar, MisskeyNoteInfo, MisskeyUserName } from "./note-parts";
 import {
-  acct, appearNote, conversationOrder, earlierNote, hasConversation, isPureRenote, type MisskeyNote, type MisskeyReplies, relativeTime, userName, visibilityMark,
+  acct, appearNote, conversationOrder, earlierNote, hasConversation, isPureRenote, type MisskeyNote, type MisskeyNoteList, relativeTime, userName, visibilityMark,
 } from "./note-model";
 
 /**
@@ -27,11 +29,11 @@ import {
  * NON-STANDARD: Misskey web stops at ten notes above and thirty replies without a word. Here "Show earlier notes" and
  * "Show more replies" stand while the server has more, and are gone at the end.
  *
- * NON-STANDARD, for now: only the Replies tab (Renotes and Reactions come with those features), no reactions, no
- * "notes before/after by this user" buttons, and no remote-content caution with its link to the original.
+ * NON-STANDARD, for now: no Reactions tab, no "notes before/after by this user" buttons, and no remote-content caution with its link to the original.
  */
 @Component({
-  imports: [MatButton, MatIconButton, MatIcon, MatProgressBar, MisskeyAvatar, MisskeyUserName, MisskeyMfm, MisskeyNoteContent, MisskeyNoteSub,
+  imports: [MatButton, MatIconButton, MatIcon, MatProgressBar, MatTabNav, MatTabLink, MatTabNavPanel, MisskeyAvatar, MisskeyUserName,
+    MisskeyNoteInfo, MisskeyMfm, MisskeyNoteContent, MisskeyNoteSub, MisskeyNoteRenotes,
     MisskeyReactionsViewer, MisskeyReactButton],
   templateUrl: "./note-page.html",
   styleUrl: "./note-page.css",
@@ -59,6 +61,9 @@ export class MisskeyNotePage {
   protected readonly earlierGone = signal(false);
   private readonly injector = inject(Injector);
   private readonly scroller = viewChild.required<ElementRef<HTMLElement>>("scroller");
+  protected readonly tab = signal<"replies" | "renotes">("replies");
+  /** The Renotes tab asks when it first opens, and keeps what it read when another tab shows. */
+  protected readonly renotesOpened = signal(false);
   private generation = 0;
   private readonly inApp = ((this.location.getState() as {navigationId?: number} | null)?.navigationId ?? 1) > 1;
 
@@ -84,6 +89,8 @@ export class MisskeyNotePage {
     this.repliesLoading.set(false);
     this.moreReplies.set(false);
     this.earlierGone.set(false);
+    this.tab.set("replies");
+    this.renotesOpened.set(false);
     this.error.set("");
     this.sideError.set("");
     if (connectionId === null || !id) { this.loading.set(false); return; }
@@ -129,12 +136,17 @@ export class MisskeyNotePage {
     const held = this.replies() ?? [];
     this.repliesLoading.set(true);
     this.sideError.set("");
-    invoke<MisskeyReplies>("misskey_children", {connectionId, noteId: a.id, untilId: held.at(-1)?.id}).then(page => {
+    invoke<MisskeyNoteList>("misskey_children", {connectionId, noteId: a.id, untilId: held.at(-1)?.id}).then(page => {
       if (generation !== this.generation) return;
       this.replies.set([...held, ...page.notes]);
       this.moreReplies.set(page.more);
     }, error => { if (generation === this.generation) this.sideError.set(String(error)); })
       .finally(() => { if (generation === this.generation) this.repliesLoading.set(false); });
+  }
+
+  protected openTab(tab: "replies" | "renotes"): void {
+    this.tab.set(tab);
+    if (tab === "renotes") this.renotesOpened.set(true);
   }
 
   protected name(note: MisskeyNote): string { return userName(note.user); }

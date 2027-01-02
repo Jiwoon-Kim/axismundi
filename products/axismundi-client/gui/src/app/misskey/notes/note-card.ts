@@ -1,15 +1,13 @@
 import { Component, computed, inject, input } from "@angular/core";
-import { RouterLink } from "@angular/router";
 import { MatIcon } from "@angular/material/icon";
-import { MisskeyServer } from "../misskey-server";
 import { MisskeyNoteContent } from "./note-content";
 import { MisskeyNoteSub } from "./note-sub";
-import { MisskeyAvatar, MisskeyNoteHeader, MisskeyUserName } from "./note-parts";
+import { MisskeyAvatar, MisskeyNoteHeader, MisskeyNoteInfo, MisskeyUserName } from "./note-parts";
 import { MisskeyReactButton } from "../reactions/react-button";
 import { MisskeyReacting } from "../reactions/reacting";
 import { MisskeyReactionsViewer } from "../reactions/reactions-viewer";
 import { TIMELINE_CHIPS } from "../reactions/reaction-model";
-import { appearNote, isPureRenote, type MisskeyNote, relativeTime } from "./note-model";
+import { appearNote, isPureRenote, type MisskeyNote } from "./note-model";
 
 /**
  * MkNote: one note in a timeline. A reply shows the note it answers above it (MkNoteSub); a pure renote shows
@@ -19,18 +17,16 @@ import { appearNote, isPureRenote, type MisskeyNote, relativeTime } from "./note
  */
 @Component({
   selector: "app-misskey-note",
-  imports: [RouterLink, MatIcon, MisskeyAvatar, MisskeyNoteHeader, MisskeyUserName, MisskeyNoteContent, MisskeyNoteSub, MisskeyReactionsViewer,
+  imports: [MatIcon, MisskeyAvatar, MisskeyNoteHeader, MisskeyNoteInfo, MisskeyUserName, MisskeyNoteContent, MisskeyNoteSub, MisskeyReactionsViewer,
     MisskeyReactButton],
   templateUrl: "./note-card.html",
   styleUrl: "./note-card.css",
 })
 export class MisskeyNoteCard {
   readonly note = input.required<MisskeyNote>();
-  private readonly server = inject(MisskeyServer);
   protected readonly renote = computed(() => isPureRenote(this.note()));
   private readonly reacting = inject(MisskeyReacting);
   /** The note reacted to, with this account's reactions since it was shown. */
   protected readonly appear = computed(() => this.reacting.view(appearNote(this.note())));
   protected readonly chips = TIMELINE_CHIPS;
-  protected readonly renoteTime = computed(() => relativeTime(this.note().createdAt, this.server.now()));
 }

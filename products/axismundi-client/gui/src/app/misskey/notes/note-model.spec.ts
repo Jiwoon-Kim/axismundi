@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   acct, appearNote, bytes, conversationOrder, cwLabel, earlierNote, gridClass, hasConversation, isPreviewable, isPureRenote, laidOver, mediaOf,
-  type MisskeyNote, pollState, relativeTime, shouldCollapse, startsHidden, userName, visibilityMark,
+  type MisskeyNote, type MisskeyNoteList, pollState, relativeTime, shouldCollapse, startsHidden, userName, visibilityMark,
 } from "./note-model.ts";
 
 const notes: MisskeyNote[] = JSON.parse(readFileSync(new URL("../misskey-timeline.fixture.json", import.meta.url), "utf8"));
@@ -92,4 +92,17 @@ test("a poll's results show once voted or ended", () => {
   const poll = {multiple: false, expiresAt: "2027-01-01T00:00:00Z", choices: [{text: "a", votes: 2, isVoted: false}, {text: "b", votes: 1, isVoted: false}]};
   assert.deepEqual(pollState(poll, Date.parse("2027-01-02T00:00:00Z")), {total: 3, closed: true, voted: false});
   assert.deepEqual(pollState({...poll, expiresAt: null}, 0), {total: 3, closed: false, voted: false});
+});
+
+test("a page of renotes says what each is, and keeps the server's own word on more", () => {
+  const page: MisskeyNoteList = JSON.parse(readFileSync(new URL("../misskey-note-page.fixture.json", import.meta.url), "utf8"));
+  assert.equal(page.more, true);
+  const renote = page.notes.find(note => note.renoteId)!;
+  assert.equal(isPureRenote(renote), true);
+  // `isPureRenote` in misskey-js: any one of these makes it a note of its own.
+  for (const own of [{text: "Look"}, {cw: ""}, {replyId: "n9"}, {fileIds: ["f1"]}, {poll: {multiple: false, expiresAt: null, choices: []}}]) {
+    assert.equal(isPureRenote({...renote, ...own}), false, JSON.stringify(own));
+  }
+  // The renoted note may be gone: still a renote, and nothing else to show in its place.
+  assert.equal(isPureRenote({...renote, renote: null}), true);
 });

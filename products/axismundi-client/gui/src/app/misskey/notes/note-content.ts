@@ -36,8 +36,6 @@ export class MisskeyNoteContent {
   protected readonly collapsed = computed(() => this.long() && !this.unfolded());
   protected readonly poll = computed(() => { const poll = this.note().poll; return poll ? pollState(poll, this.server.now()) : null; });
   protected readonly pollResults = signal(false);
-  /** A quote: a renote that adds text, files or a poll of its own. */
-  protected readonly quote = computed(() => this.note().renoteId ? this.note().renote : null);
 
   protected toggleFold(): void { this.unfolded.update(open => !open); }
 

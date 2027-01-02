@@ -21,6 +21,7 @@ summary { cursor: pointer; color: var(--mat-sys-on-surface-variant); }
 .quote { display: flex; gap: 8px; margin-block-start: 8px; padding: 16px; border: 1px dashed var(--mat-sys-outline-variant);
   border-radius: 8px; font-size: 0.9em; }
 .quote-main { flex: 1; min-inline-size: 0; }
+.quote-gone { flex: 1; margin: 0; text-align: center; opacity: 0.7; }
 /* MkNote's "Show more" over a fade, and "Close" under the text. */
 .show-more { position: absolute; inset-inline: 0; inset-block-end: 0; block-size: 64px; padding: 0; border: 0; cursor: pointer;
   background: linear-gradient(0deg, var(--mat-sys-surface), transparent); color: inherit; }

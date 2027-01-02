@@ -25,8 +25,12 @@
             <app-misskey-avatar [user]="note()!.user" />
             <mat-icon aria-hidden="true">repeat</mat-icon>
             <span>Renoted by <b><app-misskey-user-name [user]="note()!.user" /></b></span>
+            <app-misskey-note-info [note]="note()!" />
           </div>
         }
+        @if (renote() && !note()!.renote) {
+          <p class="status-line">Original note unavailable</p>
+        } @else {
         <article class="note" [attr.data-note]="a.id">
           <header class="note-header">
             <app-misskey-avatar [user]="a.user" />
@@ -50,19 +54,25 @@
             </div>
           </footer>
         </article>
-        <!-- MkNoteDetailed's tabs; Replies only for now. -->
-        <div class="tabs" role="tablist"><span class="tab active" role="tab" aria-selected="true"><mat-icon aria-hidden="true">reply</mat-icon>Replies</span></div>
-        <section class="replies" aria-label="Replies">
-          @for (n of replies(); track n.id) { <app-misskey-note-sub class="reply" [note]="n" [detail]="true" [attr.data-note]="n.id" /> }
-          @if (repliesLoading()) {
-            <p class="status-line" role="status">Loading…</p>
-          } @else if (!replies() || moreReplies()) {
-            <div class="load"><button matButton="filled" type="button" (click)="loadReplies()">{{ replies() ? "Show more replies" : "Show replies" }}</button></div>
-          } @else if (!replies()!.length) {
-            <!-- The count covers replies this account is not given (visibility, mutes). -->
-            <p class="status-line">{{ a.repliesCount ? "No replies to show" : "No replies" }}</p>
-          }
-        </section>
+        <nav mat-tab-nav-bar [tabPanel]="panel" aria-label="About this note">
+          <button mat-tab-link type="button" [active]="tab() === 'replies'" (click)="openTab('replies')"><mat-icon aria-hidden="true">reply</mat-icon>Replies</button>
+          <button mat-tab-link type="button" [active]="tab() === 'renotes'" (click)="openTab('renotes')"><mat-icon aria-hidden="true">repeat</mat-icon>Renotes</button>
+        </nav>
+        <mat-tab-nav-panel #panel>
+          <section class="replies" aria-label="Replies" [hidden]="tab() !== 'replies'">
+            @for (n of replies(); track n.id) { <app-misskey-note-sub class="reply" [note]="n" [detail]="true" [attr.data-note]="n.id" /> }
+            @if (repliesLoading()) {
+              <p class="status-line" role="status">Loading…</p>
+            } @else if (!replies() || moreReplies()) {
+              <div class="load"><button matButton="filled" type="button" (click)="loadReplies()">{{ replies() ? "Show more replies" : "Show replies" }}</button></div>
+            } @else if (!replies()!.length) {
+              <!-- The count covers replies this account is not given (visibility, mutes). -->
+              <p class="status-line">{{ a.repliesCount ? "No replies to show" : "No replies" }}</p>
+            }
+          </section>
+          @if (renotesOpened()) { <app-misskey-note-renotes aria-label="Renotes" role="region" [hidden]="tab() !== 'renotes'" [note]="a" /> }
+        </mat-tab-nav-panel>
+        }
         @if (sideError()) { <p class="error" role="alert">{{ sideError() }}</p> }
       </div>
     }

@@ -192,8 +192,11 @@ export function earlierNote(conversation: readonly MisskeyNote[], reply: Misskey
   return (conversation[0] ?? reply)?.replyId ?? null;
 }
 
-/** One page of `notes/children`: `more` is the server's word that there are others below, not a guess from a count. */
-export type MisskeyReplies = {notes: MisskeyNote[]; more: boolean};
+/**
+ * One page of `notes/children` or `notes/renotes`: `more` is the server's word that there are others below, not a guess
+ * from a count, nor from what is left after sorting the notes.
+ */
+export type MisskeyNoteList = {notes: MisskeyNote[]; more: boolean};
 
 /** MkNoteSub shows the replies of a reply down to this depth (the note in detail being depth 0). */
 export const SUB_DEPTH = 5;

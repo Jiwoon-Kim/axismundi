@@ -36,33 +36,43 @@ export class MisskeyUserName {
 }
 
 /**
- * MkNoteHeader: the name, the handle, and on the right the time, which opens the note, then its visibility and
- * "local only". Material Symbols stand in for Misskey's Tabler icons.
+ * The end of MkNoteHeader, and of MkNote's "Renoted by" row, where it is about the renote and not the renoted note:
+ * the time, which opens the note, then its visibility and "local only". Material Symbols stand in for Misskey's
+ * Tabler icons.
  */
 @Component({
+  selector: "app-misskey-note-info",
+  imports: [RouterLink, MatIcon],
+  template: `<a [routerLink]="['/misskey/notes', note().id]" [title]="note().createdAt"><time [attr.datetime]="note().createdAt">{{ time() }}</time></a>
+    @if (visibility(); as mark) { <mat-icon [attr.aria-label]="mark.label" [title]="mark.label">{{ mark.icon }}</mat-icon> }
+    @if (note().localOnly) { <mat-icon aria-label="Local only" title="Local only">public_off</mat-icon> }`,
+  styles: `:host { flex: none; display: flex; align-items: center; gap: 0.5em; margin-inline-start: auto; font-size: 0.9em;
+      color: var(--mat-sys-on-surface-variant); }
+    a { color: inherit; text-decoration: none; } a:hover { text-decoration: underline; }
+    mat-icon { font-size: 1em; inline-size: 1em; block-size: 1em; }`,
+})
+export class MisskeyNoteInfo {
+  readonly note = input.required<MisskeyNote>();
+  private readonly server = inject(MisskeyServer);
+  protected readonly time = computed(() => relativeTime(this.note().createdAt, this.server.now()));
+  protected readonly visibility = computed(() => visibilityMark(this.note()));
+}
+
+/** MkNoteHeader: the name, the handle, and on the right the note's time and marks. */
+@Component({
   selector: "app-misskey-note-header",
-  imports: [RouterLink, MatIcon, MisskeyMfm],
+  imports: [MisskeyMfm, MisskeyNoteInfo],
   template: `<app-misskey-mfm class="name" [text]="name()" [author]="note().user" [emojis]="note().user.emojis" [plain]="true" />
     @if (note().user.isBot) { <span class="bot">bot</span> }
     <span class="acct">{{ handle() }}</span>
-    <span class="info">
-      <a [routerLink]="['/misskey/notes', note().id]" [title]="note().createdAt"><time [attr.datetime]="note().createdAt">{{ time() }}</time></a>
-      @if (visibility(); as mark) { <mat-icon [attr.aria-label]="mark.label" [title]="mark.label">{{ mark.icon }}</mat-icon> }
-      @if (note().localOnly) { <mat-icon aria-label="Local only" title="Local only">public_off</mat-icon> }
-    </span>`,
+    <app-misskey-note-info [note]="note()" />`,
   styles: `:host { display: flex; align-items: baseline; gap: 0.5em; min-inline-size: 0; white-space: nowrap; }
     .name { flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; font-weight: bold; }
     .bot { flex: none; padding: 0 6px; border: 1px solid var(--mat-sys-outline-variant); border-radius: 4px; font-size: 80%; }
-    .acct { flex-shrink: 9999999; overflow: hidden; text-overflow: ellipsis; color: var(--mat-sys-on-surface-variant); }
-    .info { flex: none; display: flex; align-items: center; gap: 0.5em; margin-inline-start: auto; font-size: 0.9em; }
-    a { color: var(--mat-sys-on-surface-variant); text-decoration: none; } a:hover { text-decoration: underline; }
-    mat-icon { font-size: 1em; inline-size: 1em; block-size: 1em; color: var(--mat-sys-on-surface-variant); }`,
+    .acct { flex-shrink: 9999999; overflow: hidden; text-overflow: ellipsis; color: var(--mat-sys-on-surface-variant); }`,
 })
 export class MisskeyNoteHeader {
   readonly note = input.required<MisskeyNote>();
-  private readonly server = inject(MisskeyServer);
   protected readonly name = computed(() => userName(this.note().user));
   protected readonly handle = computed(() => acct(this.note().user));
-  protected readonly time = computed(() => relativeTime(this.note().createdAt, this.server.now()));
-  protected readonly visibility = computed(() => visibilityMark(this.note()));
 }

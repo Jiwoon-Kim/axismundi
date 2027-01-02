@@ -22,6 +22,8 @@ pub const NEXT_PAGE: u32 = 30;
 pub const REPLIES: u32 = 30;
 /// Replies to a reply, as `MkNoteSub` asks for each level below the note in detail.
 pub const SUB_REPLIES: u32 = 5;
+/// Renotes and quotes of a note, per page (Misskey web: 10, then 30).
+pub const RENOTES: u32 = 30;
 
 /// Who wrote or renoted a note (`UserLite`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -194,9 +196,9 @@ pub fn conversation(client: &Client, note_id: &str) -> Result<Vec<Note>, Error> 
     notes(client.call("notes/conversation", &json!({"noteId": note_id}))?)
 }
 
-/// One page of the notes answering a note.
+/// One page of the notes answering or renoting a note.
 #[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct Replies {
+pub struct NotePage {
     pub notes: Vec<Note>,
     /// The server has more below the last one.
     pub more: bool,
@@ -208,20 +210,32 @@ pub struct Replies {
 /// One more than `limit` is asked for, and its presence is `more`. The endpoint applies visibility and
 /// mutes in its query, before the limit, so a full page is never thinned out afterwards. The note's
 /// `repliesCount` cannot tell: it leaves out quotes and counts notes this account cannot see.
-pub fn children(client: &Client, note_id: &str, limit: u32, until_id: Option<&str>) -> Result<Replies, Error> {
-    Ok(replies_page(notes(client.call("notes/children", &children_body(note_id, limit, until_id))?)?, limit))
+pub fn children(client: &Client, note_id: &str, limit: u32, until_id: Option<&str>) -> Result<NotePage, Error> {
+    note_page(client, "notes/children", note_id, limit, until_id)
 }
 
-fn children_body(note_id: &str, limit: u32, until_id: Option<&str>) -> Value {
+/// `notes/renotes`: the notes whose `renoteId` is `note_id`, newest first. Pure renotes and quotes come
+/// mixed, as the server does not tell them apart here, so `more` is about the page as it came: a page of
+/// quotes only does not mean there are no more renotes. Paged as `children` is, for the same reasons.
+pub fn renotes(client: &Client, note_id: &str, limit: u32, until_id: Option<&str>) -> Result<NotePage, Error> {
+    note_page(client, "notes/renotes", note_id, limit, until_id)
+}
+
+fn note_page(client: &Client, endpoint: &str, note_id: &str, limit: u32, until_id: Option<&str>) -> Result<NotePage, Error> {
+    Ok(page_of(notes(client.call(endpoint, &page_body(note_id, limit, until_id))?)?, limit))
+}
+
+fn page_body(note_id: &str, limit: u32, until_id: Option<&str>) -> Value {
     let mut body = json!({"noteId": note_id, "limit": limit + 1});
     if let Some(until_id) = until_id { body["untilId"] = json!(until_id); }
     body
 }
 
-fn replies_page(mut notes: Vec<Note>, limit: u32) -> Replies {
+#[doc(hidden)]
+pub fn page_of(mut notes: Vec<Note>, limit: u32) -> NotePage {
     let more = notes.len() > limit as usize;
     notes.truncate(limit as usize);
-    Replies { notes, more }
+    NotePage { notes, more }
 }
 
 #[doc(hidden)]
@@ -301,14 +315,14 @@ mod tests {
     }
 
     #[test]
-    fn replies_say_whether_the_server_has_more() {
-        let page = |limit| replies_page(notes(tests_support::timeline_sample()).unwrap(), limit);
-        let ids = |replies: &Replies| replies.notes.iter().map(|note| note.id.clone()).collect::<Vec<_>>();
+    fn a_page_says_whether_the_server_has_more() {
+        let page = |limit| page_of(notes(tests_support::timeline_sample()).unwrap(), limit);
+        let ids = |page: &NotePage| page.notes.iter().map(|note| note.id.clone()).collect::<Vec<_>>();
         assert_eq!((ids(&page(2)), page(2).more), (vec!["n3".to_owned(), "n4".to_owned()], true), "the extra one is not shown");
         assert_eq!((page(3).notes.len(), page(3).more), (3, false), "exactly a page is the end");
         assert!(!page(5).more);
-        assert_eq!(children_body("n1", 30, None), json!({"noteId": "n1", "limit": 31}));
-        assert_eq!(children_body("n1", 5, Some("n9")), json!({"noteId": "n1", "limit": 6, "untilId": "n9"}));
+        assert_eq!(page_body("n1", 30, None), json!({"noteId": "n1", "limit": 31}));
+        assert_eq!(page_body("n1", 5, Some("n9")), json!({"noteId": "n1", "limit": 6, "untilId": "n9"}));
     }
 
     #[test]

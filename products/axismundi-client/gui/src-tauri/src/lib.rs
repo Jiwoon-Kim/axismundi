@@ -126,6 +126,7 @@ pub fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             misskey::misskey_note,
             misskey::misskey_conversation,
             misskey::misskey_children,
+            misskey::misskey_renotes,
             misskey::misskey_emojis,
             misskey::misskey_react,
             misskey::misskey_unreact,

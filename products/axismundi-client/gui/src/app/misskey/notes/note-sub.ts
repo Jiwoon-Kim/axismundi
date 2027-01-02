@@ -5,12 +5,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { MisskeyServer } from "../misskey-server";
 import { MisskeyNoteContent } from "./note-content";
 import { MisskeyAvatar, MisskeyNoteHeader } from "./note-parts";
-import { type MisskeyNote, type MisskeyReplies, SUB_DEPTH } from "./note-model";
+import { type MisskeyNote, type MisskeyNoteList, SUB_DEPTH } from "./note-model";
 
 /**
  * MkNoteSub: a note shown small, above the note it is answered by or below the note it answers. `detail` is a reply
  * under a note in detail: its own replies (`notes/children`, five at a time) show indented below it, down to
- * MkNoteSub's depth limit, where a link opens the note to read on. A note that is gone (null) reads "Deleted note".
+ * MkNoteSub's depth limit, where a link opens the note to read on. A note that is gone (null) reads "Original note unavailable".
  *
  * NON-STANDARD: MkNoteSub asks for the replies of every reply shown, by itself, so one page of replies can set off
  * hundreds of requests (311 measured for a thread of 310 notes) and stops at five without a word. Here a branch is
@@ -47,7 +47,7 @@ import { type MisskeyNote, type MisskeyReplies, SUB_DEPTH } from "./note-model";
       }
       @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
     } @else {
-      <p class="deleted">Deleted note</p>
+      <p class="deleted">Original note unavailable</p>
     }`,
   styles: `:host { display: block; padding: 16px 32px; font-size: 0.9em; position: relative; }
     :host(.children) { padding: 10px 0 0 16px; }
@@ -97,7 +97,7 @@ export class MisskeyNoteSub {
     const held = this.replies() ?? [];
     this.loading.set(true);
     this.error.set("");
-    invoke<MisskeyReplies>("misskey_children", {connectionId, noteId: note.id, deep: true, untilId: held.at(-1)?.id}).then(page => {
+    invoke<MisskeyNoteList>("misskey_children", {connectionId, noteId: note.id, deep: true, untilId: held.at(-1)?.id}).then(page => {
       if (generation !== this.generation) return;
       this.replies.set([...held, ...page.notes]);
       this.more.set(page.more);

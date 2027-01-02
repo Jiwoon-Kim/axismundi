@@ -22,6 +22,7 @@ MkMediaList, MkMediaImage, MkCwButton, MkPoll, `utility/paginator.ts`, `frontend
 | 노트 | `notes/show` | `noteId` |
 | 대화(조상) | `notes/conversation` | 노트가 답하는 노트의 id. 가까운 것부터 오므로 뒤집어서 위→아래 |
 | 답글 | `notes/children` | 상세 노트 30, 그 아래 단계는 5. 하나 더 요청하고(31·6) 이어 보기는 `untilId` |
+| 리노트·인용 | `notes/renotes` | 30(31 요청), 이어 보기는 `untilId`. Renotes 탭을 처음 열 때 부른다 |
 
 홈의 끝 판정은 Misskey Paginator 기본값(`safe`)대로 빈 페이지가 와야 끝이다.
 
@@ -34,15 +35,35 @@ MkMediaList, MkMediaImage, MkCwButton, MkPoll, `utility/paginator.ts`, `frontend
 - **조상**: 보이는 맨 위 노트에 `replyId`가 있으면 그 위가 더 있다(`earlierNote`). 그 노트 id로 `notes/conversation`을
   다시 부른다. 그런데도 빈 답이 오면 "The note before this is not available."로 끝낸다.
 
+### 리노트와 인용
+
+Misskey API에는 둘의 타입이 따로 없다. 둘 다 `renoteId`가 있는 `Note`이고, 홈과 `notes/renotes`에 섞여 온다.
+구분은 misskey-js의 `isPureRenote`와 같다: 글·CW·답글·파일·투표가 하나도 없으면 순수 리노트, 하나라도 있으면 인용.
+(연합으로 나갈 때는 Misskey도 `Announce`와 `Create(Note)`로 나눈다. 조회 API만 합쳐져 있다.)
+
+- **"더 있음"은 받은 페이지 그대로** 판단하고, `untilId`도 종류와 상관없이 마지막에 받은 노트다. 한 페이지가 인용뿐이어도
+  순수 리노트가 더 있을 수 있다.
+- **`renoteCount`로 끝이나 리노트 수를 정하지 않는다**: 인용이 들어 있고, 자기 리노트와 봇의 리노트는 빠진다
+  (`NoteCreateService`; 로컬 실측: 35개를 만들었는데 18).
+- **원본이 지워지면** 인용도 리노트도 남고 `renote`만 `null`이다(로컬 실측). 인용은 글을 그대로 보이고 상자 안에
+  "Original note unavailable", 순수 리노트는 "Renoted by" 아래 "Original note unavailable".
+- **문구는 "삭제됨"이라고 단정하지 않는다**(**NON-STANDARD**: Misskey 웹은 "Deleted note"): 앱이 아는 것은 `renoteId`는 있는데
+  원본이 응답에 없다는 것뿐이다. 답하는 노트가 없을 때도 같은 문구를 쓴다.
+- **승인과 무관하다**: 여기 인용은 Misskey가 준 참조일 뿐, FEP-044f의 인용 승인이 아니다. 카드 모양은 같아도 승인 상태를
+  이 데이터에서 만들지 않는다(`/activitypub`은 참조와 검증된 승인을 따로 다룬다).
+
 ## 화면
 
 - **홈**: 노트 카드(MkNote). 답글이면 답하는 노트를 위에 작게(MkNoteSub), 순수 리노트면 "Renoted by"
   줄과 리노트된 노트. 헤더의 시간이 노트를 연다(Misskey와 같음). 인용은 점선 상자 안의 작은 노트.
+  "Renoted by" 줄 끝의 시간·공개 범위·로컬 전용 표시는 리노트한 노트가 아니라 **리노트 자체의** 것이다.
 - **노트 페이지**: 답하는 노트는 바로 보이고, 그보다 위 노트는 "Show conversation", 답글은 "Show replies"를
   눌러야 불러온다(MkNoteDetailed와 같음). 요청 중에는 "Loading…"을 보이고, 빈 결과만 "No replies"로 쓴다
   (`repliesCount`가 있는데 비면 "No replies to show"). 답글 아래 답글은 그 가지의 "Show replies"를 눌러야 5개씩 읽고, 깊이 5까지 들여 쓴다.
   더 있으면 "Show earlier notes"·"Show more replies"가 남고, 끝이면 사라진다. 위로 더 불러와도 읽던 노트는 화면에서
   제자리에 있다. 실패하면 받은 것은 두고 버튼으로 다시 시도한다.
+- **Renotes 탭**: 순수 리노트는 계정 한 줄(리노트 아이콘·이름·시간), 인용은 글이 보이는 작은 노트. 탭을 처음 열 때
+  한 번 읽고, 탭을 오가도 받은 것을 둔다.
 - **위치 유지**: 홈 목록은 서비스(`MisskeyHomeFeed`)가 들고 있고, 스크롤할 때마다 맨 위 행과 그 오프셋을
   기록해 돌아오면 같은 자리에 놓는다. 노트 두 단계를 거쳐 돌아와도 같다(2027-01-01 개발 창에서 측정).
 - **경고·민감**: CW는 MkCwButton("Show content" + 글자 수·파일 수·인용·투표). 민감 표시는 노트가 아니라
@@ -135,7 +156,12 @@ MkMediaList, MkMediaImage, MkCwButton, MkPoll, `utility/paginator.ts`, `frontend
 - **리액션**: 누가 리액션했는지 툴팁(details)이 없고, 칩 애니메이션·효과음이 없다. 16개를 넘을 때 "More"는
   Misskey의 리액션 페이지 대신 노트를 연다(상세는 칩을 다 보임). "사용 가능한 리액션 먼저" 설정은 없다(Misskey
   기본값도 꺼짐). 피커는 앱의 피커다(MkEmojiPicker 레이아웃·고정 리액션·서버 쪽 기록 없음, 별칭 검색 없음).
-  Renotes·Reactions 탭은 아직 없다. 답글·리노트 버튼은 숫자만 보인다.
+  Reactions 탭은 아직 없다. 답글·리노트 버튼은 숫자만 보인다.
+- **Renotes 탭의 인용**: Misskey 웹은 인용도 계정 카드로만 그려 리노트와 구별되지 않는다. 여기서는 글을 보인다. 둘을
+  다른 탭으로 나누지 않고 서버 순서대로 한 목록에 둔다(나누면 인용뿐인 페이지가 "리노트 없음"처럼 보인다). 인용은
+  Misskey와 같이 Replies에도 나온다(`notes/children`이 인용을 포함). 계정 줄은 프로필 화면이 생기기 전까지 링크가 아니다.
+- **리노트 접기 없음**: Misskey 웹은 기본값(`collapseRenotes`)으로 내가 한 리노트, 내 노트의 리노트, 이미 리액션한 노트의
+  리노트를 한 줄로 접는다. 여기서는 모두 펼쳐 보인다.
 - **스트리밍 없음**: 새 노트는 Refresh로만 온다. 받아 둔 목록과 겹치지 않으면(중간이 비었을 수 있음) 목록을
   새로 시작한다. Misskey는 스트림이 있어 이 빈틈이 생기지 않는다.
 - **홈 탭만**: Local·Social·Global 탭, "이 사용자의 이전/다음 노트" 버튼, 원격 노트 경고는 아직 없다.
@@ -162,5 +188,7 @@ MkMediaList, MkMediaImage, MkCwButton, MkPoll, `utility/paginator.ts`, `frontend
 - admin이 커스텀 이모지 `axistest`를 등록하고, bob이 MFM 요소를 모은 노트("MFM check: …")를 올렸다.
 - 2027-01-02 스레드 확인용으로 alice·bob이 "[thread test]" 노트를 올렸다: 직접 답글 65개, 답글 8개가 달린 답글,
   15개짜리 체인, 310개짜리 갈래 많은 스레드(10×3×3×1×1).
+- 2027-01-02 리노트 확인용 "[renote test]" 노트: 순수 리노트 3개 뒤에 인용 32개(첫 페이지가 인용뿐), 리노트 없는 노트,
+  원본을 지운 인용과 리노트.
 - 3단계 스레드는 처음 시드한 것(bob → alice 답글 → bob 답글)을 쓴다. 팔로우의 `withReplies`가 기본값
   false라서 남에게 단 답글은 홈에 나오지 않는다(서버 동작).

@@ -231,7 +231,10 @@
             }
           ],
           "poll": null,
-          "quote": null,
+          "quote": {
+            "state": "pending",
+            "status": null
+          },
           "quotesCount": 0,
           "reblog": null,
           "reblogged": true,
@@ -435,7 +438,10 @@
             }
           ],
           "poll": null,
-          "quote": null,
+          "quote": {
+            "state": "pending",
+            "status": null
+          },
           "quotesCount": 0,
           "reblog": null,
           "reblogged": true,
@@ -910,7 +916,10 @@
           }
         ],
         "poll": null,
-        "quote": null,
+        "quote": {
+          "state": "pending",
+          "status": null
+        },
         "quotesCount": 0,
         "reblog": null,
         "reblogged": true,
@@ -1144,7 +1153,10 @@
             }
           ],
           "poll": null,
-          "quote": null,
+          "quote": {
+            "state": "pending",
+            "status": null
+          },
           "quotesCount": 0,
           "reblog": null,
           "reblogged": true,
@@ -1292,7 +1304,10 @@
         }
       ],
       "poll": null,
-      "quote": null,
+      "quote": {
+        "state": "pending",
+        "status": null
+      },
       "quotesCount": 0,
       "reblog": null,
       "reblogged": true,

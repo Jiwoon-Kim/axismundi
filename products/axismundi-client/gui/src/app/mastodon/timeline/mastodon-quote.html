@@ -1,12 +1,15 @@
-@let quote = this.quote();
-@let f = verdict();
-@if (f.action === "hide" || (f.action === "warn" && !revealed())) {
-  <!-- Mastodon web's quote error card: the filter's name in place of the post, and "Show anyway" for a warning. -->
+@if (notice(); as n) {
+  <!-- Mastodon web's quote error card: why the post is not here, "Show anyway" where the reader may, and for a quote
+       waiting for its author's approval, "Learn more". NON-STANDARD: that text opens under the line, not in a popover. -->
   <div class="quote error">
-    <p>Hidden due to your filter “{{ filterList(f.titles) }}”</p>
-    @if (f.action === "warn") { <button matButton type="button" (click)="reveal($event)">Show anyway</button> }
+    <p>{{ n.text }}</p>
+    @if (n.reveal) { <button matButton type="button" (click)="reveal($event)">Show anyway</button> }
+    @if (n.pending) {
+      <button matButton type="button" [attr.aria-expanded]="learning()" (click)="learning.set(!learning()); $event.stopPropagation()">Learn more</button>
+      @if (learning()) { <p class="help">{{ pendingHelp }}</p> }
+    }
   </div>
-} @else {
+} @else if (quote(); as quote) {
 <div class="quote" [class.clamp]="clamp()" (click)="open($event)">
   <p class="quote-title">
     <a class="quote-avatar" [routerLink]="profileLink(quote.account.id)" tabindex="-1" aria-hidden="true">

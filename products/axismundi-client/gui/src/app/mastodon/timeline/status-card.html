@@ -81,7 +81,7 @@
             </div>
           }
 
-          @if (s.quote; as quote) { <app-mastodon-quote [quote]="quote" [context]="context()" [connectionId]="connectionId()" /> }
+          @if (s.quote; as quote) { <app-mastodon-quote [quote]="quote.status" [state]="quote.state" [context]="context()" [connectionId]="connectionId()" /> }
         }
 
         @if (mediaState() !== "none") {

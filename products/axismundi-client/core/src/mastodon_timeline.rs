@@ -145,6 +145,17 @@ pub struct Poll {
     pub emojis: Vec<Emoji>,
 }
 
+/// A status's quote (`Status.quote`).
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Quote {
+    /// The server's finding, as it says it: `accepted`, `pending`, `rejected`, `revoked`, `deleted`, `unauthorized`,
+    /// `blocked_account`, `blocked_domain`, `muted_account`, or one this app does not know.
+    pub state: String,
+    /// The quoted status, when the server gives it: for `accepted`, and for the blocked and muted states too.
+    pub status: Option<Box<Status>>,
+}
+
 /// A status as `GET /api/v1/timelines/home` and `/api/v1/statuses/:id` give it.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -185,8 +196,8 @@ pub struct Status {
     pub emojis: Vec<Emoji>,
     pub card: Option<Card>,
     pub poll: Option<Poll>,
-    /// A quoted status that is shown (Mastodon 4.4+ quotes); its text only, as a reference.
-    pub quote: Option<Box<Status>>,
+    /// The quote this status makes (Mastodon 4.4+), shown or not.
+    pub quote: Option<Quote>,
     /// Set when this row is a boost: `account` boosted it, and this is what was boosted.
     pub reblog: Option<Box<Status>>,
     /// The signed-in account's filters this status matches. The server only reports them: it does not drop the
@@ -430,6 +441,13 @@ fn poll(value: &Value) -> Option<Poll> {
     })
 }
 
+/// A quoted status carries its own quote as an id alone (`ShallowQuoteSerializer`): there is nothing to show of it
+/// and no telling why, so it reads as none.
+fn quote(value: &Value) -> Option<Quote> {
+    value.get("quoted_status")?;
+    Some(Quote { state: text(value, "state"), status: present(value, "quoted_status").map(|quoted| Box::new(status(&quoted))) })
+}
+
 fn present(value: &Value, key: &str) -> Option<Value> {
     value.get(key).filter(|value| !value.is_null()).cloned()
 }
@@ -466,8 +484,7 @@ pub fn status(value: &Value) -> Status {
         emojis: emojis(value),
         card: present(value, "card").as_ref().and_then(card),
         poll: present(value, "poll").as_ref().and_then(poll),
-        // A quote is `{state, quoted_status}`; only an accepted one carries the status.
-        quote: present(value, "quote").and_then(|quote| present(&quote, "quoted_status")).map(|quoted| Box::new(status(&quoted))),
+        quote: present(value, "quote").as_ref().and_then(quote),
         reblog: present(value, "reblog").map(|reblog| Box::new(status(&reblog))),
         filtered: value.get("filtered").and_then(Value::as_array).map(|list| list.iter().filter_map(filter_result).collect())
             .unwrap_or_default(),
@@ -647,6 +664,7 @@ mod tests {
     }
 
     use super::*;
+    use serde_json::json;
 
     /// A boost of a remote status with a content warning, sensitive media and a card, in the shape
     /// Mastodon 5.0.4 answers (made up; the Tauri fixture test reads the same file).
@@ -678,8 +696,22 @@ mod tests {
         assert_eq!(image.remote_url.as_deref(), Some("https://example.org/o.jpg"));
         assert_eq!((image.width, image.height), (Some(640), Some(480)), "the preview's size");
         assert_eq!(shown.card.as_ref().map(|card| card.title.as_str()), Some("Recipe"));
-        assert!(shown.quote.is_none(), "a quote not accepted has no status");
+        assert!(shown.quote.as_ref().is_some_and(|quote| quote.state == "pending" && quote.status.is_none()),
+            "a quote waiting for approval is still a quote");
         assert!(row.reblog.as_ref().unwrap().reblog.is_none());
+    }
+
+    #[test]
+    fn a_quote_keeps_its_state_and_only_a_full_one_is_a_quote() {
+        let with = |quote: Value| { let mut post = boost()["reblog"].clone(); post["quote"] = quote; status(&post).quote };
+        let quoted = json!({"id": "7", "content": "<p>Hi</p>", "quote": {"state": "accepted", "quoted_status_id": "8"}});
+        // Muted and blocked authors' posts do come with the state: hiding them is the reader's to do.
+        let muted = with(json!({"state": "muted_account", "quoted_status": quoted})).unwrap();
+        let inner = muted.status.as_deref().unwrap();
+        assert_eq!((muted.state.as_str(), inner.id.as_str()), ("muted_account", "7"));
+        assert!(inner.quote.is_none(), "the quoted status names its own quote by id only");
+        assert!(with(json!({"state": "revoked", "quoted_status": null})).unwrap().status.is_none());
+        assert!(with(Value::Null).is_none());
     }
 
     #[test]

@@ -100,6 +100,12 @@
   이미 정해진 결과만 그린다(이미지 로더·가림 버튼). Mastodon 규칙은 5.0.4 소스를 따른다: `MASTODON_STRICT`
   태그 집합, 남기는 클래스(microformats·`mention`·`hashtag`·`invisible`·`ellipsis`·`quote-inline`), 줄인 링크는
   `invisible`을 숨기고 `ellipsis` 뒤에 "…", 인용 카드를 실제로 그리는 글만 `quote-inline`("RE:" 줄)을 지운다.
+- **인용 상태**: REST의 `quote.state`를 그대로 들고 와 웹의 `useQuoteError`와 같은 문구로 보인다(`quote-model.ts`).
+  `pending`은 "Post pending"과 "Learn more", `revoked`는 "Post removed by author", 원문이 없는 나머지는 모두
+  "Post unavailable". 승인 판단은 서버가 하고 앱은 결과만 보인다(FEP-044f 승인을 다시 검증하지 않는다). 차단·뮤트한
+  계정의 글(`blocked_account`·`blocked_domain`·`muted_account`)은 서버가 **원문과 함께** 보내므로 가리는 것은 앱의
+  일이고, "Show anyway"로 본다. NON-STANDARD: "Learn more" 설명은 팝오버가 아니라 줄 아래에 펼친다. 확인용 데이터는
+  로컬 서버의 `seed-quote-states.rb`.
 - **중첩 인용**(A → B → C): 카드는 한 단계만. REST는 B의 `quote`를 `ShallowQuoteSerializer`로 보내
   (`quoted_status_id`뿐) C의 본문이 없다. Mastodon 웹은 C가 마침 store에 있으면 B 카드 아래에 "Post from
   {작성자} • 시각" 한 줄 링크를 붙이고(B에 CW가 있거나 링크 카드가 있으면 대신 안 붙이거나 카드 URL), 없으면

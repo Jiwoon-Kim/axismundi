@@ -8,12 +8,13 @@ import { MastodonContent, MastodonText } from "./mastodon-content";
 import { type MastodonStatus, authorName, profileLink, shortTime } from "./timeline-model";
 import { type StatusContext, filterList, filterVerdict } from "./filter-model";
 import { filterClock } from "./filter-clock";
+import { PENDING_HELP, quoteNotice } from "./quote-model";
 import { MastodonServer } from "../mastodon-server";
 
 /**
  * Mastodon web's QuotedStatus (components/status/quote.tsx): a post inside a card. The whole card opens it; its avatar
  * and name open the profile. Used for a quote in a post, and under a notification about a post (`clamp`: two lines of
- * the body, as Mastodon's Card clamp).
+ * the body, as Mastodon's Card clamp). When the post is not to be shown, the card says why (quote-model.ts).
  */
 @Component({
   selector: "app-mastodon-quote",
@@ -22,7 +23,10 @@ import { MastodonServer } from "../mastodon-server";
   styleUrl: "./mastodon-quote.css",
 })
 export class MastodonQuote {
-  readonly quote = input.required<MastodonStatus>();
+  /** The quoted post, or null when the server does not give it. */
+  readonly quote = input.required<MastodonStatus | null>();
+  /** REST's `quote.state`; a post shown in a card for another reason is as an accepted one. */
+  readonly state = input("accepted");
   readonly connectionId = input<number | null>(null);
   readonly clamp = input(false);
   /** The place of the post holding the quote: the quoted post's filters apply as there (Mastodon web's contextType). */
@@ -30,10 +34,15 @@ export class MastodonQuote {
   private readonly router = inject(Router);
   private readonly server = inject(MastodonServer);
   private readonly clock = filterClock(this.quote);
-  protected readonly verdict = computed(() => filterVerdict(this.quote(), this.context(), this.server.summary()?.me?.id ?? null, this.clock()));
-  /** "Show anyway" past a warning filter; a hiding one has no way past it here (Mastodon web's useQuoteError). */
-  protected readonly revealed = signal(false);
-  protected readonly filterList = filterList;
+  /** "Show anyway" past a warning filter, a block or a mute; a hiding filter has no way past it here. */
+  private readonly revealed = signal(false);
+  protected readonly notice = computed(() => {
+    const quote = this.quote();
+    const verdict = quote && filterVerdict(quote, this.context(), this.server.summary()?.me?.id ?? null, this.clock());
+    return quoteNotice(this.state(), quote, {action: verdict?.action ?? null, names: filterList(verdict?.titles ?? [])}, this.revealed());
+  });
+  protected readonly learning = signal(false);
+  protected readonly pendingHelp = PENDING_HELP;
 
   protected reveal(event: Event): void {
     event.stopPropagation();
@@ -60,6 +69,7 @@ export class MastodonQuote {
   protected open(event: MouseEvent): void {
     event.stopPropagation();
     if ((event.target as Element | null)?.closest("a, button") || window.getSelection()?.toString()) return;
-    void this.router.navigate(["/mastodon/statuses", this.quote().id]);
+    const quote = this.quote();
+    if (quote) void this.router.navigate(["/mastodon/statuses", quote.id]);
   }
 }

@@ -121,6 +121,9 @@ export type MastodonFilterResult = {
   statusMatches: string[];
 };
 
+/** A status's quote: REST's `quote.state`, and the quoted post when the server gives it (quote-model.ts). */
+export type MastodonStatusQuote = {state: string; status: MastodonStatus | null};
+
 export type MastodonStatus = {
   id: string;
   createdAt: string;
@@ -150,7 +153,7 @@ export type MastodonStatus = {
   emojis: MastodonEmoji[];
   card: MastodonCard | null;
   poll: MastodonPoll | null;
-  quote: MastodonStatus | null;
+  quote: MastodonStatusQuote | null;
   reblog: MastodonStatus | null;
   /** The signed-in account's filters this status matches; the server only reports them (filter-model.ts). */
   filtered: MastodonFilterResult[];

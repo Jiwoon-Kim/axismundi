@@ -27,4 +27,5 @@ app-mastodon-content ::ng-deep a { color: var(--mat-sys-primary); }
 /* The error card (quote.module.scss .error): not a link, its message in the muted body text. */
 .quote.error { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; cursor: default; }
 .quote.error:hover { background: transparent; }
+.quote.error .help { flex-basis: 100%; }
 .quote.error p { flex: 1 1 12rem; margin: 0; font: var(--mat-sys-body-medium); color: var(--mat-sys-on-surface-variant); }

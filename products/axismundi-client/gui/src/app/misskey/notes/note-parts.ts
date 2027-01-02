@@ -1,27 +1,74 @@
-import { Component, computed, inject, input } from "@angular/core";
+import { Component, computed, effect, inject, input, resource } from "@angular/core";
 import { RouterLink } from "@angular/router";
 import { MatIcon } from "@angular/material/icon";
 import { ApImageComponent } from "../../activitypub/ap-image.component";
+import { MisskeyEmojiBytes } from "../mfm/custom-emoji";
 import { MisskeyMfm } from "../mfm/mfm";
+import { emojiObjectUrl } from "../mfm/mfm-model";
 import { MastodonBlurhash } from "../../mastodon/timeline/mastodon-blurhash";
 import { MisskeyServer } from "../misskey-server";
-import { acct, type MisskeyNote, type MisskeyUser, relativeTime, userName, visibilityMark } from "./note-model";
+import { acct, decorationStyle, type MisskeyAvatarDecoration, type MisskeyNote, type MisskeyUser, onlineLabel, relativeTime, userName, visibilityMark } from "./note-model";
 
 /**
- * MkAvatar: the account's picture in a circle, over its blurhash. Redirects are followed: misskey.io's `avatarUrl` is
- * its media proxy, which answers 307 to the original (each hop is still checked by the image loader).
+ * One avatar decoration, twice the avatar's size around it. Its bytes are read as an emoji's are, so that the same
+ * decoration on many rows is one request while it is being read. Nothing shows until it arrives, or when it fails.
+ */
+@Component({
+  selector: "app-misskey-avatar-decoration",
+  template: `@if (src(); as src) { <img [src]="src" alt="" draggable="false" [style.rotate]="look().rotate" [style.scale]="look().scale"
+    [style.translate]="look().translate" /> }`,
+  styles: `img { position: absolute; z-index: 1; inset-block-start: -50%; left: -50%; inline-size: 200%; max-inline-size: none; pointer-events: none; }`,
+})
+export class MisskeyAvatarDecorationImage {
+  readonly decoration = input.required<MisskeyAvatarDecoration>();
+  readonly connectionId = input<number | null>(null);
+  protected readonly look = computed(() => decorationStyle(this.decoration()));
+  private readonly bytes = inject(MisskeyEmojiBytes);
+  private readonly image = resource({
+    params: () => ({url: this.decoration().url, connectionId: this.connectionId()}),
+    loader: ({params, abortSignal}) => emojiObjectUrl(() => this.bytes.read(params.url, params.connectionId), abortSignal),
+  });
+  protected readonly src = computed(() => this.image.hasValue() ? this.image.value() : null);
+
+  constructor() {
+    effect(onCleanup => {
+      const src = this.src();
+      if (src) onCleanup(() => URL.revokeObjectURL(src));
+    });
+  }
+}
+
+/**
+ * MkAvatar: the account's picture in a circle, over its blurhash, with the decorations it wears. Redirects are
+ * followed: misskey.io's `avatarUrl` is its media proxy, which answers 307 to the original (each hop is still checked
+ * by the image loader). `indicator` adds MkUserOnlineIndicator's dot, where Misskey web does: the note in detail and
+ * the account rows, not every note of a timeline. The dot is as of when the note was read.
+ * NON-STANDARD: a cat account has no ears.
  */
 @Component({
   selector: "app-misskey-avatar",
-  imports: [ApImageComponent, MastodonBlurhash],
-  template: `<app-mastodon-blurhash [hash]="user().avatarBlurhash" />
-    @if (user().avatarUrl; as url) { <app-ap-image [url]="url" [followRedirects]="true" [connectionId]="server.connectionId()" /> }`,
-  styles: `:host { position: relative; display: block; flex: none; overflow: hidden; border-radius: 50%;
-    inline-size: var(--misskey-avatar, 58px); block-size: var(--misskey-avatar, 58px); background: var(--mat-sys-surface-container-high); }`,
+  imports: [ApImageComponent, MastodonBlurhash, MisskeyAvatarDecorationImage],
+  template: `<div class="picture"><app-mastodon-blurhash [hash]="user().avatarBlurhash" />
+      @if (user().avatarUrl; as url) { <app-ap-image [url]="url" [followRedirects]="true" [connectionId]="server.connectionId()" /> }</div>
+    @for (decoration of user().avatarDecorations; track $index) {
+      <app-misskey-avatar-decoration [decoration]="decoration" [connectionId]="server.connectionId()" />
+    }
+    @if (indicator() && online(); as label) {
+      <span class="indicator" role="img" [class]="user().onlineStatus" [attr.aria-label]="label" [title]="label"></span>
+    }`,
+  styles: `:host { position: relative; display: block; flex: none;
+      inline-size: var(--misskey-avatar, 58px); block-size: var(--misskey-avatar, 58px); }
+    .picture { position: absolute; inset: 0; overflow: hidden; border-radius: 50%; background: var(--mat-sys-surface-container-high); }
+    .indicator { position: absolute; z-index: 2; inset-block-end: 0; left: 0; inline-size: 20%; block-size: 20%; border-radius: 50%;
+      box-shadow: 0 0 0 3px var(--mat-sys-surface); }
+    /* Misskey's own colors. */
+    .online { background: #58d4c9; } .active { background: #e4bc48; } .offline { background: #ea5353; } .unknown { background: #888; }`,
 })
 export class MisskeyAvatar {
   readonly user = input.required<MisskeyUser>();
+  readonly indicator = input(false);
   protected readonly server = inject(MisskeyServer);
+  protected readonly online = computed(() => onlineLabel(this.user()));
 }
 
 /** MkUserName: the display name, or the username, with that user's custom emoji (plain MFM). */

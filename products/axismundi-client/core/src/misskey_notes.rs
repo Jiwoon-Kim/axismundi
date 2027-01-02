@@ -25,6 +25,20 @@ pub const SUB_REPLIES: u32 = 5;
 /// Renotes and quotes of a note, per page (Misskey web: 10, then 30).
 pub const RENOTES: u32 = 30;
 
+/// A picture an account wears over its avatar (`avatarDecorations`). The server leaves out what is zero or false.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AvatarDecoration {
+    pub id: String,
+    pub url: String,
+    /// In turns: 0.25 is a quarter turn.
+    pub angle: Option<f64>,
+    pub flip_h: Option<bool>,
+    /// As shares of the decoration's own size.
+    pub offset_x: Option<f64>,
+    pub offset_y: Option<f64>,
+}
+
 /// Who wrote or renoted a note (`UserLite`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -37,6 +51,10 @@ pub struct User {
     pub host: Option<String>,
     pub avatar_url: Option<String>,
     pub avatar_blurhash: Option<String>,
+    pub avatar_decorations: Vec<AvatarDecoration>,
+    /// `online`, `active`, `offline` or `unknown`, from the last activity when the note was read. `unknown` when the
+    /// account hides it or the server has none (an account of another server).
+    pub online_status: Option<String>,
     pub is_bot: bool,
     pub is_cat: bool,
     /// Custom emoji used in the name, shortcode to image URL (for remote accounts).
@@ -245,9 +263,12 @@ pub mod tests_support {
     /// A reply with its parent packed in, a renote, and a note with a sensitive image, a video and a
     /// content warning, shaped as Misskey 2026.12.1 sends them (ids and URLs made up).
     pub fn timeline_sample() -> Value {
+        // bob wears a decoration, turned and moved, and was active lately; alice's server says nothing of either.
+        let decorations = |name: &str| if name == "bob" { json!([{"id": "d1", "angle": 0.25, "flipH": true, "offsetY": -0.25,
+            "url": "https://m.test/files/hat.png"}]) } else { json!([]) };
         let user = |id: &str, name: &str| json!({"id": id, "name": null, "username": name, "host": null,
-            "avatarUrl": format!("https://m.test/identicon/{name}@m.test"), "avatarBlurhash": null, "avatarDecorations": [],
-            "isBot": false, "isCat": false, "emojis": {}, "onlineStatus": "unknown", "badgeRoles": []});
+            "avatarUrl": format!("https://m.test/identicon/{name}@m.test"), "avatarBlurhash": null, "avatarDecorations": decorations(name),
+            "isBot": false, "isCat": false, "emojis": {}, "onlineStatus": if name == "bob" { "active" } else { "unknown" }, "badgeRoles": []});
         let note = |id: &str, who: &str, text: Option<&str>| json!({"id": id, "createdAt": "2027-01-01T09:55:35.651Z",
             "userId": format!("u-{who}"), "user": user(&format!("u-{who}"), who), "text": text, "cw": null, "visibility": "public",
             "localOnly": false, "reactionAcceptance": null, "renoteCount": 0, "repliesCount": 0, "reactionCount": 0,
@@ -290,6 +311,9 @@ mod tests {
         let parent = notes[0].reply.as_deref().unwrap();
         assert_eq!((parent.id.as_str(), parent.reply_id.as_deref(), parent.reply.is_none()), ("n2", Some("n1"), true),
             "the packed parent is one level deep: its own parent is only an id");
+        let (bob, alice) = (&notes[0].user, &notes[1].user);
+        assert_eq!((bob.avatar_decorations[0].angle, bob.avatar_decorations[0].offset_x, bob.online_status.as_deref()), (Some(0.25), None, Some("active")));
+        assert!(alice.avatar_decorations.is_empty());
         assert_eq!(notes[1].text, None);
         assert_eq!(notes[1].renote.as_deref().unwrap().text.as_deref(), Some("Hello from bob."));
         let files = &notes[2].files;

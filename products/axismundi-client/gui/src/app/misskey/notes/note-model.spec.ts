@@ -2,8 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  acct, appearNote, bytes, conversationOrder, cwLabel, earlierNote, gridClass, hasConversation, isPreviewable, isPureRenote, laidOver, mediaOf,
-  type MisskeyNote, type MisskeyNoteList, pollState, relativeTime, shouldCollapse, startsHidden, userName, visibilityMark,
+  acct, appearNote, bytes, conversationOrder, cwLabel, decorationStyle, earlierNote, gridClass, hasConversation, isPreviewable, isPureRenote, laidOver, mediaOf,
+  type MisskeyNote, type MisskeyNoteList, onlineLabel, pollState, relativeTime, shouldCollapse, startsHidden, userName, visibilityMark,
 } from "./note-model.ts";
 
 const notes: MisskeyNote[] = JSON.parse(readFileSync(new URL("../misskey-timeline.fixture.json", import.meta.url), "utf8"));
@@ -105,4 +105,18 @@ test("a page of renotes says what each is, and keeps the server's own word on mo
   }
   // The renoted note may be gone: still a renote, and nothing else to show in its place.
   assert.equal(isPureRenote({...renote, renote: null}), true);
+});
+
+test("an avatar wears its decorations as the server places them", () => {
+  const [worn] = reply.user.avatarDecorations;
+  assert.deepEqual(decorationStyle(worn!), {rotate: "90deg", scale: "-1 1", translate: "0% -25%"});
+  assert.deepEqual(decorationStyle({...worn!, angle: null, flipH: null, offsetY: null}), {rotate: null, scale: null, translate: null});
+  assert.deepEqual(renote.user.avatarDecorations, []);
+});
+
+test("an unknown activity is said to be unknown, not away", () => {
+  assert.equal(onlineLabel(reply.user), "Active");
+  assert.equal(onlineLabel(renote.user), "Unknown");
+  assert.equal(onlineLabel({...reply.user, onlineStatus: "offline"}), "Offline");
+  assert.equal(onlineLabel({...reply.user, onlineStatus: null}), null);
 });

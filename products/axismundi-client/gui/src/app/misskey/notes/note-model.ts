@@ -2,6 +2,18 @@
 // (2026.12.1, packages/frontend) decides from them. Angular-free so `node --test` checks it against the
 // fixture. Misskey's own rules and words; nothing here is shared with the Mastodon reader.
 
+/** A picture worn over the avatar; the server leaves out (null here) what is zero or false. */
+export interface MisskeyAvatarDecoration {
+  id: string;
+  url: string;
+  /** In turns. */
+  angle: number | null;
+  flipH: boolean | null;
+  /** Shares of the decoration's own size. */
+  offsetX: number | null;
+  offsetY: number | null;
+}
+
 export interface MisskeyUser {
   id: string;
   name: string | null;
@@ -9,6 +21,8 @@ export interface MisskeyUser {
   host: string | null;
   avatarUrl: string | null;
   avatarBlurhash: string | null;
+  avatarDecorations: MisskeyAvatarDecoration[];
+  onlineStatus: string | null;
   isBot: boolean;
   isCat: boolean;
   emojis: Record<string, string>;
@@ -93,6 +107,30 @@ export function userName(user: MisskeyUser): string {
 /** MkAcct: `@username`, with `@host` only for an account on another server. */
 export function acct(user: MisskeyUser): string {
   return user.host ? `@${user.username}@${user.host}` : `@${user.username}`;
+}
+
+/** MkAvatar: how a decoration is turned, flipped and moved, as CSS properties; null where nothing is to be done. */
+export function decorationStyle(decoration: MisskeyAvatarDecoration): {rotate: string | null; scale: string | null; translate: string | null} {
+  const {angle, flipH, offsetX, offsetY} = decoration;
+  return {
+    rotate: angle ? `${angle * 360}deg` : null,
+    scale: flipH ? "-1 1" : null,
+    translate: offsetX || offsetY ? `${(offsetX ?? 0) * 100}% ${(offsetY ?? 0) * 100}%` : null,
+  };
+}
+
+/**
+ * MkUserOnlineIndicator's word for an account's last activity. `unknown` (the account hides it, or the server has no
+ * activity of it) is a word of its own, not "Offline"; null only when the server sent no state this app knows.
+ */
+export function onlineLabel(user: MisskeyUser): string | null {
+  switch (user.onlineStatus) {
+    case "online": return "Online";
+    case "active": return "Active";
+    case "offline": return "Offline";
+    case "unknown": return "Unknown";
+    default: return null;
+  }
 }
 
 /** MkTime's relative mode, with Misskey's English words (`_ago`). */

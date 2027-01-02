@@ -11,6 +11,17 @@
         "host": null,
         "avatarUrl": "https://m.test/identicon/bob@m.test",
         "avatarBlurhash": null,
+        "avatarDecorations": [
+          {
+            "id": "d1",
+            "url": "https://m.test/files/hat.png",
+            "angle": 0.25,
+            "flipH": true,
+            "offsetX": null,
+            "offsetY": -0.25
+          }
+        ],
+        "onlineStatus": "active",
         "isBot": false,
         "isCat": false,
         "emojis": {}
@@ -42,6 +53,8 @@
           "host": null,
           "avatarUrl": "https://m.test/identicon/alice@m.test",
           "avatarBlurhash": null,
+          "avatarDecorations": [],
+          "onlineStatus": "unknown",
           "isBot": false,
           "isCat": false,
           "emojis": {}
@@ -86,6 +99,8 @@
         "host": null,
         "avatarUrl": "https://m.test/identicon/alice@m.test",
         "avatarBlurhash": null,
+        "avatarDecorations": [],
+        "onlineStatus": "unknown",
         "isBot": false,
         "isCat": false,
         "emojis": {}
@@ -118,6 +133,17 @@
           "host": null,
           "avatarUrl": "https://m.test/identicon/bob@m.test",
           "avatarBlurhash": null,
+          "avatarDecorations": [
+            {
+              "id": "d1",
+              "url": "https://m.test/files/hat.png",
+              "angle": 0.25,
+              "flipH": true,
+              "offsetX": null,
+              "offsetY": -0.25
+            }
+          ],
+          "onlineStatus": "active",
           "isBot": false,
           "isCat": false,
           "emojis": {}

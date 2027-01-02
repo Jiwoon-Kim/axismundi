@@ -21,7 +21,7 @@ import { isPureRenote, type MisskeyNote, type MisskeyNoteList } from "./note-mod
   template: `@for (n of notes(); track n.id) {
       @if (pure(n)) {
         <div class="renote">
-          <app-misskey-avatar [user]="n.user" />
+          <app-misskey-avatar [user]="n.user" [indicator]="true" />
           <mat-icon aria-label="Renote" title="Renote">repeat</mat-icon>
           <app-misskey-note-header [note]="n" />
         </div>
